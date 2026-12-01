@@ -26,9 +26,9 @@ Click a row's **▾** to expand it. The **In** and **Out** fields set where the 
 
 ## 4. Add a transition
 
-Between two adjacent sequence entries sits a **+ Transition** button. Click it: a crossfade of {{DEFAULT_TRANSITION_DURATION}} s appears, with a type menu and a duration field beside it. The type menu lists every transition the app has — slides, wipes, pushes, fades through black and white, irises and a cross-zoom. A transition overlaps the two clips, so the sequence gets shorter by its length.
+Between two adjacent sequence entries sits a **+ Transition** button. Click it: a crossfade of {{DEFAULT_TRANSITION_DURATION}} s appears, with a type menu and a duration field beside it. The type menu lists every transition the app has — slides, wipes, pushes, fades through black and white, irises and a cross-zoom. A transition overlaps the two clips, so the sequence gets shorter by its length. **Use on every boundary** beside it puts the same transition between every pair of entries.
 
-![Between the first entry's + Effect ▾ and the second entry's row, the transition control that replaced + Transition: a type menu reading Crossfade, a duration field in seconds, and ✕ to remove it](images/transition-added.png)
+![Between the first entry's + Effect ▾ and the second entry's row, the transition control that replaced + Transition: a type menu reading Crossfade, a duration field in seconds, Use on every boundary (greyed, as there is no other boundary), and ✕ to remove it](images/transition-added.png)
 
 ## 5. Add a title
 

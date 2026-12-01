@@ -453,6 +453,7 @@ This list is checked against the running editor in CI: a control the app shows a
 ## U
 
 - **Undo** — the timeline header. [Undo and redo](undo-redo.md#undo-and-redo)
+- **Use on every boundary** — a transition control between two entries, beside the duration; puts this transition's type and duration on every boundary, replacing the others, as one undo step. [Editing video › Transitions](editing-video.md#transitions-crossfade-slides-wipes-pushes-fades-irises-and-cross-zoom)
 - **User Guide…** — Help ▾; opens this guide. Its title, ✕ and search field stay at the top of the panel however far it scrolls. [Quick Start](quick-start.md)
 
 ## V

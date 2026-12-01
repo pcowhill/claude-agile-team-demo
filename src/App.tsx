@@ -797,6 +797,9 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
             onRemoveTransition={(beforeId, afterId) =>
               dispatchTimeline({ type: 'transition-removed', beforeId, afterId })
             }
+            onSetTransitionEverywhere={(transition) =>
+              dispatchTimeline({ type: 'transition-set-everywhere', transition })
+            }
             onAddZoom={(entryId, zoom) =>
               dispatchTimeline({
                 type: 'zoom-added',

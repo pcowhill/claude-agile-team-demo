@@ -7,6 +7,7 @@ import {
   audioTrackFromClip,
   audioTracksOf,
   boundaryTransitions,
+  transitionEverywhereChanges,
   effectiveDuration,
   entryOutputDuration,
   remapsOf,
@@ -6552,6 +6553,86 @@ describe('Volume and mute, and Fades, paste separately (#1060)', () => {
         expect(timelineReducer(state, { type: 'settings-pasted', kind, id: idOf[kind], settings })).toBe(state)
       }
     }
+  })
+})
+
+describe('Use on every boundary: transition-set-everywhere (#1059)', () => {
+  const everywhere = (state: TimelineState, duration: number, type: TimelineTransition['type'] = 'crossfade') =>
+    timelineReducer(state, { type: 'transition-set-everywhere', transition: { type, duration } })
+
+  it('fills every empty boundary with the transition', () => {
+    const start = setTransition(stateOf(['a'], ['b'], ['c'], ['d']), 'a', 'b', 1.5, 'wipe-from-left')
+    const state = everywhere(start, 1.5, 'wipe-from-left')
+    expect(transitionsOf(state)).toEqual([
+      crossfade('a', 'b', 1.5, 'wipe-from-left'),
+      crossfade('b', 'c', 1.5, 'wipe-from-left'),
+      crossfade('c', 'd', 1.5, 'wipe-from-left'),
+    ])
+    // Four 10 s entries less three 1.5 s overlaps.
+    expect(totalDuration(state)).toBe(35.5)
+  })
+
+  it('replaces a boundary that holds a different type or duration', () => {
+    let start = setTransition(stateOf(['a'], ['b'], ['c'], ['d']), 'a', 'b', 1)
+    start = setTransition(start, 'b', 'c', 1, 'iris-open')
+    start = setTransition(start, 'c', 'd', 3)
+    expect(transitionsOf(everywhere(start, 1))).toEqual([
+      crossfade('a', 'b', 1),
+      crossfade('b', 'c', 1),
+      crossfade('c', 'd', 1),
+    ])
+  })
+
+  it('clamps the duration at a boundary beside a 1 s slate, as a typed duration is clamped', () => {
+    // a | 1 s slate | c: the slate's 1 s is shared by its two boundaries,
+    // the earlier first, so a|s takes 1 s and s|c has no room left.
+    const start: TimelineState = { entries: [...stateOf(['a']).entries, slateEntry('s', undefined, 1), ...stateOf(['c']).entries] }
+    expect(transitionsOf(everywhere(start, 2))).toEqual([crossfade('a', 's', 1)])
+    // With 0.4 s each, both fit inside the slate.
+    expect(transitionsOf(everywhere(start, 0.4))).toEqual([crossfade('a', 's', 0.4), crossfade('s', 'c', 0.4)])
+    // The result is what typing the same duration at each boundary gives.
+    const typed = setTransition(setTransition(start, 'a', 's', 2), 's', 'c', 2)
+    expect(transitionsOf(everywhere(start, 2))).toEqual(transitionsOf(typed))
+  })
+
+  it('returns the same state when every boundary already matches after the clamp', () => {
+    // b plays 4 s: a|b at 3 s leaves b|c only 1 s, which is all 3 s can be.
+    let start = setTransition(stateOf(['a'], ['b', 4], ['c']), 'a', 'b', 3)
+    start = setTransition(start, 'b', 'c', 3)
+    expect(transitionsOf(start)).toEqual([crossfade('a', 'b', 3), crossfade('b', 'c', 1)])
+    expect(transitionEverywhereChanges(start, { type: 'crossfade', duration: 3 })).toBe(false)
+    expect(everywhere(start, 3)).toBe(start)
+    // A different type is a change, and so is a different duration.
+    expect(transitionEverywhereChanges(start, { type: 'iris-open', duration: 3 })).toBe(true)
+    expect(transitionEverywhereChanges(start, { type: 'crossfade', duration: 1 })).toBe(true)
+  })
+
+  it('refuses what transition-set refuses, and a sequence with no boundary', () => {
+    const start = stateOf(['a'], ['b'])
+    for (const duration of [0, -1, NaN, Infinity]) {
+      expect(transitionEverywhereChanges(start, { type: 'crossfade', duration })).toBe(false)
+      expect(everywhere(start, duration)).toBe(start)
+    }
+    const single = stateOf(['a'])
+    expect(everywhere(single, 1)).toBe(single)
+  })
+
+  it('is one undo step that restores every boundary', () => {
+    let start = setTransition(stateOf(['a'], ['b'], ['c'], ['d']), 'a', 'b', 2)
+    start = setTransition(start, 'c', 'd', 1, 'iris-open')
+    let history = { ...emptyTimelineHistory, present: start }
+    history = timelineHistoryReducer(history, { type: 'transition-set-everywhere', transition: { type: 'crossfade', duration: 2 } })
+    expect(transitionsOf(history.present)).toHaveLength(3)
+    expect(history.past).toHaveLength(1)
+    history = timelineHistoryReducer(history, { type: 'edit-undone' })
+    expect(history.present).toBe(start)
+    // A press that changes nothing records no step.
+    const matched = everywhere(start, 2)
+    const unchanged = timelineHistoryReducer({ ...emptyTimelineHistory, present: matched }, {
+      type: 'transition-set-everywhere',
+      transition: { type: 'crossfade', duration: 2 },
+    })
+    expect(unchanged.past).toHaveLength(0)
   })
 })
 

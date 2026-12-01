@@ -266,6 +266,11 @@ const ALIASES: { from: string; to: string; why: string }[] = [
   },
   { from: 'Redo timeline edit', to: 'Redo', why: 'as above, the button reads "↻ Redo"' },
   {
+    from: 'Use transition on every boundary',
+    to: 'Use on every boundary',
+    why: 'the button reads "Use on every boundary"; the name says which transition it spreads (#1059)',
+  },
+  {
     from: 'Rotate 90 degrees clockwise',
     to: 'Rotate',
     why: 'the button reads "Rotate <angle>°"; each press turns it by 90°',
