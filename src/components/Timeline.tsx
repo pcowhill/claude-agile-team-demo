@@ -68,6 +68,7 @@ import {
   DEFAULT_TRANSITION_DURATION,
   audioTracksOf,
   boundaryTransitions,
+  transitionEverywhereChanges,
   defaultZoomFor,
   effectiveDuration,
   entryOutputDuration,
@@ -337,6 +338,12 @@ interface TimelineProps {
   onSetSlateColor: (id: string, color: string) => void
   onSetTransition: (beforeId: string, afterId: string, transition: TransitionSpec) => void
   onRemoveTransition: (beforeId: string, afterId: string) => void
+  /**
+   * Use on every boundary (#1059): this transition's type and duration on
+   * every boundary of the sequence, as one undo step — the reducer's
+   * `transition-set-everywhere`. Without it the row shows no such button.
+   */
+  onSetTransitionEverywhere?: (transition: TransitionSpec) => void
   /** Adds a new zoom to the entry (#129); the id is the caller's to mint. */
   onAddZoom: (entryId: string, zoom: ZoomSpec) => void
   onUpdateZoom: (id: string, zoom: ZoomSpec) => void
@@ -3135,6 +3142,7 @@ export function Timeline({
   onSetSlateColor,
   onSetTransition,
   onRemoveTransition,
+  onSetTransitionEverywhere,
   onAddZoom,
   onUpdateZoom,
   onRemoveZoom,
@@ -4681,6 +4689,29 @@ export function Timeline({
                           }
                           unit="s"
                         />
+                        {onSetTransitionEverywhere !== undefined &&
+                          (() => {
+                            const spec = { type: transition.type, duration: transition.duration }
+                            // Greyed when it would change nothing, compared
+                            // after the clamp, or when this type's plugin is
+                            // disabled: spreading an "(unavailable)" type
+                            // would only multiply what cannot play (#1059).
+                            const usable =
+                              transitionRegistry.has(transition.type) &&
+                              transitionEverywhereChanges(timeline, spec)
+                            return (
+                              <button
+                                type="button"
+                                className="timeline-transition-everywhere"
+                                aria-label={`Use transition ${boundary} on every boundary`}
+                                title="Set this transition's type and duration on every boundary, replacing any other transition there"
+                                disabled={!usable}
+                                onClick={() => onSetTransitionEverywhere(spec)}
+                              >
+                                Use on every boundary
+                              </button>
+                            )
+                          })()}
                         <button
                           type="button"
                           aria-label={`Remove transition ${boundary}`}

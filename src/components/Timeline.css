@@ -408,9 +408,16 @@
   font-size: 0.8rem;
 }
 
-.timeline-transition-add {
+.timeline-transition-add,
+.timeline-transition-everywhere {
   font-size: 0.8rem;
   padding: 0.15rem 0.5rem;
+}
+
+/* Use on every boundary (#1059): its label stays on one line; when the row
+   is short of room the button wraps whole, as the row's other controls do. */
+.timeline-transition-everywhere {
+  white-space: nowrap;
 }
 
 .timeline-transition select {

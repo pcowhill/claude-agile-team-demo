@@ -140,13 +140,13 @@ test('the editor column lays out within a 360px window with a transition between
     await expectWithin(control, timeline, { axis: 'x', what: `${what} at 360px` })
   }
 
-  // The row wraps only when it must: with room, select, duration and ✕
-  // still share one line, as before the fix.
+  // The row wraps only when it must: with room, select, duration, Use on
+  // every boundary (#1059) and ✕ still share one line, as before the fix.
   await page.setViewportSize({ width: 1280, height: 740 })
   const tops = await page.locator('.timeline-transition').evaluate((row) =>
     Array.from(row.children, (child) => Math.round(child.getBoundingClientRect().top + child.getBoundingClientRect().height / 2)),
   )
-  expect(tops, 'the transition row is three controls').toHaveLength(3)
+  expect(tops, 'the transition row is four controls (Use on every boundary, #1059)').toHaveLength(4)
   for (const top of tops) expect(Math.abs(top - tops[0]), `the row's centres ${tops.join(', ')} at 1280px`).toBeLessThanOrEqual(2)
 })
 

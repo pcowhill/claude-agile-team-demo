@@ -5,6 +5,7 @@ import App from '../App'
 import { DEFAULT_DUCK_LEVEL } from '../lib/gain'
 import { fontRegistry } from '../lib/textOverlay'
 import { activate as activateVisualEffects } from '../plugins/visualEffects/index'
+import { activate as activateShapedWipes } from '../plugins/shapedWipes/index'
 import { probeMediaFile } from '../lib/probeMedia'
 import { deserializeProject } from '../lib/projectFile'
 import { computeLevels } from '../lib/audioLevels'
@@ -5320,6 +5321,66 @@ describe('Paste settings to all… (#1058)', () => {
     expect(saturation('b.mp4 at position 2')).toHaveValue(100)
     // The undo took the paste back, not the source's own edit.
     expect(saturation('a.mp4 at position 1')).toHaveValue(0)
+  })
+})
+
+describe('Use on every boundary on a transition row (#1059)', () => {
+  const FIRST = 'between position 1 and 2'
+  const SECOND = 'between position 2 and 3'
+  const useEverywhere = (boundary: string) =>
+    screen.getByRole('button', { name: `Use transition ${boundary} on every boundary` })
+  const threeClips = async () => {
+    await importClip('a.mp4', 10)
+    await importClip('b.mp4', 10)
+    await importClip('c.mp4', 10)
+    for (const name of ['a.mp4', 'b.mp4', 'c.mp4']) {
+      await userEvent.click(screen.getByRole('button', { name: `Add ${name} to timeline` }))
+    }
+  }
+
+  it('sets the type and duration on every boundary, says it replaces, and greys once all match', async () => {
+    render(<App />)
+    await threeClips()
+    await userEvent.click(screen.getByRole('button', { name: `Add transition ${FIRST}` }))
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: `Transition type ${FIRST}` }), 'Iris open')
+    expect(useEverywhere(FIRST)).toHaveAttribute('title', expect.stringContaining('replacing'))
+    expect(useEverywhere(FIRST)).toBeEnabled()
+
+    await userEvent.click(useEverywhere(FIRST))
+    expect(screen.getByRole('combobox', { name: `Transition type ${SECOND}` })).toHaveValue('iris-open')
+    expect(screen.getByRole('spinbutton', { name: `Transition duration ${SECOND} in seconds` })).toHaveValue(1)
+    // 30 s less two 1 s overlaps.
+    expect(screen.getByTestId('timeline-total')).toHaveTextContent('0:28')
+    expect(useEverywhere(FIRST)).toBeDisabled()
+    expect(useEverywhere(SECOND)).toBeDisabled()
+
+    // Changing one boundary makes both buttons live again: each would
+    // change the other boundary.
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: `Transition type ${SECOND}` }), 'Crossfade')
+    expect(useEverywhere(FIRST)).toBeEnabled()
+    expect(useEverywhere(SECOND)).toBeEnabled()
+  })
+
+  it('is greyed on a transition whose plugin is disabled', async () => {
+    render(<App />)
+    let deactivate: () => void = () => {}
+    act(() => {
+      deactivate = activateShapedWipes()
+    })
+    try {
+      await threeClips()
+      await userEvent.click(screen.getByRole('button', { name: `Add transition ${FIRST}` }))
+      await userEvent.selectOptions(screen.getByRole('combobox', { name: `Transition type ${FIRST}` }), 'Box open')
+      expect(useEverywhere(FIRST)).toBeEnabled()
+    } finally {
+      act(() => deactivate())
+    }
+    // The row keeps its type, named "(unavailable)", and the button greys:
+    // pressing it does nothing to the empty second boundary.
+    expect(screen.getByRole('combobox', { name: `Transition type ${FIRST}` })).toHaveValue('box-open')
+    expect(useEverywhere(FIRST)).toBeDisabled()
+    await userEvent.click(useEverywhere(FIRST))
+    expect(screen.getByRole('button', { name: `Add transition ${SECOND}` })).toBeInTheDocument()
   })
 })
 

@@ -866,6 +866,21 @@ export type TimelineAction =
   | { type: 'still-duration-set'; id: string; duration: number }
   | { type: 'slate-color-set'; id: string; color: string }
   | { type: 'transition-set'; beforeId: string; afterId: string; transition: TransitionSpec }
+  | {
+      /**
+       * Use on every boundary (#1059, from the approved #1057): one
+       * transition's type and duration set on every boundary of the
+       * sequence, as ONE action so one Undo restores them all. It replaces
+       * any transition already there, so the whole sequence matches. Each
+       * boundary is clamped exactly as `transition-set` clamps one
+       * (`normalizedBoundaries`). Refused, like `transition-set`, for a
+       * non-positive or non-finite duration; a same-reference no-op when
+       * every boundary already holds this type at this duration after the
+       * clamp (`transitionEverywhereChanges`).
+       */
+      type: 'transition-set-everywhere'
+      transition: TransitionSpec
+    }
   | { type: 'transition-removed'; beforeId: string; afterId: string }
   | { type: 'zoom-added'; zoom: ZoomEffect }
   | { type: 'zoom-updated'; id: string; zoom: ZoomSpec }
@@ -1494,6 +1509,45 @@ function normalizedBoundaries(
  */
 export function boundaryTransitions(state: TimelineState): (TimelineTransition | undefined)[] {
   return normalizedBoundaries(state.entries, transitionsOf(state), remapsOf(state))
+}
+
+/** A transition duration the reducer accepts: finite and above zero. */
+function isValidTransitionDuration(duration: number): boolean {
+  return Number.isFinite(duration) && duration > 0
+}
+
+/**
+ * The boundaries as Use on every boundary (#1059) would leave them: `spec`
+ * on each one, clamped by `normalizedBoundaries` as a typed duration is, so
+ * a boundary beside a short neighbour gets the room it has, and one with no
+ * room at all is a cut.
+ */
+function boundariesWithEverywhere(
+  state: TimelineState,
+  spec: TransitionSpec,
+): (TimelineTransition | undefined)[] {
+  const candidates = state.entries.slice(0, -1).map((entry, index) => ({
+    beforeId: entry.id,
+    afterId: state.entries[index + 1].id,
+    type: spec.type,
+    duration: spec.duration,
+  }))
+  return normalizedBoundaries(state.entries, candidates, remapsOf(state))
+}
+
+/**
+ * Whether Use on every boundary (#1059) with this spec would change any
+ * boundary — compared after the clamp, so a sequence that already matches
+ * everywhere it has room reads as unchanged. The button greys when this is
+ * false, and the reducer returns the same state, so the two always agree.
+ */
+export function transitionEverywhereChanges(state: TimelineState, spec: TransitionSpec): boolean {
+  if (!isValidTransitionDuration(spec.duration)) return false
+  const current = boundaryTransitions(state)
+  return boundariesWithEverywhere(state, spec).some(
+    (transition, index) =>
+      transition?.type !== current[index]?.type || transition?.duration !== current[index]?.duration,
+  )
 }
 
 /**
@@ -3216,9 +3270,7 @@ function reduceTimelineCollections(
       const before = state.entries.findIndex((entry) => entry.id === action.beforeId)
       // Only an existing boundary can carry a transition.
       if (before === -1 || state.entries[before + 1]?.id !== action.afterId) return state
-      if (!Number.isFinite(action.transition.duration) || action.transition.duration <= 0) {
-        return state
-      }
+      if (!isValidTransitionDuration(action.transition.duration)) return state
       const candidate: TimelineTransition = {
         beforeId: action.beforeId,
         afterId: action.afterId,
@@ -3244,6 +3296,16 @@ function reduceTimelineCollections(
       )
       if (existing?.type === applied.type && existing.duration === applied.duration) return state
       return next
+    }
+    case 'transition-set-everywhere': {
+      // Validation is `transition-set`'s; a change nowhere is no edit.
+      if (!transitionEverywhereChanges(state, action.transition)) return state
+      return withEffects({
+        ...effectListsOf(state),
+        transitions: boundariesWithEverywhere(state, action.transition).filter(
+          (transition): transition is TimelineTransition => transition !== undefined,
+        ),
+      })
     }
     case 'transition-removed': {
       const remaining = transitions.filter(
