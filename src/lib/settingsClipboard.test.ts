@@ -76,7 +76,8 @@ describe('heldSettingsGroups (#315)', () => {
       'background-fill',
       'spotlight',
       'redaction',
-      'audio',
+      'audio-volume',
+      'audio-fades',
     ])
     // A still image is soundless (#220): the visual groups only.
     expect(heldSettingsGroups('entry', videoEntry({ kind: 'image' }))).toEqual([
@@ -89,7 +90,7 @@ describe('heldSettingsGroups (#315)', () => {
     ])
     // A slate holds nothing: its color is set directly (#143).
     expect(heldSettingsGroups('entry', slateEntry('s1'))).toEqual([])
-    expect(heldSettingsGroups('audio-track', track())).toEqual(['audio'])
+    expect(heldSettingsGroups('audio-track', track())).toEqual(['audio-volume', 'audio-fades'])
     // An overlay has no background fill; its card is its own frame.
     expect(heldSettingsGroups('video-overlay', overlay())).toEqual([
       'color',
@@ -97,7 +98,8 @@ describe('heldSettingsGroups (#315)', () => {
       'crop',
       'spotlight',
       'redaction',
-      'audio',
+      'audio-volume',
+      'audio-fades',
     ])
     expect(heldSettingsGroups('text', text())).toEqual(['text-style'])
   })
@@ -119,7 +121,7 @@ describe('copyElementSettings (#315)', () => {
       'background-fill': { fill: undefined },
       spotlight: { spotlights: undefined },
       redaction: { redactions: undefined },
-      audio: { volume: 0.5, muted: true, fadeIn: 1, fadeOut: 0 },
+      'audio-volume': { volume: 0.5, muted: true }, 'audio-fades': { fadeIn: 1, fadeOut: 0 },
     })
     // An untouched entry copies pure identity — pasting it is a reset.
     expect(copyElementSettings('entry', videoEntry())).toEqual({
@@ -129,7 +131,7 @@ describe('copyElementSettings (#315)', () => {
       'background-fill': { fill: undefined },
       spotlight: { spotlights: undefined },
       redaction: { redactions: undefined },
-      audio: { volume: 1, muted: false, fadeIn: 0, fadeOut: 0 },
+      'audio-volume': { volume: 1, muted: false }, 'audio-fades': { fadeIn: 0, fadeOut: 0 },
     })
   })
 
@@ -139,8 +141,8 @@ describe('copyElementSettings (#315)', () => {
 
   it('a track copies audio without a muted key — a track holds no mute', () => {
     const copied = copyElementSettings('audio-track', track({ volume: 0.7, fadeOut: 2 }))
-    expect(copied).toEqual({ audio: { volume: 0.7, fadeIn: 0, fadeOut: 2 } })
-    expect(Object.hasOwn(copied!.audio!, 'muted')).toBe(false)
+    expect(copied).toEqual({ 'audio-volume': { volume: 0.7 }, 'audio-fades': { fadeIn: 0, fadeOut: 2 } })
+    expect(Object.hasOwn(copied!['audio-volume']!, 'muted')).toBe(false)
   })
 
   it('an overlay copies its visual groups and audio; a text its style with fades', () => {
@@ -152,7 +154,7 @@ describe('copyElementSettings (#315)', () => {
       crop: { crop: undefined },
       spotlight: { spotlights: undefined },
       redaction: { redactions: undefined },
-      audio: { volume: 1, muted: false, fadeIn: 0, fadeOut: 0 },
+      'audio-volume': { volume: 1, muted: false }, 'audio-fades': { fadeIn: 0, fadeOut: 0 },
     })
     expect(
       copyElementSettings('text', text({ color: '#ffcc00', bold: true, fadeIn: 0.5 })),
@@ -183,7 +185,8 @@ describe('compatibleSettingsGroups (#315)', () => {
       'background-fill',
       'spotlight',
       'redaction',
-      'audio',
+      'audio-volume',
+      'audio-fades',
     ])
     expect(compatibleSettingsGroups(fromClip, 'video-overlay', overlay())).toEqual([
       'color',
@@ -191,9 +194,10 @@ describe('compatibleSettingsGroups (#315)', () => {
       'crop',
       'spotlight',
       'redaction',
-      'audio',
+      'audio-volume',
+      'audio-fades',
     ])
-    expect(compatibleSettingsGroups(fromClip, 'audio-track', track())).toEqual(['audio'])
+    expect(compatibleSettingsGroups(fromClip, 'audio-track', track())).toEqual(['audio-volume', 'audio-fades'])
     // Still image target: the clip's audio group does not apply.
     expect(compatibleSettingsGroups(fromClip, 'entry', videoEntry({ kind: 'image' }))).toEqual([
       'color',
@@ -224,8 +228,8 @@ describe('filterSettings (#315)', () => {
       crop: { crop: { top: 0.2 } },
     })
     // Choosing a group the copied set lacks adds nothing.
-    expect(filterSettings({ audio: copied.audio! }, ['audio', 'text-style'])).toEqual({
-      audio: copied.audio,
+    expect(filterSettings({ 'audio-fades': copied['audio-fades']! }, ['audio-fades', 'text-style'])).toEqual({
+      'audio-fades': copied['audio-fades'],
     })
     expect(filterSettings(copied, [])).toEqual({})
   })
@@ -238,7 +242,8 @@ describe('filterSettings (#315)', () => {
       'background-fill',
       'spotlight',
       'redaction',
-      'audio',
+      'audio-volume',
+      'audio-fades',
       'text-style',
       'shape-timing',
     ])
@@ -323,6 +328,32 @@ describe('shape groups hold one group, Timing and fades (#687)', () => {
   })
 })
 
+describe("a row's sound is two groups, Volume and mute and Fades (#1060)", () => {
+  const SOUND = ['audio-volume', 'audio-fades']
+  const sound = (groups: readonly string[]) => groups.filter((group) => SOUND.includes(group))
+  const shapeGroup: ShapeGroup = { id: 'g1', offset: 0, duration: 4, shapes: [defaultShape('s1', 'ellipse')] }
+
+  it('every row with sound holds both, and every row without holds neither', () => {
+    expect(sound(heldSettingsGroups('entry', videoEntry()))).toEqual(SOUND)
+    expect(sound(heldSettingsGroups('video-overlay', overlay()))).toEqual(SOUND)
+    expect(sound(heldSettingsGroups('audio-track', track()))).toEqual(SOUND)
+    expect(sound(heldSettingsGroups('entry', videoEntry({ kind: 'image' })))).toEqual([])
+    expect(sound(heldSettingsGroups('video-overlay', stillOverlay()))).toEqual([])
+    expect(sound(heldSettingsGroups('entry', slateEntry('s1')))).toEqual([])
+    expect(sound(heldSettingsGroups('text', text()))).toEqual([])
+    expect(sound(heldSettingsGroups('shape-group', shapeGroup))).toEqual([])
+  })
+
+  it('the checklist labels them Volume and mute, then Fades, after Redact', () => {
+    const labels = SETTINGS_GROUPS.map(({ label }) => label)
+    expect(labels.slice(labels.indexOf('Redact'), labels.indexOf('Redact') + 3)).toEqual([
+      'Redact',
+      'Volume and mute',
+      'Fades',
+    ])
+  })
+})
+
 describe('still overlays hold no audio group (#332)', () => {
   // The overlay lane holds video and stills since #294, so the audio group
   // has to be judged from the element — the regression this pins is that a
@@ -342,7 +373,8 @@ describe('still overlays hold no audio group (#332)', () => {
       'crop',
       'spotlight',
       'redaction',
-      'audio',
+      'audio-volume',
+      'audio-fades',
     ])
   })
 
@@ -357,7 +389,8 @@ describe('still overlays hold no audio group (#332)', () => {
     })
     // Not merely absent-valued: the key itself must not exist, or the paste
     // would treat it as "apply the identity", which is the reset.
-    expect(Object.hasOwn(copied!, 'audio')).toBe(false)
+    expect(Object.hasOwn(copied!, 'audio-volume')).toBe(false)
+    expect(Object.hasOwn(copied!, 'audio-fades')).toBe(false)
     // The treatments a still overlay does hold still copy through.
     const graded = copyElementSettings(
       'video-overlay',

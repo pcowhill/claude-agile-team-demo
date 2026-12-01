@@ -3009,7 +3009,7 @@ describe('copy and paste settings (#315)', () => {
       within(dialog)
         .getAllByRole('checkbox')
         .map((box) => box.closest('label')?.textContent),
-    ).toEqual(['Color', 'Orientation', 'Crop', 'Background fill', 'Spotlight', 'Redact', 'Audio'])
+    ).toEqual(['Color', 'Orientation', 'Crop', 'Background fill', 'Spotlight', 'Redact', 'Volume and mute', 'Fades'])
     expect(within(dialog).getAllByRole('checkbox').every((box) => (box as HTMLInputElement).checked)).toBe(
       true,
     )
@@ -3052,7 +3052,7 @@ describe('copy and paste settings (#315)', () => {
       within(screen.getByRole('dialog'))
         .getAllByRole('checkbox')
         .map((box) => box.closest('label')?.textContent),
-    ).toEqual(['Color', 'Orientation', 'Crop', 'Spotlight', 'Redact', 'Audio'])
+    ).toEqual(['Color', 'Orientation', 'Crop', 'Spotlight', 'Redact', 'Volume and mute', 'Fades'])
   })
 
   it('clip→text: no compatible group — the dialog says so instead of a checklist', async () => {
@@ -5265,18 +5265,22 @@ describe('Paste settings to all… (#1058)', () => {
       'Background fill',
       'Spotlight',
       'Redact',
-      'Audio',
+      'Volume and mute',
+      'Fades',
     ])
     // The slate (position 3) holds no group and is not listed.
     expect(labels(within(dialog).getByRole('group', { name: 'Sequence' }))).toEqual(['1. a.mp4', '2. b.mp4'])
     expect(labels(within(dialog).getByRole('group', { name: 'Audio' }))).toEqual(['1. m.mp3'])
     expect(within(dialog).getAllByRole('checkbox').every((box) => (box as HTMLInputElement).checked)).toBe(true)
 
-    // Unchecking Audio leaves the track nothing to receive: it greys.
-    await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Audio' }))
+    // A track holds both sound groups (#1060): unchecking one leaves it the
+    // other, and unchecking both leaves it nothing to receive, so it greys.
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Volume and mute' }))
     const trackBox = within(within(dialog).getByRole('group', { name: 'Audio' })).getByRole('checkbox', {
       name: '1. m.mp3',
     })
+    expect(trackBox).toBeEnabled()
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Fades' }))
     expect(trackBox).toBeDisabled()
     expect(trackBox).not.toBeChecked()
 
@@ -5362,7 +5366,7 @@ describe('a still overlay offers no Audio group in the paste checklist (#332)', 
 
     await chooseRowAction('a.mp4 at position 1', COPY_SETTINGS)
     await chooseRowAction('overlay a.mp4 at position 1', PASTE_SETTINGS)
-    expect(groupsInDialog()).toEqual(['Color', 'Orientation', 'Crop', 'Spotlight', 'Redact', 'Audio'])
+    expect(groupsInDialog()).toEqual(['Color', 'Orientation', 'Crop', 'Spotlight', 'Redact', 'Volume and mute', 'Fades'])
   })
 
   it("copying a still overlay and pasting onto a clip cannot touch the clip's audio", async () => {

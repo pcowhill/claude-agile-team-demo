@@ -1793,6 +1793,24 @@ interface PastedVisualSettings {
 }
 
 /**
+ * Whether a paste's sound groups (#1060: Volume and mute, Fades) carry
+ * usable input. An absent group is valid; invalid input in either refuses
+ * the whole paste, the `settings-pasted` rule.
+ */
+function validSoundSettings(
+  level: CopiedSettings['audio-volume'],
+  fades: CopiedSettings['audio-fades'],
+): boolean {
+  if (
+    level !== undefined &&
+    (!Number.isFinite(level.volume) || (level.muted !== undefined && typeof level.muted !== 'boolean'))
+  ) {
+    return false
+  }
+  return fades === undefined || (Number.isFinite(fades.fadeIn) && Number.isFinite(fades.fadeOut))
+}
+
+/**
  * The visual half of a settings paste (#315) — Color, Orientation, Crop and
  * Background fill — applied to a sequence entry or a video overlay alike,
  * exactly as each group's dedicated setter does it: input validated, the
@@ -2916,34 +2934,35 @@ function reduceTimelineCollections(
           const visual = withPastedVisualSettings(entry, settings, true)
           if (visual === undefined) return state
           let next = visual
-          // Stills (images) are soundless (#220), so the audio group is
+          // Stills (images) are soundless (#220), so the sound groups are
           // skipped for them exactly as `entry-fades-set` refuses them.
-          if (settings.audio !== undefined && !isStillEntry(entry)) {
-            const audio = settings.audio
-            if (
-              !Number.isFinite(audio.volume) ||
-              !Number.isFinite(audio.fadeIn) ||
-              !Number.isFinite(audio.fadeOut) ||
-              (audio.muted !== undefined && typeof audio.muted !== 'boolean')
-            ) {
-              return state
-            }
-            // Volume and mute compare against the *effective* value, so
-            // pasting full volume onto an untouched entry is a no-op.
-            const volume = clampVolume(audio.volume)
-            const muted = audio.muted
+          // Volume and mute, and Fades, are separate groups since #1060:
+          // each one present is applied, and an absent one leaves the
+          // entry's own values alone.
+          const level = settings['audio-volume']
+          const fades = settings['audio-fades']
+          if ((level !== undefined || fades !== undefined) && !isStillEntry(entry)) {
+            if (!validSoundSettings(level, fades)) return state
             const candidate = { ...next }
-            if (volume !== (entry.volume ?? 1)) candidate.volume = volume
-            if (muted !== undefined && muted !== (entry.muted ?? false)) candidate.muted = muted
-            // Zero fades store as no fields at all (the byte-identity rule),
-            // and clamping keeps the pair inside the target's own output
-            // window — fadeIn keeps its value first (#104/#220).
-            const fadeIn = Math.max(0, audio.fadeIn)
-            const fadeOut = Math.max(0, audio.fadeOut)
-            if (fadeIn === 0) delete candidate.fadeIn
-            else candidate.fadeIn = fadeIn
-            if (fadeOut === 0) delete candidate.fadeOut
-            else candidate.fadeOut = fadeOut
+            if (level !== undefined) {
+              // Volume and mute compare against the *effective* value, so
+              // pasting full volume onto an untouched entry is a no-op.
+              const volume = clampVolume(level.volume)
+              const muted = level.muted
+              if (volume !== (entry.volume ?? 1)) candidate.volume = volume
+              if (muted !== undefined && muted !== (entry.muted ?? false)) candidate.muted = muted
+            }
+            if (fades !== undefined) {
+              // Zero fades store as no fields at all (the byte-identity
+              // rule), and clamping keeps the pair inside the target's own
+              // output window — fadeIn keeps its value first (#104/#220).
+              const fadeIn = Math.max(0, fades.fadeIn)
+              const fadeOut = Math.max(0, fades.fadeOut)
+              if (fadeIn === 0) delete candidate.fadeIn
+              else candidate.fadeIn = fadeIn
+              if (fadeOut === 0) delete candidate.fadeOut
+              else candidate.fadeOut = fadeOut
+            }
             const clamped = clampEntryFades(candidate, remaps)
             const fadesChanged =
               (clamped.fadeIn ?? 0) !== (entry.fadeIn ?? 0) ||
@@ -2964,24 +2983,21 @@ function reduceTimelineCollections(
         case 'audio-track': {
           const index = audioTracks.findIndex((track) => track.id === action.id)
           if (index === -1) return state
-          const audio = settings.audio
-          // Audio is the only group a track holds; anything else is skipped.
-          if (audio === undefined) return state
-          if (
-            !Number.isFinite(audio.volume) ||
-            !Number.isFinite(audio.fadeIn) ||
-            !Number.isFinite(audio.fadeOut)
-          ) {
-            return state
-          }
+          const level = settings['audio-volume']
+          const fades = settings['audio-fades']
+          // The sound groups are the only ones a track holds; anything else
+          // is skipped, and an absent one leaves the track's values (#1060).
+          if (level === undefined && fades === undefined) return state
+          if (!validSoundSettings(level, fades)) return state
           const track = audioTracks[index]
           // A track holds no mute (#104): a pasted `muted` is skipped, never
           // stored — the field must not appear on a track.
           const candidate = clampTrackFades({
             ...track,
-            volume: clampVolume(audio.volume),
-            fadeIn: Math.max(0, audio.fadeIn),
-            fadeOut: Math.max(0, audio.fadeOut),
+            ...(level === undefined ? {} : { volume: clampVolume(level.volume) }),
+            ...(fades === undefined
+              ? {}
+              : { fadeIn: Math.max(0, fades.fadeIn), fadeOut: Math.max(0, fades.fadeOut) }),
           })
           if (
             (candidate.volume ?? 1) === (track.volume ?? 1) &&
@@ -3002,23 +3018,21 @@ function reduceTimelineCollections(
           const visual = withPastedVisualSettings(overlay, settings, false)
           if (visual === undefined) return state
           let next = visual
-          if (settings.audio !== undefined) {
-            const audio = settings.audio
-            if (
-              !Number.isFinite(audio.volume) ||
-              !Number.isFinite(audio.fadeIn) ||
-              !Number.isFinite(audio.fadeOut) ||
-              (audio.muted !== undefined && typeof audio.muted !== 'boolean')
-            ) {
-              return state
-            }
-            const volume = clampVolume(audio.volume)
-            const muted = audio.muted
+          const level = settings['audio-volume']
+          const fades = settings['audio-fades']
+          if (level !== undefined || fades !== undefined) {
+            if (!validSoundSettings(level, fades)) return state
             const candidate: VideoOverlay = { ...next }
-            if (volume !== (overlay.volume ?? 1)) candidate.volume = volume
-            if (muted !== undefined && muted !== (overlay.muted ?? false)) candidate.muted = muted
-            candidate.fadeIn = Math.max(0, audio.fadeIn)
-            candidate.fadeOut = Math.max(0, audio.fadeOut)
+            if (level !== undefined) {
+              const volume = clampVolume(level.volume)
+              const muted = level.muted
+              if (volume !== (overlay.volume ?? 1)) candidate.volume = volume
+              if (muted !== undefined && muted !== (overlay.muted ?? false)) candidate.muted = muted
+            }
+            if (fades !== undefined) {
+              candidate.fadeIn = Math.max(0, fades.fadeIn)
+              candidate.fadeOut = Math.max(0, fades.fadeOut)
+            }
             // clampVideoOverlay drops zero fades to absent fields and keeps
             // the pair within the overlay's on-screen length (its trim, after
             // any speed segments and pauses, #700); placement is untouched,

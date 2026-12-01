@@ -102,3 +102,41 @@ test('pasting with Color checked and Crop unchecked applies only the color (#315
     page.getByRole('spinbutton', { name: 'Saturation of clip.webm at position 2 (percent)' }),
   ).toHaveValue('100')
 })
+
+test('pasting only Fades gives a clip the fades and keeps its own volume (#1060)', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.goto('./')
+
+  const webm = await recordWebm(page, 1200)
+  await page
+    .getByTestId('clip-file-input')
+    .setInputFiles([{ name: 'clip.webm', mimeType: 'video/webm', buffer: webm }])
+  await page.getByRole('button', { name: 'Add clip.webm to timeline' }).click()
+  await page.getByRole('button', { name: 'Add clip.webm to timeline' }).click()
+
+  const field = (name: string) => page.getByRole('spinbutton', { name, exact: true })
+  const set = async (name: string, value: string) => {
+    await field(name).fill(value)
+    await field(name).blur()
+    await expect(field(name)).toHaveValue(value)
+  }
+  const first = 'clip.webm at position 1'
+  const second = 'clip.webm at position 2'
+  // The source fades in and out; the target plays quieter, at its own level.
+  await set(`Audio fade-in of ${first} in seconds`, '0.3')
+  await set(`Audio fade-out of ${first} in seconds`, '0.4')
+  await set(`Volume of ${second} (0 to 4)`, '0.5')
+
+  await chooseRowAction(page, first, 'Copy settings')
+  await chooseRowAction(page, second, 'Paste settings')
+  const dialog = page.getByRole('dialog')
+  await expect(dialog.getByRole('checkbox', { name: 'Fades' })).toBeChecked()
+  await dialog.getByRole('checkbox', { name: 'Volume and mute' }).uncheck()
+  await dialog.getByRole('button', { name: 'Apply' }).click()
+  await expect(dialog).toHaveCount(0)
+
+  // The fades arrived; the target's own volume stayed.
+  await expect(field(`Audio fade-in of ${second} in seconds`)).toHaveValue('0.3')
+  await expect(field(`Audio fade-out of ${second} in seconds`)).toHaveValue('0.4')
+  await expect(field(`Volume of ${second} (0 to 4)`)).toHaveValue('0.5')
+})
