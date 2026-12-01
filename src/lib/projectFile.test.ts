@@ -248,7 +248,7 @@ describe('project file round-trip', () => {
       settings: {
         color: { adjustments: { saturation: 0 } },
         crop: { crop: { top: 0.2 } },
-        audio: { volume: 0.5, muted: true, fadeIn: 1, fadeOut: 0 },
+        'audio-volume': { volume: 0.5, muted: true }, 'audio-fades': { fadeIn: 1, fadeOut: 0 },
       },
     })
     const bytes = await serializeProject(library, pasted)

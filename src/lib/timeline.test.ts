@@ -48,7 +48,8 @@ import { audioTrackPlaybackAt, videoOverlayPlaybackAt } from './playback'
 import { remapPlaybackAt } from './remap'
 import { DEFAULT_SUBTITLE_STYLE, DEFAULT_TEXT, MAX_TEXT_SIZE, MIN_TEXT_SIZE } from './textOverlay'
 import { zoomAt } from './zoom'
-import { copyElementSettings } from './settingsClipboard'
+import { copyElementSettings, filterSettings } from './settingsClipboard'
+import type { SettingsGroup } from './settingsClipboard'
 import type { RedactionRegion } from './redaction'
 import type { SpotlightRegion } from './spotlight'
 
@@ -4248,7 +4249,7 @@ describe('settings-pasted (#315)', () => {
         orientation: { orientation: undefined },
         crop: { crop: undefined },
         'background-fill': { fill: undefined },
-        audio: { volume: 1, muted: false, fadeIn: 0, fadeOut: 0 },
+        'audio-volume': { volume: 1, muted: false }, 'audio-fades': { fadeIn: 0, fadeOut: 0 },
       }),
     ).toBe(state)
     // Re-pasting the values an entry already has.
@@ -4273,7 +4274,7 @@ describe('settings-pasted (#315)', () => {
   it('audio onto an entry: volume, mute, fades — fades clamped to its output window', () => {
     const state = stateOf(['a', 10, 0, 2])
     const next = paste(state, 'entry', 'a', {
-      audio: { volume: 0.4, muted: true, fadeIn: 1.5, fadeOut: 1.5 },
+      'audio-volume': { volume: 0.4, muted: true }, 'audio-fades': { fadeIn: 1.5, fadeOut: 1.5 },
     })
     const entry = next.entries[0]
     expect(entry.volume).toBe(0.4)
@@ -4287,7 +4288,7 @@ describe('settings-pasted (#315)', () => {
       entries: [{ ...stateOf(['i']).entries[0], kind: 'image' }],
     }
     expect(
-      paste(still, 'entry', 'i', { audio: { volume: 0.4, muted: true, fadeIn: 1, fadeOut: 0 } }),
+      paste(still, 'entry', 'i', { 'audio-volume': { volume: 0.4, muted: true }, 'audio-fades': { fadeIn: 1, fadeOut: 0 } }),
     ).toBe(still)
   })
 
@@ -4295,7 +4296,7 @@ describe('settings-pasted (#315)', () => {
     const track = audioTrackFromClip(clip({ id: 'c-m', kind: 'audio', name: 'm.mp3' }), 't1')
     const state: TimelineState = { ...stateOf(['a']), audioTracks: [track] }
     const next = paste(state, 'audio-track', 't1', {
-      audio: { volume: 0.6, muted: true, fadeIn: 1, fadeOut: 2 },
+      'audio-volume': { volume: 0.6, muted: true }, 'audio-fades': { fadeIn: 1, fadeOut: 2 },
     })
     const pasted = audioTracksOf(next)[0]
     expect(pasted.volume).toBe(0.6)
@@ -4311,7 +4312,7 @@ describe('settings-pasted (#315)', () => {
     const next = paste(state, 'video-overlay', 'v1', {
       color: { adjustments: { saturation: 140 } },
       crop: { crop: { right: 0.25 } },
-      audio: { volume: 0.8, muted: false, fadeIn: 0, fadeOut: 0 },
+      'audio-volume': { volume: 0.8, muted: false }, 'audio-fades': { fadeIn: 0, fadeOut: 0 },
     })
     const pasted = videoOverlaysOf(next)[0]
     expect(pasted.colorAdjustments).toEqual({ saturation: 140 })
@@ -6363,7 +6364,7 @@ describe('Paste settings to all… (#1058)', () => {
     const next = pasteToMany(
       state,
       [...all(state), { kind: 'audio-track', id: 't' }],
-      { audio: { volume: 0.5, fadeIn: 1, fadeOut: 2 } },
+      { 'audio-volume': { volume: 0.5 }, 'audio-fades': { fadeIn: 1, fadeOut: 2 } },
     )
     for (const entry of next.entries.slice(0, 2)) {
       expect(entry).toMatchObject({ volume: 0.5, fadeIn: 1, fadeOut: 2 })
@@ -6413,6 +6414,144 @@ describe('Paste settings to all… (#1058)', () => {
     expect(history.past).toHaveLength(1)
     history = timelineHistoryReducer(history, { type: 'edit-undone' })
     expect(history.present).toBe(before)
+  })
+})
+
+describe('Volume and mute, and Fades, paste separately (#1060)', () => {
+  // Sources: a video entry, an audio track and a video overlay, each with
+  // its own level and fades. Targets: one of each kind, with levels and
+  // mutes of their own. Entry `b` plays 2 s, so pasted fades get clamped.
+  const base = stateOf(['src'], ['b', 10, 0, 2])
+  const state: TimelineState = {
+    entries: [
+      { ...base.entries[0], volume: 0.4, muted: true, fadeIn: 1, fadeOut: 2 },
+      { ...base.entries[1], volume: 0.3, muted: true },
+    ],
+    audioTracks: [
+      {
+        ...audioTrackFromClip(clip({ id: 'c-t1', kind: 'audio', name: 't1.mp3', duration: 30 }), 't1'),
+        volume: 0.7,
+        fadeIn: 0.5,
+        fadeOut: 1.5,
+      },
+      { ...audioTrackFromClip(clip({ id: 'c-t2', kind: 'audio', name: 't2.mp3', duration: 30 }), 't2'), volume: 0.2, fadeIn: 3 },
+    ],
+    videoOverlays: [
+      { ...videoOverlayFromClip(clip({ id: 'c-o1', name: 'o1.webm' }), 'o1'), volume: 0.25, fadeOut: 3 },
+      { ...videoOverlayFromClip(clip({ id: 'c-o2', name: 'o2.webm' }), 'o2'), volume: 0.9, muted: true },
+    ],
+  }
+  type Kind = 'entry' | 'audio-track' | 'video-overlay'
+  const sources = [
+    ['entry', state.entries[0]],
+    ['audio-track', audioTracksOf(state)[0]],
+    ['video-overlay', videoOverlaysOf(state)[0]],
+  ] as const
+  const targetOf = (s: TimelineState, kind: Kind) =>
+    kind === 'entry' ? s.entries[1] : kind === 'audio-track' ? audioTracksOf(s)[1] : videoOverlaysOf(s)[1]
+  const idOf = { entry: 'b', 'audio-track': 't2', 'video-overlay': 'o2' } as const
+  const SOUND = ['volume', 'muted', 'fadeIn', 'fadeOut'] as const
+  /** The target's sound fields, keys present exactly as stored. */
+  const sound = (element: object) =>
+    Object.fromEntries(SOUND.filter((key) => Object.hasOwn(element, key)).map((key) => [key, (element as Record<string, unknown>)[key]]))
+  /** Everything else on the target, which no sound paste may touch. */
+  const rest = (element: object) =>
+    Object.fromEntries(Object.entries(element).filter(([key]) => !(SOUND as readonly string[]).includes(key)))
+  const pasteFrom = (sourceKind: Kind, source: (typeof sources)[number][1], targetKind: Kind, groups: SettingsGroup[]) =>
+    timelineReducer(state, {
+      type: 'settings-pasted',
+      kind: targetKind,
+      id: idOf[targetKind],
+      settings: filterSettings(copyElementSettings(sourceKind, source)!, groups),
+    })
+
+  it('Fades alone: the target takes the fades and keeps its own volume and mute', () => {
+    const target: TimelineEntry = { ...stateOf(['t']).entries[0], volume: 0.4, muted: true }
+    const source: TimelineEntry = { ...stateOf(['s']).entries[0], fadeIn: 1, fadeOut: 2 }
+    const before: TimelineState = { entries: [source, target] }
+    const next = timelineReducer(before, {
+      type: 'settings-pasted',
+      kind: 'entry',
+      id: 't',
+      settings: filterSettings(copyElementSettings('entry', source)!, ['audio-fades']),
+    })
+    expect(sound(next.entries[1])).toEqual({ volume: 0.4, muted: true, fadeIn: 1, fadeOut: 2 })
+    // Onto a track and an overlay too: their levels stay their own.
+    expect(sound(targetOf(pasteFrom('entry', state.entries[0], 'audio-track', ['audio-fades']), 'audio-track'))).toEqual({
+      volume: 0.2,
+      fadeIn: 1,
+      fadeOut: 2,
+    })
+    expect(sound(targetOf(pasteFrom('entry', state.entries[0], 'video-overlay', ['audio-fades']), 'video-overlay'))).toEqual({
+      volume: 0.9,
+      muted: true,
+      fadeIn: 1,
+      fadeOut: 2,
+    })
+  })
+
+  it('Volume and mute alone: the level and mute change, and the target keeps its fades', () => {
+    const target: TimelineEntry = { ...stateOf(['t']).entries[0], volume: 0.4, muted: true, fadeIn: 0.5, fadeOut: 0.5 }
+    const source: TimelineEntry = { ...stateOf(['s']).entries[0], volume: 0.8, fadeIn: 1, fadeOut: 2 }
+    const before: TimelineState = { entries: [source, target] }
+    const next = timelineReducer(before, {
+      type: 'settings-pasted',
+      kind: 'entry',
+      id: 't',
+      settings: filterSettings(copyElementSettings('entry', source)!, ['audio-volume']),
+    })
+    expect(sound(next.entries[1])).toEqual({ volume: 0.8, muted: false, fadeIn: 0.5, fadeOut: 0.5 })
+    // A track keeps its fades (fadeIn 3) under a level-only paste.
+    expect(sound(targetOf(pasteFrom('video-overlay', videoOverlaysOf(state)[0], 'audio-track', ['audio-volume']), 'audio-track'))).toEqual({
+      volume: 0.25,
+      fadeIn: 3,
+    })
+    // Pasting a level a target already has changes nothing.
+    const same = timelineReducer(before, {
+      type: 'settings-pasted',
+      kind: 'entry',
+      id: 't',
+      settings: { 'audio-volume': { volume: 0.4, muted: true } },
+    })
+    expect(same).toBe(before)
+  })
+
+  it('both groups together give exactly what the single Audio group gave', () => {
+    // Recorded from the pre-split Audio paste on `main` at fe7a851: the
+    // same nine source → target pastes, with `filterSettings(…, ['audio'])`.
+    // Kept exactly, quirks included: a track's zero fade-in is stored, and an
+    // overlay's `muted: false` overwrites a muted entry.
+    const recorded: Record<string, Record<string, number | boolean>> = {
+      'entry->entry': { volume: 0.4, muted: true, fadeIn: 1, fadeOut: 1 },
+      'entry->audio-track': { volume: 0.4, fadeIn: 1, fadeOut: 2 },
+      'entry->video-overlay': { volume: 0.4, muted: true, fadeIn: 1, fadeOut: 2 },
+      // A track holds no mute, so the target keeps its own (muted).
+      'audio-track->entry': { volume: 0.7, muted: true, fadeIn: 0.5, fadeOut: 1.5 },
+      'audio-track->audio-track': { volume: 0.7, fadeIn: 0.5, fadeOut: 1.5 },
+      'audio-track->video-overlay': { volume: 0.7, muted: true, fadeIn: 0.5, fadeOut: 1.5 },
+      'video-overlay->entry': { volume: 0.25, muted: false, fadeOut: 2 },
+      'video-overlay->audio-track': { volume: 0.25, fadeIn: 0, fadeOut: 3 },
+      'video-overlay->video-overlay': { volume: 0.25, muted: false, fadeOut: 3 },
+    }
+    for (const [sourceKind, source] of sources) {
+      for (const targetKind of ['entry', 'audio-track', 'video-overlay'] as const) {
+        const next = pasteFrom(sourceKind, source, targetKind, ['audio-volume', 'audio-fades'])
+        const pair = `${sourceKind}->${targetKind}`
+        expect(sound(targetOf(next, targetKind)), pair).toEqual(recorded[pair])
+        expect(rest(targetOf(next, targetKind)), pair).toEqual(rest(targetOf(state, targetKind)))
+      }
+    }
+  })
+
+  it('invalid input in either group refuses the whole paste', () => {
+    for (const settings of [
+      { 'audio-volume': { volume: 0.5 }, 'audio-fades': { fadeIn: Number.NaN, fadeOut: 0 } },
+      { 'audio-volume': { volume: Number.POSITIVE_INFINITY }, 'audio-fades': { fadeIn: 1, fadeOut: 0 } },
+    ]) {
+      for (const kind of ['entry', 'audio-track', 'video-overlay'] as const) {
+        expect(timelineReducer(state, { type: 'settings-pasted', kind, id: idOf[kind], settings })).toBe(state)
+      }
+    }
   })
 })
 

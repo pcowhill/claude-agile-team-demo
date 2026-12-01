@@ -44,7 +44,8 @@ export const SETTINGS_GROUPS = [
   { id: 'background-fill', label: 'Background fill' },
   { id: 'spotlight', label: 'Spotlight' },
   { id: 'redaction', label: 'Redact' },
-  { id: 'audio', label: 'Audio' },
+  { id: 'audio-volume', label: 'Volume and mute' },
+  { id: 'audio-fades', label: 'Fades' },
   { id: 'text-style', label: 'Text style' },
   { id: 'shape-timing', label: 'Timing and fades' },
 ] as const
@@ -52,15 +53,25 @@ export const SETTINGS_GROUPS = [
 export type SettingsGroup = (typeof SETTINGS_GROUPS)[number]['id']
 
 /**
- * The audio group's fields (#104/#220): effective values, so identity
- * (full volume, unmuted, no fades) pastes as the reset it is. `muted` is
- * present only when the source kind holds a mute at all (sequence entries
- * and video overlays; an audio track has none) — absent means "leave the
- * target's mute alone", never "unmute".
+ * A row's sound is two groups (#1060), so the fades can be pasted without
+ * overwriting a clip's own level: the customer's "a fade in and fade out
+ * on all clips" (#1057) through Paste settings to all… (#1058) would
+ * otherwise reset every clip's volume to the source's. Every row that
+ * holds one holds both, and pasting both does exactly what the single
+ * Audio group (#104/#220) did before the split.
+ *
+ * Volume and mute: effective values, so identity (full volume, unmuted)
+ * pastes as the reset it is. `muted` is present only when the source kind
+ * holds a mute at all (sequence entries and video overlays; an audio track
+ * has none) — absent means "leave the target's mute alone", never "unmute".
  */
-export interface AudioSettings {
+export interface AudioVolumeSettings {
   volume: number
   muted?: boolean
+}
+
+/** Fades: the sound's fade-in and fade-out, effective values (0 = none). */
+export interface AudioFadesSettings {
   fadeIn: number
   fadeOut: number
 }
@@ -135,7 +146,8 @@ export interface CopiedSettings {
    * "nothing spotlit" and pasting the group clears the target's regions.
    */
   spotlight?: { spotlights: readonly SpotlightRegion[] | undefined }
-  audio?: AudioSettings
+  'audio-volume'?: AudioVolumeSettings
+  'audio-fades'?: AudioFadesSettings
   'text-style'?: TextStyleSettings
   'shape-timing'?: ShapeTimingSettings
 }
@@ -144,6 +156,9 @@ export interface CopiedSettings {
 export const copiedSettingsGroups = (settings: CopiedSettings): SettingsGroup[] =>
   SETTINGS_GROUPS.filter(({ id }) => settings[id] !== undefined).map(({ id }) => id)
 const groupsOf = copiedSettingsGroups
+
+/** The two groups a row with sound holds (#1060): always both, or neither. */
+const SOUND_GROUPS: readonly SettingsGroup[] = ['audio-volume', 'audio-fades']
 
 /**
  * The groups a row can hold, judged from the element (not just its kind):
@@ -170,17 +185,17 @@ export function heldSettingsGroups(
         'spotlight',
         'redaction',
       ]
-      return isStillEntry(entry) ? visual : [...visual, 'audio']
+      return isStillEntry(entry) ? visual : [...visual, ...SOUND_GROUPS]
     }
     case 'audio-track':
-      return ['audio']
+      return [...SOUND_GROUPS]
     case 'video-overlay': {
       // The overlay lane holds both kinds since #294, so the groups are
       // judged from the element here too: a still overlay is soundless
       // (#220), exactly as a still entry is above (#332).
       const overlay = element as VideoOverlay
       const visual: SettingsGroup[] = ['color', 'orientation', 'crop', 'spotlight', 'redaction']
-      return isImageOverlay(overlay) ? visual : [...visual, 'audio']
+      return isImageOverlay(overlay) ? visual : [...visual, ...SOUND_GROUPS]
     }
     case 'text':
       return ['text-style']
@@ -213,12 +228,8 @@ export function copyElementSettings(
       if (isStillEntry(entry)) return visual
       return {
         ...visual,
-        audio: {
-          volume: entry.volume ?? 1,
-          muted: entry.muted ?? false,
-          fadeIn: entry.fadeIn ?? 0,
-          fadeOut: entry.fadeOut ?? 0,
-        },
+        'audio-volume': { volume: entry.volume ?? 1, muted: entry.muted ?? false },
+        'audio-fades': { fadeIn: entry.fadeIn ?? 0, fadeOut: entry.fadeOut ?? 0 },
       }
     }
     case 'audio-track': {
@@ -226,11 +237,8 @@ export function copyElementSettings(
       // No `muted`: a track holds no mute, so a paste from it leaves the
       // target's mute alone rather than inventing a value.
       return {
-        audio: {
-          volume: track.volume ?? 1,
-          fadeIn: track.fadeIn ?? 0,
-          fadeOut: track.fadeOut ?? 0,
-        },
+        'audio-volume': { volume: track.volume ?? 1 },
+        'audio-fades': { fadeIn: track.fadeIn ?? 0, fadeOut: track.fadeOut ?? 0 },
       }
     }
     case 'video-overlay': {
@@ -243,18 +251,14 @@ export function copyElementSettings(
         redaction: { redactions: overlay.redactions },
       }
       // A still overlay carries no audio at all (#294), so there is nothing
-      // to copy — and no audio group to hand a target. Copying identity
+      // to copy — and no sound groups to hand a target. Copying identity
       // values from its absent fields would make a paste onto a clip *reset*
       // that clip's audio, which is the regression #332 fixes.
       if (isImageOverlay(overlay)) return visual
       return {
         ...visual,
-        audio: {
-          volume: overlay.volume ?? 1,
-          muted: overlay.muted ?? false,
-          fadeIn: overlay.fadeIn ?? 0,
-          fadeOut: overlay.fadeOut ?? 0,
-        },
+        'audio-volume': { volume: overlay.volume ?? 1, muted: overlay.muted ?? false },
+        'audio-fades': { fadeIn: overlay.fadeIn ?? 0, fadeOut: overlay.fadeOut ?? 0 },
       }
     }
     case 'text': {
@@ -320,7 +324,10 @@ export function filterSettings(
     filtered.spotlight = copied.spotlight
   if (keep.has('redaction') && copied.redaction !== undefined)
     filtered.redaction = copied.redaction
-  if (keep.has('audio') && copied.audio !== undefined) filtered.audio = copied.audio
+  if (keep.has('audio-volume') && copied['audio-volume'] !== undefined)
+    filtered['audio-volume'] = copied['audio-volume']
+  if (keep.has('audio-fades') && copied['audio-fades'] !== undefined)
+    filtered['audio-fades'] = copied['audio-fades']
   if (keep.has('text-style') && copied['text-style'] !== undefined)
     filtered['text-style'] = copied['text-style']
   if (keep.has('shape-timing') && copied['shape-timing'] !== undefined)
