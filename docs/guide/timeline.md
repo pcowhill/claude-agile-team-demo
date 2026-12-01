@@ -1,6 +1,6 @@
 # Timeline
 
-The arrangement: what plays, when, and how. This page is the map of the panel — its [five sections](#the-five-sections), the [header controls](#the-header), the [anatomy of a row](#a-row), the [⋯ menu](#the-menu) with [Duplicate](#duplicate), [Copy settings and Paste settings](#copy-settings-and-paste-settings) and [Rename…](#rename), the [Picture ▸](#picture) group, the [+ Effect ▾](#effect) menu, and [collapsing and folding](#collapsing-rows-and-folding-sections). What the controls inside a row do to the picture is on [Editing video](editing-video.md); dragging instead of typing is on [Visual editors](visual-editors.md). The words — element, entry, track, overlay — are defined in [Concepts](concepts.md#the-five-sections-of-the-timeline).
+The arrangement: what plays, when, and how. This page is the map of the panel — its [five sections](#the-five-sections), the [header controls](#the-header), the [anatomy of a row](#a-row), the [⋯ menu](#the-menu) with [Duplicate](#duplicate), [Copy settings and Paste settings](#copy-settings-and-paste-settings), [Paste settings to all…](#paste-settings-to-all) and [Rename…](#rename), the [Picture ▸](#picture) group, the [+ Effect ▾](#effect) menu, and [collapsing and folding](#collapsing-rows-and-folding-sections). What the controls inside a row do to the picture is on [Editing video](editing-video.md); dragging instead of typing is on [Visual editors](visual-editors.md). The words — element, entry, track, overlay — are defined in [Concepts](concepts.md#the-five-sections-of-the-timeline).
 
 ## The five sections
 
@@ -66,7 +66,7 @@ The **thumbnail** on a video entry or video overlay is the first frame of its tr
 - **Move up** and **Move down** (sequence entries) do what the row's **↑** and **↓** do, and are greyed out where they are: the first entry cannot move up, the last cannot move down.
 - **End with video** (audio tracks) trims a track that runs past the end of the video to end with it, with a fade-out ([End with video](audio.md#end-with-video)). It is greyed when there is nothing to trim.
 - **Fit photos to this track** (audio tracks) gives every photo in the sequence the same length, so the video ends where the track ends ([Fit photos to this track](audio.md#fit-photos-to-this-track)). It is greyed when there is nothing to fit.
-- **Duplicate**, **Copy settings** and **Paste settings** (shown while something is copied). Copy and Paste appear only on rows that hold a group the clipboard can carry.
+- **Duplicate**, **Copy settings**, **Paste settings** and **Paste settings to all…** (the two pastes are shown while something is copied). Copy and the pastes appear only on rows that hold a group the clipboard can carry.
 - **Rename…** on sequence entries, slates, audio tracks, overlays and shape groups.
 - **Remove** on every row: it asks the same confirmation as the row's **✕**, and removes the element the same way.
 
@@ -94,7 +94,23 @@ A move or a removal from the menu is one undo step, as it is from the button.
 
 A shape group's one group is **Timing and fades**: when it shows (*Shows at*), for how long (*Shows for*), its *Entrance* (*Fade* or *Draw on*), and its *Fade in* or draw-on time and *out*, so one annotation can be matched to another's moment. Its shapes are never carried. This is the one paste that moves a row: a shape group has nothing else to carry. No other kind of row holds this group, and a shape group holds no other, so a paste between a shape group and any other row says that nothing applies. The copied settings live only in this session: they are never saved with the project, and a reload starts with nothing copied.
 
-**Related.** [Duplicate](#duplicate) · [What is saved where](concepts.md#what-is-saved-where)
+**Related.** [Duplicate](#duplicate) · [Paste settings to all…](#paste-settings-to-all) · [What is saved where](concepts.md#what-is-saved-where)
+
+## Paste settings to all…
+
+**Where to find it.** A row's **⋯** › **Paste settings to all…**, after **Paste settings**. It shows once something is copied, on the same rows as Paste settings.
+
+**What it does.** Pastes the copied settings onto many rows at once: blur the background of every clip, or give every clip the same grade or the same fades. Copy one row you have set up the way you like, then paste it to all.
+
+**Details.**
+
+- **The settings.** The dialog lists the groups the copied settings hold, as Paste settings does, with all of them checked. Uncheck a group to leave it out.
+- **The rows.** Below the groups is every row on the timeline that can take at least one copied group. The rows are listed section by section (**Sequence**, **Audio**, **Overlays**, **Shapes**, **Text**), each numbered as it sits in its section, and all of them are checked. **Select all** and **Select none** check or clear the whole list. A row that can take none of the *checked* groups is greyed. For example, an audio track is greyed when **Audio** is unchecked, and a photo can never take **Audio**. A slate takes no group and is not listed.
+- **Each row is pasted as Paste settings would paste it.** A row takes only the checked groups it can hold. Each value pastes as the source's effective one, so a group the source never changed resets the row.
+- **Afterwards every row is its own.** Change any one of them to make it differ. Nothing links the rows to the source, or to each other.
+- **Undo.** The whole paste is one undo step. A paste that changes nothing adds no step.
+
+**Related.** [Copy settings and Paste settings](#copy-settings-and-paste-settings) · [The five sections](#the-five-sections)
 
 ## Rename…
 

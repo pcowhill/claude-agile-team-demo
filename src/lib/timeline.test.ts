@@ -6323,6 +6323,99 @@ describe('Fit photos to this track on an audio track (#1055)', () => {
   })
 })
 
+describe('Paste settings to all… (#1058)', () => {
+  const photo = (id: string): TimelineEntry =>
+    entryFromClip(clip({ id: `c-${id}`, kind: 'image', name: `${id}.jpg`, duration: 0 }), id)
+  const track = (id: string): AudioTrack =>
+    audioTrackFromClip(clip({ id: `c-${id}`, kind: 'audio', name: `${id}.mp3`, duration: 30 }), id)
+  const pasteToMany = (
+    state: TimelineState,
+    targets: { kind: 'entry' | 'audio-track'; id: string }[],
+    settings: Extract<TimelineAction, { type: 'settings-pasted-to-many' }>['settings'],
+  ) => timelineReducer(state, { type: 'settings-pasted-to-many', targets, settings })
+  const all = (state: TimelineState) => state.entries.map((entry) => ({ kind: 'entry' as const, id: entry.id }))
+
+  it('pastes Background fill onto every target, videos and photos alike, as one action', () => {
+    const state: TimelineState = { entries: [...stateOf(['a'], ['b'], ['c']).entries, photo('p')] }
+    const next = pasteToMany(state, all(state), { 'background-fill': { fill: { kind: 'blur' } } })
+    expect(next.entries.map((entry) => entry.backgroundFill)).toEqual([
+      { kind: 'blur' },
+      { kind: 'blur' },
+      { kind: 'blur' },
+      { kind: 'blur' },
+    ])
+    // Exactly what one single-row paste per target would have made.
+    let oneByOne = state
+    for (const entry of state.entries) {
+      oneByOne = timelineReducer(oneByOne, {
+        type: 'settings-pasted',
+        kind: 'entry',
+        id: entry.id,
+        settings: { 'background-fill': { fill: { kind: 'blur' } } },
+      })
+    }
+    expect(next).toEqual(oneByOne)
+  })
+
+  it('pastes Audio onto video entries and an audio track, and skips a still, which holds no sound', () => {
+    const base: TimelineState = { entries: [...stateOf(['a'], ['b']).entries, photo('p')] }
+    const state = timelineReducer(base, { type: 'audio-track-added', track: track('t') })
+    const next = pasteToMany(
+      state,
+      [...all(state), { kind: 'audio-track', id: 't' }],
+      { audio: { volume: 0.5, fadeIn: 1, fadeOut: 2 } },
+    )
+    for (const entry of next.entries.slice(0, 2)) {
+      expect(entry).toMatchObject({ volume: 0.5, fadeIn: 1, fadeOut: 2 })
+    }
+    expect(audioTracksOf(next)[0]).toMatchObject({ volume: 0.5, fadeIn: 1, fadeOut: 2 })
+    expect(next.entries[2]).toBe(state.entries[2])
+  })
+
+  it('leaves a row out of the targets, and a group out of the settings, untouched', () => {
+    const state = stateOf(['a'], ['b'], ['c'])
+    // The dialog's unchecked group never reaches the action (filterSettings),
+    // and its unchecked row is not in the targets.
+    const next = pasteToMany(
+      state,
+      [
+        { kind: 'entry', id: 'a' },
+        { kind: 'entry', id: 'c' },
+      ],
+      { crop: { crop: { top: 0.2 } } },
+    )
+    expect(next.entries[0].crop).toEqual({ top: 0.2 })
+    expect(next.entries[1]).toBe(state.entries[1])
+    expect(next.entries[2].crop).toEqual({ top: 0.2 })
+    expect(next.entries[0].colorAdjustments).toBeUndefined()
+  })
+
+  it('is a same-reference no-op when every target already has the settings, or there are none', () => {
+    const state = stateOf(['a'], ['b'])
+    expect(pasteToMany(state, all(state), { 'background-fill': { fill: undefined } })).toBe(state)
+    expect(pasteToMany(state, [], { 'background-fill': { fill: { kind: 'blur' } } })).toBe(state)
+    expect(pasteToMany(state, [{ kind: 'entry', id: 'ghost' }], { crop: { crop: { top: 0.2 } } })).toBe(state)
+  })
+
+  it('is one undo step: a single Undo restores every target', () => {
+    const before = stateOf(['a'], ['b'], ['c'])
+    let history = { ...emptyTimelineHistory, present: before }
+    history = timelineHistoryReducer(history, {
+      type: 'settings-pasted-to-many',
+      targets: all(before),
+      settings: { color: { adjustments: { saturation: 0 } } },
+    })
+    expect(history.present.entries.map((entry) => entry.colorAdjustments)).toEqual([
+      { saturation: 0 },
+      { saturation: 0 },
+      { saturation: 0 },
+    ])
+    expect(history.past).toHaveLength(1)
+    history = timelineHistoryReducer(history, { type: 'edit-undone' })
+    expect(history.present).toBe(before)
+  })
+})
+
 describe('copying a still overlay never carries audio into a paste (#332)', () => {
   // The user-visible regression: an image overlay (#294) lives in the same
   // lane as a video one, and the settings clipboard (#315) credited every

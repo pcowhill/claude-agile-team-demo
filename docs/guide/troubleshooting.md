@@ -82,7 +82,7 @@ When something is not where the guide says, or the browser will not do what you 
 - **Marked range** in the export dialog — the preview's in and out marks do not form a range; set both, in before out.
 - **Sort by** in the library's View ▾ — it appears only with more than one clip.
 - The **Subtitle style** disclosure — it appears once the timeline holds any text overlay.
-- **Paste settings** in a row's ⋯ menu — nothing has been copied yet; **Rename…** — text overlays are named by their content and have none.
+- **Paste settings** and **Paste settings to all…** in a row's ⋯ menu — nothing has been copied yet; **Rename…** — text overlays are named by their content and have none.
 - **Export Project…** and File ▾ › Export ▸ — disabled while the timeline is empty.
 - The **Restore last session?** bar — no snapshot was found, or Settings › *When a previous session is found* is not *Ask each time*.
 

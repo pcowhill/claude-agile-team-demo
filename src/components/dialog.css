@@ -103,3 +103,42 @@
   align-items: center;
   gap: 0.4rem;
 }
+
+/* Paste settings to all… (#1058): the same checklist idiom twice, groups
+   then rows, each a fieldset with its legend as a small title. */
+fieldset.paste-settings-groups {
+  border: none;
+  padding: 0;
+  min-width: 0;
+}
+
+.paste-settings-groups legend {
+  padding: 0;
+  margin-bottom: 0.35rem;
+  font-weight: 600;
+}
+
+.paste-settings-select {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.paste-settings-section {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}
+
+.paste-settings-section-title {
+  margin-top: 0.35rem;
+  color: #aaa;
+  font-size: 0.8rem;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+
+/* A long clip name wraps inside the dialog rather than widening it. */
+.paste-settings-row-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
