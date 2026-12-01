@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { chooseRowAction } from './timelineRowMenu'
@@ -63,6 +65,54 @@ test('Paste settings to all… blurs every photo’s background at once, and one
   await expect(fill(positions[1])).toHaveValue('none')
   await expect(fill(positions[2])).toHaveValue('none')
   await expect(fill(positions[0])).toHaveValue('blur')
+})
+
+test('a row that can take none of the checked groups dims, label and all, and comes back when one is re-checked (#1064)', async ({
+  page,
+}, testInfo) => {
+  test.setTimeout(60_000)
+  await page.goto('./')
+  // A video entry and a photo. Copied from the video, the photo can take
+  // only the visual groups, and the video can also take its sound.
+  const video = await readFile(join('e2e', 'fixtures', 'trim-clip.webm'))
+  await page
+    .getByTestId('clip-file-input')
+    .setInputFiles([
+      { name: 'trim-clip.webm', mimeType: 'video/webm', buffer: video },
+      { name: 'p.png', mimeType: 'image/png', buffer: await makePng(page) },
+    ])
+  await expect(page.getByRole('list', { name: 'Imported clips' }).getByRole('listitem')).toHaveCount(2)
+  await page.getByRole('button', { name: 'Add trim-clip.webm to timeline' }).click()
+  await page.getByRole('button', { name: 'Add p.png to timeline' }).click()
+  await chooseRowAction(page, 'trim-clip.webm at position 1', 'Copy settings')
+  await chooseRowAction(page, 'trim-clip.webm at position 1', 'Paste settings to all…')
+  const dialog = page.getByRole('dialog', { name: 'Paste settings to all?' })
+  const rows = dialog.getByRole('group', { name: 'Sequence' })
+  const opacities = () =>
+    rows.locator('label').evaluateAll((labels) =>
+      labels.map((label) => Number(getComputedStyle(label).opacity)),
+    )
+  await expect.poll(opacities).toEqual([1, 1])
+
+  // Every visual group unchecked: the photo can take nothing that is left.
+  for (const name of ['Color', 'Orientation', 'Crop', 'Background fill', 'Spotlight', 'Redact']) {
+    await dialog.getByRole('checkbox', { name, exact: true }).uncheck()
+  }
+  await expect(rows.getByRole('checkbox', { name: '2. p.png' })).toBeDisabled()
+  // Both labels in one read, from the same render: the video's stays at
+  // full opacity, the photo's dims well below it.
+  await expect
+    .poll(async () => {
+      const [videoRow, photoRow] = await opacities()
+      return videoRow === 1 && photoRow < 0.6
+    })
+    .toBe(true)
+  await dialog.screenshot({ path: testInfo.outputPath('greyed-row.png') })
+
+  // One visual group back: the photo can take it, and its label is whole again.
+  await dialog.getByRole('checkbox', { name: 'Color', exact: true }).check()
+  await expect(rows.getByRole('checkbox', { name: '2. p.png' })).toBeEnabled()
+  await expect.poll(opacities).toEqual([1, 1])
 })
 
 for (const [width, height] of [
