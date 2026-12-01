@@ -110,9 +110,18 @@ test('a re-capture holds the thumbnail\'s place: the row and the timeline above 
   // While a capture ran, the row used to render no thumbnail at all: its
   // main line was 12px shorter until the frame landed, and the Undo button
   // moved under a click begun just before (#967, Firefox).
+  //
+  // Sampled on every DOM change as well as every frame (#1050), as
+  // library-thumbnails.spec.ts does since #1053. The re-capture's pending
+  // box lasted 20 to 49 ms over 30 loaded runs, and a per-frame sampler
+  // alone saw no pending sample in 1 of them, which left the poll below
+  // nothing to wait for. Swapping the image for the pending box is a DOM
+  // change, so the observer always records it. `getBoundingClientRect`
+  // forces layout, so a sample taken at a mutation measures what the next
+  // paint shows.
   await page.evaluate(() => {
     const samples: { height: number; undoTop: number; holds: string }[] = []
-    const record = () => {
+    const sample = () => {
       const main = document.querySelector('.timeline-entry-main')!
       const undo = document.querySelector('[aria-label="Undo last timeline edit"]')!
       const holds = document.querySelector('[data-testid="timeline-entry-thumbnail-0"]')
@@ -121,10 +130,14 @@ test('a re-capture holds the thumbnail\'s place: the row and the timeline above 
           ? 'pending'
           : 'nothing'
       samples.push({ height: main.getBoundingClientRect().height, undoTop: undo.getBoundingClientRect().top, holds })
-      requestAnimationFrame(record)
     }
+    const everyFrame = () => {
+      sample()
+      requestAnimationFrame(everyFrame)
+    }
+    new MutationObserver(sample).observe(document.body, { subtree: true, childList: true })
     ;(window as unknown as { thumbnailSamples: typeof samples }).thumbnailSamples = samples
-    record()
+    everyFrame()
   })
   const inPoint = page.getByRole('spinbutton', { name: 'Trim in point of trim-clip.webm at position 1 in seconds' })
   await inPoint.fill('2')
