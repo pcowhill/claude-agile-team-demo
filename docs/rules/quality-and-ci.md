@@ -130,6 +130,20 @@ worse than no test, because it manufactures false confidence.
   session can re-read. The watch existed before this rule as "close it
   after a few weeks of green suites", and #442 carried that for more than
   two months: a date judged by feel never arrived, and a count does.
+- **A flake fix that changes the test's shape greps for that shape**
+  (#1068). Sometimes a flaky test is fixed by changing how the test
+  samples, waits or reads, not by changing the app. Then the fix's author
+  greps `e2e/` for the old shape: the sampler's call, the matcher or the
+  wait. The PR body gives the command and the hit count. For each other
+  hit, it applies the same fix or says why the fix does not apply. A shape
+  copied between specs carries its race with it. This is the widened-kinds
+  grep (`development.md`, "Pull Requests") pointed at test code. #1016
+  added two tests with one frame-only sampler. #1054 fixed the copy in
+  `library-thumbnails.spec.ts`, and the twin in `thumbnails.spec.ts`
+  recurred four days later and needed #1063. On #1054's base, one grep
+  finds both:
+  `git grep -n "requestAnimationFrame(record)" 6343b86 -- e2e` returns 2
+  hits.
 - **Never read a value once, straight after a synthetic input.** A browser
   driver's `keyboard.press` or `mouse.up` resolves when the event has been
   *dispatched*, not when the framework has committed the render it causes,
