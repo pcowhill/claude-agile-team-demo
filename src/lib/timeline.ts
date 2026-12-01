@@ -977,6 +977,13 @@ export type TimelineAction =
    * no-op wherever `endWithVideoOutPoint` is null.
    */
   | { type: 'audio-track-ended-with-video'; id: string }
+  /**
+   * Fit photos to this track (#1055, from #1043): every photo still in the
+   * sequence given the same duration, `fitPhotosShare`, so the sequence ends
+   * where the audio track `trackId` ends, as one action so one undo restores
+   * every photo. A no-op wherever `fitPhotosShare` is null.
+   */
+  | { type: 'photos-fitted-to-track'; trackId: string }
   | { type: 'entry-volume-set'; id: string; volume: number }
   | { type: 'entry-mute-set'; id: string; muted: boolean }
   | { type: 'entry-fades-set'; id: string; fadeIn: number; fadeOut: number }
@@ -3735,6 +3742,13 @@ function reduceTimelineCollections(
       }
       return withEffects({ ...effectListsOf(state), audioTracks: tracks })
     }
+    case 'photos-fitted-to-track': {
+      const share = fitPhotosShare(state, action.trackId)
+      if (share === null) return state
+      // withEffects then re-clamps transitions and each photo's zooms and
+      // picture effects exactly as `still-duration-set` does for one photo.
+      return withEffects({ ...effectListsOf(state), entries: entriesWithPhotosAt(state.entries, share) })
+    }
     case 'entry-volume-set': {
       const index = state.entries.findIndex((entry) => entry.id === action.id)
       if (index === -1) return state
@@ -4326,6 +4340,85 @@ export function endWithVideoOutPoint(state: TimelineState, trackId: string): num
   if (track.offset >= end) return null
   if (track.offset + effectiveDuration(track) <= end + MARKER_TIME_EPSILON) return null
   return track.inPoint + (end - track.offset)
+}
+
+/**
+ * Fit photos to this track (#1055): the shortest share it offers, in
+ * seconds. A share at or below it means the videos and slates alone already
+ * reach the track's end, and a photo that flashes past is not what anyone
+ * wants (#1043).
+ */
+export const FIT_PHOTOS_MIN_SHARE = 0.5
+
+/** Whether a sequence entry is a photo still (#140): an image, not a slate or a video. */
+function isPhotoEntry(entry: Pick<TimelineEntry, 'kind'>): boolean {
+  return entry.kind === 'image'
+}
+
+/**
+ * `entries` with every photo still showing for `share` seconds, the whole
+ * still as its window, exactly as `still-duration-set` stores one. Videos and
+ * slates are returned as they are.
+ */
+function entriesWithPhotosAt(entries: TimelineEntry[], share: number): TimelineEntry[] {
+  return entries.map((entry) =>
+    isPhotoEntry(entry) ? { ...entry, duration: share, inPoint: 0, outPoint: share } : entry,
+  )
+}
+
+/**
+ * The **Shows for** that **Fit photos to this track** (#1055) gives every
+ * photo still, so that `totalDuration` — what the preview and the export
+ * stop at — equals the end of the audio track `trackId`,
+ * `Starts at + (Out − In)`. Videos and slates keep their lengths.
+ *
+ * The first guess is #1043's arithmetic: the track's end, minus what the
+ * videos and slates take, plus what the transitions overlap now, shared
+ * equally. A transition is clamped by the entries it joins, so a short share
+ * can shorten one and change the overlap the guess assumed; when the guess
+ * misses by more than `MARKER_TIME_EPSILON`, the share is solved by
+ * bisection instead. The sequence's length is continuous in the share (a
+ * clamped transition shrinks smoothly to nothing), so a share always exists
+ * once one at `FIT_PHOTOS_MIN_SHARE` falls short of the track's end.
+ *
+ * Null when there is nothing to fit: no such track; no photo stills; the
+ * sequence with every photo at `FIT_PHOTOS_MIN_SHARE` already reaches the
+ * track's end; or every photo already has the share, so a track just fitted
+ * is not offered it again for a rounding error.
+ */
+export function fitPhotosShare(state: TimelineState, trackId: string): number | null {
+  const track = audioTracksOf(state).find((candidate) => candidate.id === trackId)
+  if (track === undefined) return null
+  const photos = state.entries.filter(isPhotoEntry)
+  if (photos.length === 0) return null
+  const end = track.offset + effectiveDuration(track)
+  const lengthAt = (share: number) => totalDuration({ ...state, entries: entriesWithPhotosAt(state.entries, share) })
+  if (lengthAt(FIT_PHOTOS_MIN_SHARE) >= end - MARKER_TIME_EPSILON) return null
+  const remaps = remapsOf(state)
+  const others = state.entries
+    .filter((entry) => !isPhotoEntry(entry))
+    .reduce((sum, entry) => sum + entryOutputDuration(entry, remaps), 0)
+  const overlap = boundaryTransitions(state).reduce((sum, transition) => sum + (transition?.duration ?? 0), 0)
+  let share = (end - others + overlap) / photos.length
+  if (!(share > FIT_PHOTOS_MIN_SHARE && Math.abs(lengthAt(share) - end) <= MARKER_TIME_EPSILON)) {
+    // Bracket the share: the sequence falls short of the end at the floor,
+    // and a photo's length less every transition bounds it from below, so
+    // doubling soon reaches a share at which it does not.
+    let low = FIT_PHOTOS_MIN_SHARE
+    let high = Math.max(share, 1)
+    while (lengthAt(high) < end) {
+      low = high
+      high *= 2
+    }
+    for (let step = 0; step < 200 && high - low > 1e-12 * high; step++) {
+      const middle = (low + high) / 2
+      if (lengthAt(middle) < end) low = middle
+      else high = middle
+    }
+    share = high
+  }
+  if (photos.every((photo) => Math.abs(photo.duration - share) <= MARKER_TIME_EPSILON)) return null
+  return share
 }
 
 /**

@@ -39,6 +39,8 @@ export const MOVE_DOWN = 'Move down'
 export const REMOVE = 'Remove'
 /** On an audio track only (#1040), in a group of its own before Duplicate. */
 export const END_WITH_VIDEO = 'End with video'
+/** On an audio track only (#1055), after End with video in the same group. */
+export const FIT_PHOTOS = 'Fit photos to this track'
 
 /** The + Effect ▾ items, likewise. */
 export const ADD_ZOOM = 'Zoom'
