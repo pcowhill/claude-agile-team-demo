@@ -8,9 +8,9 @@ Everything the video sounds like: the sequence's own sound, [audio tracks](#audi
 
 **What it does.** Plays a sound clip at a start time of your choosing, mixed with the sequence's own sound.
 
-**Details.** A track's row has **Starts at** — the second of the video it begins — and **In** and **Out**, its trim in seconds into the clip — **Trim…** beside them sets the two while you listen, in [the Trim window](editing-video.md#the-trim-window) with the track's waveform as its strip; **Cut…** after it removes a part from the middle of the track, marked on that waveform, and the later part closes up behind the earlier while everything else stays put ([Cut…](editing-video.md#cut)); and **Split…** splits the track into two that play on as one, at a moment picked on that waveform ([Split…](editing-video.md#split)) — then its [audio fields](#volume-and-mute). Tracks overlap freely and are independent of the sequence's cuts: moving an entry never moves a track. [Cut out marked range](editing-video.md#cut-out-marked-range) is the exception: it moves a track after the range earlier with the picture, and trims or removes one the range overlaps. Anything past the end of the sequence is cut off there, like every element. A track's ⋯ menu offers [End with video](#end-with-video), [Duplicate](timeline.md#duplicate) (the copy starts where the original ends), [Copy settings and Paste settings](timeline.md#copy-settings-and-paste-settings) (the *Audio* group), [Rename…](timeline.md#rename), and **Remove**, as the row's ✕ does.
+**Details.** A track's row has **Starts at** — the second of the video it begins — and **In** and **Out**, its trim in seconds into the clip — **Trim…** beside them sets the two while you listen, in [the Trim window](editing-video.md#the-trim-window) with the track's waveform as its strip; **Cut…** after it removes a part from the middle of the track, marked on that waveform, and the later part closes up behind the earlier while everything else stays put ([Cut…](editing-video.md#cut)); and **Split…** splits the track into two that play on as one, at a moment picked on that waveform ([Split…](editing-video.md#split)) — then its [audio fields](#volume-and-mute). Tracks overlap freely and are independent of the sequence's cuts: moving an entry never moves a track. [Cut out marked range](editing-video.md#cut-out-marked-range) is the exception: it moves a track after the range earlier with the picture, and trims or removes one the range overlaps. Anything past the end of the sequence is cut off there, like every element. A track's ⋯ menu offers [End with video](#end-with-video), [Fit photos to this track](#fit-photos-to-this-track), [Duplicate](timeline.md#duplicate) (the copy starts where the original ends), [Copy settings and Paste settings](timeline.md#copy-settings-and-paste-settings) (the *Audio* group), [Rename…](timeline.md#rename), and **Remove**, as the row's ✕ does.
 
-**Related.** [The five sections](timeline.md#the-five-sections) · [Trimming](editing-video.md#trimming) · [Time on the timeline](concepts.md#time-on-the-timeline) · [End with video](#end-with-video)
+**Related.** [The five sections](timeline.md#the-five-sections) · [Trimming](editing-video.md#trimming) · [Time on the timeline](concepts.md#time-on-the-timeline) · [End with video](#end-with-video) · [Fit photos to this track](#fit-photos-to-this-track)
 
 ## End with video
 
@@ -28,7 +28,25 @@ Everything the video sounds like: the sequence's own sound, [audio tracks](#audi
 - **Other settings follow the trim.** It is a trim, so the track's [volume changes](#volume-change) are fitted to the new length as [Trimming](editing-video.md#trimming) fits them: one past the new end shrinks to nothing, without being removed. [Duck others](#duck-others) stays as it was and ducks for the track's new, shorter time.
 - **Undo.** One undo step restores both the old **Out** and the old **Fade out**.
 
-**Related.** [Audio tracks](#audio-tracks) · [Fade-in and fade-out](#fade-in-and-fade-out) · [Trimming](editing-video.md#trimming) · [The ⋯ menu](timeline.md#the-menu)
+**Related.** [Audio tracks](#audio-tracks) · [Fade-in and fade-out](#fade-in-and-fade-out) · [Trimming](editing-video.md#trimming) · [The ⋯ menu](timeline.md#the-menu) · [Fit photos to this track](#fit-photos-to-this-track)
+
+## Fit photos to this track
+
+**Where to find it.** An audio track's **⋯** menu › **Fit photos to this track**, after **End with video**.
+
+**What it does.** Gives every photo in the sequence the same **Shows for**, chosen so that the video ends where the track ends. The whole song plays under the slideshow, and the last photo leaves with the last note. It is the other half of [End with video](#end-with-video), which trims the song to the video instead.
+
+**Details.**
+
+- **What changes.** Only photos: the still images in the sequence. Video entries and colour slates keep their lengths, because a title card's timing is usually deliberate. [Transitions](editing-video.md#transitions-crossfade-slides-wipes-pushes-fades-irises-and-cross-zoom) stay on their boundaries. Image overlays are not in the sequence and are left alone.
+- **The track's end** is **Starts at** plus the trimmed length, Out − In.
+- **The share.** The time left for the photos is the track's end, less what the videos and slates take, plus the time the transitions overlap. It is shared equally, so the photos may get longer or shorter. A transition can be no longer than the entries it joins, so a short share can shorten a transition between two photos. The share then allows for that, and the video still ends where the track ends.
+- **It acts once.** The photos are not pinned to the track. If you add a photo or change the song afterwards, choose **Fit photos to this track** again. Each photo's **Shows for** stays yours to change.
+- **Greyed** when there is nothing to fit: the sequence has no photos; the share would be {{FIT_PHOTOS_MIN_SHARE}} s or less, because the videos and slates already reach, or nearly reach, the track's end; or the photos already have the share.
+- **Which track.** The item is on the track's own menu, so with a song and a voice-over you choose which one the photos fit.
+- **Undo.** One undo step restores every photo's old **Shows for**.
+
+**Related.** [Audio tracks](#audio-tracks) · [End with video](#end-with-video) · [New still or slate duration](settings.md#new-still-or-slate-duration) · [The ⋯ menu](timeline.md#the-menu)
 
 ## Volume and mute
 

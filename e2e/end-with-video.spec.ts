@@ -96,7 +96,16 @@ for (const [width, height] of [
     const item = menu.getByRole('menuitem', { name: 'End with video', exact: true })
     // The song (12 s) runs past the two slates (10 s), so it is offered.
     await expect(item).toBeEnabled()
-    await expect(menu.getByRole('menuitem')).toHaveText(['End with video', 'Duplicate', 'Copy settings', 'Rename…', 'Remove'])
+    await expect(menu.getByRole('menuitem')).toHaveText([
+      'End with video',
+      // Fit photos to this track (#1055) shares the group, greyed here: the
+      // sequence holds no photos.
+      'Fit photos to this track',
+      'Duplicate',
+      'Copy settings',
+      'Rename…',
+      'Remove',
+    ])
     await expectNoWrap(item, `End with video at ${width}px`)
     await expectWithin(item, menu, { what: `End with video at ${width}px` })
     await expectMenuUsable(page, list, rowMenuTrigger(page, TRACK), menu, before, `${TRACK} ⋯ at ${width}px`)

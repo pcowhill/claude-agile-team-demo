@@ -80,6 +80,7 @@ import {
   textsOf,
   totalDuration,
   endWithVideoOutPoint,
+  fitPhotosShare,
   videoOverlaysOf,
   zoomsForEntry,
 } from '../lib/timeline'
@@ -405,6 +406,12 @@ interface TimelineProps {
    * the menu offers no such item.
    */
   onEndAudioTrackWithVideo?: (id: string) => void
+  /**
+   * The audio track ⋯ menu's Fit photos to this track (#1055): every photo
+   * still gets the same length, so the sequence ends where the track does,
+   * as one undo step. Without it the menu offers no such item.
+   */
+  onFitPhotosToAudioTrack?: (id: string) => void
   onSetEntryVolume: (id: string, volume: number) => void
   onSetEntryMuted: (id: string, muted: boolean) => void
   onSetEntryFades: (id: string, fadeIn: number, fadeOut: number) => void
@@ -2977,6 +2984,7 @@ export function Timeline({
   onRetimeAudioTrack,
   onTrimAudioTrack,
   onEndAudioTrackWithVideo,
+  onFitPhotosToAudioTrack,
   onSetEntryVolume,
   onSetEntryMuted,
   onSetEntryFades,
@@ -3537,8 +3545,9 @@ export function Timeline({
     }: {
       renamable?: boolean
       /**
-       * Items that edit the row's own timing, as a group of their own after
-       * ↑ ↓'s: an audio track's End with video (#1040).
+       * Items that fit the row's timing to the video's, or the video's to
+       * it, as a group of their own after ↑ ↓'s: an audio track's End with
+       * video (#1040) and Fit photos to this track (#1055).
        */
       timing?: MenuItem[]
       /** What the row's ✕ asks to confirm; the menu's Remove asks the same. */
@@ -4542,10 +4551,11 @@ export function Timeline({
                     <span className="timeline-row-actions">
                       {rowActionsMenu('audio-track', track, position, {
                         removal: trackRemoval,
-                        // End with video (#1040): greyed wherever the reducer
-                        // would do nothing, by the same rule it reads.
-                        timing:
-                          onEndAudioTrackWithVideo === undefined
+                        // End with video (#1040) and Fit photos to this track
+                        // (#1055): each greyed wherever the reducer would do
+                        // nothing, by the same rule it reads.
+                        timing: [
+                          ...(onEndAudioTrackWithVideo === undefined
                             ? []
                             : [
                                 {
@@ -4554,8 +4564,20 @@ export function Timeline({
                                   title: 'Trim this track to end where the video ends, with a fade-out',
                                   disabled: endWithVideoOutPoint(timeline, track.id) === null,
                                   onSelect: () => onEndAudioTrackWithVideo(track.id),
-                                },
-                              ],
+                                } satisfies MenuItem,
+                              ]),
+                          ...(onFitPhotosToAudioTrack === undefined
+                            ? []
+                            : [
+                                {
+                                  kind: 'action',
+                                  label: 'Fit photos to this track',
+                                  title: 'Give every photo the same length, so the video ends where this track ends',
+                                  disabled: fitPhotosShare(timeline, track.id) === null,
+                                  onSelect: () => onFitPhotosToAudioTrack(track.id),
+                                } satisfies MenuItem,
+                              ]),
+                        ],
                       })}
                       <button
                         type="button"

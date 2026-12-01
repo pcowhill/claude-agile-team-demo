@@ -133,6 +133,8 @@ export const GUIDE_CONSTANT_NAMES = [
   'DEFAULT_VOLUME_CHANGE_LEVEL',
   /** The fade-out an audio track's End with video gives it at least, in seconds (#1040). */
   'END_WITH_VIDEO_FADE_OUT',
+  /** The share at or below which Fit photos to this track is greyed, in seconds (#1055). */
+  'FIT_PHOTOS_MIN_SHARE',
   /** How close, in pixels of slider travel, a released seek must land to a cut to snap onto it (#391). */
   'SNAP_PIXELS',
   /** The export's automatic frame rate, in frames per second (#179). */

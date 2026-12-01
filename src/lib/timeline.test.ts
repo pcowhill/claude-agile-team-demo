@@ -13,6 +13,9 @@ import {
   emptyTimeline,
   endWithVideoOutPoint,
   END_WITH_VIDEO_FADE_OUT,
+  FIT_PHOTOS_MIN_SHARE,
+  MARKER_TIME_EPSILON,
+  fitPhotosShare,
   entryFromClip,
   defaultZoomFor,
   DEFAULT_SLATE_COLOR,
@@ -6184,6 +6187,139 @@ describe('End with video on an audio track (#1040)', () => {
     // The same as Trim… with that Out.
     const trimmed = timelineReducer(state, { type: 'audio-track-trimmed', id: 't1', inPoint: 1, outPoint: 18 })
     expect(after.volumeChanges).toEqual(trackOf(trimmed).volumeChanges)
+  })
+})
+
+describe('Fit photos to this track on an audio track (#1055)', () => {
+  // A 30 s song from source 1, starting 2 s into the video: it ends at
+  // Starts at + (Out − In) = 2 + 29 = 31 s.
+  const song = (overrides: Partial<AudioTrack> = {}): AudioTrack => ({
+    ...audioTrackFromClip(clip({ id: 'c-m', kind: 'audio', name: 'm.mp3', duration: 30 }), 't1'),
+    offset: 2,
+    inPoint: 1,
+    ...overrides,
+  })
+  const photo = (id: string): TimelineEntry =>
+    entryFromClip(clip({ id: `c-${id}`, kind: 'image', name: `${id}.jpg`, duration: 0 }), id)
+  const video = (id: string, duration: number): TimelineEntry => stateOf([id, duration]).entries[0]
+  const withSong = (
+    entries: TimelineEntry[],
+    transitions: TimelineTransition[] = [],
+    overrides: Partial<AudioTrack> = {},
+  ): TimelineState =>
+    timelineReducer({ entries, transitions }, { type: 'audio-track-added', track: song(overrides) })
+  const fitted = (state: TimelineState, trackId = 't1') =>
+    timelineReducer(state, { type: 'photos-fitted-to-track', trackId })
+  const durations = (state: TimelineState) => state.entries.map((entry) => [entry.id, entry.duration])
+  const trackEnd = (state: TimelineState) => {
+    const track = audioTracksOf(state)[0]
+    return track.offset + effectiveDuration(track)
+  }
+
+  it('shares the track’s length equally among the photos when they are all there is', () => {
+    const state = withSong([photo('p1'), photo('p2')])
+    expect(trackEnd(state)).toBe(31)
+    expect(fitPhotosShare(state, 't1')).toBe(15.5)
+    const after = fitted(state)
+    expect(durations(after)).toEqual([
+      ['p1', 15.5],
+      ['p2', 15.5],
+    ])
+    // The whole still is the window, as still-duration-set stores it.
+    expect(after.entries[0]).toMatchObject({ inPoint: 0, outPoint: 15.5, kind: 'image' })
+    expect(totalDuration(after)).toBe(31)
+  })
+
+  it('keeps every video entry’s and slate’s length, and changes only the photos', () => {
+    // 31 − (10 + 5) = 16 s left for the two photos.
+    const state = withSong([video('v', 10), photo('p1'), slateEntry('s'), photo('p2')])
+    const after = fitted(state)
+    expect(durations(after)).toEqual([
+      ['v', 10],
+      ['p1', 8],
+      ['s', 5],
+      ['p2', 8],
+    ])
+    expect(after.entries[0]).toBe(state.entries[0])
+    expect(after.entries[2]).toBe(state.entries[2])
+    expect(totalDuration(after)).toBe(31)
+  })
+
+  it('counts the time a transition overlaps, which the share makes up', () => {
+    // A 1 s crossfade between p1 and p2: three photos share 31 + 1 s.
+    const state = withSong([photo('p1'), photo('p2'), photo('p3')], [crossfade('p1', 'p2', 1)])
+    const after = fitted(state)
+    expect(after.entries[0].duration).toBeCloseTo(32 / 3, 9)
+    expect(transitionsOf(after)).toEqual([crossfade('p1', 'p2', 1)])
+    expect(Math.abs(totalDuration(after) - 31)).toBeLessThanOrEqual(MARKER_TIME_EPSILON)
+  })
+
+  it('solves for the share when a transition the share shortens makes the first guess miss', () => {
+    // A 20 s video, then two photos joined by a 3 s crossfade, under a song
+    // ending at 21 s. The first guess, (21 − 20 + 3) ÷ 2 = 2 s, would clamp the
+    // crossfade to 2 s and end the sequence at 20 + 4 − 2 = 22 s. The share
+    // that ends it at 21 s is 1 s, with the crossfade clamped to 1 s.
+    const entries = [video('v', 20), photo('p1'), photo('p2')]
+    const state = withSong(entries, [crossfade('p1', 'p2', 3)], { offset: 0, inPoint: 0, outPoint: 21 })
+    expect(trackEnd(state)).toBe(21)
+    let guessed = state
+    for (const id of ['p1', 'p2']) guessed = timelineReducer(guessed, { type: 'still-duration-set', id, duration: 2 })
+    expect(totalDuration(guessed)).toBe(22)
+
+    const share = fitPhotosShare(state, 't1')
+    expect(share).toBeCloseTo(1, 9)
+    const after = fitted(state)
+    expect(after.entries[1].duration).toBe(share)
+    expect(after.entries[2].duration).toBe(share)
+    expect(transitionsOf(after)[0].duration).toBeCloseTo(1, 9)
+    expect(Math.abs(totalDuration(after) - 21)).toBeLessThanOrEqual(MARKER_TIME_EPSILON)
+  })
+
+  it(`has nothing to fit with no photos, at a share of ${FIT_PHOTOS_MIN_SHARE} s or less, or when the photos already fit`, () => {
+    expect(FIT_PHOTOS_MIN_SHARE).toBe(0.5)
+    const song21 = { offset: 0, inPoint: 0, outPoint: 21 }
+    // Only a video and a slate: nothing to fit.
+    const noPhotos = withSong([video('v', 10), slateEntry('s')])
+    // A 20 s video and two photos under a 21 s song: the share would be
+    // exactly 0.5 s, and under a 20.9 s one 0.45 s.
+    const atFloor = withSong([video('v', 20), photo('p1'), photo('p2')], [], song21)
+    const belowFloor = withSong([video('v', 20), photo('p1'), photo('p2')], [], { ...song21, outPoint: 20.9 })
+    // The videos alone run past the song's end.
+    const pastEnd = withSong([video('v', 40), photo('p1')])
+    // Fitted once, the photos already have the share.
+    const already = fitted(withSong([photo('p1'), photo('p2')]))
+    for (const state of [noPhotos, atFloor, belowFloor, pastEnd, already]) {
+      expect(fitPhotosShare(state, 't1')).toBeNull()
+      expect(fitted(state)).toBe(state)
+    }
+    expect(fitPhotosShare(withSong([photo('p1')]), 'ghost')).toBeNull()
+    // Just above the floor it is offered: 21.2 s leaves 0.6 s a photo.
+    const aboveFloor = withSong([video('v', 20), photo('p1'), photo('p2')], [], { ...song21, outPoint: 21.2 })
+    expect(fitPhotosShare(aboveFloor, 't1')).toBeCloseTo(0.6, 9)
+  })
+
+  it('shortens photos as readily as it lengthens them', () => {
+    // Four 5 s photos under a 10 s song: each becomes 2.5 s.
+    const state = withSong([photo('p1'), photo('p2'), photo('p3'), photo('p4')], [], {
+      offset: 0,
+      inPoint: 0,
+      outPoint: 10,
+    })
+    expect(totalDuration(state)).toBe(4 * DEFAULT_STILL_DURATION)
+    expect(fitted(state).entries.map((entry) => entry.duration)).toEqual([2.5, 2.5, 2.5, 2.5])
+  })
+
+  it('is one undo step: a single Undo restores every photo’s old length', () => {
+    const before = withSong([photo('p1'), video('v', 10), photo('p2')])
+    let history = { ...emptyTimelineHistory, present: before }
+    history = timelineHistoryReducer(history, { type: 'photos-fitted-to-track', trackId: 't1' })
+    expect(durations(history.present)).toEqual([
+      ['p1', 10.5],
+      ['v', 10],
+      ['p2', 10.5],
+    ])
+    history = timelineHistoryReducer(history, { type: 'edit-undone' })
+    expect(history.present).toBe(before)
   })
 })
 

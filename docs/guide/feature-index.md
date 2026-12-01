@@ -206,6 +206,7 @@ This list is checked against the running editor in CI: a control the app shows a
 - **Film grain end** — film grain on an expanded sequence entry or overlay; the second of the entry's trimmed range, or of the overlay's time on screen, its stretch runs to. [Editing video › Film grain](editing-video.md#film-grain)
 - **Film grain size** — film grain on an expanded sequence entry or overlay; 2 to 10, a grain's width in pixels of a 1080p frame. [Editing video › Film grain](editing-video.md#film-grain)
 - **Film grain start** — film grain on an expanded sequence entry or overlay; the second of the entry's trimmed range, or of the overlay's time on screen, its stretch runs from. [Editing video › Film grain](editing-video.md#film-grain)
+- **Fit photos to this track** — an audio track's ⋯ menu; gives every photo in the sequence the same Shows for, so the video ends where the track ends. Greyed when there is nothing to fit. [Audio › Fit photos to this track](audio.md#fit-photos-to-this-track)
 - **Fit to width** — the preview's View ▾; the picture takes the panel's whole width, beside the media library. [Preview and playback › The stage and the View ▾ menu](preview-and-playback.md#the-stage-and-the-view-menu)
 - **Flip H** — an expanded video or image row › Picture ▸. [Editing video › Orientation](editing-video.md#orientation)
 - **Flip V** — an expanded video or image row › Picture ▸. [Editing video › Orientation](editing-video.md#orientation)

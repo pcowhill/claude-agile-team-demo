@@ -883,6 +883,7 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
               dispatchTimeline({ type: 'audio-track-trimmed', id, inPoint, outPoint })
             }
             onEndAudioTrackWithVideo={(id) => dispatchTimeline({ type: 'audio-track-ended-with-video', id })}
+            onFitPhotosToAudioTrack={(trackId) => dispatchTimeline({ type: 'photos-fitted-to-track', trackId })}
             onSetEntryVolume={(id, volume) =>
               dispatchTimeline({ type: 'entry-volume-set', id, volume })
             }

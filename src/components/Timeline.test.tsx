@@ -36,6 +36,7 @@ import {
   effectMenuItems,
   effectMenuTrigger,
   END_WITH_VIDEO,
+  FIT_PHOTOS,
   queryEffectMenuTrigger,
   queryRowMenuTrigger,
   queryEffectItem,
@@ -3484,9 +3485,11 @@ describe("a timeline row's ⋯ menu and + Effect ▾ (#419)", () => {
       REMOVE,
     ])
     await closeRowMenu('a.mp4 at position 1')
-    // An audio track also opens on End with video (#1040), a group of its own.
+    // An audio track also opens on End with video (#1040) and Fit photos to
+    // this track (#1055), a group of their own.
     expect(await rowMenuItems('audio track m.mp3 at position 1')).toEqual([
       END_WITH_VIDEO,
+      FIT_PHOTOS,
       DUPLICATE,
       COPY_SETTINGS,
       RENAME,
@@ -5170,6 +5173,61 @@ describe('End with video in an audio track’s ⋯ (#1040)', () => {
     await userEvent.clear(field('Start time'))
     await userEvent.type(field('Start time'), '12{Enter}')
     expect(await queryRowAction(TRACK, END_WITH_VIDEO)).toBeDisabled()
+  })
+})
+
+describe('Fit photos to this track in an audio track’s ⋯ (#1055)', () => {
+  const TRACK = 'audio track m.mp3 at position 1'
+  const importImage = async (name: string) => {
+    probeMock.mockResolvedValueOnce({ duration: 0, url: `blob:${name}`, kind: 'image', width: 64, height: 32 })
+    await userEvent.upload(
+      screen.getByTestId('clip-file-input'),
+      new File(['content'], name, { type: 'image/png' }),
+      { applyAccept: false },
+    )
+    await screen.findByText(name)
+  }
+  const showsFor = (position: string) =>
+    screen.getByRole('spinbutton', { name: `Duration of ${position} in seconds` })
+  const undo = () => userEvent.click(screen.getByRole('button', { name: 'Undo last timeline edit' }))
+
+  it('gives every photo the same length so the video ends with the song, keeps the video’s, and undoes in one step', async () => {
+    render(<App />)
+    await importClip('a.mp4', 10)
+    await importImage('p1.png')
+    await importImage('p2.png')
+    await importAudioClip('m.mp3', 30)
+    for (const name of ['p1.png', 'a.mp4', 'p2.png', 'm.mp3']) {
+      await userEvent.click(screen.getByRole('button', { name: `Add ${name} to timeline` }))
+    }
+    expect(showsFor('p1.png at position 1')).toHaveValue(5)
+    expect(await queryRowAction(TRACK, FIT_PHOTOS)).toBeEnabled()
+    await closeRowMenu(TRACK)
+
+    // 30 s of song, less the 10 s video, shared by two photos.
+    await chooseRowAction(TRACK, FIT_PHOTOS)
+    expect(showsFor('p1.png at position 1')).toHaveValue(10)
+    expect(showsFor('p2.png at position 3')).toHaveValue(10)
+    expect(screen.getByRole('spinbutton', { name: 'Trim out point of a.mp4 at position 2 in seconds' })).toHaveValue(10)
+    // They already fit, so it is greyed now.
+    expect(await queryRowAction(TRACK, FIT_PHOTOS)).toBeDisabled()
+    await closeRowMenu(TRACK)
+
+    await undo()
+    expect(showsFor('p1.png at position 1')).toHaveValue(5)
+    expect(showsFor('p2.png at position 3')).toHaveValue(5)
+  })
+
+  it('is greyed with no photos in the sequence, and choosing it changes nothing', async () => {
+    render(<App />)
+    await importClip('a.mp4', 10)
+    await importAudioClip('m.mp3', 30)
+    await userEvent.click(screen.getByRole('button', { name: 'Add a.mp4 to timeline' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add m.mp3 to timeline' }))
+    const item = await queryRowAction(TRACK, FIT_PHOTOS)
+    expect(item).toBeDisabled()
+    await userEvent.click(item!)
+    expect(screen.getByRole('spinbutton', { name: 'Trim out point of a.mp4 at position 1 in seconds' })).toHaveValue(10)
   })
 })
 
