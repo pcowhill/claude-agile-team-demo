@@ -142,3 +142,10 @@ fieldset.paste-settings-groups {
   min-width: 0;
   overflow-wrap: anywhere;
 }
+
+/* A row that can take none of the checked groups is disabled (#1058). Its
+   whole label dims, not only the browser's disabled checkbox, so the row
+   reads as "can't take this" rather than merely unchecked (#1064). */
+.paste-settings-rows label:has(input:disabled) {
+  opacity: 0.45;
+}
