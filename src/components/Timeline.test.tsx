@@ -26,6 +26,7 @@ import {
   MOVE_DOWN,
   MOVE_UP,
   PASTE_SETTINGS,
+  PASTE_SETTINGS_TO_ALL,
   REMOVE,
   RENAME,
   chooseEffect,
@@ -3516,7 +3517,8 @@ describe("a timeline row's ⋯ menu and + Effect ▾ (#419)", () => {
     await closeRowMenu('Color slate at position 2')
 
     // Copying puts Paste on every row that can hold it, between Copy and
-    // Rename — the order the two buttons sat in.
+    // Rename — the order the two buttons sat in — and Paste settings to
+    // all… (#1058) right after it.
     await chooseRowAction('a.mp4 at position 1', COPY_SETTINGS)
     expect(await rowMenuItems('a.mp4 at position 1')).toEqual([
       MOVE_UP,
@@ -3524,6 +3526,7 @@ describe("a timeline row's ⋯ menu and + Effect ▾ (#419)", () => {
       DUPLICATE,
       COPY_SETTINGS,
       PASTE_SETTINGS,
+      PASTE_SETTINGS_TO_ALL,
       RENAME,
       REMOVE,
     ])
@@ -5228,6 +5231,91 @@ describe('Fit photos to this track in an audio track’s ⋯ (#1055)', () => {
     expect(item).toBeDisabled()
     await userEvent.click(item!)
     expect(screen.getByRole('spinbutton', { name: 'Trim out point of a.mp4 at position 1 in seconds' })).toHaveValue(10)
+  })
+})
+
+describe('Paste settings to all… (#1058)', () => {
+  const setup = async () => {
+    render(<App />)
+    await importClip('a.mp4', 10)
+    await importClip('b.mp4', 20)
+    await importAudioClip('m.mp3', 8)
+    await userEvent.click(screen.getByRole('button', { name: 'Add a.mp4 to timeline' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add b.mp4 to timeline' }))
+    await chooseFromAddMenu(ADD_SLATE)
+    await userEvent.click(screen.getByRole('button', { name: 'Add m.mp3 to timeline' }))
+  }
+  const labels = (scope: HTMLElement) =>
+    within(scope)
+      .getAllByRole('checkbox')
+      .map((box) => box.closest('label')?.textContent)
+
+  it('is offered only once something is copied, and lists every row holding a copied group, all checked', async () => {
+    await setup()
+    expect(await queryRowAction('b.mp4 at position 2', PASTE_SETTINGS_TO_ALL)).toBeNull()
+    await closeRowMenu('b.mp4 at position 2')
+    await chooseRowAction('a.mp4 at position 1', COPY_SETTINGS)
+    await chooseRowAction('b.mp4 at position 2', PASTE_SETTINGS_TO_ALL)
+
+    const dialog = screen.getByRole('dialog', { name: 'Paste settings to all?' })
+    expect(labels(within(dialog).getByRole('group', { name: 'Settings' }))).toEqual([
+      'Color',
+      'Orientation',
+      'Crop',
+      'Background fill',
+      'Spotlight',
+      'Redact',
+      'Audio',
+    ])
+    // The slate (position 3) holds no group and is not listed.
+    expect(labels(within(dialog).getByRole('group', { name: 'Sequence' }))).toEqual(['1. a.mp4', '2. b.mp4'])
+    expect(labels(within(dialog).getByRole('group', { name: 'Audio' }))).toEqual(['1. m.mp3'])
+    expect(within(dialog).getAllByRole('checkbox').every((box) => (box as HTMLInputElement).checked)).toBe(true)
+
+    // Unchecking Audio leaves the track nothing to receive: it greys.
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Audio' }))
+    const trackBox = within(within(dialog).getByRole('group', { name: 'Audio' })).getByRole('checkbox', {
+      name: '1. m.mp3',
+    })
+    expect(trackBox).toBeDisabled()
+    expect(trackBox).not.toBeChecked()
+
+    // Select none leaves nothing to paste onto; Select all brings the rows back.
+    const paste = within(dialog).getByRole('button', { name: 'Paste' })
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Select none' }))
+    expect(paste).toBeDisabled()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Select all' }))
+    expect(paste).toBeEnabled()
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(screen.queryByRole('dialog')).toBeNull()
+  })
+
+  it('pastes the checked groups onto every checked row, as one undo step', async () => {
+    await setup()
+    await importClip('c.mp4', 5)
+    await userEvent.click(screen.getByRole('button', { name: 'Add c.mp4 to timeline' }))
+    for (const position of ['a.mp4 at position 1', 'b.mp4 at position 2', 'c.mp4 at position 4']) {
+      await openPicture(position)
+    }
+    const saturation = (position: string) =>
+      screen.getByRole('spinbutton', { name: `Saturation of ${position} (percent)` })
+    fireEvent.change(saturation('a.mp4 at position 1'), { target: { value: '0' } })
+    fireEvent.blur(saturation('a.mp4 at position 1'))
+
+    await chooseRowAction('a.mp4 at position 1', COPY_SETTINGS)
+    await chooseRowAction('a.mp4 at position 1', PASTE_SETTINGS_TO_ALL)
+    const dialog = screen.getByRole('dialog', { name: 'Paste settings to all?' })
+    // Leave c.mp4 out.
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: '4. c.mp4' }))
+    await userEvent.click(within(dialog).getByRole('button', { name: 'Paste' }))
+
+    expect(saturation('b.mp4 at position 2')).toHaveValue(0)
+    expect(saturation('c.mp4 at position 4')).toHaveValue(100)
+
+    await userEvent.click(screen.getByRole('button', { name: 'Undo last timeline edit' }))
+    expect(saturation('b.mp4 at position 2')).toHaveValue(100)
+    // The undo took the paste back, not the source's own edit.
+    expect(saturation('a.mp4 at position 1')).toHaveValue(0)
   })
 })
 

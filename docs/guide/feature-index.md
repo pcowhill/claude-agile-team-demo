@@ -304,6 +304,7 @@ This list is checked against the running editor in CI: a control the app shows a
 
 ## P
 
+- **Paste settings to all…** — a timeline row's ⋯ menu, once settings are copied; pastes them onto every row you check, as one undo step. [Timeline › Paste settings to all…](timeline.md#paste-settings-to-all)
 - **Pause** — + Effect ▾ on a sequence entry or video overlay; holds a frame for a while. [Editing video › Speed segments and pauses](editing-video.md#speed-segments-and-pauses)
 - **Pause hold** — a pause on an expanded video entry or video overlay; how long the frozen frame holds, in output seconds. [Editing video › Speed segments and pauses](editing-video.md#speed-segments-and-pauses)
 - **Pause position** — a pause on an expanded video entry or video overlay; the second of the entry's trimmed range whose frame is frozen. [Editing video › Speed segments and pauses](editing-video.md#speed-segments-and-pauses)

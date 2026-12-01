@@ -1,10 +1,12 @@
 import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
 import type {
+  AudioTrack,
   ColorAdjustments,
   ColorLook,
   RemapSpec,
   TextOverlaySpec,
+  TimelineEntry,
   TimelineState,
   TransitionSpec,
   TransitionType,
@@ -100,7 +102,7 @@ import {
   MIN_TEXT_SIZE,
   subtitleStylesEqual,
 } from '../lib/textOverlay'
-import type { SubtitleStyle } from '../lib/textOverlay'
+import type { SubtitleStyle, TextOverlay } from '../lib/textOverlay'
 import { FontSelect } from './FontSelect'
 import { MIN_OVERLAY_SIZE, overlayOutputDuration, overlayPlacementOf } from '../lib/videoOverlay'
 import type { OverlayMoveSpec } from '../lib/overlayMove'
@@ -153,12 +155,14 @@ import type { AddMenuRegistry, PlacedElements } from '../lib/addMenu'
 import {
   SETTINGS_GROUPS,
   compatibleSettingsGroups,
+  copiedSettingsGroups,
   copyElementSettings,
   filterSettings,
   heldSettingsGroups,
 } from '../lib/settingsClipboard'
 import type {
   CopiedSettings,
+  SettingsElement,
   SettingsElementKind,
   SettingsGroup,
 } from '../lib/settingsClipboard'
@@ -268,6 +272,15 @@ interface TimelineProps {
    * app supplies it.
    */
   onPasteSettings?: (kind: SettingsElementKind, id: string, settings: CopiedSettings) => void
+  /**
+   * Paste settings to all… (#1058): pastes one copied set onto many
+   * elements as one action, so one undo step — the reducer's
+   * `settings-pasted-to-many`. Without it the menu offers no such item.
+   */
+  onPasteSettingsToMany?: (
+    targets: { kind: SettingsElementKind; id: string }[],
+    settings: CopiedSettings,
+  ) => void
   onRemoveEntry: (id: string) => void
   onTrimEntry: (id: string, inPoint: number, outPoint: number) => void
   /**
@@ -2914,6 +2927,170 @@ function PasteSettingsDialog({ name, groups, onCancel, onApply }: PasteSettingsD
   )
 }
 
+/** One row Paste settings to all… (#1058) can paste onto. */
+interface PasteTargetRow {
+  kind: SettingsElementKind
+  id: string
+  /** The section heading it sits under, as the timeline titles it. */
+  section: string
+  /** What the dialog calls it: its number in its section and its name. */
+  label: string
+  /** The copied groups this row can hold (`compatibleSettingsGroups`). */
+  groups: SettingsGroup[]
+}
+
+/**
+ * Every row on the timeline that holds at least one of the copied groups,
+ * in timeline order, section by section — the rows Paste settings to all…
+ * (#1058) offers. A row holding none of them (a slate, or a still under an
+ * Audio-only copy) is left out, exactly as its own ⋯ offers no paste.
+ */
+function pasteTargetRows(timeline: TimelineState, copied: CopiedSettings): PasteTargetRow[] {
+  const rows: PasteTargetRow[] = []
+  const add = (
+    kind: SettingsElementKind,
+    section: string,
+    elements: readonly SettingsElement[],
+    name: (element: SettingsElement) => string,
+  ) => {
+    elements.forEach((element, index) => {
+      const groups = compatibleSettingsGroups(copied, kind, element)
+      if (groups.length > 0) {
+        rows.push({ kind, id: element.id, section, label: `${index + 1}. ${name(element)}`, groups })
+      }
+    })
+  }
+  add('entry', 'Sequence', timeline.entries, (element) => (element as TimelineEntry).name)
+  add('audio-track', 'Audio', audioTracksOf(timeline), (element) => (element as AudioTrack).name)
+  add('video-overlay', 'Overlays', videoOverlaysOf(timeline), (element) => (element as VideoOverlay).name)
+  add('shape-group', 'Shapes', shapeGroupsOf(timeline), (element) => shapeGroupName(element as ShapeGroup))
+  add('text', 'Text', textsOf(timeline), (element) => (element as TextOverlay).content.split('\n')[0])
+  return rows
+}
+
+interface PasteSettingsToAllDialogProps {
+  /** The groups the copied set holds, canonical order. */
+  groups: readonly SettingsGroup[]
+  /** Every row that holds at least one of them, timeline order. */
+  rows: readonly PasteTargetRow[]
+  onCancel: () => void
+  onApply: (chosen: SettingsGroup[], targets: { kind: SettingsElementKind; id: string }[]) => void
+}
+
+/**
+ * Paste settings to all… (#1058, from the approved #1057): Paste settings'
+ * checklist of groups, plus a checklist of rows, so one copied set reaches
+ * every row the user picks as one undoable edit. Every group and every row
+ * starts checked. A row that holds none of the checked groups is greyed and
+ * left out — a group unchecked can leave a row nothing to receive. The rows
+ * scroll inside the dialog's body (#948), so Paste stays on screen however
+ * long the timeline is.
+ */
+function PasteSettingsToAllDialog({ groups, rows, onCancel, onApply }: PasteSettingsToAllDialogProps) {
+  const [chosen, setChosen] = useState<ReadonlySet<SettingsGroup>>(() => new Set(groups))
+  const [picked, setPicked] = useState<ReadonlySet<string>>(() => new Set(rows.map((row) => row.id)))
+  const cancelRef = useRef<HTMLButtonElement>(null)
+  const headingId = useId()
+
+  useEffect(() => {
+    // The ConfirmDialog rules, as Paste settings follows them.
+    cancelRef.current?.focus()
+    const handleKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Escape') onCancel()
+    }
+    document.addEventListener('keydown', handleKeyDown)
+    return () => document.removeEventListener('keydown', handleKeyDown)
+  }, [onCancel])
+
+  const receives = (row: PasteTargetRow) => row.groups.some((group) => chosen.has(group))
+  const targets = rows.filter((row) => receives(row) && picked.has(row.id))
+  const sections = [...new Set(rows.map((row) => row.section))]
+  const toggle = <T,>(set: ReadonlySet<T>, item: T, on: boolean): Set<T> => {
+    const next = new Set(set)
+    if (on) next.add(item)
+    else next.delete(item)
+    return next
+  }
+
+  return (
+    <div className="dialog-overlay" onClick={onCancel}>
+      <div
+        role="dialog"
+        aria-modal="true"
+        aria-labelledby={headingId}
+        className="dialog"
+        onClick={(event) => event.stopPropagation()}
+      >
+        <h3 id={headingId}>Paste settings to all?</h3>
+        <div className="dialog-body">
+          <p>The checked settings go onto every checked row, as one undoable edit.</p>
+          <fieldset className="paste-settings-groups">
+            <legend>Settings</legend>
+            {SETTINGS_GROUPS.filter(({ id }) => groups.includes(id)).map(({ id, label }) => (
+              <label key={id}>
+                <input
+                  type="checkbox"
+                  checked={chosen.has(id)}
+                  onChange={(event) => setChosen(toggle(chosen, id, event.target.checked))}
+                />
+                {label}
+              </label>
+            ))}
+          </fieldset>
+          <fieldset className="paste-settings-groups paste-settings-rows">
+            <legend>Rows</legend>
+            <div className="paste-settings-select">
+              <button type="button" onClick={() => setPicked(new Set(rows.map((row) => row.id)))}>
+                Select all
+              </button>
+              <button type="button" onClick={() => setPicked(new Set())}>
+                Select none
+              </button>
+            </div>
+            {sections.map((section) => (
+              <div key={section} role="group" aria-label={section} className="paste-settings-section">
+                <span className="paste-settings-section-title" aria-hidden="true">
+                  {section}
+                </span>
+                {rows
+                  .filter((row) => row.section === section)
+                  .map((row) => (
+                    <label key={row.id}>
+                      <input
+                        type="checkbox"
+                        disabled={!receives(row)}
+                        checked={receives(row) && picked.has(row.id)}
+                        onChange={(event) => setPicked(toggle(picked, row.id, event.target.checked))}
+                      />
+                      <span className="paste-settings-row-label">{row.label}</span>
+                    </label>
+                  ))}
+              </div>
+            ))}
+          </fieldset>
+        </div>
+        <div className="dialog-actions">
+          <button type="button" ref={cancelRef} onClick={onCancel}>
+            Cancel
+          </button>
+          <button
+            type="button"
+            disabled={chosen.size === 0 || targets.length === 0}
+            onClick={() =>
+              onApply(
+                groups.filter((group) => chosen.has(group)),
+                targets.map(({ kind, id }) => ({ kind, id })),
+              )
+            }
+          >
+            Paste
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+}
+
 /**
  * Which sections the timeline currently renders — a lane without elements is
  * not rendered, so it has nothing to fold. Both the fold-state pruning and
@@ -2943,6 +3120,7 @@ export function Timeline({
   visualEditors = false,
   onSetCanvasPreset,
   onPasteSettings,
+  onPasteSettingsToMany,
   onRemoveEntry,
   onTrimEntry,
   onSplitEntry,
@@ -3508,6 +3686,9 @@ export function Timeline({
   // reload starts with nothing copied, and copying is not an edit. Only a
   // paste reaches the model, through onPasteSettings.
   const [copiedSettings, setCopiedSettings] = useState<CopiedSettings | null>(null)
+  // Paste settings to all… (#1058): whether its dialog is open. The rows it
+  // offers are read from the timeline as it renders, never stored here.
+  const [pastingToAll, setPastingToAll] = useState(false)
   const [pendingPaste, setPendingPaste] = useState<{
     kind: SettingsElementKind
     id: string
@@ -3602,6 +3783,14 @@ export function Timeline({
               groups: compatibleSettingsGroups(copiedSettings, kind, element),
             }),
         })
+        if (onPasteSettingsToMany !== undefined) {
+          copies.push({
+            kind: 'action',
+            label: 'Paste settings to all…',
+            title: 'Paste the copied settings onto every row that holds them, as one undoable edit',
+            onSelect: () => setPastingToAll(true),
+          })
+        }
       }
     }
     const identity: MenuItem[] =
@@ -5966,6 +6155,17 @@ export function Timeline({
               filterSettings(copiedSettings, chosen),
             )
             setPendingPaste(null)
+          }}
+        />
+      )}
+      {pastingToAll && copiedSettings && (
+        <PasteSettingsToAllDialog
+          groups={copiedSettingsGroups(copiedSettings)}
+          rows={pasteTargetRows(timeline, copiedSettings)}
+          onCancel={() => setPastingToAll(false)}
+          onApply={(chosen, targets) => {
+            onPasteSettingsToMany?.(targets, filterSettings(copiedSettings, chosen))
+            setPastingToAll(false)
           }}
         />
       )}

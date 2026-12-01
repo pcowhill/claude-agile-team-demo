@@ -140,8 +140,10 @@ export interface CopiedSettings {
   'shape-timing'?: ShapeTimingSettings
 }
 
-const groupsOf = (settings: CopiedSettings): SettingsGroup[] =>
+/** The groups a copied set holds, in the canonical `SETTINGS_GROUPS` order. */
+export const copiedSettingsGroups = (settings: CopiedSettings): SettingsGroup[] =>
   SETTINGS_GROUPS.filter(({ id }) => settings[id] !== undefined).map(({ id }) => id)
+const groupsOf = copiedSettingsGroups
 
 /**
  * The groups a row can hold, judged from the element (not just its kind):

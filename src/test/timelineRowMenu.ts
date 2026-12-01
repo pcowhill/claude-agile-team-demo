@@ -32,6 +32,8 @@ type Clicker = Pick<ReturnType<typeof userEvent.setup>, 'click'>
 export const DUPLICATE = 'Duplicate'
 export const COPY_SETTINGS = 'Copy settings'
 export const PASTE_SETTINGS = 'Paste settings'
+/** While something is copied, after Paste settings (#1058). */
+export const PASTE_SETTINGS_TO_ALL = 'Paste settings to all…'
 export const RENAME = 'Rename…'
 /** The main line's own buttons, which the ⋯ repeats (#622): ↑ ↓ and ✕. */
 export const MOVE_UP = 'Move up'

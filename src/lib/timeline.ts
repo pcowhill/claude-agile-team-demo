@@ -812,6 +812,21 @@ export type TimelineAction =
     }
   | {
       /**
+       * Paste settings to all… (#1058, from the approved #1057): one copied
+       * set of settings applied to many elements as ONE action, so one Undo
+       * restores every target. Each target is pasted exactly as its own
+       * `settings-pasted` would paste it — the same validation, the same
+       * per-element skipping (no audio onto a still, nothing onto a slate) —
+       * because the reducer folds that action over `targets` rather than
+       * repeating its rules. A paste that changes no target returns the same
+       * state, so it records no undo step.
+       */
+      type: 'settings-pasted-to-many'
+      targets: { kind: SettingsElementKind; id: string }[]
+      settings: CopiedSettings
+    }
+  | {
+      /**
        * Rename one timeline element (#405): a sequence entry (slates
        * included), an audio track, a video/image overlay, or a shape group
        * (#687), by id — one
@@ -2114,6 +2129,17 @@ export function timelineReducer(state: TimelineState, action: TimelineAction): T
     return markers.length === 0 ? rest : { ...rest, markers }
   }
   if (action.type === 'elements-placed') return placeElements(state, action.texts, action.shapeGroups)
+  if (action.type === 'settings-pasted-to-many') {
+    // Paste settings to all… (#1058): the single-element paste, folded over
+    // the targets, so every rule it holds applies to each target unchanged.
+    // Each step returns the same state when it changes nothing, so a batch
+    // that changes nothing is a same-reference no-op too.
+    return action.targets.reduce(
+      (current, target) =>
+        timelineReducer(current, { type: 'settings-pasted', kind: target.kind, id: target.id, settings: action.settings }),
+      state,
+    )
+  }
   // Duplicate, Paste settings and Rename… on a shape group (#687) act on
   // the project-level list, so they are answered here, as its own actions
   // are just below. Every other kind goes on to the collections.
@@ -2497,6 +2523,7 @@ function reduceTimelineCollections(
     | { type: 'shape-group-updated' }
     | { type: 'shape-group-removed' }
     | { type: 'elements-placed' }
+    | { type: 'settings-pasted-to-many' }
   >,
 ): TimelineState {
   const transitions = transitionsOf(state)
