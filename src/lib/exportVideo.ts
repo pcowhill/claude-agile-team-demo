@@ -66,6 +66,7 @@ import type { ZoomState } from './zoom'
 import { rateControlledCandidates, recorderOptions, sizeLimitBitrates } from './sizeLimit'
 import type { SizeLimitBitrates } from './sizeLimit'
 import { attachBoost, capturedElementsHonourPlaybackRate, intendedGain, setMediaGain } from './mediaGain'
+import { createFrameScheduler } from './frameScheduler'
 
 /**
  * Recorder MIME types in preference order. WebM is the only container
@@ -3702,6 +3703,10 @@ export async function exportTimeline(
 
   let primary = replays[0]
   let secondary: HTMLVideoElement | null = replays[1] ?? null
+  // Each tick is requested from an animation frame or a worker timer,
+  // whichever fires first, so a hidden tab still draws every frame and
+  // reaches each entry boundary on time (#1073).
+  const frames = createFrameScheduler(1000 / frameRate)
 
   try {
     // True while `primary` is already playing the entry, carried over from
@@ -4023,9 +4028,9 @@ export async function exportTimeline(
             resolve()
             return
           }
-          requestAnimationFrame(tick)
+          frames.request(tick)
         }
-        requestAnimationFrame(tick)
+        frames.request(tick)
       })
       if (reachedWindowEnd) break
       if (overlap !== undefined && next !== undefined && isStillEntry(next)) {
@@ -4082,6 +4087,7 @@ export async function exportTimeline(
       }
     }
   } finally {
+    frames.dispose()
     releaseVideos()
     recorder?.stop()
     await stopped

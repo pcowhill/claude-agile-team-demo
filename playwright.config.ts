@@ -55,6 +55,10 @@ const FIREFOX_EXCLUDED_FILES: ReadonlyArray<{ file: string; why: string }> = [
   { file: 'record-screen.spec.ts', why: NO_HEADLESS_SCREEN },
   { file: 'record-screen-camera.spec.ts', why: NO_HEADLESS_SCREEN },
   { file: 'record-screen-quality.spec.ts', why: NO_HEADLESS_SCREEN },
+  // It hides the app's tab by starting Chromium itself and reaching it over
+  // CDP with `noDefaults`, the one way Playwright lets a page go hidden
+  // (#1073). Firefox has no such route, and the fix it tests is shared code.
+  { file: 'export-hidden-tab.spec.ts', why: 'Chromium-only: hides its tab through a Chromium it launches and reaches over CDP (#1073)' },
 ]
 const FIREFOX_EXCLUDED_TESTS: ReadonlyArray<{ title: string; why: string }> = [
   { title: 'a screen + camera take paused ten times delivers two clips whose lengths agree within three frames (#514)', why: NO_HEADLESS_SCREEN },
