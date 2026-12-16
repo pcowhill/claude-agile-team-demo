@@ -109,6 +109,108 @@ describe('the download port', () => {
   })
 })
 
+describe('opening a project file through the port (#1074)', () => {
+  afterEach(() => {
+    delete (window as { showSaveFilePicker?: unknown }).showSaveFilePicker
+    delete (window as { showOpenFilePicker?: unknown }).showOpenFilePicker
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  /** A handle as the open picker returns it, with its permission calls. */
+  function openedHandle(permission: { query: PermissionState; request?: PermissionState }) {
+    const write = vi.fn()
+    const close = vi.fn()
+    const handle = {
+      name: 'trip.bvep',
+      getFile: () => Promise.resolve(new File(['project bytes'], 'trip.bvep')),
+      createWritable: vi.fn(() => Promise.resolve({ write, close })),
+      queryPermission: vi.fn(() => Promise.resolve(permission.query)),
+      requestPermission: vi.fn(() => Promise.resolve(permission.request ?? permission.query)),
+    }
+    return { handle, write, close }
+  }
+
+  it('opens through showOpenFilePicker and keeps a destination that rewrites the opened file', async () => {
+    const { handle, write, close } = openedHandle({ query: 'granted' })
+    window.showSaveFilePicker = vi.fn()
+    const openPicker = vi.fn().mockResolvedValue([handle])
+    window.showOpenFilePicker = openPicker
+
+    const port = createSavePort()
+    const picked = await port.pickProjectFile!()
+    expect(openPicker).toHaveBeenCalledWith(
+      expect.objectContaining({ types: [expect.objectContaining({ accept: { 'application/gzip': ['.bvep'] } })] }),
+    )
+    expect(picked.kind).toBe('picked')
+    if (picked.kind !== 'picked') return
+    expect(picked.file.name).toBe('trip.bvep')
+    expect(await picked.file.text()).toBe('project bytes')
+    expect(picked.destination.name).toBe('trip.bvep')
+    expect(picked.destination.opened).toBe(true)
+
+    // Permission already granted: prepare asks nothing more.
+    await picked.destination.prepare!()
+    expect(handle.requestPermission).not.toHaveBeenCalled()
+    await picked.destination.write(bytes)
+    expect(handle.createWritable).toHaveBeenCalledOnce()
+    expect(write).toHaveBeenCalledWith(bytes)
+    expect(close).toHaveBeenCalledOnce()
+  })
+
+  it('asks for write permission once, and throws when the browser does not grant it', async () => {
+    window.showSaveFilePicker = vi.fn()
+    const granted = openedHandle({ query: 'prompt', request: 'granted' })
+    window.showOpenFilePicker = vi.fn().mockResolvedValue([granted.handle])
+    let picked = await createSavePort().pickProjectFile!()
+    if (picked.kind !== 'picked') throw new Error('expected a pick')
+    await picked.destination.prepare!()
+    expect(granted.handle.requestPermission).toHaveBeenCalledExactlyOnceWith({ mode: 'readwrite' })
+
+    const refused = openedHandle({ query: 'prompt', request: 'denied' })
+    window.showOpenFilePicker = vi.fn().mockResolvedValue([refused.handle])
+    picked = await createSavePort().pickProjectFile!()
+    if (picked.kind !== 'picked') throw new Error('expected a pick')
+    await expect(picked.destination.prepare!()).rejects.toThrow(
+      'permission to save changes to "trip.bvep" was not given',
+    )
+  })
+
+  it('reports a dismissed open picker as canceled', async () => {
+    window.showSaveFilePicker = vi.fn()
+    window.showOpenFilePicker = vi
+      .fn()
+      .mockRejectedValue(new DOMException('The user aborted a request.', 'AbortError'))
+    await expect(createSavePort().pickProjectFile!()).resolves.toEqual({ kind: 'canceled' })
+  })
+
+  it('without showOpenFilePicker, opens through the input and has nothing to write an opened file back to', () => {
+    window.showSaveFilePicker = vi.fn()
+    const port = createSavePort()
+    expect(port.pickProjectFile).toBeUndefined()
+    expect(port.destinationForOpenedName?.('trip.bvep') ?? null).toBeNull()
+  })
+
+  it('on the download path, an opened file saves as a download under its own name', async () => {
+    vi.useFakeTimers()
+    vi.stubGlobal('URL', { ...URL, createObjectURL: vi.fn(() => 'blob:opened'), revokeObjectURL: vi.fn() })
+    const clicked: string[] = []
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      clicked.push(this.download)
+    })
+    const port = createSavePort()
+    expect(port.kind).toBe('download')
+    expect(port.pickProjectFile).toBeUndefined()
+    const destination = port.destinationForOpenedName!('trip.bvep')
+    expect(destination?.name).toBe('trip.bvep')
+    expect(destination?.opened).toBe(true)
+    await destination!.write(bytes)
+    expect(clicked).toEqual(['trip.bvep'])
+    vi.runAllTimers()
+    vi.useRealTimers()
+  })
+})
+
 describe('collecting clip media for an embedded save (#98)', () => {
   const clips: LibraryClip[] = [
     { id: 'c1', name: 'holiday.mp4', duration: 10, url: 'blob:c1', kind: 'video' },

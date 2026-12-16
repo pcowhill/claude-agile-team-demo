@@ -106,6 +106,13 @@ interface ProjectControlsProps {
   onOpenShortcutHelp?: () => void
 }
 
+/**
+ * The file a project is being opened from (#1074): its name, and where Save
+ * writes back to it — null when nothing can, and Save must ask, suggesting
+ * the name.
+ */
+type OpenedFile = { name: string; destination: SaveDestination | null }
+
 type SaveStatus =
   | { kind: 'idle' }
   | { kind: 'saving' }
@@ -167,6 +174,10 @@ export function ProjectControls({
   const portRef = useRef<SavePort | null>(port ?? null)
   portRef.current ??= createSavePort()
   const [destination, setDestination] = useState<SaveDestination | null>(null)
+  // The name of the file this project was opened from, when Save has no
+  // destination for it (#1074): the save picker suggests it rather than the
+  // default name.
+  const [openedName, setOpenedName] = useState<string | null>(null)
   const [status, setStatus] = useState<SaveStatus>({ kind: 'idle' })
   // The project's remembered save mode (#98). null = never chosen for this
   // project (a new project), so the next save must surface the choice.
@@ -183,15 +194,18 @@ export function ProjectControls({
   // Open/New flow (#77): the pending unsaved-changes guard, the picked
   // project awaiting media re-linking, and the last failed open's reason.
   const [pendingDiscard, setPendingDiscard] = useState<'open' | 'new' | null>(null)
-  const [pendingOpen, setPendingOpen] = useState<{ fileName: string; project: Project } | null>(
-    null,
-  )
+  const [pendingOpen, setPendingOpen] = useState<{
+    fileName: string
+    project: Project
+    opened: OpenedFile | null
+  } | null>(null)
   // A picked file that needs disabled plugins (#197): the open waits for the
   // prompt-and-enable decision, carrying everything needed to continue.
   const [pendingPlugins, setPendingPlugins] = useState<{
     fileName: string
     result: Extract<DeserializeResult, { ok: true }>
     missing: string[]
+    opened: OpenedFile | null
   } | null>(null)
   const [openError, setOpenError] = useState<string | null>(null)
   const openInputRef = useRef<HTMLInputElement>(null)
@@ -314,25 +328,50 @@ export function ProjectControls({
     // or the write is pending stay unsaved (and keep the dirty flag).
     const snapshot = { clips: library.clips, timeline }
     setStatus({ kind: 'saving' })
+    /** Asks where the file goes; null when the picker is closed. */
+    const pickNew = async () => {
+      const picked = await portRef.current!.pickDestination(
+        destination?.name ?? openedName ?? DEFAULT_PROJECT_FILE_NAME,
+      )
+      if (picked.kind === 'canceled') return null
+      setDestination(picked.destination)
+      return picked.destination
+    }
     try {
-      let target = destination
-      if (alwaysPick || target === null) {
-        const picked = await portRef.current!.pickDestination(
-          destination?.name ?? DEFAULT_PROJECT_FILE_NAME,
-        )
-        if (picked.kind === 'canceled') {
-          setStatus({ kind: 'idle' })
-          return
+      let target = alwaysPick || destination === null ? await pickNew() : destination
+      // The file the project was opened from (#1074) is readied first, while
+      // the click or key press that started the save can still carry the
+      // browser's permission prompt. If it cannot be written, Save asks.
+      let fallBack = target !== null && target === destination && target.opened === true
+      if (fallBack && target?.prepare !== undefined) {
+        try {
+          await target.prepare()
+        } catch {
+          fallBack = false
+          target = await pickNew()
         }
-        target = picked.destination
-        setDestination(target)
+      }
+      if (target === null) {
+        setStatus({ kind: 'idle' })
+        return
       }
       const media =
         saveMode === 'embed' ? await collectClipMedia(library.clips, fetchClipMedia) : undefined
       // Record which enabled plugins' features the project uses (#197), so
       // reopening the file can prompt to enable them.
       const pluginIds = plugins.projectPlugins(library, timeline)
-      await target.write(await serializeProject(library, timeline, media, pluginIds))
+      const bytes = await serializeProject(library, timeline, media, pluginIds)
+      try {
+        await target.write(bytes)
+      } catch (error) {
+        if (!fallBack) throw error
+        target = await pickNew()
+        if (target === null) {
+          setStatus({ kind: 'idle' })
+          return
+        }
+        await target.write(bytes)
+      }
       onSaved(snapshot)
       setStatus({ kind: 'saved', name: target.name })
     } catch (error) {
@@ -384,14 +423,21 @@ export function ProjectControls({
   // save destination belongs to the previous project, as does status text.
   // The save mode travels with the project: an opened file's own mode is
   // remembered (#98); a new project has none until its first save.
-  const replaceProject = (restored: RestoredProject, nextMode: SaveMode | null) => {
+  const replaceProject = (
+    restored: RestoredProject,
+    nextMode: SaveMode | null,
+    opened: OpenedFile | null = null,
+  ) => {
     // A replacement that completes the restore flow (#288): the restore is
     // the only path that arrives here with restoreInFlight set (opening a
     // file or starting fresh never sets it), and a snapshot of never-saved
     // work must keep the unsaved indicator rather than start clean.
     const unsaved = restoreInFlight.current !== null && !restoreInFlight.current.saved
     onProjectReplaced?.(restored, { unsaved })
-    setDestination(null)
+    // An opened file is where Save writes back to (#1074); anything else
+    // starts with no destination, so its first Save asks.
+    setDestination(opened?.destination ?? null)
+    setOpenedName(opened?.name ?? null)
     setMode(nextMode)
     setStatus({ kind: 'idle' })
     setOpenError(null)
@@ -414,9 +460,31 @@ export function ProjectControls({
     else startNewProject()
   }
 
+  /**
+   * Shows the browser's open picker: the File System Access one where the
+   * port has it, which keeps a handle Save can write back through (#1074),
+   * and otherwise the hidden `<input type="file">`.
+   */
+  const pickProjectFile = () => {
+    const pick = portRef.current!.pickProjectFile
+    if (pick === undefined) {
+      openInputRef.current?.click()
+      return
+    }
+    void (async () => {
+      try {
+        const picked = await pick()
+        if (picked.kind === 'canceled') return
+        await handleProjectFile(picked.file, { name: picked.file.name, destination: picked.destination })
+      } catch (error) {
+        setOpenError(error instanceof Error ? error.message : 'the file could not be read')
+      }
+    })()
+  }
+
   const requestOpenProject = () => {
     if (dirty) setPendingDiscard('open')
-    else openInputRef.current?.click()
+    else pickProjectFile()
   }
 
   const confirmDiscard = () => {
@@ -425,11 +493,15 @@ export function ProjectControls({
     if (action === 'new') startNewProject()
     // The click on the confirm button is the user activation the file
     // picker needs, so opening can chain directly.
-    else if (action === 'open') openInputRef.current?.click()
+    else if (action === 'open') pickProjectFile()
   }
 
   /** The open path once plugin dependencies are settled (#197). */
-  const openDeserialized = (fileName: string, result: Extract<DeserializeResult, { ok: true }>) => {
+  const openDeserialized = (
+    fileName: string,
+    result: Extract<DeserializeResult, { ok: true }>,
+    opened: OpenedFile | null,
+  ) => {
     // Transition types are enforced here rather than at parse (#199): only
     // now, with the file's plugins enabled, does the registry hold every
     // type this build can know. A type still unknown is a corrupt file or
@@ -481,15 +553,19 @@ export function ProjectControls({
     if (result.media !== undefined) {
       // An embedded file (#98) carries its media: it opens fully linked with
       // no re-link step, and re-saves embedded by default.
-      replaceProject(restoreEmbeddedProject(result.project, result.media, createMediaUrl), 'embed')
+      replaceProject(
+        restoreEmbeddedProject(result.project, result.media, createMediaUrl),
+        'embed',
+        opened,
+      )
       return
     }
     if (result.project.clips.length === 0) {
       // Nothing to re-link; the (empty-library) project opens immediately.
-      replaceProject(restoreProject(result.project, new Map()), 'references')
+      replaceProject(restoreProject(result.project, new Map()), 'references', opened)
       return
     }
-    setPendingOpen({ fileName, project: result.project })
+    setPendingOpen({ fileName, project: result.project, opened })
   }
 
   /**
@@ -505,7 +581,11 @@ export function ProjectControls({
   }
 
   /** The open path once bytes are deserialized: plugin gate, then open. */
-  const openResult = async (fileName: string, result: Extract<DeserializeResult, { ok: true }>) => {
+  const openResult = async (
+    fileName: string,
+    result: Extract<DeserializeResult, { ok: true }>,
+    opened: OpenedFile | null = null,
+  ) => {
     setOpenError(null)
     // Plugin dependencies (#197): a file may need plugins that are disabled.
     // Startup re-activation must settle first, or a plugin enabled by the
@@ -526,21 +606,21 @@ export function ProjectControls({
       const missing = required.filter((id) => !plugins.isEnabled(id))
       if (missing.length > 0) {
         // Prompt-and-enable (ADR 0003): opening waits for the decision.
-        setPendingPlugins({ fileName, result, missing })
+        setPendingPlugins({ fileName, result, missing, opened })
         return
       }
     }
-    openDeserialized(fileName, result)
+    openDeserialized(fileName, result, opened)
   }
 
-  const handleProjectFile = async (file: File) => {
+  const handleProjectFile = async (file: File, opened: OpenedFile | null) => {
     const result = await deserializeProject(new Uint8Array(await file.arrayBuffer()))
     if (!result.ok) {
       // A failed open leaves the current project untouched — only report.
       setOpenError(result.error)
       return
     }
-    await openResult(file.name, result)
+    await openResult(file.name, result, opened)
   }
 
   /**
@@ -626,7 +706,7 @@ export function ProjectControls({
       reofferRestore()
       return
     }
-    openDeserialized(pending.fileName, pending.result)
+    openDeserialized(pending.fileName, pending.result, pending.opened)
   }
 
   /**
@@ -650,7 +730,14 @@ export function ProjectControls({
 
   const handleOpenInputChange = (event: ChangeEvent<HTMLInputElement>) => {
     const file = event.target.files?.[0]
-    if (file) void handleProjectFile(file)
+    // A File carries no handle (#1074): the port says what Save writes to
+    // instead, a download under the file's name, or nothing, so Save asks.
+    if (file) {
+      void handleProjectFile(file, {
+        name: file.name,
+        destination: portRef.current!.destinationForOpenedName?.(file.name) ?? null,
+      })
+    }
     // Allow re-picking the same file (e.g. after fixing it externally).
     event.target.value = ''
   }
@@ -856,8 +943,9 @@ export function ProjectControls({
             reofferRestore()
           }}
           onOpen={(restored) => {
+            const { opened } = pendingOpen
             setPendingOpen(null)
-            replaceProject(restored, 'references')
+            replaceProject(restored, 'references', opened)
           }}
         />
       )}

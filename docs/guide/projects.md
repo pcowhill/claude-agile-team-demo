@@ -18,7 +18,7 @@ A project is the library's clip list and the whole timeline, kept in a {{PROJECT
 
 **What it does.** Writes the project to a {{PROJECT_FILE_EXTENSION}} file.
 
-**Details.** The first save of a project opens the *Save project* dialog to choose [what the file carries](#embedded-media-or-references-only), then the browser's file picker, suggesting *project*{{PROJECT_FILE_EXTENSION}} as the name. Later saves reuse the choice and the destination silently. **Save As…** always asks both again — it is also how to switch a project from references to embedded, or back. While a save runs the header says *Saving…*; afterwards it says *Saved as* and the file's name, and a failure shows *Could not save* with the reason. Only committed state is written: an edit made while the picker is open stays unsaved.
+**Details.** The first save of a project opens the *Save project* dialog to choose [what the file carries](#embedded-media-or-references-only), then the browser's file picker, suggesting *project*{{PROJECT_FILE_EXTENSION}} as the name. Later saves reuse the choice and the destination silently. A project you opened already has both, so its first Save writes back to the file it was opened from, with no dialog and no picker; [Save after opening](#save-after-opening) has the details for each browser. **Save As…** always asks both again — it is also how to switch a project from references to embedded, or back. While a save runs the header says *Saving…*; afterwards it says *Saved as* and the file's name, and a failure shows *Could not save* with the reason. Only committed state is written: an edit made while the picker is open stays unsaved.
 
 The **💾** button carries a **●** while the project has unsaved changes and the dot disappears on save. Saving is not an edit and does not touch the undo history.
 
@@ -51,7 +51,16 @@ Either way the file holds the whole arrangement: every element, trim, transition
 
 A file saved by a newer version of the editor may name a transition type, a visual effect or a plugin this version does not know; it is refused with a message saying so rather than opened with parts missing.
 
-**Related.** [Renaming a clip](media-library.md#renaming-a-clip) · [A file that needs plugins](#a-file-that-needs-plugins)
+### Save after opening
+
+Once a project is open, **Save** (the **💾** button, **File ▾** › **Save** or Ctrl+S) writes back to the file you opened, in the mode that file was saved in. You are not asked where to save or what the file carries.
+
+- **Chrome, Edge and other Chromium-based browsers** rewrite the opened file in place. The first Save may show the browser's own prompt asking to let the site save changes to the file. If you refuse it, or the file cannot be written, Save opens the browser's save picker instead, suggesting the opened file's name. Closing that picker leaves the project unsaved.
+- **Firefox and Safari** cannot write to a file a page has opened, so Save downloads a new copy **under the opened file's name**, and your browser decides where it lands.
+
+**Save As…** still asks for both the mode and the place, and later saves go to the file it chose. **New Project** forgets the opened file, as does restoring an autosaved session, so their first Save asks again.
+
+**Related.** [Renaming a clip](media-library.md#renaming-a-clip) · [A file that needs plugins](#a-file-that-needs-plugins) · [Save and Save As…](#save-and-save-as)
 
 ## A file that needs plugins
 

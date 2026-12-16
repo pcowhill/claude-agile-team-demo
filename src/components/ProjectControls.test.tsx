@@ -1216,6 +1216,283 @@ describe('New Project and Open Project (#77)', () => {
       expect(onProjectReplaced).not.toHaveBeenCalled()
     })
   })
+
+  /**
+   * Save after Open (#1074, from #1071): opening a project establishes
+   * where Save writes, so the customer's open → edit → Save rewrites the
+   * opened file instead of asking where to save.
+   */
+  describe('Save after Open writes back to the opened file (#1074)', () => {
+    /** A destination that records its writes, as an opened file's would. */
+    function openedDestination(name = 'trip.bvep', prepare?: () => Promise<void>) {
+      const writes: Uint8Array<ArrayBuffer>[] = []
+      const destination: SaveDestination = {
+        name,
+        opened: true,
+        ...(prepare === undefined ? {} : { prepare: vi.fn(prepare) }),
+        write: vi.fn((bytes: Uint8Array<ArrayBuffer>) => {
+          writes.push(bytes)
+          return Promise.resolve()
+        }),
+      }
+      return { destination, writes }
+    }
+
+    /** A File System Access port whose open picker yields `bytes` as trip.bvep. */
+    function openPickerPort(bytes: Uint8Array, opened: SaveDestination) {
+      const saved = stubPort()
+      const pickProjectFile = vi.fn(() =>
+        Promise.resolve({
+          kind: 'picked' as const,
+          file: new File([bytes as unknown as BlobPart], opened.name, { type: 'application/gzip' }),
+          destination: opened,
+        }),
+      )
+      const port: SavePort = { ...saved.port, pickProjectFile }
+      return { ...saved, port, pickProjectFile }
+    }
+
+    const embeddedMedia = new Map<string, ClipMedia>([
+      ['c1', { bytes: asciiBytes('embedded-bytes'), mimeType: 'video/mp4' }],
+    ])
+
+    const renderControls = (port: SavePort, extra: { onSaved?: () => void } = {}) => {
+      const onProjectReplaced = vi.fn()
+      const onSaved = extra.onSaved ?? vi.fn()
+      const user = userEvent.setup()
+      const view = render(
+        <ProjectControls
+          library={library}
+          timeline={timeline}
+          dirty={false}
+          onSaved={onSaved}
+          onProjectReplaced={onProjectReplaced}
+          port={port}
+          createMediaUrl={() => 'blob:restored-c1'}
+          fetchClipMedia={stubClipMedia}
+        />,
+      )
+      return { user, onProjectReplaced, onSaved, view }
+    }
+
+    it('an embedded file opened through the open picker is rewritten in place by Save: no picker, no mode dialog', async () => {
+      const opened = openedDestination('trip.bvep', () => Promise.resolve())
+      const { port, pickDestination, pickProjectFile } = openPickerPort(
+        await serializeProject(library, timeline, embeddedMedia),
+        opened.destination,
+      )
+      const { user, onProjectReplaced, onSaved } = renderControls(port)
+
+      await chooseFromFileMenu('Open Project…', user)
+      expect(pickProjectFile).toHaveBeenCalledOnce()
+      await waitFor(() => expect(onProjectReplaced).toHaveBeenCalledOnce())
+
+      await user.click(screen.getByRole('button', { name: /^Save(?! As)/ }))
+      await screen.findByText('Saved as trip.bvep')
+      expect(pickDestination).not.toHaveBeenCalled()
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      // Write permission is asked for before anything else happens (#1074).
+      expect(opened.destination.prepare).toHaveBeenCalledOnce()
+      expect(opened.writes).toHaveLength(1)
+      expect(onSaved).toHaveBeenCalledOnce()
+      // The opened file's own mode: embedded in, embedded out.
+      const saved = await deserializeProject(opened.writes[0])
+      expect(saved.ok).toBe(true)
+      if (saved.ok) expect(saved.media?.has('c1')).toBe(true)
+
+      // Ctrl+S goes to the same file.
+      await user.keyboard('{Control>}s{/Control}')
+      await waitFor(() => expect(opened.writes).toHaveLength(2))
+      expect(pickDestination).not.toHaveBeenCalled()
+    })
+
+    it('a references file opened through the picker and re-linked re-saves references to the opened file', async () => {
+      const opened = openedDestination()
+      const { port, pickDestination } = openPickerPort(
+        await serializeProject(library, timeline),
+        opened.destination,
+      )
+      const probeMedia = vi.fn((file: File) =>
+        Promise.resolve({ duration: 10, url: `blob:probe/${file.name}`, kind: 'video' as const }),
+      )
+      URL.revokeObjectURL = vi.fn()
+      const user = userEvent.setup()
+      const onProjectReplaced = vi.fn()
+      render(
+        <ProjectControls
+          library={library}
+          timeline={timeline}
+          dirty={false}
+          onSaved={vi.fn()}
+          onProjectReplaced={onProjectReplaced}
+          port={port}
+          probeMedia={probeMedia}
+        />,
+      )
+
+      await chooseFromFileMenu('Open Project…', user)
+      await screen.findByRole('dialog', { name: 'Open trip.bvep' })
+      await user.upload(
+        screen.getByTestId('relink-file-input'),
+        new File(['x'], 'holiday.mp4', { type: 'video/mp4' }),
+      )
+      const open = screen.getByRole('button', { name: 'Open project' })
+      await waitFor(() => expect(open).toBeEnabled())
+      await user.click(open)
+      expect(onProjectReplaced).toHaveBeenCalledOnce()
+
+      await user.click(screen.getByRole('button', { name: /^Save(?! As)/ }))
+      await waitFor(() => expect(opened.writes).toHaveLength(1))
+      expect(pickDestination).not.toHaveBeenCalled()
+      expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+      const saved = await deserializeProject(opened.writes[0])
+      expect(saved.ok).toBe(true)
+      if (saved.ok) expect(saved.media).toBeUndefined()
+    })
+
+    it('a refused write permission falls back to the save picker, suggesting the opened name', async () => {
+      const opened = openedDestination('trip.bvep', () =>
+        Promise.reject(new Error('permission to save changes to "trip.bvep" was not given')),
+      )
+      const { port, pickDestination, writes } = openPickerPort(
+        await serializeProject(library, timeline, embeddedMedia),
+        opened.destination,
+      )
+      const { user, onProjectReplaced } = renderControls(port)
+      await chooseFromFileMenu('Open Project…', user)
+      await waitFor(() => expect(onProjectReplaced).toHaveBeenCalledOnce())
+
+      await user.click(screen.getByRole('button', { name: /^Save(?! As)/ }))
+      await screen.findByText('Saved as picked.bvep')
+      expect(pickDestination).toHaveBeenCalledExactlyOnceWith('trip.bvep')
+      expect(opened.writes).toHaveLength(0)
+      expect(writes).toHaveLength(1)
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+    })
+
+    it('a failed write to the opened file falls back to the picker, and cancelling it leaves the project unsaved', async () => {
+      const opened = openedDestination()
+      opened.destination.write = vi.fn(() => Promise.reject(new Error('the file is locked')))
+      const saved = stubPort()
+      saved.pickDestination.mockImplementation(() =>
+        Promise.resolve({ kind: 'canceled' } as never),
+      )
+      const port: SavePort = {
+        ...saved.port,
+        pickProjectFile: () =>
+          serializeProject(library, timeline, embeddedMedia).then((bytes) => ({
+            kind: 'picked' as const,
+            file: new File([bytes as unknown as BlobPart], 'trip.bvep'),
+            destination: opened.destination,
+          })),
+      }
+      const onSaved = vi.fn()
+      const { user, onProjectReplaced } = renderControls(port, { onSaved })
+      await chooseFromFileMenu('Open Project…', user)
+      await waitFor(() => expect(onProjectReplaced).toHaveBeenCalledOnce())
+
+      await user.click(screen.getByRole('button', { name: /^Save(?! As)/ }))
+      await waitFor(() => expect(saved.pickDestination).toHaveBeenCalledExactlyOnceWith('trip.bvep'))
+      // Cancelled: nothing saved, no error, the unsaved state stands.
+      await waitFor(() => expect(screen.queryByText('Saving…')).not.toBeInTheDocument())
+      expect(onSaved).not.toHaveBeenCalled()
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+      expect(screen.queryByText(/^Saved as/)).not.toBeInTheDocument()
+    })
+
+    it('a file opened through the input, on the download path, saves as a download under its own name', async () => {
+      const { port: base, pickDestination } = stubPort()
+      const opened = openedDestination('trip.bvep')
+      const destinationForOpenedName = vi.fn(() => opened.destination)
+      const port: SavePort = { ...base, kind: 'download', destinationForOpenedName }
+      const { user, onProjectReplaced } = renderControls(port)
+
+      await uploadProjectFile(user, await serializeProject(library, timeline, embeddedMedia))
+      await waitFor(() => expect(onProjectReplaced).toHaveBeenCalledOnce())
+      expect(destinationForOpenedName).toHaveBeenCalledExactlyOnceWith('trip.bvep')
+
+      await user.click(screen.getByRole('button', { name: /^Save(?! As)/ }))
+      await screen.findByText('Saved as trip.bvep')
+      expect(opened.writes).toHaveLength(1)
+      expect(pickDestination).not.toHaveBeenCalled()
+    })
+
+    it('a file opened through the input with no way to write it back asks on Save, suggesting its name', async () => {
+      const { port, pickDestination, writes } = stubPort()
+      const { user, onProjectReplaced } = renderControls(port)
+      await uploadProjectFile(user, await serializeProject(library, timeline, embeddedMedia))
+      await waitFor(() => expect(onProjectReplaced).toHaveBeenCalledOnce())
+
+      await user.click(screen.getByRole('button', { name: /^Save(?! As)/ }))
+      await screen.findByText('Saved as picked.bvep')
+      expect(pickDestination).toHaveBeenCalledExactlyOnceWith('trip.bvep')
+      expect(writes).toHaveLength(1)
+    })
+
+    it('Save As… after Open still asks for the mode and the place, and later saves go there', async () => {
+      const opened = openedDestination()
+      const { port, pickDestination, writes } = openPickerPort(
+        await serializeProject(library, timeline, embeddedMedia),
+        opened.destination,
+      )
+      const { user, onProjectReplaced } = renderControls(port)
+      await chooseFromFileMenu('Open Project…', user)
+      await waitFor(() => expect(onProjectReplaced).toHaveBeenCalledOnce())
+
+      await chooseFromFileMenu('Save As…', user)
+      await confirmSaveDialog(user)
+      await screen.findByText('Saved as picked.bvep')
+      expect(pickDestination).toHaveBeenCalledExactlyOnceWith('trip.bvep')
+
+      await user.click(screen.getByRole('button', { name: /^Save(?! As)/ }))
+      await waitFor(() => expect(writes).toHaveLength(2))
+      expect(opened.writes).toHaveLength(0)
+      expect(pickDestination).toHaveBeenCalledOnce()
+    })
+
+    it('New Project after Open drops the opened file: its first Save asks again', async () => {
+      const opened = openedDestination()
+      const { port, pickDestination } = openPickerPort(
+        await serializeProject(library, timeline, embeddedMedia),
+        opened.destination,
+      )
+      const { user, onProjectReplaced } = renderControls(port)
+      await chooseFromFileMenu('Open Project…', user)
+      await waitFor(() => expect(onProjectReplaced).toHaveBeenCalledOnce())
+      await chooseFromFileMenu('New Project', user)
+      expect(onProjectReplaced).toHaveBeenCalledTimes(2)
+
+      await user.click(screen.getByRole('button', { name: /^Save(?! As)/ }))
+      await confirmSaveDialog(user)
+      await screen.findByText('Saved as picked.bvep')
+      expect(pickDestination).toHaveBeenCalledExactlyOnceWith('project.bvep')
+      expect(opened.writes).toHaveLength(0)
+    })
+
+    it('Open Project… over unsaved changes asks first, then shows the open picker', async () => {
+      const opened = openedDestination()
+      const { port, pickProjectFile } = openPickerPort(
+        await serializeProject(library, timeline, embeddedMedia),
+        opened.destination,
+      )
+      const user = userEvent.setup()
+      render(
+        <ProjectControls
+          library={library}
+          timeline={timeline}
+          dirty
+          onSaved={vi.fn()}
+          onProjectReplaced={vi.fn()}
+          port={port}
+          createMediaUrl={() => 'blob:restored-c1'}
+        />,
+      )
+      await chooseFromFileMenu('Open Project…', user)
+      expect(pickProjectFile).not.toHaveBeenCalled()
+      await user.click(screen.getByRole('button', { name: 'Discard and open' }))
+      expect(pickProjectFile).toHaveBeenCalledOnce()
+    })
+  })
 })
 
 /**
