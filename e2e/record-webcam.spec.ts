@@ -72,6 +72,42 @@ test('a webcam capture records into the library and overlays the timeline (#226)
 test('cancel discards the webcam capture without touching the library (#226)', async ({
   page,
 }) => {
+  // MEASUREMENT ONLY (#932): an in-page log of clicks and of the dialog's
+  // and its buttons' boxes, dumped when a dialog is left open.
+  await page.addInitScript(() => {
+    const log: unknown[] = []
+    ;(window as unknown as { __log932: unknown[] }).__log932 = log
+    const rect = (el: Element | null | undefined) => {
+      if (!el) return null
+      const r = el.getBoundingClientRect()
+      return [Math.round(r.x * 10) / 10, Math.round(r.y * 10) / 10, Math.round(r.width * 10) / 10, Math.round(r.height * 10) / 10]
+    }
+    const buttons = () =>
+      [...document.querySelectorAll('[role="dialog"] .dialog-actions button')].map((b) => [b.textContent, rect(b)])
+    for (const type of ['pointerdown', 'mousedown', 'mouseup', 'click']) {
+      document.addEventListener(
+        type,
+        (event) => {
+          const e = event as MouseEvent
+          const target = e.target as Element
+          log.push([performance.now().toFixed(1), type, e.clientX, e.clientY, target.tagName, target.textContent?.slice(0, 40), buttons()])
+        },
+        true,
+      )
+    }
+    const observer = new ResizeObserver((entries) => {
+      for (const entry of entries)
+        log.push([performance.now().toFixed(1), 'resize', (entry.target as Element).className, rect(entry.target), buttons()])
+    })
+    new MutationObserver(() => {
+      for (const el of document.querySelectorAll('[role="dialog"], .record-preview, .dialog-actions')) {
+        if (!(el as HTMLElement).dataset.observed) {
+          ;(el as HTMLElement).dataset.observed = '1'
+          observer.observe(el)
+        }
+      }
+    }).observe(document, { childList: true, subtree: true })
+  })
   await page.goto('./')
   await page.getByRole('button', { name: 'Record' }).click()
   await page.getByRole('menuitem', { name: 'Webcam' }).click()
@@ -95,9 +131,12 @@ test('cancel discards the webcam capture without touching the library (#226)', a
         cancelDisabled: (d.querySelector('button') as HTMLButtonElement | null)?.disabled,
       })),
     }))
+    const log = await page.evaluate(() => (window as unknown as { __log932: unknown[] }).__log932)
     console.log(`MEASURE-932 FAIL atClick=${JSON.stringify(atClick)} after=${JSON.stringify(after)}`)
+    console.log(`MEASURE-932 LOG ${JSON.stringify(log)}`)
     throw error
   }
-  console.log(`MEASURE-932 ok atClick=${JSON.stringify(atClick)}`)
+  const okLog = await page.evaluate(() => (window as unknown as { __log932: unknown[] }).__log932)
+  console.log(`MEASURE-932 ok atClick=${JSON.stringify(atClick)} log=${JSON.stringify(okLog).slice(0, 600)}`)
   await expect(page.getByText('No clips yet', { exact: false })).toBeVisible()
 })
