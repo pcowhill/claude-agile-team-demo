@@ -12,7 +12,9 @@ name: Deploy to GitHub Pages
 # triggers below only say when the set may have changed:
 # - CI finishing, on `main` (as before) or on a labelled PR's head;
 # - a PR gaining or losing the label, or a labelled PR closing, which is
-#   what makes its preview disappear.
+#   what makes its preview disappear. Those arrive relayed by
+#   `preview-events.yml` finishing (#1094), not as PR events: every
+#   `pull_request_target` run of this file ended in `startup_failure`.
 # `tools/pagesDeploy.ts` holds those decisions and is unit-tested.
 #
 # workflow_dispatch remains as a manual escape hatch and is intentionally
@@ -20,15 +22,12 @@ name: Deploy to GitHub Pages
 # `dry_run` it builds everything and deploys nothing, so a session can
 # measure a preview build without labelling a PR (#1087).
 on:
+  # Both run this file as `main` has it, in `main`'s context, which the
+  # Pages environment deploys from. No job that holds a write permission
+  # ever checks out a PR's code.
   workflow_run:
-    workflows: [CI]
+    workflows: [CI, Preview events]
     types: [completed]
-  # pull_request_target, not pull_request: it runs this file as `main` has
-  # it, in `main`'s context, which the Pages environment deploys from. No
-  # job that holds a write permission ever checks out a PR's code.
-  pull_request_target:
-    types: [labeled, unlabeled, closed]
-    branches: [main]
   workflow_dispatch:
     inputs:
       dry_run:

@@ -13,8 +13,10 @@
 import { appendFileSync, readFileSync } from 'node:fs'
 import {
   COMMENT_MARKER,
+  RELAY_WORKFLOW,
   isPreviewPull,
   previewComment,
+  relayEvent,
   removedPreview,
   shouldDeploy,
 } from './pagesDeploy.ts'
@@ -99,19 +101,36 @@ function output(values: Record<string, string>): void {
 
 /** The parts of the event payloads this reads (GitHub's webhook JSON). */
 interface EventPayload {
-  action?: string
-  label?: { name: string }
-  pull_request?: ApiPull
-  workflow_run?: { event: string; head_branch: string; conclusion: string | null; head_sha: string }
+  workflow_run?: {
+    name: string
+    display_title: string
+    event: string
+    head_branch: string
+    conclusion: string | null
+    head_sha: string
+    head_repository: { full_name: string } | null
+  }
   inputs?: { dry_run?: string | boolean; preview_prs?: string }
 }
 
-function triggerOf(eventName: string, payload: EventPayload): Trigger {
+/** What started this run, or why it can have changed nothing. */
+async function triggerOf(eventName: string, payload: EventPayload): Promise<Trigger | { ignored: string }> {
   switch (eventName) {
     case 'workflow_dispatch':
       return { kind: 'dispatch' }
     case 'workflow_run': {
       const run = payload.workflow_run!
+      if (run.name === RELAY_WORKFLOW) {
+        // A PR's label or close event, relayed (#1094). The PR is read
+        // afresh: its labels now, not as the relay's title said.
+        const event = relayEvent(
+          { displayTitle: run.display_title, headRepo: run.head_repository?.full_name ?? null },
+          REPO,
+        )
+        if ('ignored' in event) return event
+        const pull = toPull(await github<ApiPull>(`/pulls/${event.pr}`))
+        return { kind: 'pull', action: event.action, label: event.label, pull }
+      }
       return {
         kind: 'ci',
         event: run.event,
@@ -120,13 +139,6 @@ function triggerOf(eventName: string, payload: EventPayload): Trigger {
         headSha: run.head_sha,
       }
     }
-    case 'pull_request_target':
-      return {
-        kind: 'pull',
-        action: payload.action ?? '',
-        label: payload.label?.name ?? null,
-        pull: toPull(payload.pull_request!),
-      }
     default:
       throw new Error(`unexpected event ${eventName}`)
   }
@@ -135,7 +147,12 @@ function triggerOf(eventName: string, payload: EventPayload): Trigger {
 async function plan(): Promise<void> {
   const eventName = env('GITHUB_EVENT_NAME')
   const payload = JSON.parse(readFileSync(env('GITHUB_EVENT_PATH'), 'utf8')) as EventPayload
-  const trigger = triggerOf(eventName, payload)
+  const trigger = await triggerOf(eventName, payload)
+  if ('ignored' in trigger) {
+    console.log(`deploy: false (${trigger.ignored})`)
+    output({ deploy: 'false' })
+    return
+  }
   const openPulls = (await githubList<ApiPull>('/pulls?state=open')).map(toPull)
   const { deploy, reason } = shouldDeploy(trigger, openPulls)
   // The payload may carry a boolean input as true or as 'true'.

@@ -1,0 +1,38 @@
+name: Preview events
+
+# Relays a PR's label and close events to the Pages deploy (#1094).
+#
+# `deploy.yml` must rebuild the site when a PR gains or loses the
+# `customer-preview` label, or a labelled PR closes (#1087). It listened for
+# those with `pull_request_target`, and every such run ended in
+# `startup_failure` with no jobs and no reason a session could read (#1094).
+# `workflow_run` is proven to start `deploy.yml`, so this workflow does
+# nothing but finish, and `deploy.yml` listens for it finishing.
+#
+# The event reaches the deploy in this run's title (`run-name`), which the
+# `workflow_run` payload carries as `display_title`. `tools/pagesDeploy.ts`
+# (`relayEvent`) reads it back. The deploy trusts nothing else in it:
+# it reads the PR's labels and state from the API, and ignores a relay run
+# from a fork.
+#
+# No permissions, no checkout, no PR code.
+run-name: "${{ format('Preview events: #{0} {1} {2}', github.event.pull_request.number, github.event.action, github.event.label.name) }}"
+
+on:
+  pull_request:
+    types: [labeled, unlabeled, closed]
+    branches: [main]
+
+permissions: {}
+
+jobs:
+  relay:
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    steps:
+      - name: Relay to the Pages deploy
+        env:
+          PR: ${{ github.event.pull_request.number }}
+          ACTION: ${{ github.event.action }}
+          LABEL: ${{ github.event.label.name }}
+        run: echo "PR #$PR $ACTION $LABEL. deploy.yml decides whether the site changes."

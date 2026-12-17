@@ -100,6 +100,39 @@ export function shouldDeploy(trigger: Trigger, openPulls: readonly Pull[]): { de
   }
 }
 
+/**
+ * The workflow that relays a PR's label and close events to the deploy
+ * (`.github/workflows/preview-events.yml`, #1094). Its runs reach the deploy
+ * through `workflow_run`, as CI's do, so the plan tells them apart by name.
+ */
+export const RELAY_WORKFLOW = 'Preview events'
+
+/** A PR event, as the relay workflow's run title carries it. */
+export interface RelayEvent {
+  pr: number
+  action: string
+  /** The label added or removed, for `labeled` / `unlabeled`. */
+  label: string | null
+}
+
+/**
+ * The PR event a relay run carries, from the run's title (its `run-name`,
+ * which `workflow_run` delivers as `display_title`), or why it is ignored.
+ * A relay run from a fork is ignored: a fork's `pull_request` runs the
+ * fork's own copy of the relay, which could put anything in its title. The
+ * PR's labels and state are not taken from the title at all; the plan
+ * reads them from the API.
+ */
+export function relayEvent(
+  run: { displayTitle: string; headRepo: string | null },
+  repo: string,
+): RelayEvent | { ignored: string } {
+  if (run.headRepo !== repo) return { ignored: `the relay run came from ${run.headRepo ?? 'an unknown repository'}` }
+  const match = /^Preview events: #(\d+) (labeled|unlabeled|closed)(?: (.+?))?\s*$/.exec(run.displayTitle)
+  if (!match) return { ignored: `the relay run's title is not a PR event: ${JSON.stringify(run.displayTitle)}` }
+  return { pr: Number(match[1]), action: match[2], label: match[3] ?? null }
+}
+
 /** A PR whose head the deploy builds as a preview. */
 export interface Preview {
   number: number

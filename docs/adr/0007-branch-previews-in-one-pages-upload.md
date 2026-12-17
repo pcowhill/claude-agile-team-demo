@@ -4,7 +4,8 @@
 - Date: 2026-12-17
 - Links: #1075 (customer request), #1077 (design, approved by the
   customer), #1086 / #1089 (storage names), #1087 (this deploy),
-  #1088 / #1090 (the team's rules for previews)
+  #1088 / #1090 (the team's rules for previews), #1094 (the relay of PR
+  events)
 
 ## Context
 
@@ -32,9 +33,12 @@ As approved in #1077:
   such a build. A live build keeps today's names. The customer chose that
   previews start fresh (Option 1).
 - **The workflow is split by what each job may do.**
-  `.github/workflows/deploy.yml` is triggered by CI finishing
-  (`workflow_run`) and by label and close events (`pull_request_target`),
-  both of which run the workflow as `main` has it. PR code is built only in
+  `.github/workflows/deploy.yml` is triggered by `workflow_run` only: by
+  CI finishing, and by `preview-events.yml` finishing, which relays a PR's
+  label and close events in its run title. Both run the workflow as `main`
+  has it. (The first version listened for those events with
+  `pull_request_target`, and every such run ended in `startup_failure`;
+  #1094 replaced it.) PR code is built only in
   a job whose token can read the repository and nothing more, with no npm
   cache. The jobs that hold `pages: write` or can comment never check out a
   PR. Fork PRs are never built.
