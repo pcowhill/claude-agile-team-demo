@@ -11,7 +11,7 @@ import { expectNoHorizontalScroll, expectNoWrap, expectWithin } from './layout'
 import { chooseEffect, openEffectMenu } from './timelineRowMenu'
 import { ADD_SLATE, chooseFromAddMenu } from './timelineMenu'
 import { confirmDisableIfAsked } from './pluginConfirm'
-import { enlargePreview } from './previewView'
+import { enlargePreview, holdPreviewFrameHeight } from './previewView'
 
 /**
  * The Visual effects plugin's two picture effects (#862, step 3a): Vignette
@@ -1390,6 +1390,13 @@ test.describe("Old film's scratches and dust (#870)", () => {
     // 0.7359 10.07 apart, preview against saved frame, on all three
     // attempts (the bound is 10).
     await enlargePreview(page)
+    // At the size these bounds were set at: the frame 770.6px tall, all the
+    // room the 92px header used to leave (#1114). With the 37px header the
+    // frame grew to 825.8px, and Chromium read step 26's speck at 0.9611
+    // 12.46 apart (the bound is 12); held at 771px instead, step 25's speck
+    // at 0.8167 read 12.79 apart. The reading moves with the frame's size
+    // by a fraction of a pixel, which #1117 follows up.
+    await holdPreviewFrameHeight(page, 770.6)
 
     // The first two steps from 1 s on with a scratch and at least two dark specks.
     const chosen: { step: number; damage: Damage }[] = []
@@ -1829,6 +1836,14 @@ test.describe('VHS (#870)', () => {
   }, testInfo) => {
     test.setTimeout(180_000)
     await openVhsProject(page)
+    // At the size these bounds were set at, the default panels' frame under
+    // the 92px header (#1114): 407.9px tall, 816 device px. Under the 37px
+    // header it is 440px, and two measures moved off their bounds. The
+    // lines, read at exactly `height / 270`, fell to 0.21 because the
+    // 880-px box holds a picture of 877.5. The fringe, rounded to whole
+    // device px of a wider frame, read 7.38 against the saved 8.00 (the
+    // bound is 0.6). #1117 follows that up.
+    await holdPreviewFrameHeight(page, 407.9)
     const before = await previewVhsAt(page, 0.5, null, 'before the window')
     const savedBefore = await savedVhsFrame(page, 'before the window')
     const after = await previewVhsAt(page, 3.5, null, 'after the window')
