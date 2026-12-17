@@ -159,6 +159,31 @@ describe('PanelLayout (#1103)', () => {
     })
   })
 
+  it('the ≡ panel menu moves a stacked tab left or right along its row, and not past either end (#1127)', async () => {
+    const user = userEvent.setup()
+    const layouts: PanelNode[] = []
+    const initial = dockPanel(defaultPanelLayout(false), 'library', ['timeline'], 'center')
+    render(<Controlled initial={initial} onLayout={(next) => layouts.push(next)} />)
+    const tabs = () => screen.getAllByRole('tab').map((tab) => tab.textContent)
+    expect(tabs()).toEqual(['Preview', 'Timeline', 'Media library'])
+    screen.getByRole('button', { name: 'Media library panel menu' }).focus()
+    await user.keyboard('{Enter}')
+    const menu = screen.getByRole('menu', { name: 'Media library panel menu' })
+    expect(within(menu).getAllByRole('menuitem').slice(0, 2).map((item) => item.textContent)).toEqual([
+      'Move Media library tab left',
+      'Move Media library tab right',
+    ])
+    // Already last: right is there but disabled.
+    expect(within(menu).getByRole('menuitem', { name: 'Move Media library tab right' })).toHaveAttribute('aria-disabled', 'true')
+    await user.click(within(menu).getByRole('menuitem', { name: 'Move Media library tab left' }))
+    expect(tabs()).toEqual(['Preview', 'Media library', 'Timeline'])
+    expect(layouts.at(-1)).toMatchObject({ children: [{ id: 'preview' }, { kind: 'stack', ids: ['library', 'timeline'], active: 'library' }] })
+    // A lone panel's menu has no tab moves.
+    screen.getByRole('button', { name: 'Preview panel menu' }).focus()
+    await user.keyboard('{Enter}')
+    expect(screen.queryByRole('menuitem', { name: /tab (left|right)/ })).toBeNull()
+  })
+
   it("unmounts a closed panel and keeps the others' state; with none open, shows the way back (#1104)", () => {
     const closed: PanelId[] = []
     const { rerender, container } = render(

@@ -571,6 +571,72 @@ export function dockPanel(root: PanelNode, id: PanelId, target: readonly PanelId
 }
 
 /**
+ * Whether dropping `id`'s tab into the tab row of the frame holding
+ * `target`, at gap `index` (0 before the first tab, `target.length` after
+ * the last), would change anything (#1127). It would not on a lone panel's
+ * own tab row, nor at either gap beside the tab's own place in its stack,
+ * and the view shows no insertion marker there.
+ */
+export function canInsertTab(id: PanelId, target: readonly PanelId[], index: number): boolean {
+  if (!Number.isInteger(index) || index < 0 || index > target.length) return false
+  const at = target.indexOf(id)
+  if (at === -1) return true
+  return target.length > 1 && index !== at && index !== at + 1
+}
+
+/**
+ * The tree with panel `id`'s tab put into the tab row of the frame holding
+ * `target` at gap `index` (#1127), the panels of a frame in the order the
+ * view shows its tabs, showing:
+ * - in its own stack, the tabs are reordered, and the stack keeps its area;
+ * - in another frame, the panel leaves wherever it was, exactly as for a
+ *   dock (`dockPanel`), and joins that frame's tabs at that place. A lone
+ *   panel's frame becomes a stack of two.
+ * The same tree when nothing would change (`canInsertTab`) or `target`
+ * names no frame.
+ */
+export function insertTab(root: PanelNode, id: PanelId, target: readonly PanelId[], index: number): PanelNode {
+  if (!canInsertTab(id, target, index)) return root
+  const held = panelIdsIn(root)
+  if (!held.includes(id) || !target.every((each) => held.includes(each))) return root
+  const framePath = pathToPanels(root, target)
+  if (framePath === undefined) return root
+  const frame = nodeAt(root, framePath)
+  if (frame.kind === 'split') return root
+  const ids = panelIdsIn(frame)
+  const at = ids.indexOf(id)
+  if (at !== -1) {
+    // Its own stack: the gap counts the tabs as they are, this one among
+    // them, so a gap after it lands one place earlier once it is lifted out.
+    const order = ids.filter((each) => each !== id)
+    order.splice(index > at ? index - 1 : index, 0, id)
+    return replaceAt(root, framePath, frameOf(order, id))
+  }
+  const removed = removePanel(root, id).root
+  if (removed === null) return root
+  const path = pathToPanels(removed, ids)
+  if (path === undefined) return root
+  const order = ids.slice()
+  order.splice(index, 0, id)
+  return replaceAt(removed, path, frameOf(order, id))
+}
+
+/**
+ * The tree with panel `id`'s tab moved one place left (`-1`) or right
+ * (`1`) along its stack's tab row (#1127): the ≡ panel menu's keyboard
+ * route to reordering. The same tree when it is not stacked or is already
+ * at that end.
+ */
+export function moveTab(root: PanelNode, id: PanelId, step: -1 | 1): PanelNode {
+  const path = pathToFrameOf(root, id)
+  if (path === undefined) return root
+  const frame = nodeAt(root, path)
+  if (frame.kind !== 'stack') return root
+  const at = frame.ids.indexOf(id)
+  return insertTab(root, id, frame.ids, step < 0 ? at - 1 : at + 2)
+}
+
+/**
  * The tree with panel `id`'s tab brought to the front of its stack
  * (#1105). The same tree when it is not stacked, already showing, or not
  * open.

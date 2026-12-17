@@ -251,6 +251,11 @@ const SHAPE_RULES: { pattern: RegExp; replacement: string; why: string }[] = [
     why: 'a place in the panel menu names the panel, or the stacked panels, it is beside (#1105)',
   },
   {
+    pattern: /^Move (?:Media library|Preview|Timeline) tab (left|right)$/,
+    replacement: 'Move … tab $1',
+    why: "a stacked panel's menu names the panel whose tab it moves along the row (#1127)",
+  },
+  {
     pattern: /^Close (?:Media library|Preview|Timeline)$/,
     replacement: 'Close (panel menu)',
     why: "the panel menu's Close names the panel it closes (#1105); a tab's ✕ says \"Close … panel\" and is mapped below",
@@ -835,6 +840,19 @@ test('every control in the app has a Feature Index entry (#485)', async ({ page 
   await record("a panel menu's Move … next to …", placeMenu)
   await page.keyboard.press('Escape')
   await expect(panelMenu).toHaveCount(0)
+  // A stacked panel's menu adds Move … tab left / right (#1127): stack the
+  // Timeline with the Preview from the menu, record, then Reset panel layout.
+  await page.getByRole('button', { name: 'Timeline panel menu', exact: true }).click()
+  await panelMenu.getByRole('menuitem', { name: 'Move Timeline next to Preview' }).click()
+  await page.getByRole('menuitem', { name: 'Stack with Preview', exact: true }).click()
+  await page.getByRole('button', { name: 'Timeline panel menu', exact: true }).click()
+  await expect(panelMenu.getByRole('menuitem', { name: 'Move Timeline tab left' })).toBeVisible()
+  await record('a stacked panel menu (≡)', panelMenu)
+  await page.keyboard.press('Escape')
+  await expect(panelMenu).toHaveCount(0)
+  await page.getByRole('button', { name: 'View', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Reset panel layout', exact: true }).click()
+  await expect(page.locator('.panel-frame[data-panels="timeline"]')).toHaveCount(1)
 
   // ── A chapter marker (#536) ─────────────────────────────────────────
   //

@@ -1,16 +1,19 @@
 import { describe, expect, it } from 'vitest'
 import {
   canDock,
+  canInsertTab,
   closePanel,
   defaultArrangement,
   defaultPanelLayout,
   dockPanel,
   dockZoneAt,
+  insertTab,
   isPanelOpen,
   isPanelShowing,
   openPanel,
   parsePanelArrangement,
   loadPanelLayout,
+  moveTab,
   MIN_PANEL_PX,
   PANEL_IDS,
   PANEL_LAYOUT_KEY,
@@ -410,6 +413,88 @@ describe('docking and stacking panels (#1105)', () => {
     for (const text of ['{"kind":"arrangement","root":{"kind":"stack"', JSON.stringify(stackOf(['library', 'scopes'], 'library'))]) {
       expect(loadPanelLayout(fakeStorage({ [PANEL_LAYOUT_KEY]: text })), text).toBeNull()
     }
+  })
+})
+
+describe('reordering tabs and dropping a tab at a place in a tab row (#1127)', () => {
+  const desk = defaultPanelLayout()
+  // [Timeline, Media library] stacked along the bottom, the Preview alone above.
+  const stacked = dockPanel(desk, 'library', ['timeline'], 'center')
+  const stackIn = (root: PanelNode) => {
+    const found = JSON.stringify(root).match(/"kind":"stack","ids":(\[[^\]]*\]),"active":"(\w+)"/)
+    return found === null ? null : { ids: JSON.parse(found[1]) as string[], active: found[2] }
+  }
+
+  it('reorders a stack: the dragged tab lands at the gap, showing, and the stack keeps its place and share', () => {
+    expect(stackIn(stacked)).toEqual({ ids: ['timeline', 'library'], active: 'library' })
+    const reordered = insertTab(stacked, 'library', ['timeline', 'library'], 0)
+    expect(stackIn(reordered)).toEqual({ ids: ['library', 'timeline'], active: 'library' })
+    // Only the stack changed: the same splits, the same shares.
+    expectSameTree(
+      JSON.parse(JSON.stringify(reordered).replace('["library","timeline"]', '["timeline","library"]')),
+      stacked,
+    )
+    // A tab behind another, dragged to the end, comes to the front.
+    const back = insertTab(reordered, 'library', ['library', 'timeline'], 2)
+    expect(stackIn(back)).toEqual({ ids: ['timeline', 'library'], active: 'library' })
+    const behind = insertTab(reordered, 'timeline', ['library', 'timeline'], 0)
+    expect(stackIn(behind)).toEqual({ ids: ['timeline', 'library'], active: 'timeline' })
+  })
+
+  it("puts another frame's panel into a stack at the gap, showing, and closes up where it was", () => {
+    const three = insertTab(stacked, 'preview', ['timeline', 'library'], 1)
+    expect(three).toEqual({ kind: 'stack', ids: ['timeline', 'preview', 'library'], active: 'preview' })
+    expect(insertTab(stacked, 'preview', ['timeline', 'library'], 0)).toMatchObject({ ids: ['preview', 'timeline', 'library'] })
+    expect(insertTab(stacked, 'preview', ['timeline', 'library'], 2)).toMatchObject({ ids: ['timeline', 'library', 'preview'] })
+  })
+
+  it("stacks a lone panel's frame, the dragged tab before or after it by the gap", () => {
+    const before = insertTab(desk, 'timeline', ['library'], 0)
+    expect(panelIdsIn(before)).toEqual(['timeline', 'library', 'preview'])
+    expect(stackIn(before)).toEqual({ ids: ['timeline', 'library'], active: 'timeline' })
+    const after = insertTab(desk, 'timeline', ['library'], 1)
+    expect(stackIn(after)).toEqual({ ids: ['library', 'timeline'], active: 'timeline' })
+    // The timeline left the bottom: the top row fills the area, as for a dock.
+    expect(after).toMatchObject({ kind: 'split', direction: 'row' })
+  })
+
+  it("changes nothing on a lone panel's own tab row, at either gap beside a tab's own place, or at a gap that is not one", () => {
+    for (const index of [0, 1]) {
+      expect(canInsertTab('library', ['library'], index)).toBe(false)
+      expect(insertTab(desk, 'library', ['library'], index)).toBe(desk)
+    }
+    // [timeline, library]: library sits between gaps 1 and 2, timeline between 0 and 1.
+    for (const [id, index] of [['library', 1], ['library', 2], ['timeline', 0], ['timeline', 1]] as const) {
+      expect(canInsertTab(id, ['timeline', 'library'], index), `${id} at ${index}`).toBe(false)
+      expect(insertTab(stacked, id, ['timeline', 'library'], index)).toBe(stacked)
+    }
+    for (const index of [-1, 3, 0.5]) {
+      expect(canInsertTab('preview', ['timeline', 'library'], index), `gap ${index}`).toBe(false)
+      expect(insertTab(stacked, 'preview', ['timeline', 'library'], index)).toBe(stacked)
+    }
+    expect(canInsertTab('preview', ['timeline', 'library'], 1)).toBe(true)
+    expect(canInsertTab('library', ['timeline', 'library'], 0)).toBe(true)
+    // A frame nobody holds, or a split's panels, is not a tab row.
+    expect(insertTab(stacked, 'preview', ['library'], 0)).toBe(stacked)
+    expect(insertTab(desk, 'timeline', ['library', 'preview'], 1)).toBe(desk)
+  })
+
+  it('moves a tab one place left or right along its stack, and not past either end (the ≡ menu, #1127)', () => {
+    const three = insertTab(stacked, 'preview', ['timeline', 'library'], 1) // [timeline, preview, library]
+    expect(moveTab(three, 'preview', -1)).toMatchObject({ ids: ['preview', 'timeline', 'library'], active: 'preview' })
+    expect(moveTab(three, 'preview', 1)).toMatchObject({ ids: ['timeline', 'library', 'preview'], active: 'preview' })
+    expect(moveTab(three, 'timeline', -1)).toBe(three)
+    expect(moveTab(three, 'library', 1)).toBe(three)
+    expect(moveTab(three, 'timeline', 1)).toMatchObject({ ids: ['preview', 'timeline', 'library'], active: 'timeline' })
+    // Not stacked: nothing to reorder.
+    expect(moveTab(desk, 'library', 1)).toBe(desk)
+  })
+
+  it('keeps the new order and showing tab through storage', () => {
+    const reordered = insertTab(stacked, 'library', ['timeline', 'library'], 0)
+    const storage = fakeStorage()
+    savePanelLayout({ root: reordered, restore: {} }, storage)
+    expect(stackIn(loadPanelLayout(storage)!.root!)).toEqual({ ids: ['library', 'timeline'], active: 'library' })
   })
 })
 

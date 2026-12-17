@@ -19,7 +19,7 @@ This list is checked against the running editor in CI: a control the app shows a
 - **↻ Loop** — the preview transport, replaying the marked range on repeat; and a visual editor’s scrub row, replaying the zoom’s hold, a redaction or spotlight region’s window, or a shape group’s window. And the Trim window, taking Play trim back to In at Out. [Preview and playback › Loop](preview-and-playback.md#loop) · [Visual editors › Loop](visual-editors.md#loop) · [Editing video › The Trim window](editing-video.md#the-trim-window)
 - **⇤ Mark out** — the preview transport; marks the export range's end at the playhead. [Preview and playback › Export marks](preview-and-playback.md#export-marks)
 - **⇥ Mark in** — the preview transport; marks the export range's start at the playhead. [Preview and playback › Export marks](preview-and-playback.md#export-marks)
-- **≡ (panel menu)** — the right end of a panel's row of tabs; moves, stacks or closes the panel showing there, without a pointer. [Panels › Moving a panel](panels.md#moving-a-panel) · [Panels › Stacking panels](panels.md#stacking-panels)
+- **≡ (panel menu)** — the right end of a panel's row of tabs; moves, stacks, reorders or closes the panel showing there, without a pointer. [Panels › Moving a panel](panels.md#moving-a-panel) · [Panels › Stacking panels](panels.md#stacking-panels)
 - **⋯ menu** — a timeline row's main line, and a media library row. [Timeline › The ⋯ menu](timeline.md#the-menu) · [Media library › The ⋯ menu](media-library.md#the-menu)
 - **⏭ (next cut)** — the preview transport. [Preview and playback › Jumping to cuts](preview-and-playback.md#jumping-to-cuts)
 - **⏮ (previous cut)** — the preview transport. [Preview and playback › Jumping to cuts](preview-and-playback.md#jumping-to-cuts)
@@ -281,6 +281,8 @@ This list is checked against the running editor in CI: a control the app shows a
 - **Move up** — a sequence entry's ⋯ menu; the same as the row's **↑**. [Timeline › The ⋯ menu](timeline.md#the-menu)
 - **Move width** — a Move on an expanded overlay; the width it glides to, in percent of the frame. [Editing video › Overlay move](editing-video.md#overlay-move)
 - **Move … next to …** — the panel menu (**≡**), once for each other panel; opens the places beside that panel the panel showing can move to: Left of, Right of, Above, Below and Stack with. [Panels › Moving a panel](panels.md#moving-a-panel)
+- **Move … tab left** — the panel menu (**≡**) of a [stack](panels.md#stacking-panels); moves the tab of the panel showing one place to the left along the area's row of tabs. Greyed out when it is already first. [Panels › Stacking panels](panels.md#stacking-panels)
+- **Move … tab right** — the panel menu (**≡**) of a stack; moves the tab of the panel showing one place to the right. Greyed out when it is already last. [Panels › Stacking panels](panels.md#stacking-panels)
 - **MP4** — the export dialog's Format group, and File ▾ › Export ▸. [Export › Formats and what decides them](export.md#formats-and-what-decides-them)
 - **Mute** — an expanded video entry or video overlay; an audio track has none. [Audio › Volume and mute](audio.md#volume-and-mute)
 

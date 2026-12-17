@@ -8,8 +8,11 @@ import {
   PANEL_STEP_PX,
   PANEL_TITLES,
   canDock,
+  canInsertTab,
   dockPanel,
   dockZoneAt,
+  insertTab,
+  moveTab,
   panelIdsIn,
   resizeSplit,
   showStackedPanel,
@@ -21,6 +24,9 @@ import './PanelLayout.css'
 
 /** How far, in px, a pressed tab must move before it is being dragged rather than clicked. */
 const TAB_DRAG_THRESHOLD_PX = 5
+
+/** The insertion marker's width, in px (#1127; `.panel-tab-marker` in PanelLayout.css). */
+const TAB_MARKER_PX = 3
 
 /** A tab being dragged (#1105): which panel, and where the pointer went down. */
 interface TabDrag {
@@ -34,10 +40,20 @@ interface TabDrag {
   cancelled: boolean
 }
 
-/** The drop the pointer is over: the frame's panels, and the zone. */
-interface DropTarget {
-  frame: PanelId[]
-  zone: DockZone
+/**
+ * The drop the pointer is over: the frame's panels, and either a zone of
+ * its body (#1105) or a gap in its tab row (#1127). A gap carries where the
+ * insertion marker goes, in px from the frame's top-left corner.
+ */
+type DropTarget =
+  | { kind: 'zone'; frame: PanelId[]; zone: DockZone }
+  | { kind: 'tab'; frame: PanelId[]; index: number; x: number; top: number; height: number }
+
+function sameTarget(a: DropTarget | null, b: DropTarget | null): boolean {
+  if (a === null || b === null) return a === b
+  if (a.kind !== b.kind || a.frame.join(' ') !== b.frame.join(' ')) return false
+  if (a.kind === 'zone' && b.kind === 'zone') return a.zone === b.zone
+  return a.kind === 'tab' && b.kind === 'tab' && a.index === b.index && a.x === b.x && a.top === b.top && a.height === b.height
 }
 
 const ZONE_WORDS: Record<Exclude<DockZone, 'center'>, string> = {
@@ -84,6 +100,13 @@ interface PanelLayoutProps {
  * (`dockPanel`). Releasing anywhere else, or Escape, changes nothing. The
  * keyboard route is the frame's ≡ panel menu, which offers the same drops
  * as menu items for the panel showing.
+ *
+ * Tab rows are drop targets too (#1127), as VS Code's are: over a frame's
+ * row of tabs, the ≡ included, a thin bar marks the gap between tabs
+ * nearest the pointer, and releasing there puts the tab at that place
+ * (`insertTab`) — reordering its own stack, or joining another frame's
+ * tabs. Below the row, in the frame's body, the zones above apply as
+ * before. The ≡ menu's Move tab left / right is the keyboard route.
  */
 export function PanelLayout({ layout, onChange, onClosePanel, panels }: PanelLayoutProps) {
   const [resizing, setResizing] = useState<'row' | 'column' | null>(null)
@@ -188,17 +211,49 @@ export function PanelLayout({ layout, onChange, onClosePanel, panels }: PanelLay
     return () => window.removeEventListener('keydown', onKeyDown, true)
   }, [dragging])
 
-  /** The frame under a page point and the zone of it, when a drop there would change anything. */
+  /**
+   * The frame under a page point, and the gap of its tab row (#1127) or the
+   * zone of its body (#1105) there, when a drop would change anything.
+   */
   function dropTargetAt(id: PanelId, x: number, y: number): DropTarget | null {
     const frames = rootRef.current?.querySelectorAll<HTMLElement>('.panel-frame') ?? []
     for (const element of frames) {
       const box = element.getBoundingClientRect()
       if (x < box.left || x >= box.right || y < box.top || y >= box.bottom) continue
       const frame = (element.dataset.panels ?? '').split(' ') as PanelId[]
+      const row = element.querySelector<HTMLElement>(':scope > .panel-tabs')?.getBoundingClientRect()
+      if (row !== undefined && y < row.bottom) return tabTargetAt(id, element, frame, box, row, x)
       const zone = dockZoneAt((x - box.left) / box.width, (y - box.top) / box.height)
-      return canDock(id, frame, zone) ? { frame, zone } : null
+      return canDock(id, frame, zone) ? { kind: 'zone', frame, zone } : null
     }
     return null
+  }
+
+  /**
+   * The gap in a frame's tab row nearest page x (#1127): before the first
+   * tab whose middle lies right of it, else after the last. The marker sits
+   * on the gap — between two tabs, the middle of the space between them.
+   */
+  function tabTargetAt(
+    id: PanelId,
+    element: HTMLElement,
+    frame: PanelId[],
+    box: DOMRect,
+    row: DOMRect,
+    x: number,
+  ): DropTarget | null {
+    const tabs = Array.from(element.querySelectorAll<HTMLElement>(':scope > .panel-tabs .panel-tab'), (tab) =>
+      tab.getBoundingClientRect(),
+    )
+    if (tabs.length !== frame.length) return null
+    let index = tabs.findIndex((tab) => x < tab.left + tab.width / 2)
+    if (index === -1) index = tabs.length
+    if (!canInsertTab(id, frame, index)) return null
+    const gap =
+      index === 0 ? tabs[0].left : index === tabs.length ? tabs[index - 1].right : (tabs[index - 1].right + tabs[index].left) / 2
+    // Kept inside the row, so a bar at either end does not hang off the frame.
+    const at = Math.min(Math.max(gap, row.left + TAB_MARKER_PX / 2), row.right - TAB_MARKER_PX / 2)
+    return { kind: 'tab', frame, index, x: at - box.left, top: row.top - box.top, height: row.height }
   }
 
   function startTabDrag(event: PointerEvent<HTMLButtonElement>, id: PanelId) {
@@ -216,9 +271,7 @@ export function PanelLayout({ layout, onChange, onClosePanel, panels }: PanelLay
       setDragging(drag.id)
     }
     const next = dropTargetAt(drag.id, event.clientX, event.clientY)
-    setDropTarget((current) =>
-      current?.zone === next?.zone && current?.frame.join(' ') === next?.frame.join(' ') ? current : next,
-    )
+    setDropTarget((current) => (sameTarget(current, next) ? current : next))
   }
 
   function endTabDrag(event: PointerEvent<HTMLButtonElement>, drop: boolean) {
@@ -235,7 +288,10 @@ export function PanelLayout({ layout, onChange, onClosePanel, panels }: PanelLay
     // with no move after the zone changed still lands where it shows.
     const target = dropTargetAt(drag.id, event.clientX, event.clientY)
     if (target === null) return
-    const next = dockPanel(layout, drag.id, target.frame, target.zone)
+    const next =
+      target.kind === 'tab'
+        ? insertTab(layout, drag.id, target.frame, target.index)
+        : dockPanel(layout, drag.id, target.frame, target.zone)
     if (next !== layout) onChange(next)
   }
 
@@ -273,6 +329,21 @@ export function PanelLayout({ layout, onChange, onClosePanel, panels }: PanelLay
       if (next !== layout) onChange(next)
     }
     const items: MenuItem[] = []
+    // In a stack, its tab can move along the row (#1127): the keyboard's
+    // way to reorder, as dragging the tab along the row is the pointer's.
+    const own = frames.find((frame) => frame.includes(active))
+    if (own !== undefined && own.length > 1) {
+      const at = own.indexOf(active)
+      const move = (step: -1 | 1) => () => {
+        const next = moveTab(layout, active, step)
+        if (next !== layout) onChange(next)
+      }
+      items.push(
+        { kind: 'action', label: `Move ${title} tab left`, disabled: at === 0, onSelect: move(-1) },
+        { kind: 'action', label: `Move ${title} tab right`, disabled: at === own.length - 1, onSelect: move(1) },
+        { kind: 'separator' },
+      )
+    }
     for (const frame of frames) {
       const own = frame.includes(active)
       // Its own frame only when stacked there: moving it beside the tabs it leaves.
@@ -305,6 +376,8 @@ export function PanelLayout({ layout, onChange, onClosePanel, panels }: PanelLay
     const tabId = (id: PanelId) => `${idBase}-tab-${id}`
     const bodyId = `${idBase}-body-${key}`
     const target = dropTarget !== null && dropTarget.frame.join(' ') === ids.join(' ') ? dropTarget : null
+    const marker = target?.kind === 'tab' ? target : null
+    const zone = target?.kind === 'zone' ? target : null
     const activeTitle = PANEL_TITLES[active]
     return (
       <div className="panel-frame" data-panel={active} data-panels={ids.join(' ')}>
@@ -396,12 +469,22 @@ export function PanelLayout({ layout, onChange, onClosePanel, panels }: PanelLay
             }
           }}
         />
-        {target !== null && (
+        {zone !== null && (
           <div
-            className={`panel-drop-zone panel-drop-zone-${target.zone}`}
+            className={`panel-drop-zone panel-drop-zone-${zone.zone}`}
             data-testid="panel-drop-zone"
-            data-zone={target.zone}
+            data-zone={zone.zone}
             aria-hidden="true"
+          />
+        )}
+        {/* Where a dropped tab would go in this row (#1127): a bar on the gap. */}
+        {marker !== null && (
+          <div
+            className="panel-tab-marker"
+            data-testid="panel-tab-marker"
+            data-index={marker.index}
+            aria-hidden="true"
+            style={{ left: `${marker.x}px`, top: `${marker.top}px`, width: `${TAB_MARKER_PX}px`, height: `${marker.height}px` }}
           />
         )}
       </div>

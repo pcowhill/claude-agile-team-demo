@@ -297,3 +297,14 @@
 .panel-drop-zone-center {
   inset: 0;
 }
+
+/* Where a tab dragged over a tab row would go (#1127): a thin bar on the
+   gap between two tabs, as VS Code draws it, the height of the row. Placed
+   by PanelLayout from the measured tabs, centred on the gap. */
+.panel-tab-marker {
+  position: absolute;
+  z-index: 6;
+  transform: translateX(-50%);
+  pointer-events: none;
+  background: #7e8cff;
+}
