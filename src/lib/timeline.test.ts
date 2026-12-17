@@ -17,6 +17,8 @@ import {
   FIT_PHOTOS_MIN_SHARE,
   MARKER_TIME_EPSILON,
   fitPhotosShare,
+  repeatToEndPlan,
+  REPEAT_TO_END_MAX_COPIES,
   entryFromClip,
   defaultZoomFor,
   DEFAULT_SLATE_COLOR,
@@ -6322,6 +6324,156 @@ describe('Fit photos to this track on an audio track (#1055)', () => {
     ])
     history = timelineHistoryReducer(history, { type: 'edit-undone' })
     expect(history.present).toBe(before)
+  })
+})
+
+describe('Repeat to end of video on an audio track (#1079)', () => {
+  // One 10 s entry: the sequence is 10 s. The song is a 4 s clip.
+  const song = (overrides: Partial<AudioTrack> = {}): AudioTrack => ({
+    ...audioTrackFromClip(clip({ id: 'c-m', kind: 'audio', name: 'm.mp3', duration: 4 }), 't1'),
+    ...overrides,
+  })
+  const withSong = (overrides: Partial<AudioTrack> = {}, base: TimelineState = stateOf(['a'])) =>
+    timelineReducer(base, { type: 'audio-track-added', track: song(overrides) })
+  const ids = Array.from({ length: REPEAT_TO_END_MAX_COPIES }, (_, index) => `copy-${index + 1}`)
+  const repeated = (state: TimelineState, id = 't1', newIds = ids) =>
+    timelineReducer(state, { type: 'audio-track-repeated-to-end', id, newIds })
+  /** Each track's id, Starts at, In, Out and Fade out, in list order. */
+  const rows = (state: TimelineState) =>
+    audioTracksOf(state).map((track) => [track.id, track.offset, track.inPoint, track.outPoint, track.fadeOut ?? 0])
+
+  it('places copies back to back from the track’s end, and trims the last to end with the video, with a fade-out', () => {
+    const state = withSong()
+    expect(repeatToEndPlan(state, 't1')).toEqual({ copies: 2, lastLength: 2 })
+    expect(rows(repeated(state))).toEqual([
+      ['t1', 0, 0, 4, 0],
+      ['copy-1', 4, 0, 4, 0],
+      // 8 + 2 = 10, the sequence's end. Fade out is End with video's 3 s,
+      // clamped to the 2 s copy by clampTrackFades.
+      ['copy-2', 8, 0, 2, 2],
+    ])
+  })
+
+  it(`gives the last copy at least ${END_WITH_VIDEO_FADE_OUT} s of Fade out where it has room, and keeps a longer one`, () => {
+    // A 6 s song under 10 s: one copy, trimmed to 4 s, room for 3 s.
+    const six = (fadeOut?: number) =>
+      withSong({ duration: 6, outPoint: 6, ...(fadeOut === undefined ? {} : { fadeOut }) })
+    expect(rows(repeated(six()))[1]).toEqual(['copy-1', 6, 0, 4, 3])
+    expect(rows(repeated(six(3.5)))[1]).toEqual(['copy-1', 6, 0, 4, 3.5])
+  })
+
+  it('copies the trim, volume, fades, Duck others and volume changes onto every copy', () => {
+    let state = withSong({ duration: 8, inPoint: 1, outPoint: 5, volume: 0.6, fadeIn: 0.5, fadeOut: 0.5, duck: true, duckLevel: 0.2 })
+    state = timelineReducer(state, {
+      type: 'audio-track-volume-change-added',
+      trackId: 't1',
+      change: { id: 'v1', start: 1, length: 1, level: 0.3 },
+    })
+    const original = audioTracksOf(state)[0]
+    const [, first, last] = audioTracksOf(repeated(state))
+    const { id: _id, offset: _offset, ...settings } = original
+    expect(first).toEqual({ ...settings, id: 'copy-1', offset: 4 })
+    // The last copy differs only in its trim and End with video's fade-out.
+    expect(last).toMatchObject({ ...settings, id: 'copy-2', offset: 8, outPoint: 3, fadeOut: 1.5 })
+    expect(last.volumeChanges).toEqual(original.volumeChanges)
+  })
+
+  it('repeats from a non-zero Starts at and In, keeping the In on every copy', () => {
+    // Starts at 1, In 0.5, Out 3.5: 3 s long, ends at 4. Copies at 4 and 7,
+    // and 7 + 3 = 10 is an exact fit.
+    const state = withSong({ offset: 1, inPoint: 0.5, outPoint: 3.5 })
+    expect(rows(repeated(state))).toEqual([
+      ['t1', 1, 0.5, 3.5, 0],
+      ['copy-1', 4, 0.5, 3.5, 0],
+      ['copy-2', 7, 0.5, 3.5, 0],
+    ])
+  })
+
+  it('adds whole copies for an exact fit, untrimmed and with their fades unchanged', () => {
+    const state = withSong({ duration: 5, outPoint: 5, fadeOut: 1 })
+    expect(repeatToEndPlan(state, 't1')).toEqual({ copies: 1, lastLength: 5 })
+    expect(rows(repeated(state))).toEqual([
+      ['t1', 0, 0, 5, 1],
+      ['copy-1', 5, 0, 5, 1],
+    ])
+    // A gap a rounding error past a whole copy adds no sliver of a copy.
+    const nearly = withSong({ duration: 5, outPoint: 5 - MARKER_TIME_EPSILON / 2 })
+    expect(repeatToEndPlan(nearly, 't1')?.copies).toBe(1)
+  })
+
+  it('ends at totalDuration, counting a transition’s overlap', () => {
+    // Two 10 s entries and a 1 s crossfade: 19 s, not 20.
+    const base = { ...stateOf(['a'], ['b']), transitions: [crossfade('a', 'b', 1)] }
+    const state = withSong({}, base)
+    expect(totalDuration(state)).toBe(19)
+    const tracks = audioTracksOf(repeated(state))
+    expect(tracks).toHaveLength(5)
+    const last = tracks[tracks.length - 1]
+    expect(Math.abs(last.offset + effectiveDuration(last) - 19)).toBeLessThanOrEqual(MARKER_TIME_EPSILON)
+    expect(effectiveDuration(last)).toBe(3)
+  })
+
+  it('is one undo step: a single Undo removes every copy', () => {
+    let history = { ...emptyTimelineHistory, present: withSong() }
+    history = timelineHistoryReducer(history, { type: 'audio-track-repeated-to-end', id: 't1', newIds: ids })
+    expect(audioTracksOf(history.present)).toHaveLength(3)
+    history = timelineHistoryReducer(history, { type: 'edit-undone' })
+    expect(rows(history.present)).toEqual([['t1', 0, 0, 4, 0]])
+  })
+
+  it('has nothing to do when the track reaches or passes the end, starts at or after it, or the sequence is empty', () => {
+    const reaches = withSong({ offset: 6 })
+    const passes = withSong({ offset: 8 })
+    const startsAtEnd = withSong({ offset: 10 })
+    const startsAfter = withSong({ offset: 12 })
+    const empty = withSong({}, emptyTimeline)
+    for (const state of [reaches, passes, startsAtEnd, startsAfter, empty]) {
+      expect(repeatToEndPlan(state, 't1')).toBeNull()
+      expect(repeated(state)).toBe(state)
+    }
+    expect(repeatToEndPlan(withSong(), 'ghost')).toBeNull()
+  })
+
+  it(`has nothing to do when more than ${REPEAT_TO_END_MAX_COPIES} copies would be needed`, () => {
+    expect(REPEAT_TO_END_MAX_COPIES).toBe(50)
+    // A 0.2 s sound: 50 copies fill exactly 10.2 s, 51 would be needed for 10.4.
+    const fits = withSong({ duration: 0.2, outPoint: 0.2 }, stateOf(['a', 10.2]))
+    expect(repeatToEndPlan(fits, 't1')?.copies).toBe(50)
+    expect(audioTracksOf(repeated(fits))).toHaveLength(51)
+    const tooMany = withSong({ duration: 0.2, outPoint: 0.2 }, stateOf(['a', 10.4]))
+    expect(repeatToEndPlan(tooMany, 't1')).toBeNull()
+    expect(repeated(tooMany)).toBe(tooMany)
+  })
+
+  it('is not offered again on a track whose next repeat is already there, but is on the last copy’s gap', () => {
+    const once = repeated(withSong())
+    // Every row now either has a copy starting at its end or reaches the end.
+    for (const id of ['t1', 'copy-1', 'copy-2']) expect(repeatToEndPlan(once, id)).toBeNull()
+    // After a Duplicate, the copy is the one to repeat from.
+    const duplicated = timelineReducer(withSong({ duration: 3, outPoint: 3 }), {
+      type: 'element-duplicated',
+      kind: 'audio-track',
+      id: 't1',
+      newId: 'd1',
+    })
+    expect(repeatToEndPlan(duplicated, 't1')).toBeNull()
+    expect(repeatToEndPlan(duplicated, 'd1')).toEqual({ copies: 2, lastLength: 1 })
+    // A track of another clip starting there does not count.
+    const other = timelineReducer(withSong(), {
+      type: 'audio-track-added',
+      track: { ...audioTrackFromClip(clip({ id: 'c-x', kind: 'audio', duration: 4 }), 't2'), offset: 4 },
+    })
+    expect(repeatToEndPlan(other, 't1')).toEqual({ copies: 2, lastLength: 2 })
+  })
+
+  it('refuses too few ids, a blank or repeated one, or one a track already has', () => {
+    const state = withSong()
+    expect(repeated(state, 't1', ['only-one'])).toBe(state)
+    expect(repeated(state, 't1', ['x', ''])).toBe(state)
+    expect(repeated(state, 't1', ['x', 'x'])).toBe(state)
+    expect(repeated(state, 't1', ['x', 't1'])).toBe(state)
+    // Extra ids are ignored.
+    expect(audioTracksOf(repeated(state, 't1', ['x', 'y', 'z'])).map((track) => track.id)).toEqual(['t1', 'x', 'y'])
   })
 })
 

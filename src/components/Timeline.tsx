@@ -84,6 +84,7 @@ import {
   totalDuration,
   endWithVideoOutPoint,
   fitPhotosShare,
+  repeatToEndPlan,
   videoOverlaysOf,
   zoomsForEntry,
 } from '../lib/timeline'
@@ -432,6 +433,12 @@ interface TimelineProps {
    * as one undo step. Without it the menu offers no such item.
    */
   onFitPhotosToAudioTrack?: (id: string) => void
+  /**
+   * The audio track ⋯ menu's Repeat to end of video (#1079): copies of the
+   * track back to back until the video ends, the last trimmed to end with
+   * it, as one undo step. Without it the menu offers no such item.
+   */
+  onRepeatAudioTrackToEnd?: (id: string) => void
   onSetEntryVolume: (id: string, volume: number) => void
   onSetEntryMuted: (id: string, muted: boolean) => void
   onSetEntryFades: (id: string, fadeIn: number, fadeOut: number) => void
@@ -3171,6 +3178,7 @@ export function Timeline({
   onTrimAudioTrack,
   onEndAudioTrackWithVideo,
   onFitPhotosToAudioTrack,
+  onRepeatAudioTrackToEnd,
   onSetEntryVolume,
   onSetEntryMuted,
   onSetEntryFades,
@@ -3736,7 +3744,8 @@ export function Timeline({
       /**
        * Items that fit the row's timing to the video's, or the video's to
        * it, as a group of their own after ↑ ↓'s: an audio track's End with
-       * video (#1040) and Fit photos to this track (#1055).
+       * video (#1040), Fit photos to this track (#1055) and Repeat to end of
+       * video (#1079).
        */
       timing?: MenuItem[]
       /** What the row's ✕ asks to confirm; the menu's Remove asks the same. */
@@ -4771,9 +4780,10 @@ export function Timeline({
                     <span className="timeline-row-actions">
                       {rowActionsMenu('audio-track', track, position, {
                         removal: trackRemoval,
-                        // End with video (#1040) and Fit photos to this track
-                        // (#1055): each greyed wherever the reducer would do
-                        // nothing, by the same rule it reads.
+                        // End with video (#1040), Fit photos to this track
+                        // (#1055) and Repeat to end of video (#1079): each
+                        // greyed wherever the reducer would do nothing, by
+                        // the same rule it reads.
                         timing: [
                           ...(onEndAudioTrackWithVideo === undefined
                             ? []
@@ -4795,6 +4805,17 @@ export function Timeline({
                                   title: 'Give every photo the same length, so the video ends where this track ends',
                                   disabled: fitPhotosShare(timeline, track.id) === null,
                                   onSelect: () => onFitPhotosToAudioTrack(track.id),
+                                } satisfies MenuItem,
+                              ]),
+                          ...(onRepeatAudioTrackToEnd === undefined
+                            ? []
+                            : [
+                                {
+                                  kind: 'action',
+                                  label: 'Repeat to end of video',
+                                  title: 'Play this track again, back to back, until the video ends',
+                                  disabled: repeatToEndPlan(timeline, track.id) === null,
+                                  onSelect: () => onRepeatAudioTrackToEnd(track.id),
                                 } satisfies MenuItem,
                               ]),
                         ],

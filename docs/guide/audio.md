@@ -8,7 +8,7 @@ Everything the video sounds like: the sequence's own sound, [audio tracks](#audi
 
 **What it does.** Plays a sound clip at a start time of your choosing, mixed with the sequence's own sound.
 
-**Details.** A track's row has **Starts at** — the second of the video it begins — and **In** and **Out**, its trim in seconds into the clip — **Trim…** beside them sets the two while you listen, in [the Trim window](editing-video.md#the-trim-window) with the track's waveform as its strip; **Cut…** after it removes a part from the middle of the track, marked on that waveform, and the later part closes up behind the earlier while everything else stays put ([Cut…](editing-video.md#cut)); and **Split…** splits the track into two that play on as one, at a moment picked on that waveform ([Split…](editing-video.md#split)) — then its [audio fields](#volume-and-mute). Tracks overlap freely and are independent of the sequence's cuts: moving an entry never moves a track. [Cut out marked range](editing-video.md#cut-out-marked-range) is the exception: it moves a track after the range earlier with the picture, and trims or removes one the range overlaps. Anything past the end of the sequence is cut off there, like every element. A track's ⋯ menu offers [End with video](#end-with-video), [Fit photos to this track](#fit-photos-to-this-track), [Duplicate](timeline.md#duplicate) (the copy starts where the original ends), [Copy settings and Paste settings](timeline.md#copy-settings-and-paste-settings) (the *Volume and mute* and *Fades* groups) and [Paste settings to all…](timeline.md#paste-settings-to-all), [Rename…](timeline.md#rename), and **Remove**, as the row's ✕ does.
+**Details.** A track's row has **Starts at** — the second of the video it begins — and **In** and **Out**, its trim in seconds into the clip — **Trim…** beside them sets the two while you listen, in [the Trim window](editing-video.md#the-trim-window) with the track's waveform as its strip; **Cut…** after it removes a part from the middle of the track, marked on that waveform, and the later part closes up behind the earlier while everything else stays put ([Cut…](editing-video.md#cut)); and **Split…** splits the track into two that play on as one, at a moment picked on that waveform ([Split…](editing-video.md#split)) — then its [audio fields](#volume-and-mute). Tracks overlap freely and are independent of the sequence's cuts: moving an entry never moves a track. [Cut out marked range](editing-video.md#cut-out-marked-range) is the exception: it moves a track after the range earlier with the picture, and trims or removes one the range overlaps. Anything past the end of the sequence is cut off there, like every element. A track's ⋯ menu offers [End with video](#end-with-video), [Fit photos to this track](#fit-photos-to-this-track), [Repeat to end of video](#repeat-to-end-of-video), [Duplicate](timeline.md#duplicate) (the copy starts where the original ends), [Copy settings and Paste settings](timeline.md#copy-settings-and-paste-settings) (the *Volume and mute* and *Fades* groups) and [Paste settings to all…](timeline.md#paste-settings-to-all), [Rename…](timeline.md#rename), and **Remove**, as the row's ✕ does.
 
 **Related.** [The five sections](timeline.md#the-five-sections) · [Trimming](editing-video.md#trimming) · [Time on the timeline](concepts.md#time-on-the-timeline) · [End with video](#end-with-video) · [Fit photos to this track](#fit-photos-to-this-track)
 
@@ -24,7 +24,7 @@ Everything the video sounds like: the sequence's own sound, [audio tracks](#audi
 - **The video's length** is what the preview and the export stop at: [transitions](editing-video.md#transitions-crossfade-slides-wipes-pushes-fades-irises-and-cross-zoom) overlap and shorten it, and [speed segments](editing-video.md#speed-segments-and-pauses) lengthen or shorten it.
 - **A short track.** When **Fade in** and {{END_WITH_VIDEO_FADE_OUT}} s together are longer than what is left, **Fade in** keeps its value and **Fade out** takes the rest, as when you type the two yourself.
 - **It acts once.** The track is not pinned to the end of the video. If the video gets longer or shorter afterwards, choose **End with video** again.
-- **Greyed** when there is nothing to trim: the track already ends at or before the end of the video (an empty sequence included), or it starts at or after that end. A song shorter than the video is left as it is; nothing loops.
+- **Greyed** when there is nothing to trim: the track already ends at or before the end of the video (an empty sequence included), or it starts at or after that end. A song shorter than the video is left as it is; [Repeat to end of video](#repeat-to-end-of-video) plays it again until the video ends.
 - **Other settings follow the trim.** It is a trim, so the track's [volume changes](#volume-change) are fitted to the new length as [Trimming](editing-video.md#trimming) fits them: one past the new end shrinks to nothing, without being removed. [Duck others](#duck-others) stays as it was and ducks for the track's new, shorter time.
 - **Undo.** One undo step restores both the old **Out** and the old **Fade out**.
 
@@ -47,6 +47,28 @@ Everything the video sounds like: the sequence's own sound, [audio tracks](#audi
 - **Undo.** One undo step restores every photo's old **Shows for**.
 
 **Related.** [Audio tracks](#audio-tracks) · [End with video](#end-with-video) · [New still or slate duration](settings.md#new-still-or-slate-duration) · [The ⋯ menu](timeline.md#the-menu)
+
+## Repeat to end of video
+
+**Where to find it.** An audio track's **⋯** menu › **Repeat to end of video**, after **Fit photos to this track**.
+
+**What it does.** Plays a song that is shorter than the video again, back to back, until the video ends. It adds copies of the track, each starting where the one before it ends, and trims the last copy to end with the video, with a fade-out. It is the opposite case to [End with video](#end-with-video), which trims a song that runs too long.
+
+**Details.**
+
+- **The copies are ordinary tracks.** Each one is what [Duplicate](timeline.md#duplicate) would make: it has the track's **In** and **Out**, volume, fades, [Duck others](#duck-others) and [volume changes](#volume-change), and it gets a row of its own. You can move, trim or remove any copy afterwards.
+- **The last copy** ends where the video ends, as **End with video** trims a track. Its **Fade out** becomes {{END_WITH_VIDEO_FADE_OUT}} s, or stays as it is if it was already longer. Its volume changes are fitted to the shorter length, as a trim fits them. When the repeats fit the video exactly, the last copy is a whole one and is not trimmed.
+- **The video's length** is what the preview and the export stop at, so [transitions](editing-video.md#transitions-crossfade-slides-wipes-pushes-fades-irises-and-cross-zoom) and [speed segments](editing-video.md#speed-segments-and-pauses) count.
+- **Each join is a hard cut** from the end of one copy to the start of the next. A song that does not loop cleanly restarts audibly there. A track with fades dips at every join.
+- **It acts once.** The copies are not pinned to the video. If the video gets longer afterwards, choose **Repeat to end of video** on the last copy.
+- **Greyed** when there is nothing to fill:
+  - the track already reaches the end of the video, or runs past it;
+  - it starts at or after the end of the video, which includes an empty sequence;
+  - a track of the same clip already starts where this one ends, so its next repeat is there. After a repeat or a [Duplicate](timeline.md#duplicate), the last copy is the one to repeat from;
+  - more than {{REPEAT_TO_END_MAX_COPIES}} copies would be needed, as with a very short sound under a long video.
+- **Undo.** One undo step removes every copy.
+
+**Related.** [Audio tracks](#audio-tracks) · [End with video](#end-with-video) · [Fit photos to this track](#fit-photos-to-this-track) · [Duplicate](timeline.md#duplicate) · [The ⋯ menu](timeline.md#the-menu)
 
 ## Volume and mute
 

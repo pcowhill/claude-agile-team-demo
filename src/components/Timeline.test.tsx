@@ -39,6 +39,7 @@ import {
   effectMenuTrigger,
   END_WITH_VIDEO,
   FIT_PHOTOS,
+  REPEAT_TO_END,
   queryEffectMenuTrigger,
   queryRowMenuTrigger,
   queryEffectItem,
@@ -3487,11 +3488,13 @@ describe("a timeline row's ⋯ menu and + Effect ▾ (#419)", () => {
       REMOVE,
     ])
     await closeRowMenu('a.mp4 at position 1')
-    // An audio track also opens on End with video (#1040) and Fit photos to
-    // this track (#1055), a group of their own.
+    // An audio track also opens on End with video (#1040), Fit photos to
+    // this track (#1055) and Repeat to end of video (#1079), a group of
+    // their own.
     expect(await rowMenuItems('audio track m.mp3 at position 1')).toEqual([
       END_WITH_VIDEO,
       FIT_PHOTOS,
+      REPEAT_TO_END,
       DUPLICATE,
       COPY_SETTINGS,
       RENAME,
@@ -5232,6 +5235,50 @@ describe('Fit photos to this track in an audio track’s ⋯ (#1055)', () => {
     expect(item).toBeDisabled()
     await userEvent.click(item!)
     expect(screen.getByRole('spinbutton', { name: 'Trim out point of a.mp4 at position 1 in seconds' })).toHaveValue(10)
+  })
+})
+
+describe('Repeat to end of video in an audio track’s ⋯ (#1079)', () => {
+  const startsAt = (position: number) =>
+    screen.getByRole('spinbutton', { name: `Start time of audio track m.mp3 at position ${position} in seconds` })
+  const outPoint = (position: number) =>
+    screen.getByRole('spinbutton', { name: `Trim out point of audio track m.mp3 at position ${position} in seconds` })
+  const undo = () => userEvent.click(screen.getByRole('button', { name: 'Undo last timeline edit' }))
+
+  it('plays a 4 s song again until a 10 s video ends, greys the item on every row after, and undoes in one step', async () => {
+    render(<App />)
+    await importClip('a.mp4', 10)
+    await importAudioClip('m.mp3', 4)
+    await userEvent.click(screen.getByRole('button', { name: 'Add a.mp4 to timeline' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add m.mp3 to timeline' }))
+    await chooseRowAction('audio track m.mp3 at position 1', REPEAT_TO_END)
+
+    expect([1, 2, 3].map((position) => Number((startsAt(position) as HTMLInputElement).value))).toEqual([0, 4, 8])
+    expect(outPoint(1)).toHaveValue(4)
+    expect(outPoint(2)).toHaveValue(4)
+    expect(outPoint(3)).toHaveValue(2)
+    // Each row's next repeat is there, or it reaches the end.
+    for (const position of [1, 2, 3]) {
+      const row = `audio track m.mp3 at position ${position}`
+      expect(await queryRowAction(row, REPEAT_TO_END)).toBeDisabled()
+      await closeRowMenu(row)
+    }
+
+    await undo()
+    expect(screen.queryByRole('spinbutton', { name: /audio track m\.mp3 at position 2/ })).toBeNull()
+    expect(outPoint(1)).toHaveValue(4)
+  })
+
+  it('is greyed when the song already reaches the end of the video, and choosing it changes nothing', async () => {
+    render(<App />)
+    await importClip('a.mp4', 10)
+    await importAudioClip('m.mp3', 12)
+    await userEvent.click(screen.getByRole('button', { name: 'Add a.mp4 to timeline' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add m.mp3 to timeline' }))
+    const item = await queryRowAction('audio track m.mp3 at position 1', REPEAT_TO_END)
+    expect(item).toBeDisabled()
+    await userEvent.click(item!)
+    expect(screen.queryByRole('spinbutton', { name: /audio track m\.mp3 at position 2/ })).toBeNull()
   })
 })
 

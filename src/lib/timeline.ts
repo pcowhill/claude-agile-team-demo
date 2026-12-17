@@ -1014,6 +1014,16 @@ export type TimelineAction =
    * every photo. A no-op wherever `fitPhotosShare` is null.
    */
   | { type: 'photos-fitted-to-track'; trackId: string }
+  /**
+   * Repeat to end of video (#1079, from #1062): copies of the audio track
+   * `id` placed back to back after it until the sequence ends, the last one
+   * trimmed to end there as End with video trims, as one action so one undo
+   * removes every copy. `newIds` supplies the copies' ids, in order; the
+   * plan (`repeatToEndPlan`) uses as many as it needs, and the action is a
+   * no-op when the plan is null, when too few ids are given, or when one is
+   * blank, repeated or already a track's.
+   */
+  | { type: 'audio-track-repeated-to-end'; id: string; newIds: string[] }
   | { type: 'entry-volume-set'; id: string; volume: number }
   | { type: 'entry-mute-set'; id: string; muted: boolean }
   | { type: 'entry-fades-set'; id: string; fadeIn: number; fadeOut: number }
@@ -3845,6 +3855,38 @@ function reduceTimelineCollections(
       }
       return withEffects({ ...effectListsOf(state), audioTracks: tracks })
     }
+    case 'audio-track-repeated-to-end': {
+      const plan = repeatToEndPlan(state, action.id)
+      if (plan === null) return state
+      if (!Array.isArray(action.newIds) || action.newIds.length < plan.copies) return state
+      const newIds = action.newIds.slice(0, plan.copies)
+      // The id guards `element-duplicated` applies to one copy, for each.
+      if (newIds.some((newId) => typeof newId !== 'string' || newId === '')) return state
+      if (new Set(newIds).size !== newIds.length) return state
+      if (audioTracks.some((existing) => newIds.includes(existing.id))) return state
+      const track = audioTracks.find((candidate) => candidate.id === action.id)!
+      const length = effectiveDuration(track)
+      // Each copy is a Duplicate of the original (#314): the spread carries
+      // its trim, volume, fades, Duck others and volume changes, and it
+      // starts where the one before it ends.
+      const copies: AudioTrack[] = newIds.map((newId, index) => ({
+        ...track,
+        id: newId,
+        offset: track.offset + length * (index + 1),
+      }))
+      if (plan.lastLength < length) {
+        // The last copy ends with the video, as End with video trims one
+        // (#1040). withEffects then clamps its fades and sweeps its volume
+        // changes against the shorter length, as a trim does.
+        const last = copies[copies.length - 1]
+        copies[copies.length - 1] = {
+          ...last,
+          outPoint: last.inPoint + plan.lastLength,
+          fadeOut: Math.max(END_WITH_VIDEO_FADE_OUT, last.fadeOut ?? 0),
+        }
+      }
+      return withEffects({ ...effectListsOf(state), audioTracks: [...audioTracks, ...copies] })
+    }
     case 'photos-fitted-to-track': {
       const share = fitPhotosShare(state, action.trackId)
       if (share === null) return state
@@ -4443,6 +4485,62 @@ export function endWithVideoOutPoint(state: TimelineState, trackId: string): num
   if (track.offset >= end) return null
   if (track.offset + effectiveDuration(track) <= end + MARKER_TIME_EPSILON) return null
   return track.inPoint + (end - track.offset)
+}
+
+/**
+ * Repeat to end of video (#1079): the most copies it makes. A short sound
+ * under a long video could otherwise fill the timeline with rows (#1062).
+ */
+export const REPEAT_TO_END_MAX_COPIES = 50
+
+/**
+ * What **Repeat to end of video** (#1079, from #1062) adds after the audio
+ * track `trackId`: `copies` back-to-back copies of it, the last one
+ * `lastLength` seconds long — the track's own trimmed length, or less when
+ * the last copy is trimmed to end where the sequence ends. The sequence's
+ * end is `totalDuration`, as `endWithVideoOutPoint` reads it, so
+ * transitions and speed segments count. A last copy that would last no
+ * more than `MARKER_TIME_EPSILON` is left out, and one that falls that
+ * close to a whole copy is a whole copy, so an exact fit is not trimmed for
+ * a rounding error.
+ *
+ * Null when there is nothing to fill: no such track; the track starts at or
+ * after the sequence's end (an empty sequence included); it already reaches
+ * that end, within `MARKER_TIME_EPSILON`, or runs past it; another track of
+ * the same clip already starts where this one ends, so its next repeat is
+ * there (a track just repeated, or Duplicated, is not offered it again —
+ * the last copy is the one to repeat from); or more than
+ * `REPEAT_TO_END_MAX_COPIES` copies would be needed.
+ */
+export function repeatToEndPlan(
+  state: TimelineState,
+  trackId: string,
+): { copies: number; lastLength: number } | null {
+  const tracks = audioTracksOf(state)
+  const track = tracks.find((candidate) => candidate.id === trackId)
+  if (track === undefined) return null
+  const length = effectiveDuration(track)
+  if (!(length > 0)) return null
+  const end = totalDuration(state)
+  if (track.offset >= end) return null
+  const trackEnd = track.offset + length
+  if (trackEnd >= end - MARKER_TIME_EPSILON) return null
+  const repeated = tracks.some(
+    (other) =>
+      other.id !== track.id && other.clipId === track.clipId && Math.abs(other.offset - trackEnd) <= MARKER_TIME_EPSILON,
+  )
+  if (repeated) return null
+  const gap = end - trackEnd
+  let copies = Math.ceil(gap / length)
+  let lastLength = gap - (copies - 1) * length
+  if (lastLength <= MARKER_TIME_EPSILON) {
+    copies -= 1
+    lastLength = length
+  } else if (lastLength >= length - MARKER_TIME_EPSILON) {
+    lastLength = length
+  }
+  if (copies > REPEAT_TO_END_MAX_COPIES) return null
+  return { copies, lastLength }
 }
 
 /**

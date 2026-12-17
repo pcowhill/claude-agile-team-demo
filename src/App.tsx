@@ -22,6 +22,7 @@ import {
   entryFromClip,
   slateEntry,
   imageOverlayFromClip,
+  REPEAT_TO_END_MAX_COPIES,
   totalDuration,
   videoOverlayFromClip,
 } from './lib/timeline'
@@ -890,6 +891,15 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
             }
             onEndAudioTrackWithVideo={(id) => dispatchTimeline({ type: 'audio-track-ended-with-video', id })}
             onFitPhotosToAudioTrack={(trackId) => dispatchTimeline({ type: 'photos-fitted-to-track', trackId })}
+            onRepeatAudioTrackToEnd={(id) =>
+              // Enough ids for the most copies it makes; the reducer uses as
+              // many as the plan needs (#1079).
+              dispatchTimeline({
+                type: 'audio-track-repeated-to-end',
+                id,
+                newIds: Array.from({ length: REPEAT_TO_END_MAX_COPIES }, () => crypto.randomUUID()),
+              })
+            }
             onSetEntryVolume={(id, volume) =>
               dispatchTimeline({ type: 'entry-volume-set', id, volume })
             }

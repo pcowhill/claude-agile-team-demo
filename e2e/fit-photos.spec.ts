@@ -107,6 +107,9 @@ for (const [width, height] of [
     await expect(menu.getByRole('menuitem')).toHaveText([
       'End with video',
       FIT,
+      // Repeat to end of video (#1079), greyed: the 26 s song runs past
+      // the 20 s video.
+      'Repeat to end of video',
       'Duplicate',
       'Copy settings',
       'Rename…',

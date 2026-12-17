@@ -135,6 +135,8 @@ export const GUIDE_CONSTANT_NAMES = [
   'END_WITH_VIDEO_FADE_OUT',
   /** The share at or below which Fit photos to this track is greyed, in seconds (#1055). */
   'FIT_PHOTOS_MIN_SHARE',
+  /** The most copies an audio track's Repeat to end of video makes (#1079). */
+  'REPEAT_TO_END_MAX_COPIES',
   /** How close, in pixels of slider travel, a released seek must land to a cut to snap onto it (#391). */
   'SNAP_PIXELS',
   /** The export's automatic frame rate, in frames per second (#179). */

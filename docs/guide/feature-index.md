@@ -363,6 +363,7 @@ This list is checked against the running editor in CI: a control the app shows a
 - **Remove volume change** — a volume change on an expanded audio track, video entry or video overlay; takes it away. [Audio › Volume change](audio.md#volume-change)
 - **Remove zoom** — a zoom on an expanded sequence entry or overlay; takes it away. [Editing video › Zooms](editing-video.md#zooms)
 - **Rename…** — a media library row's ⋯ menu, a timeline row's ⋯ menu, and a chapter marker's menu. [Media library › Renaming a clip](media-library.md#renaming-a-clip) · [Timeline › Rename…](timeline.md#rename) · [Preview and playback › Chapter markers](preview-and-playback.md#chapter-markers)
+- **Repeat to end of video** — an audio track's ⋯ menu; plays the track again, back to back, until the video ends, the last copy trimmed to end with it. Greyed when there is nothing to fill. [Audio › Repeat to end of video](audio.md#repeat-to-end-of-video)
 - **Reset color** — an expanded video or image row › Picture ▸. [Editing video › Colour adjustments](editing-video.md#colour-adjustments)
 - **Reset crop** — an expanded video or image row › Picture ▸ › Crop, and the **Reset** button in the crop editor. [Editing video › Crop](editing-video.md#crop) · [Visual editors › Reset](visual-editors.md#reset)
 - **Reset default subtitle style** — the Subtitle style disclosure. [Text and subtitles › The default subtitle style](text-and-subtitles.md#the-default-subtitle-style)

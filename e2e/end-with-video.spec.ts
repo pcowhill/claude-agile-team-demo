@@ -101,6 +101,9 @@ for (const [width, height] of [
       // Fit photos to this track (#1055) shares the group, greyed here: the
       // sequence holds no photos.
       'Fit photos to this track',
+      // Repeat to end of video (#1079) follows, greyed too: the song runs
+      // past the end of the video.
+      'Repeat to end of video',
       'Duplicate',
       'Copy settings',
       'Rename…',

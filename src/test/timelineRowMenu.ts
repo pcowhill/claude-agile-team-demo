@@ -43,6 +43,8 @@ export const REMOVE = 'Remove'
 export const END_WITH_VIDEO = 'End with video'
 /** On an audio track only (#1055), after End with video in the same group. */
 export const FIT_PHOTOS = 'Fit photos to this track'
+/** On an audio track only (#1079), after Fit photos to this track in the same group. */
+export const REPEAT_TO_END = 'Repeat to end of video'
 
 /** The + Effect ▾ items, likewise. */
 export const ADD_ZOOM = 'Zoom'
