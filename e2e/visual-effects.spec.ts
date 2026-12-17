@@ -1843,7 +1843,10 @@ test.describe('VHS (#870)', () => {
     // 880-px box holds a picture of 877.5. The fringe, rounded to whole
     // device px of a wider frame, read 7.38 against the saved 8.00 (the
     // bound is 0.6). #1117 follows that up.
-    await holdPreviewFrameHeight(page, 407.9)
+    // MEASUREMENT ONLY (#1119's review): Firefox held at a target from the
+    // environment, within its divider's reach. Never merged.
+    if (testInfo.project.name === 'firefox') await holdPreviewFrameHeight(page, Number(process.env.VHS_FF_TARGET), 0.65)
+    else await holdPreviewFrameHeight(page, 407.9)
     const before = await previewVhsAt(page, 0.5, null, 'before the window')
     const savedBefore = await savedVhsFrame(page, 'before the window')
     const after = await previewVhsAt(page, 3.5, null, 'after the window')
