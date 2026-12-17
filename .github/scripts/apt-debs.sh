@@ -58,7 +58,15 @@ case "${1:-}" in
     before="$(mktemp)"
     installed | sed 's/=.*//' > "$before"
     echo "Installing ${#debs[@]} cached packages"
-    if sudo dpkg -i "${debs[@]}" > "$before.log" 2>&1; then
+    # --auto-deconfigure: the cache can hold upgrades of packages the image
+    # already has, and a pair of them can Break each other's old version.
+    # dpkg takes the files in argument order, so without it, it refuses the
+    # first of the pair, then leaves the second unpacked and unconfigured
+    # (#1082: libasound2-data …ubuntu1.3 Breaks libasound2t64 << …ubuntu1.3,
+    # and every browser job failed). With it, dpkg deconfigures the broken
+    # package and configures it again once its own upgrade is unpacked, as
+    # apt did on the run that filled the cache.
+    if sudo dpkg -i --auto-deconfigure "${debs[@]}" > "$before.log" 2>&1; then
       tail -n 3 "$before.log"
       exit 0
     fi
