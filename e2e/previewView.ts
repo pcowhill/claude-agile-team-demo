@@ -58,6 +58,11 @@ export async function enlargePreview(page: Page): Promise<void> {
  */
 export async function holdPreviewFrameHeight(page: Page, height: number): Promise<void> {
   const frame = page.getByTestId('preview-frame')
+  // MEASUREMENT ONLY (#1119's review): Firefox runs unheld, to see whether
+  // its comparisons pass at the new size. Never merged.
+  const browserName = page.context().browser()?.browserType().name()
+  console.log(`MEASURE-1119 ${browserName} target=${height} frame=${JSON.stringify(await frame.boundingBox())}`)
+  if (browserName === 'firefox') return
   const divider = page.getByRole('separator', { name: TIMELINE_DIVIDER, exact: true })
   for (let attempt = 0; attempt < 5; attempt++) {
     const now = (await frame.boundingBox())!.height
