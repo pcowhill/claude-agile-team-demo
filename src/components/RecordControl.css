@@ -3,19 +3,28 @@
    shared dialog styles. */
 
 /* The live capture preview (#225): what the screen recording is capturing,
-   sized to the dialog and muted (no feedback loop). */
+   sized to the dialog and muted (no feedback loop).
+   A fixed 16:9 box, whatever the stream's own shape (#932). Sized by the
+   stream, the box started at a <video>'s default 2:1 and grew when the
+   camera's first frame arrived (342x171 to 342x224), which moved the
+   dialog's buttons 26px down under the pointer: a Cancel pressed in that
+   moment was released on the status line and never cancelled. The picture
+   is letterboxed inside the box (`object-fit: contain`). */
 .record-preview {
   display: block;
   width: 100%;
   max-width: 24rem;
+  aspect-ratio: 16 / 9;
   max-height: 14rem;
+  object-fit: contain;
   background: #000;
   border-radius: 4px;
   margin-bottom: 0.5rem;
 }
 
 /* The paired take's camera self-view (#388): a smaller tile under the
-   screen preview — the bubble-to-be, not the main capture. */
+   screen preview — the bubble-to-be, not the main capture. The same fixed
+   16:9 box (#932), 12rem across at most. */
 .record-preview-camera {
   max-width: 12rem;
   max-height: 7rem;

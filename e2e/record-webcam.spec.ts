@@ -81,3 +81,32 @@ test('cancel discards the webcam capture without touching the library (#226)', a
   await expect(page.getByRole('dialog')).toHaveCount(0)
   await expect(page.getByText('No clips yet', { exact: false })).toBeVisible()
 })
+
+test('the self-view is a fixed 16:9 box, so the dialog does not move when the camera starts (#932)', async ({
+  page,
+}, testInfo) => {
+  await page.goto('./')
+  await page.getByRole('button', { name: 'Record' }).click()
+  await page.getByRole('menuitem', { name: 'Webcam' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Recording webcam' })
+  await expect(dialog).toBeVisible()
+  const preview = page.getByTestId('record-preview')
+  const cancel = dialog.getByRole('button', { name: 'Cancel' })
+  // The boxes as the dialog appears, and again once the camera plays. The
+  // stream's size can arrive at any moment in between, which is what moved
+  // the buttons under a press on Cancel (#932): a 2:1 box grew to the
+  // camera's 4:3, capped at 14rem.
+  const before = { preview: (await preview.boundingBox())!, cancel: (await cancel.boundingBox())! }
+  await expect.poll(() => preview.evaluate((el: HTMLVideoElement) => el.videoWidth)).toBeGreaterThan(0)
+  const after = { preview: (await preview.boundingBox())!, cancel: (await cancel.boundingBox())! }
+  for (const [when, boxes] of Object.entries({ before, after })) {
+    // 16:9 within a pixel: the box's height is rounded to layout units.
+    expect(Math.abs(boxes.preview.height - (boxes.preview.width * 9) / 16), `${when}: the self-view is 16:9`).toBeLessThan(1)
+  }
+  // The camera's 4:3 frame does not resize the box, so nothing below it moves.
+  expect(after.preview).toEqual(before.preview)
+  expect(after.cancel).toEqual(before.cancel)
+  await page.screenshot({ path: testInfo.outputPath('record-webcam-dialog.png') })
+  await cancel.click()
+  await expect(page.getByRole('dialog')).toHaveCount(0)
+})
