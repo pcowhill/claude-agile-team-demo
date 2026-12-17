@@ -68,7 +68,10 @@ It launches up to X subagents, **strictly one at a time**, and each one runs
 4. **Reassess GitHub state**: open PRs, open issues, CI on `main`. Stop early
    when no actionable work remains. A PR the last subagent opened is
    actionable work for the next one, because a later subagent may review it.
-   Do not stop while such a PR is open.
+   Do not stop while such a PR is open. The exception is a PR waiting on
+   the customer's preview question (`blocked`, `docs/rules/review.md`,
+   "Customer-preview PRs"): no session can act on it until the customer
+   answers.
 5. Repeat from step 1 until X subagents have finished or you stopped early.
    Then report what each subagent did, with full issue and PR links, the CI
    outcomes, and why the run stopped.
@@ -115,9 +118,10 @@ Every other rule binds the coordinator as it binds any session:
   self-check-ins, cron or `/loop` continuations, PR auto-fix automation, or
   PR-activity subscriptions (see `docs/rules/operating-model.md`).
 - **Bounded parallel work.** At most three implementation PRs are open at a
-  time, and a session authors at most three. A session may only work on
-  several in parallel when the issues are genuinely independent of one another
-  (see `docs/rules/operating-model.md`); dependent work is serialized.
+  time, not counting one waiting on the customer's preview (#1077), and a
+  session authors at most three. A session may only work on several in
+  parallel when the issues are genuinely independent of one another (see
+  `docs/rules/operating-model.md`); dependent work is serialized.
 - **AI product ideas are not scope.** An idea labeled `ai-generated` may only
   become implementable work after the customer approves it — the
   `customer-approved` label, or an explicit go-ahead comment from the

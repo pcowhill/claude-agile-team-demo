@@ -96,15 +96,70 @@ the same one, if it isn't the author) may then address the feedback.
 formal `APPROVE` is impossible (above), that comment review *is* the approval
 of record — state your verdict rather than re-explaining GitHub's behavior,
 and never wait for an approval that cannot exist. Customer approval is not
-required for merging. Prefer **squash merge** unless repository circumstances
-make another strategy clearly superior. Confirm the linked issue closes (or
-close it with a link), and confirm the head branch was auto-deleted (the
-repository deletes head branches on merge; manual branch deletion is not
-expected to work from sessions — see #19).
+required for merging, except on a `customer-preview` PR, where a passing
+review stops short of merging (below). Prefer **squash merge** unless
+repository circumstances make another strategy clearly superior. Confirm the
+linked issue closes (or close it with a link), and confirm the head branch
+was auto-deleted (the repository deletes head branches on merge; manual
+branch deletion is not expected to work from sessions — see #19).
 
 After merging a PR authored by another session, the reviewing session may
 continue with other useful work, including starting a new implementation if
 the WIP rule allows.
+
+## Customer-preview PRs
+
+A PR labelled `customer-preview` (`github-conventions.md`) is one the
+customer asked to try before it merges (#1075; design approved in #1077).
+The review itself is unchanged: same checks, same author/reviewer
+boundary. What changes is what a **passing** review does next.
+
+**A passing review does not merge.** The reviewing session records its
+verdict as a `COMMENT` review, as above, and then:
+
+1. finds the preview link, which the deploy posts as a comment on the PR
+   (#1087), and opens the preview to confirm it serves this PR's build;
+2. opens a `customer-question` (labelled `ai-generated`, assigned to the
+   customer), titled after the change. It holds the preview link, what to
+   try (the issue's acceptance criteria in the customer's terms, as a short
+   list of steps), and how to answer: approve, ask for changes, or turn it
+   down, in any words;
+3. comments the question's link on the PR and on its issue, and labels the
+   PR `blocked`;
+4. moves on to other work.
+
+**No preview link.** If the PR has no preview comment, or the link does
+not serve the PR's build, the reviewer still does not merge. It labels the
+PR `blocked` and comments why, linking the cause: #1087 if previews do not
+deploy yet, or a `bug` it files for a preview build that failed. The
+session that removes the cause opens the question, as in steps 2 and 3.
+
+**Acting on the customer's answer** is priority 4 in `operating-model.md`
+(an answered `customer-question`). The session that acts must not be the
+PR's author or a co-author of it, exactly as for any merge:
+
+- **Approve.** Remove `blocked`. Confirm required checks still pass on the
+  PR's head and that it merges cleanly, then merge as above. A conflict
+  that needs more than a trivial mechanical fix means a fresh review, and
+  the customer is asked again on the same question, as under **Changes
+  asked**, since what they approved is no longer what would merge. Close the question with a link to the merge.
+  The preview disappears with the next deploy.
+- **Changes asked.** Remove `blocked`. Comment on the question saying the
+  changes are being made on the PR. The changes go on the PR's own branch
+  like any fix (`development.md`). They make whoever writes them a
+  co-author, so another session reviews again. When that review passes, the
+  reviewer does not open a new question. It comments on the **same**
+  question with the updated preview link and what changed, and labels the
+  PR `blocked` again. The question stays open throughout.
+- **Turn it down.** Close the PR unmerged and the issue as `not_planned`,
+  each with a comment linking the customer's answer, and close the
+  question. The preview disappears with the next deploy.
+- **Unclear.** Ambiguous enthusiasm is not approval (`CLAUDE.md`). Comment
+  on the question saying what is unclear, and leave the PR `blocked`.
+
+While the PR waits for the customer it is labelled `blocked`, and it does
+not count toward the WIP limit (`operating-model.md`). It is not stalled
+work, and no session reviews it again until the customer has answered.
 
 ## Fixing versus reviewing
 

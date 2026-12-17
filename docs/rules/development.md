@@ -268,6 +268,12 @@ does. Do not write ADRs for trivial or easily reversed choices.
   and aligned the fourth in a one-line commit before merging. This is the
   `git grep` the review rule asks for on widened kinds, pointed at the
   guide instead of at `src/`.
+- **A PR for a `customer-preview` issue carries the label too.** The
+  label on the PR is what makes the deploy build its preview (#1087) and
+  what tells the reviewer not to merge on a passing review (`review.md`,
+  "Customer-preview PRs"). If the customer adds the label to an issue
+  whose PR is already open, the next session that sees it adds the label
+  to the PR.
 - Opening the PR is the handoff: the authoring session must not review,
   approve, or merge it (`review.md`), and must not arrange to resume itself
   afterwards — no self-check-ins, PR-activity subscriptions, or other

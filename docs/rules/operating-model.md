@@ -45,6 +45,14 @@ most three of them.** The three include PRs opened by earlier sessions that are
 still open — the cap is on how much unreviewed work the repository carries, not
 on how much any one session produced.
 
+**A PR waiting on the customer's preview does not count** (#1077). A
+`customer-preview` PR whose review passed, labelled `blocked` until the
+customer has tried its preview (`review.md`, "Customer-preview PRs"), has
+already been reviewed, so it is not the unreviewed work the cap is for. If it
+counted, three previews waiting on the customer would stop all other
+development. It counts again from the moment the customer asks for changes
+and `blocked` comes off.
+
 Parallel work is allowed only where it is genuinely parallel. Before starting a
 second or third implementation, check that the issues are independent:
 

@@ -62,6 +62,10 @@ To process a `customer-feedback` issue:
 5. Add clear acceptance criteria to those derived issues.
 6. Link derived issues back to the feedback issue (and vice versa).
 7. Check for and link existing backlog items instead of duplicating them.
+   If the feedback issue carries `customer-preview`, put that label on
+   every derived issue too. The feedback issue is closed in the next step,
+   so the derived issue is what carries the customer's request to try the
+   change first through to its PR (#1075, #1077).
 8. Close the feedback issue (as completed) once its actionable meaning is
    fully captured, with a comment listing the derived issues.
 
