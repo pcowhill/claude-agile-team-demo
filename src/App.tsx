@@ -704,10 +704,21 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
         onDragLeave={handleDragLeave}
         onDrop={handleDrop}
       >
+        {/* One compact row, like a desktop editor's title bar (#1114, from
+            the customer's #1110): the logo and the name at the left, the
+            header's menus and buttons at the right, and only as tall as
+            those buttons need. The logo is the favicon, decorative here,
+            since the heading beside it names the app. */}
         <header className="app-header">
-          <div>
+          <div className="app-brand">
+            <img
+              className="app-logo"
+              src={`${import.meta.env.BASE_URL}favicon.svg`}
+              alt=""
+              width={20}
+              height={20}
+            />
             <h1>Browser Video Editor</h1>
-            <p className="tagline">Import, arrange, trim, preview, export — all in your browser.</p>
           </div>
           <ProjectControls
             library={library}

@@ -665,8 +665,12 @@ test('the scroll pin resets the box that actually moves the preview, so a scroll
   await page.goto('./')
   for (let i = 0; i < 2; i += 1) await chooseFromAddMenu(page, ADD_SLATE)
   await expect(page.getByRole('list', { name: 'Sequence' }).getByRole('listitem')).toHaveCount(2)
-  // A short top row, so the Preview panel holds more than it shows.
-  await dragDivider(page, TIMELINE_DIVIDER, { y: 300 })
+  // A short top row, so the Preview panel holds more than it shows: 208px,
+  // measured from the panels' top rather than the window's, so the header's
+  // height does not decide it (#1114 shrank the header from 92px to 37px,
+  // and y = 300 then left the panel room for everything it holds).
+  const panelsTop = (await page.getByTestId('panel-layout').boundingBox())!.y
+  await dragDivider(page, TIMELINE_DIVIDER, { y: panelsTop + 208 })
   const column = page.locator('section.preview-panel')
   await expect
     .poll(() => column.evaluate((node) => node.scrollHeight - node.clientHeight), {

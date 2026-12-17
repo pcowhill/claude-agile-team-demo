@@ -46,6 +46,45 @@ test('the Record menu is keyboard-operable end to end: ArrowDown opens, arrows m
   await expect(trigger).toHaveAttribute('aria-expanded', 'false')
 })
 
+test('a menu opened from the keyboard under a resting pointer keeps the keyboard’s item until the pointer moves (#1115)', async ({
+  page,
+}) => {
+  await page.goto('./')
+  const trigger = page.getByRole('button', { name: 'Record' })
+  const menu = page.getByRole('menu', { name: 'Recording sources' })
+  const items = menu.getByRole('menuitem')
+
+  // Rest the pointer on the first item, then close the menu without moving
+  // it: the next panel opens with that item back under a still pointer, as
+  // it does after a click on Add ▾ › Color slate in #1115.
+  await trigger.click()
+  await expect(menu).toBeVisible()
+  const first = items.first()
+  const box = (await first.boundingBox())!
+  await page.mouse.move(box.x + box.width / 2, box.y + box.height / 2)
+  await expect(first).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+  await expect(trigger).toBeFocused()
+
+  // ArrowUp opens on the last item. The browser then updates hover for the
+  // new layout under the still pointer and sends the first item its
+  // pointerover and mouseenter, with no movement (measured in #1115). Wait
+  // until that has happened, so the check below cannot run before it.
+  await page.keyboard.press('ArrowUp')
+  await expect(menu).toBeVisible()
+  const last = items.last()
+  await expect(last).toBeFocused()
+  await expect.poll(() => first.evaluate((element) => element.matches(':hover'))).toBe(true)
+  await expect(last).toBeFocused()
+
+  // Moving the pointer is what hands focus to the item under it.
+  await page.mouse.move(box.x + box.width / 2 + 4, box.y + box.height / 2)
+  await expect(first).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(menu).toHaveCount(0)
+})
+
 test('the open menu panel lies inside the viewport at both widths, with no sideways scroll (#412)', async ({
   page,
 }, testInfo) => {

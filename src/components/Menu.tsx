@@ -394,6 +394,20 @@ function MenuPanel({
     .filter(Boolean)
     .join(' ')
 
+  // Hover follows focus (#412), but only for a pointer that moves (#1115).
+  // A panel that opens under a resting pointer — opened from the keyboard,
+  // or reopened where an item was just clicked — gets `pointerover` and
+  // `mouseenter` for the item now under it, with no movement, a few
+  // milliseconds after it appears (measured in Chromium). Focusing on
+  // those took the keyboard's item away, so ↓ then a quick ↑ could end on
+  // the item under the pointer. `mousemove` fires only when the pointer
+  // really moves, which is when a desktop menu lets it take over.
+  const focusUnderPointer = (element: HTMLElement) => {
+    // Moving within the focused item changes nothing. Focusing an action or
+    // radio item closes an open submenu (its `onFocus`).
+    if (document.activeElement !== element) element.focus()
+  }
+
   const select = (action: () => void) => {
     action()
     onCloseAll(true)
@@ -434,10 +448,7 @@ function MenuPanel({
                 title={item.title}
                 data-testid={item.testId}
                 onClick={() => select(item.onSelect)}
-                onMouseEnter={(event) => {
-                  setOpenSubmenu(null)
-                  event.currentTarget.focus()
-                }}
+                onMouseMove={(event) => focusUnderPointer(event.currentTarget)}
                 onFocus={() => setOpenSubmenu(null)}
               >
                 <span className="menu-item-label">{item.label}</span>
@@ -470,10 +481,7 @@ function MenuPanel({
                       aria-disabled={option.disabled ? true : undefined}
                       data-testid={option.testId}
                       onClick={() => select(() => item.onChange(option.value))}
-                      onMouseEnter={(event) => {
-                        setOpenSubmenu(null)
-                        event.currentTarget.focus()
-                      }}
+                      onMouseMove={(event) => focusUnderPointer(event.currentTarget)}
                       onFocus={() => setOpenSubmenu(null)}
                     >
                       <span className="menu-check" aria-hidden="true">
@@ -538,8 +546,8 @@ function MenuPanel({
                   // close it. ArrowLeft, Escape or moving to a sibling close
                   // it; Enter from the keyboard lands here and opens.
                   onClick={() => openWith('first')}
-                  onMouseEnter={(event) => {
-                    event.currentTarget.focus()
+                  onMouseMove={(event) => {
+                    focusUnderPointer(event.currentTarget)
                     if (!isOpen) openWith('first')
                   }}
                   onKeyDown={(event) => {

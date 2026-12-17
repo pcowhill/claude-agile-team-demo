@@ -11,7 +11,7 @@ import { expectNoHorizontalScroll, expectNoWrap, expectWithin } from './layout'
 import { chooseEffect, openEffectMenu } from './timelineRowMenu'
 import { ADD_SLATE, chooseFromAddMenu } from './timelineMenu'
 import { confirmDisableIfAsked } from './pluginConfirm'
-import { enlargePreview } from './previewView'
+import { enlargePreview, holdPreviewFrameHeight } from './previewView'
 
 /**
  * The Visual effects plugin's two picture effects (#862, step 3a): Vignette
@@ -1390,6 +1390,17 @@ test.describe("Old film's scratches and dust (#870)", () => {
     // 0.7359 10.07 apart, preview against saved frame, on all three
     // attempts (the bound is 10).
     await enlargePreview(page)
+    // At the size these bounds were set at: the frame 770.6px tall, all the
+    // room the 92px header used to leave (#1114). With the 37px header the
+    // frame grew to 825.8px, and Chromium read step 26's speck at 0.9611
+    // 12.46 apart (the bound is 12); held at 771px instead, step 25's speck
+    // at 0.8167 read 12.79 apart. The reading moves with the frame's size
+    // by a fraction of a pixel, which #1117 follows up.
+    // Firefox is not held: at its unheld 823.3px under the 37px header, this
+    // test passed 3 of 3 with no retries in CI's Firefox (#1119's
+    // measurement run 50112220256), and its divider cannot reach its own
+    // old 768.10px within 0.1px.
+    await holdPreviewFrameHeight(page, { chromium: 770.6 })
 
     // The first two steps from 1 s on with a scratch and at least two dark specks.
     const chosen: { step: number; damage: Damage }[] = []
@@ -1651,10 +1662,15 @@ async function makeVhsStill(page: Page, size: { width: number; height: number } 
 
 type VhsMeasure = { lines: number; grey: number; edge: number; fringe: number }
 
-/** `lines`, `grey`, `edge` and `fringe` (see above) of a PNG of the composed frame, at its own size. */
-async function vhsOfPng(page: Page, png: Buffer): Promise<VhsMeasure> {
+/**
+ * `lines`, `grey`, `edge` and `fringe` (see above) of a PNG of the composed
+ * frame, at its own size. `pictureHeight` is the picture's height in the
+ * PNG's px when the PNG is a box around it, as a preview screenshot is;
+ * a saved frame is the picture, and leaves it out.
+ */
+async function vhsOfPng(page: Page, png: Buffer, pictureHeight?: number): Promise<VhsMeasure> {
   return await page.evaluate(
-    async ({ base64, edgeAt }) => {
+    async ({ base64, edgeAt, pictureHeight }) => {
       const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))
       const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
       const canvas = document.createElement('canvas')
@@ -1684,8 +1700,17 @@ async function vhsOfPng(page: Page, png: Buffer): Promise<VhsMeasure> {
       }
       const grey = profile.reduce((total, value) => total + value, 0) / profile.length
       // The amplitude of the profile's component at the lines' period: 4 px
-      // of a 1080p frame, so `height / 270` px of this one.
-      const period = height / 270
+      // of a 1080p frame, so `pictureHeight / 270` px of this one. The
+      // picture's height, not the PNG's (#1119's review): a preview
+      // screenshot is the frame's box in whole device px, 2.2 to 3.4 px
+      // taller than the picture (874 around 871.5 in Firefox, 880 around
+      // 876.6 in Chromium), and over the profile's ~220 periods that much
+      // error in the period cancels most of the component. Read at the
+      // box's height, Firefox's step 48 read 4.0 to 5.6 at each of the six
+      // heights its divider reached, 404.75 to 435.75px, where the saved
+      // frame reads 15.9; at the picture's height it read 17.8 to 17.9 at
+      // the four of them measured that way.
+      const period = (pictureHeight ?? height) / 270
       let re = 0
       let im = 0
       profile.forEach((value, index) => {
@@ -1734,7 +1759,7 @@ async function vhsOfPng(page: Page, png: Buffer): Promise<VhsMeasure> {
       const fringe = ((halfway(2) - halfway(0)) * 1920) / width
       return { lines, grey, edge, fringe }
     },
-    { base64: png.toString('base64'), edgeAt: VHS_EDGE },
+    { base64: png.toString('base64'), edgeAt: VHS_EDGE, pictureHeight },
   )
 }
 
@@ -1782,7 +1807,10 @@ async function previewVhsAt(page: Page, seconds: number, step: number | null, la
     .getByTestId('preview-frame')
     .screenshot({ path: test.info().outputPath(`vhs-preview-${seconds}s.png`) })
   await test.info().attach(`preview at ${seconds} s (${label})`, { body: png, contentType: 'image/png' })
-  return await vhsOfPng(page, png)
+  // The picture's height in the screenshot's device px (see `vhsOfPng`).
+  const frame = (await page.getByTestId('preview-frame').boundingBox())!
+  const scale = await page.evaluate(() => window.devicePixelRatio)
+  return await vhsOfPng(page, png, frame.height * scale)
 }
 
 /** Saves the playhead's frame through the export's composer (Save frame) and returns its measures. */
@@ -1829,6 +1857,13 @@ test.describe('VHS (#870)', () => {
   }, testInfo) => {
     test.setTimeout(180_000)
     await openVhsProject(page)
+    // At the size these bounds were set at, the default panels' frame under
+    // the 92px header (#1114): 407.9px tall, 816 device px. Under the 37px
+    // header it is 440px, and the fringe, rounded to whole device px of a
+    // wider frame, read 7.38 against the saved 8.00 (the bound is 0.6).
+    // #1117 follows that up. Firefox is held at its own height on `main`,
+    // 405.38px, which its divider reaches within 0.5px (#1119's review).
+    await holdPreviewFrameHeight(page, { chromium: 407.9, firefox: 405.38 })
     const before = await previewVhsAt(page, 0.5, null, 'before the window')
     const savedBefore = await savedVhsFrame(page, 'before the window')
     const after = await previewVhsAt(page, 3.5, null, 'after the window')

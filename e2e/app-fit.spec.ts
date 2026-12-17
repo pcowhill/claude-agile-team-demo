@@ -30,8 +30,9 @@ type Page = import('@playwright/test').Page
  * asserted the app did not overflow sideways and none asserted it fitted
  * down the page; both helpers this spec leans on are new there.
  *
- * 360×640 is deliberate: it is the width at which `.app-header` wraps to
- * three lines, so a fix that subtracted a constant header height would pass
+ * 360×640 is deliberate: it is the width at which `.app-header` wraps (to
+ * three lines then; to two rows, 65px against 37px at 1280, since the compact
+ * header of #1114), so a fix that subtracted a constant header height would pass
  * every other case here and fail this one.
  *
  * The shell is measured on a **populated** project (#549): fourteen clips in
@@ -103,7 +104,8 @@ test('the editor fits the window on load at every supported width, header wrappe
   for (const size of [
     { width: 1280, height: 900 },
     { width: 1280, height: 720 },
-    // Where the header wraps: 146px tall here against 92px at 1280.
+    // Where the header wraps: 65px tall here against 37px at 1280 (#1114; 146px
+    // against 92px before it).
     { width: 360, height: 640 },
   ]) {
     await page.setViewportSize(size)
