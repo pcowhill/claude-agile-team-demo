@@ -338,8 +338,18 @@ test.describe('panel layout (#1103)', () => {
             page.evaluate(() => {
               const panel = document.querySelector('.panel-frame[data-panel="preview"]')!.getBoundingClientRect()
               const picture = document.querySelector('[data-testid="preview-frame"]')!.getBoundingClientRect()
+              const stageNode = document.querySelector('[data-testid="preview-stage"]')!
+              const stageStyle = getComputedStyle(stageNode)
+              const room = {
+                width: stageNode.clientWidth - parseFloat(stageStyle.paddingLeft) - parseFloat(stageStyle.paddingRight),
+                height: stageNode.clientHeight - parseFloat(stageStyle.paddingTop) - parseFloat(stageStyle.paddingBottom),
+              }
               return {
                 aspect: picture.width / picture.height,
+                // The largest frame of that shape the stage holds (what Fit
+                // to width, #667, did for one shape): it meets the stage's
+                // room on one axis. 1px: fractional boxes.
+                fills: Math.abs(picture.width - room.width) <= 1 || Math.abs(picture.height - room.height) <= 1,
                 inside:
                   picture.left >= panel.left - 0.5 &&
                   picture.top >= panel.top - 0.5 &&
@@ -349,7 +359,7 @@ test.describe('panel layout (#1103)', () => {
             }),
           { message: `the picture's aspect and containment, ${where}` },
         )
-        .toEqual({ aspect: expect.closeTo(expected, 2), inside: true })
+        .toEqual({ aspect: expect.closeTo(expected, 2), fills: true, inside: true })
       const { aspect } = await page.evaluate(() => {
         const picture = document.querySelector('[data-testid="preview-frame"]')!.getBoundingClientRect()
         return { aspect: picture.width / picture.height }
