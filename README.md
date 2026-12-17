@@ -56,7 +56,9 @@ and loaded lazily — see
 
 Vite + TypeScript + React; unit-tested with Vitest and React Testing
 Library, browser-tested with Playwright, linted with oxlint. Deployed
-automatically from `main` to GitHub Pages.
+automatically from `main` to GitHub Pages. A PR labelled `customer-preview`
+also gets a preview of its own build at `preview/pr-<N>/` beside the live
+app, linked from a comment on the PR, until it is closed (#1087).
 
 Decisions whose reasoning outlives their commit are recorded in
 [`docs/adr/`](docs/adr/):
@@ -68,6 +70,8 @@ Decisions whose reasoning outlives their commit are recorded in
 | [0003](docs/adr/0003-plugin-architecture.md) | Plugin architecture: built-in optional modules behind registries |
 | [0004](docs/adr/0004-mp3-encoder-dependency.md) | MP3 export encodes with a pure-JS LAME port |
 | [0005](docs/adr/0005-user-guide-markdown-compiler.md) | The user guide: Markdown compiled at build time |
+| [0006](docs/adr/0006-app-shell-fills-the-window.md) | The app shell fills the window; the editor column scrolls, the page does not |
+| [0007](docs/adr/0007-branch-previews-in-one-pages-upload.md) | Branch previews: one Pages upload, isolated by storage names |
 
 ### Development
 

@@ -1,0 +1,211 @@
+/**
+ * The GitHub-facing half of the Pages deploy (#1087): reads the event and
+ * the repository's state, and writes the PR comments. The decisions are in
+ * `pagesDeploy.ts`, which is unit-tested; this file is only I/O.
+ *
+ *   node tools/runPagesDeploy.ts plan     — writes the plan to $GITHUB_OUTPUT
+ *   node tools/runPagesDeploy.ts comment  — posts or edits each PR's comment
+ *
+ * Runs in `.github/workflows/deploy.yml` on `main`'s own checkout, never on
+ * a PR's code. Needs GH_TOKEN, and the variables Actions sets.
+ */
+
+import { appendFileSync, readFileSync } from 'node:fs'
+import {
+  COMMENT_MARKER,
+  isPreviewPull,
+  previewComment,
+  removedPreview,
+  shouldDeploy,
+} from './pagesDeploy.ts'
+import type { Preview, PreviewOutcome, Pull, Trigger } from './pagesDeploy.ts'
+
+const env = (name: string): string => {
+  const value = process.env[name]
+  if (value === undefined || value === '') throw new Error(`${name} is not set`)
+  return value
+}
+
+const API = process.env.GITHUB_API_URL ?? 'https://api.github.com'
+const REPO = env('GITHUB_REPOSITORY')
+
+async function github<T>(path: string, init: { method?: string; body?: unknown } = {}): Promise<T> {
+  const response = await fetch(`${API}/repos/${REPO}${path}`, {
+    method: init.method ?? 'GET',
+    headers: {
+      authorization: `Bearer ${env('GH_TOKEN')}`,
+      accept: 'application/vnd.github+json',
+      'x-github-api-version': '2022-11-28',
+      ...(init.body === undefined ? {} : { 'content-type': 'application/json' }),
+    },
+    body: init.body === undefined ? undefined : JSON.stringify(init.body),
+  })
+  if (!response.ok) {
+    throw new Error(`${init.method ?? 'GET'} ${path}: HTTP ${response.status} ${await response.text()}`)
+  }
+  return (await response.json()) as T
+}
+
+/** Every page of a list endpoint. */
+async function githubList<T>(path: string): Promise<T[]> {
+  const items: T[] = []
+  for (let page = 1; ; page += 1) {
+    const separator = path.includes('?') ? '&' : '?'
+    const batch = await github<T[]>(`${path}${separator}per_page=100&page=${page}`)
+    items.push(...batch)
+    if (batch.length < 100) return items
+  }
+}
+
+interface ApiPull {
+  number: number
+  head: { sha: string; repo: { full_name: string } | null }
+  labels: { name: string }[]
+}
+
+const toPull = (pull: ApiPull): Pull => ({
+  number: pull.number,
+  headSha: pull.head.sha,
+  sameRepo: pull.head.repo?.full_name === REPO,
+  labels: pull.labels.map((label) => label.name),
+})
+
+interface WorkflowRuns {
+  total_count: number
+  workflow_runs: { head_sha: string }[]
+}
+
+/** Whether CI passed on this commit, in any run of `ci.yml`. */
+async function ciPassed(sha: string): Promise<boolean> {
+  const runs = await github<WorkflowRuns>(`/actions/workflows/ci.yml/runs?head_sha=${sha}&status=success&per_page=1`)
+  return runs.total_count > 0
+}
+
+/** The newest `main` commit whose push CI passed: the live app's root. */
+async function newestPassingMain(): Promise<string> {
+  const runs = await github<WorkflowRuns>(
+    '/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=1',
+  )
+  const run = runs.workflow_runs[0]
+  if (run === undefined) throw new Error('no successful CI run on main to deploy')
+  return run.head_sha
+}
+
+function output(values: Record<string, string>): void {
+  const lines = Object.entries(values).map(([key, value]) => `${key}=${value}`)
+  for (const line of lines) console.log(line)
+  appendFileSync(env('GITHUB_OUTPUT'), `${lines.join('\n')}\n`)
+}
+
+/** The parts of the event payloads this reads (GitHub's webhook JSON). */
+interface EventPayload {
+  action?: string
+  label?: { name: string }
+  pull_request?: ApiPull
+  workflow_run?: { event: string; head_branch: string; conclusion: string | null; head_sha: string }
+  inputs?: { dry_run?: string | boolean; preview_prs?: string }
+}
+
+function triggerOf(eventName: string, payload: EventPayload): Trigger {
+  switch (eventName) {
+    case 'workflow_dispatch':
+      return { kind: 'dispatch' }
+    case 'workflow_run': {
+      const run = payload.workflow_run!
+      return {
+        kind: 'ci',
+        event: run.event,
+        branch: run.head_branch,
+        conclusion: run.conclusion,
+        headSha: run.head_sha,
+      }
+    }
+    case 'pull_request_target':
+      return {
+        kind: 'pull',
+        action: payload.action ?? '',
+        label: payload.label?.name ?? null,
+        pull: toPull(payload.pull_request!),
+      }
+    default:
+      throw new Error(`unexpected event ${eventName}`)
+  }
+}
+
+async function plan(): Promise<void> {
+  const eventName = env('GITHUB_EVENT_NAME')
+  const payload = JSON.parse(readFileSync(env('GITHUB_EVENT_PATH'), 'utf8')) as EventPayload
+  const trigger = triggerOf(eventName, payload)
+  const openPulls = (await githubList<ApiPull>('/pulls?state=open')).map(toPull)
+  const { deploy, reason } = shouldDeploy(trigger, openPulls)
+  // The payload may carry a boolean input as true or as 'true'.
+  const dryRun = eventName === 'workflow_dispatch' && String(payload.inputs?.dry_run) === 'true'
+  console.log(`deploy: ${deploy} (${reason})${dryRun ? ', dry run' : ''}`)
+  if (!deploy) {
+    output({ deploy: 'false' })
+    return
+  }
+
+  // A hand dispatch deploys the commit it was dispatched on, ungated, as
+  // before previews existed; anything else deploys main's newest passing commit.
+  const root = trigger.kind === 'dispatch' ? env('GITHUB_SHA') : await newestPassingMain()
+
+  const candidates = openPulls.filter(isPreviewPull)
+  // A dry run may name PRs to build as if they were labelled, open or not,
+  // so a session can exercise preview builds without labelling a PR or
+  // deploying anything (#1087).
+  const forced = dryRun ? String(payload.inputs?.preview_prs ?? '').split(/[\s,]+/).filter(Boolean) : []
+  for (const raw of forced) {
+    const pull = toPull(await github<ApiPull>(`/pulls/${Number(raw)}`))
+    if (!pull.sameRepo) console.log(`#${pull.number} is from a fork: not built`)
+    else if (!candidates.some((c) => c.number === pull.number)) candidates.push(pull)
+  }
+
+  const previews: Preview[] = []
+  for (const pull of candidates) {
+    if (await ciPassed(pull.headSha)) previews.push({ number: pull.number, sha: pull.headSha })
+    else console.log(`#${pull.number}: CI has not passed on ${pull.headSha}, so no preview this time`)
+  }
+  output({
+    deploy: 'true',
+    dry_run: String(dryRun),
+    root,
+    previews: JSON.stringify(previews),
+    removed: String(removedPreview(trigger) ?? ''),
+  })
+}
+
+/**
+ * Posts the PR's deploy comment, or edits the one already there, so a PR
+ * carries one such comment however many deploys it sees. `editOnly`: a PR
+ * that never had a preview gets no comment saying it was removed.
+ */
+async function upsertComment(pr: number, body: string, editOnly = false): Promise<void> {
+  const comments = await githubList<{ id: number; body: string }>(`/issues/${pr}/comments`)
+  const mine = comments.find((comment) => comment.body.startsWith(COMMENT_MARKER))
+  if (mine) await github(`/issues/comments/${mine.id}`, { method: 'PATCH', body: { body } })
+  else if (!editOnly) await github(`/issues/${pr}/comments`, { method: 'POST', body: { body } })
+  console.log(`#${pr}: comment ${mine ? 'edited' : editOnly ? 'not needed' : 'posted'}`)
+}
+
+async function comment(): Promise<void> {
+  const previews = JSON.parse(env('PREVIEWS')) as Preview[]
+  const built = new Set((JSON.parse(process.env.BUILT || '[]') as number[]).map(Number))
+  const runUrl = env('RUN_URL')
+  for (const { number, sha } of previews) {
+    const outcome: PreviewOutcome = built.has(number) ? { kind: 'deployed', sha } : { kind: 'failed', sha }
+    await upsertComment(number, previewComment(number, outcome, runUrl))
+  }
+  const removed = Number(process.env.REMOVED || '')
+  if (removed > 0 && !previews.some((p) => p.number === removed)) {
+    await upsertComment(removed, previewComment(removed, { kind: 'removed' }, runUrl), true)
+  }
+}
+
+const command = process.argv[2]
+if (command === 'plan') await plan()
+else if (command === 'comment') await comment()
+else {
+  console.error('usage: node tools/runPagesDeploy.ts plan|comment')
+  process.exit(2)
+}

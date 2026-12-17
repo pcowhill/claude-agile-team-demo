@@ -1,72 +1,276 @@
 name: Deploy to GitHub Pages
 
-# Production is gated on CI (#91): instead of deploying every push to main,
-# this workflow triggers when the CI workflow finishes and deploys only a
-# successful CI run of a push to main — "CI protects production"
+# Production is gated on CI (#91): this workflow deploys only what a
+# successful CI run validated — "CI protects production"
 # (docs/rules/quality-and-ci.md) as mechanism rather than aspiration.
+#
+# Branch previews (#1087, step 2 of #1075, design approved in #1077): each
+# deploy is one upload holding the live app at the root, built from the
+# newest `main` commit whose CI passed, and under `preview/pr-<N>/` the head
+# of every open `customer-preview` PR from this repository whose CI passed.
+# Every run rebuilds that whole set from GitHub's current state, so the
+# triggers below only say when the set may have changed:
+# - CI finishing, on `main` (as before) or on a labelled PR's head;
+# - a PR gaining or losing the label, or a labelled PR closing, which is
+#   what makes its preview disappear.
+# `tools/pagesDeploy.ts` holds those decisions and is unit-tested.
+#
 # workflow_dispatch remains as a manual escape hatch and is intentionally
-# ungated: dispatching by hand is already a deliberate human decision.
+# ungated: dispatching by hand is already a deliberate human decision. With
+# `dry_run` it builds everything and deploys nothing, so a session can
+# measure a preview build without labelling a PR (#1087).
 on:
   workflow_run:
     workflows: [CI]
     types: [completed]
+  # pull_request_target, not pull_request: it runs this file as `main` has
+  # it, in `main`'s context, which the Pages environment deploys from. No
+  # job that holds a write permission ever checks out a PR's code.
+  pull_request_target:
+    types: [labeled, unlabeled, closed]
     branches: [main]
   workflow_dispatch:
+    inputs:
+      dry_run:
+        description: Build the site but deploy nothing and comment nowhere
+        type: boolean
+        default: false
+      preview_prs:
+        description: With dry_run, PR numbers to build as previews, labelled or not (e.g. "1080,1089")
+        type: string
+        default: ''
 
-permissions:
-  contents: read
-  pages: write
-  id-token: write
-
-# Never run two deployments at once; let an in-flight production deploy finish.
-concurrency:
-  group: pages
-  cancel-in-progress: false
+permissions: {}
 
 jobs:
-  build:
-    # The branches filter above matches the triggering run's HEAD branch, so
-    # a pull_request CI run from a fork branch named "main" would slip
-    # through it — requiring the push event closes that hole. Cancelled and
-    # failed CI runs arrive here too (types: [completed] means "finished",
-    # not "succeeded"); the conclusion check is what actually gates.
-    if: >-
-      github.event_name == 'workflow_dispatch' ||
-      (github.event.workflow_run.event == 'push' &&
-       github.event.workflow_run.conclusion == 'success')
+  plan:
+    # Whether this event can have changed the site, and if so what to build.
+    # Most runs end here: CI finishing on an ordinary PR changes nothing. No
+    # concurrency group here, deliberately — a run that ends here must not
+    # take a place in the deploy's queue, where it would cancel a pending
+    # deploy that had real work.
     runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: read
+      pull-requests: read
+    outputs:
+      deploy: ${{ steps.plan.outputs.deploy }}
+      dry_run: ${{ steps.plan.outputs.dry_run }}
+      root: ${{ steps.plan.outputs.root }}
+      previews: ${{ steps.plan.outputs.previews }}
+      removed: ${{ steps.plan.outputs.removed }}
+    steps:
+      # `main`'s own scripts (the default ref for every trigger above).
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - id: plan
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/runPagesDeploy.ts plan
+
+  build-live:
+    needs: plan
+    if: needs.plan.outputs.deploy == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
     steps:
       - uses: actions/checkout@v4
         with:
-          # Build the exact commit CI validated. For workflow_run events
-          # github.sha is main's latest commit, which a racing push could
-          # have moved past what this CI run tested; workflow_dispatch has
-          # no workflow_run payload and falls back to it deliberately.
-          ref: ${{ github.event.workflow_run.head_sha || github.sha }}
-
+          # The exact commit CI validated (or, dispatched by hand, the
+          # commit dispatched on), never a later one a racing push made.
+          ref: ${{ needs.plan.outputs.root }}
+          persist-credentials: false
       - uses: actions/setup-node@v4
         with:
           node-version: 22
           cache: npm
-
       - name: Install dependencies
         run: npm ci
-
       - name: Build
         run: npm run build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: site-live
+          path: dist
+          # dist/.vite/ (the build manifest) went up with the site before
+          # previews; keep the live site's files exactly as they were.
+          include-hidden-files: true
+          retention-days: 1
 
+  build-previews:
+    # PR code is built here, and only here: a job that can read the
+    # repository and nothing else. No token reaches the build step, and
+    # the npm cache is not used, so a PR's install scripts cannot write
+    # into a cache that `main`'s own builds restore. Only PRs from this
+    # repository reach this job (`tools/pagesDeploy.ts`, `isPreviewPull`).
+    needs: plan
+    if: needs.plan.outputs.deploy == 'true' && needs.plan.outputs.previews != '[]'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    permissions:
+      contents: read
+    outputs:
+      built: ${{ steps.build.outputs.built }}
+    steps:
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Fetch each preview's commit
+        env:
+          PREVIEWS: ${{ needs.plan.outputs.previews }}
+          TOKEN: ${{ github.token }}
+        run: |
+          git init -q previews-src
+          auth="AUTHORIZATION: basic $(printf 'x-access-token:%s' "$TOKEN" | base64 -w0)"
+          for row in $(jq -c '.[]' <<<"$PREVIEWS"); do
+            pr=$(jq -r .number <<<"$row"); sha=$(jq -r .sha <<<"$row")
+            git -C previews-src -c http.extraheader="$auth" fetch -q --no-tags --depth=1 \
+              "$GITHUB_SERVER_URL/$GITHUB_REPOSITORY" "$sha"
+            git -C previews-src worktree add -q --detach "../previews/pr-$pr" "$sha"
+          done
+      - name: Build each preview
+        id: build
+        # One PR's failure never fails the job: a preview that does not
+        # build, or that lacks what a preview must have, is left out and
+        # reported on its PR, and the live app deploys regardless (#1087).
+        env:
+          PREVIEWS: ${{ needs.plan.outputs.previews }}
+        run: |
+          mkdir -p site-previews
+          built='[]'
+          for pr in $(jq -r '.[].number' <<<"$PREVIEWS"); do
+            base="/claude-agile-team-demo/preview/pr-$pr/"
+            echo "::group::Preview of PR #$pr"
+            if ( cd "previews/pr-$pr" && npm ci && VITE_PREVIEW_PR="$pr" npm run build -- --base "$base" ); then
+              dist="previews/pr-$pr/dist"
+              # A preview must keep its storage apart from the live app's
+              # (#1086) and show the preview bar (#1087). A PR branched
+              # before those landed builds without them, so it is refused
+              # rather than deployed onto the live app's storage origin.
+              if ! grep -q "src=\"${base}assets/" "$dist/index.html"; then
+                echo "::warning::PR #$pr: index.html does not load its assets from $base; preview skipped"
+              elif ! grep -rqF 'preview-pr-' "$dist/assets"; then
+                echo "::warning::PR #$pr: the build has no storage isolation (#1086); preview skipped. Merge main into the PR."
+              elif ! grep -rqF 'not the live app' "$dist/assets"; then
+                echo "::warning::PR #$pr: the build has no preview bar (#1087); preview skipped. Merge main into the PR."
+              else
+                cp -r "$dist" "site-previews/pr-$pr"
+                built=$(jq -c --argjson pr "$pr" '. + [$pr]' <<<"$built")
+              fi
+            else
+              echo "::warning::PR #$pr: the preview build failed; preview skipped"
+            fi
+            echo "::endgroup::"
+          done
+          echo "built=$built" >> "$GITHUB_OUTPUT"
+          echo "Built: $built"
+      - if: steps.build.outputs.built != '[]'
+        uses: actions/upload-artifact@v4
+        with:
+          name: site-previews
+          path: site-previews
+          include-hidden-files: true
+          retention-days: 1
+
+  assemble:
+    # The live build is required; the previews are not. `always()` lets this
+    # run when the preview job failed outright or was skipped.
+    needs: [plan, build-live, build-previews]
+    if: always() && needs.plan.outputs.deploy == 'true' && needs.build-live.result == 'success'
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      # configure-pages reads the Pages site's settings.
+      pages: read
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          name: site-live
+          path: site
+      - if: needs.build-previews.result == 'success' && needs.build-previews.outputs.built != '[]'
+        uses: actions/download-artifact@v4
+        with:
+          name: site-previews
+          path: site/preview
+      - name: List the site
+        run: ls site site/preview 2>/dev/null || true
       - uses: actions/configure-pages@v5
-
       - uses: actions/upload-pages-artifact@v3
         with:
-          path: dist
+          path: site
 
   deploy:
-    needs: build
+    needs: [plan, assemble]
+    if: always() && needs.assemble.result == 'success' && needs.plan.outputs.dry_run != 'true'
     runs-on: ubuntu-latest
+    timeout-minutes: 15
+    # One deploy at a time, in the order they queued; let one in flight
+    # finish.
+    concurrency:
+      group: pages
+      cancel-in-progress: false
+    permissions:
+      pages: write
+      id-token: write
+      actions: read
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
+    outputs:
+      deployed: ${{ steps.deployment.outcome == 'success' }}
     steps:
+      # Runs can finish building out of order. One whose live commit is no
+      # longer main's newest passing one stands down, so the live app never
+      # steps back to an older commit; the run for the newer one deploys.
+      - name: Check the live commit is still the newest
+        id: current
+        if: github.event_name != 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          ROOT: ${{ needs.plan.outputs.root }}
+        run: |
+          newest=$(gh api "repos/$GITHUB_REPOSITORY/actions/workflows/ci.yml/runs?branch=main&event=push&status=success&per_page=1" --jq '.workflow_runs[0].head_sha')
+          if [ "$newest" = "$ROOT" ]; then
+            echo "current=true" >> "$GITHUB_OUTPUT"
+          else
+            echo "current=false" >> "$GITHUB_OUTPUT"
+            echo "::notice::Not deploying $ROOT: main's newest passing commit is now $newest, whose own run deploys it."
+          fi
       - id: deployment
+        if: github.event_name == 'workflow_dispatch' || steps.current.outputs.current == 'true'
         uses: actions/deploy-pages@v4
+
+  comment:
+    # Each preview PR gets one comment with its link, edited on later
+    # deploys rather than added to.
+    needs: [plan, build-previews, deploy]
+    if: always() && needs.deploy.outputs.deployed == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      pull-requests: write
+      issues: write
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - env:
+          GH_TOKEN: ${{ github.token }}
+          PREVIEWS: ${{ needs.plan.outputs.previews }}
+          BUILT: ${{ needs.build-previews.outputs.built }}
+          REMOVED: ${{ needs.plan.outputs.removed }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+        run: node tools/runPagesDeploy.ts comment

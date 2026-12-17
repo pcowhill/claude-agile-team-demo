@@ -1,0 +1,12 @@
+/* The branch-preview bar (#1087). In `#root`'s flex column, above `.app`:
+   `flex-shrink: 0` keeps its one line of text when the window is short, and
+   `.app`, which is `flex: 1; min-height: 0`, gives up the room instead. */
+.preview-bar {
+  flex-shrink: 0;
+  padding: 0.25rem 1rem;
+  background: #ffd43b;
+  color: #1a1a1a;
+  font-weight: 600;
+  font-size: 0.9rem;
+  text-align: center;
+}

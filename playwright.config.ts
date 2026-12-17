@@ -1,5 +1,6 @@
 import { chromium, defineConfig, devices } from '@playwright/test'
 import { resolveChromiumExecutableFromEnvironment } from './tools/chromiumExecutable.ts'
+import { PREVIEW_BASE, PREVIEW_PORT, PREVIEW_PR, PREVIEW_URL } from './e2e/previewBuild.ts'
 
 // The dev server serves under the same base path as GitHub Pages
 // (vite.config.ts), so e2e URLs mirror production paths.
@@ -91,12 +92,24 @@ export default defineConfig({
     },
     ...(includeFirefox ? [firefoxProject()] : []),
   ],
-  webServer: {
-    command: `npm run dev -- --port ${PORT} --strictPort`,
-    url: BASE_URL,
-    reuseExistingServer: !process.env.CI,
-    timeout: 60_000,
-  },
+  webServer: [
+    {
+      command: `npm run dev -- --port ${PORT} --strictPort`,
+      url: BASE_URL,
+      reuseExistingServer: !process.env.CI,
+      timeout: 60_000,
+    },
+    // A branch preview's build (#1087), made as the deploy makes one: the
+    // PR number in `VITE_PREVIEW_PR` and the PR's own base path. Only
+    // `e2e/preview-bar.spec.ts` loads it (e2e/previewBuild.ts).
+    {
+      command: `npm run dev -- --port ${PREVIEW_PORT} --strictPort --base ${PREVIEW_BASE}`,
+      url: PREVIEW_URL,
+      env: { VITE_PREVIEW_PR: String(PREVIEW_PR) },
+      reuseExistingServer: !process.env.CI,
+      timeout: 60_000,
+    },
+  ],
 })
 
 function firefoxProject() {
