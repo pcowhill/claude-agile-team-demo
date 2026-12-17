@@ -13,7 +13,7 @@
 import { appendFileSync, readFileSync } from 'node:fs'
 import {
   COMMENT_MARKER,
-  RELAY_WORKFLOW,
+  RELAY_WORKFLOW_PATH,
   isPreviewPull,
   previewComment,
   relayEvent,
@@ -102,7 +102,7 @@ function output(values: Record<string, string>): void {
 /** The parts of the event payloads this reads (GitHub's webhook JSON). */
 interface EventPayload {
   workflow_run?: {
-    name: string
+    path: string
     display_title: string
     event: string
     head_branch: string
@@ -120,7 +120,7 @@ async function triggerOf(eventName: string, payload: EventPayload): Promise<Trig
       return { kind: 'dispatch' }
     case 'workflow_run': {
       const run = payload.workflow_run!
-      if (run.name === RELAY_WORKFLOW) {
+      if (run.path === RELAY_WORKFLOW_PATH) {
         // A PR's label or close event, relayed (#1094). The PR is read
         // afresh: its labels now, not as the relay's title said.
         const event = relayEvent(

@@ -10,7 +10,9 @@ name: Preview events
 # nothing but finish, and `deploy.yml` listens for it finishing.
 #
 # The event reaches the deploy in this run's title (`run-name`), which the
-# `workflow_run` payload carries as `display_title`. `tools/pagesDeploy.ts`
+# `workflow_run` payload carries as `display_title` (and as `name`: with a
+# run-name set, a run's `name` is its title, not this file's `name:`, so the
+# deploy tells a relay run by its `path`). `tools/pagesDeploy.ts`
 # (`relayEvent`) reads it back. The deploy trusts nothing else in it:
 # it reads the PR's labels and state from the API, and ignores a relay run
 # from a fork.
@@ -35,4 +37,6 @@ jobs:
           PR: ${{ github.event.pull_request.number }}
           ACTION: ${{ github.event.action }}
           LABEL: ${{ github.event.label.name }}
-        run: echo "PR #$PR $ACTION $LABEL. deploy.yml decides whether the site changes."
+        # A block scalar: on one plain line, YAML reads ` #` as a comment.
+        run: |
+          echo "PR #$PR $ACTION $LABEL. deploy.yml decides whether the site changes."

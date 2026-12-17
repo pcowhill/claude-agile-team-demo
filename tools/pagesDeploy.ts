@@ -102,10 +102,13 @@ export function shouldDeploy(trigger: Trigger, openPulls: readonly Pull[]): { de
 
 /**
  * The workflow that relays a PR's label and close events to the deploy
- * (`.github/workflows/preview-events.yml`, #1094). Its runs reach the deploy
- * through `workflow_run`, as CI's do, so the plan tells them apart by name.
+ * (#1094). Its runs reach the deploy through `workflow_run`, as CI's do.
+ * `deploy.yml` lists it by its `name:`. The plan tells its runs apart by
+ * path, because a run's `name` in the payload is its title (`run-name`),
+ * not the workflow's name — measured on the relay's first run, 49979219101.
  */
 export const RELAY_WORKFLOW = 'Preview events'
+export const RELAY_WORKFLOW_PATH = '.github/workflows/preview-events.yml'
 
 /** A PR event, as the relay workflow's run title carries it. */
 export interface RelayEvent {

@@ -1,8 +1,10 @@
+import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
   COMMENT_MARKER,
   PREVIEW_LABEL,
   RELAY_WORKFLOW,
+  RELAY_WORKFLOW_PATH,
   previewBase,
   previewComment,
   previewUrl,
@@ -114,8 +116,12 @@ describe('relayEvent', () => {
   const repo = 'pcowhill/claude-agile-team-demo'
   const relay = (displayTitle: string, headRepo: string | null = repo) => relayEvent({ displayTitle, headRepo }, repo)
 
-  it('is named as the relay workflow names itself', () => {
-    expect(RELAY_WORKFLOW).toBe('Preview events')
+  it('names the relay workflow as its file does, and deploy.yml listens for it', () => {
+    const relayFile = readFileSync(RELAY_WORKFLOW_PATH, 'utf8')
+    expect(relayFile).toMatch(new RegExp(`^name: ${RELAY_WORKFLOW}$`, 'm'))
+    expect(relayFile).toContain("format('Preview events: #{0} {1} {2}'")
+    const deployFile = readFileSync('.github/workflows/deploy.yml', 'utf8')
+    expect(deployFile).toMatch(new RegExp(`workflows: \\[CI, ${RELAY_WORKFLOW}\\]`))
   })
 
   it('reads the PR, the action and the label from the relay run title', () => {
