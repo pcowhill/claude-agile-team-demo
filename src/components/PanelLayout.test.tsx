@@ -22,6 +22,7 @@ const panels = {
   library: <Counter id="library" />,
   preview: <Counter id="preview" />,
   timeline: <Counter id="timeline" />,
+  guide: <Counter id="guide" />,
 }
 
 /** PanelLayout holding its own tree, as App does, so a tab or menu change shows. */

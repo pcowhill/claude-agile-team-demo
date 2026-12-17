@@ -199,7 +199,7 @@ This list is checked against the running editor in CI: a control the app shows a
 ## F
 
 - **F** — shows the preview full screen, or leaves it. [Preview and playback › Full screen](preview-and-playback.md#full-screen)
-- **F1** — opens this guide. [Keyboard shortcuts](keyboard-shortcuts.md#every-shortcut)
+- **F1** — opens this guide, as a panel. [Keyboard shortcuts](keyboard-shortcuts.md#every-shortcut) · [Panels › The User Guide panel](panels.md#the-user-guide-panel)
 - **Fade-in** — an expanded text row, shape group row and audio track. [Text and subtitles › Fade-in and fade-out](text-and-subtitles.md#fade-in-and-fade-out) · [Shapes and annotations › A group's timing and fades](shapes-and-annotations.md#a-group-s-timing-and-fades) · [Audio › Fade-in and fade-out](audio.md#fade-in-and-fade-out)
 - **Fade-out** — an expanded text row, shape group row and audio track. [Text and subtitles › Fade-in and fade-out](text-and-subtitles.md#fade-in-and-fade-out) · [Shapes and annotations › A group's timing and fades](shapes-and-annotations.md#a-group-s-timing-and-fades) · [Audio › Fade-in and fade-out](audio.md#fade-in-and-fade-out)
 - **File** — the header menu holding the project, plugin, settings and export actions. [Projects › New Project](projects.md#new-project)
@@ -467,7 +467,8 @@ This list is checked against the running editor in CI: a control the app shows a
 
 - **Undo** — the timeline header. [Undo and redo](undo-redo.md#undo-and-redo)
 - **Use on every boundary** — a transition control between two entries, beside the duration; puts this transition's type and duration on every boundary, replacing the others, as one undo step. [Editing video › Transitions](editing-video.md#transitions-crossfade-slides-wipes-pushes-fades-irises-and-cross-zoom)
-- **User Guide…** — Help ▾; opens this guide. Its title, ✕ and search field stay at the top of the panel however far it scrolls. [Quick Start](quick-start.md)
+- **User Guide** — the header's View ▾; shows or hides the User Guide panel, or brings it to the front of its stack. And the panel's tab: click it to show the guide, drag it to move or stack the panel. [Panels › The User Guide panel](panels.md#the-user-guide-panel) · [Panels › Closing and reopening a panel](panels.md#closing-and-reopening-a-panel)
+- **User Guide…** — Help ▾; opens this guide as a panel, or brings it to the front of its stack. Its search field stays at the top of the panel however far it scrolls, and its tab's ✕ closes it. [Panels › The User Guide panel](panels.md#the-user-guide-panel) · [Quick Start](quick-start.md)
 
 ## V
 

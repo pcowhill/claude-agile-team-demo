@@ -125,7 +125,20 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
     loadPanelLayout(layoutStorage),
   )
   const narrowWindow = useNarrowWindow()
-  const panelArrangement = storedPanelLayout ?? defaultArrangement(narrowWindow)
+  // Help (#478): the user guide's place is the URL hash (useGuideLocation),
+  // opened from Help ▾, F1 or a `#guide/…` link. Since #1106 the guide is
+  // one of the panels, and the hash still says whether it is open: the
+  // arrangement shown is the stored one with the guide opened or closed to
+  // match. Where it goes and how big it is are the arrangement's, so they
+  // persist with the layout once anything is stored; until then it opens
+  // where `openPanel` puts a panel the default does not hold.
+  const guide = useGuideLocation()
+  const guideOpen = guide.location !== null
+  const panelArrangement = useMemo(() => {
+    const base = storedPanelLayout ?? defaultArrangement(narrowWindow)
+    if (guideOpen === isPanelOpen(base, 'guide')) return base
+    return guideOpen ? showPanel(base, 'guide', narrowWindow, window.innerWidth) : closePanel(base, 'guide')
+  }, [storedPanelLayout, narrowWindow, guideOpen])
   const storePanelArrangement = useCallback(
     (next: PanelArrangement | null) => {
       setStoredPanelLayout(next)
@@ -134,12 +147,41 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
     [layoutStorage],
   )
   const handleSetPanelLayout = (root: PanelNode) => storePanelArrangement({ ...panelArrangement, root })
-  const handleClosePanel = (id: PanelId) => storePanelArrangement(closePanel(panelArrangement, id))
-  // Opens a closed panel, or brings a stacked one's tab to the front (#1105).
-  const handleOpenPanel = (id: PanelId) => {
-    const next = showPanel(panelArrangement, id, narrowWindow)
-    if (next !== panelArrangement) storePanelArrangement(next)
-  }
+  // Closing the guide's panel, from its tab's ✕, its ≡ menu or View ▾, is
+  // closing the guide: the hash loses its `#guide/…` (#1106).
+  const closeGuide = guide.close
+  const handleClosePanel = useCallback(
+    (id: PanelId) => {
+      storePanelArrangement(closePanel(panelArrangement, id))
+      if (id === 'guide') closeGuide()
+    },
+    [panelArrangement, storePanelArrangement, closeGuide],
+  )
+  // Opens a closed panel, or brings a stacked one's tab to the front
+  // (#1105). For the guide it also opens the guide where it was last read.
+  const openGuideAtLastPlace = guide.open
+  const handleOpenPanel = useCallback(
+    (id: PanelId) => {
+      const next = showPanel(panelArrangement, id, narrowWindow, window.innerWidth)
+      if (next !== panelArrangement) storePanelArrangement(next)
+      if (id === 'guide') openGuideAtLastPlace()
+    },
+    [panelArrangement, narrowWindow, storePanelArrangement, openGuideAtLastPlace],
+  )
+  const openGuide = useCallback(() => handleOpenPanel('guide'), [handleOpenPanel])
+  // A `#guide/…` link, or Back or Forward, landing while the guide is
+  // stacked behind another panel brings its tab to the front, as Help ▾
+  // and F1 do (#1106). Only when the place changes: choosing another tab
+  // afterwards is left alone.
+  const guideLocation = guide.location
+  const panelArrangementRef = useRef(panelArrangement)
+  panelArrangementRef.current = panelArrangement
+  useEffect(() => {
+    if (guideLocation === null) return
+    const current = panelArrangementRef.current
+    if (isPanelShowing(current, 'guide')) return
+    storePanelArrangement(showPanel(current, 'guide'))
+  }, [guideLocation, storePanelArrangement])
   const previewOpen = isPanelOpen(panelArrangement, 'preview')
   // View ▾ (#1104): one item per panel, checked while it is open, and Reset
   // panel layout, which forgets the stored layout so the next render is a
@@ -641,11 +683,9 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [])
 
-  // Help (#478): the user guide's place is the URL hash (useGuideLocation),
-  // opened from Help ▾, F1 or a `#guide/…` link; the shortcut cheat sheet
-  // (#203) is owned here too since Help ▾ opens it as well as `?`, so the
-  // menu item and the key show one and the same dialog.
-  const guide = useGuideLocation()
+  // The shortcut cheat sheet (#203) is owned here, beside the guide (above),
+  // since Help ▾ opens it as well as `?`, so the menu item and the key show
+  // one and the same dialog.
   const [shortcutHelpOpen, setShortcutHelpOpen] = useState(false)
   const openShortcutHelp = useCallback(() => setShortcutHelpOpen(true), [])
   const closeShortcutHelp = useCallback(() => setShortcutHelpOpen(false), [])
@@ -657,7 +697,6 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
   // transport listener; with the Preview panel closed (#1104) that listener
   // is gone, so they are answered here instead, under the same guards. The
   // preview's other keys have nothing to act on then and do nothing.
-  const openGuide = guide.open
   useEffect(() => {
     if (previewOpen) return
     const onKeyDown = (event: KeyboardEvent) => {
@@ -739,12 +778,12 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
             settings={settings}
             onSetSettings={handleSetSettings}
             exportRange={exportRange}
-            onOpenGuide={guide.open}
+            onOpenGuide={openGuide}
             onOpenShortcutHelp={openShortcutHelp}
             viewItems={viewItems}
           />
         </header>
-        {/* The editor and, while open, the guide docked beside it (#478). */}
+        {/* The editor's panels, the user guide among them since #1106. */}
         <div className="app-body">
           <main className="app-main">
           <PanelLayout
@@ -826,7 +865,7 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
             onMoveMarker={(id, time) => dispatchTimeline({ type: 'marker-moved', id, time })}
             onRemoveMarker={(id) => dispatchTimeline({ type: 'marker-removed', id })}
             onShortcutHelp={openShortcutHelp}
-            onOpenGuide={guide.open}
+            onOpenGuide={openGuide}
           />
               ),
               timeline: (
@@ -1140,25 +1179,28 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
             }
           />
               ),
+              // The guide's panel (#1106). Still a lazy chunk: the
+              // placeholder holds the panel until it arrives.
+              guide:
+                guide.location === null ? null : (
+                  <Suspense
+                    fallback={
+                      <aside className="user-guide user-guide-loading" aria-label="User Guide" aria-busy="true">
+                        Loading the user guide…
+                      </aside>
+                    }
+                  >
+                    <UserGuide
+                      location={guide.location}
+                      constants={constants}
+                      onNavigate={guide.navigate}
+                      onClose={() => handleClosePanel('guide')}
+                    />
+                  </Suspense>
+                ),
             }}
           />
           </main>
-          {guide.location !== null && (
-            <Suspense
-              fallback={
-                <aside className="user-guide user-guide-loading" aria-label="User Guide" aria-busy="true">
-                  Loading the user guide…
-                </aside>
-              }
-            >
-              <UserGuide
-                location={guide.location}
-                constants={constants}
-                onNavigate={guide.navigate}
-                onClose={guide.close}
-              />
-            </Suspense>
-          )}
         </div>
         {/* The cheat sheet (#203), owned here since #478 so Help ▾ and `?`
             open the same one; rendered at the app level so it answers while

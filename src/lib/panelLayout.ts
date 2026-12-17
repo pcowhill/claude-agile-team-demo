@@ -21,8 +21,13 @@ import { storageName } from './storageNames'
  * app's layout.
  */
 
-/** Every panel the layout can hold, in the order a fresh layout lists them. */
-export const PANEL_IDS = ['library', 'preview', 'timeline'] as const
+/**
+ * Every panel the layout can hold, in the order View ▾ lists them. The
+ * user guide (#1106) is the one a fresh layout does not hold: it opens
+ * from Help ▾, F1 or a `#guide/…` link, and whether it is open is the URL
+ * hash's to say (`useGuideLocation`), not the stored layout's.
+ */
+export const PANEL_IDS = ['library', 'preview', 'timeline', 'guide'] as const
 
 export type PanelId = (typeof PANEL_IDS)[number]
 
@@ -31,6 +36,7 @@ export const PANEL_TITLES: Readonly<Record<PanelId, string>> = {
   library: 'Media library',
   preview: 'Preview',
   timeline: 'Timeline',
+  guide: 'User Guide',
 }
 
 export interface PanelLeaf {
@@ -90,6 +96,18 @@ export const PANEL_LARGE_STEP_PX = 50
  * the library about 117px at 360, where its buttons wrap a word to a line.
  */
 export const NARROW_WINDOW_PX = 700
+
+/**
+ * The width a panel the default arrangement does not hold (the user guide,
+ * #1106) opens at, beside everything, when nothing says where it was: the
+ * 24rem column the guide docked in before it was a panel (#478). As a share
+ * of the area it is kept between `OUTSIDE_DEFAULT_MIN_SHARE` and
+ * `OUTSIDE_DEFAULT_MAX_SHARE`, so a wide window does not leave it a sliver
+ * and a small one still leaves the editor half.
+ */
+export const OUTSIDE_DEFAULT_WIDTH_PX = 384
+export const OUTSIDE_DEFAULT_MIN_SHARE = 0.2
+export const OUTSIDE_DEFAULT_MAX_SHARE = 0.5
 
 /**
  * The default arrangement. On a desktop-width window: the media library
@@ -210,16 +228,19 @@ function isPanelId(value: unknown): value is PanelId {
 
 /**
  * `value` as a layout, or null when it is not one this build can show:
- * malformed, a panel this build does not know, a panel twice or missing,
- * a split with fewer than two children or sizes that are not positive
+ * malformed, a panel this build does not know, a panel twice, not exactly
+ * the default arrangement's panels (the only bare tree #1103 wrote), a split with fewer than two children or sizes that are not positive
  * numbers, a stack (#1105) of fewer than two panels or showing one it does
  * not hold. Sizes are normalised to sum to exactly 1.
  */
 export function parsePanelLayout(value: unknown): PanelNode | null {
   const node = parseNode(value, 0)
   if (node === null) return null
+  // The panels #1103's bare tree always held: the default's. A panel added
+  // since (the guide, #1106) was never in one.
   const ids = panelIdsIn(node)
-  if (ids.length !== PANEL_IDS.length || new Set(ids).size !== ids.length) return null
+  const expected = panelIdsIn(defaultPanelLayout())
+  if (ids.length !== expected.length || !expected.every((id) => ids.includes(id))) return null
   return node
 }
 
@@ -442,12 +463,22 @@ export function closePanel(arrangement: PanelArrangement, id: PanelId): PanelArr
  *    but this one taken out, and this one put back beside the neighbour it
  *    has there;
  * 3. failing both (the panels open now are arranged unlike the default),
- *    beside everything, on the side and axis the default gives it — or,
- *    for a panel the default does not hold, to the right of everything.
+ *    beside everything, on the side and axis the default gives it.
+ * A panel the default does not hold (the user guide, #1106) has no place
+ * in it, so without a place of its own it goes beside everything: to the
+ * right, `OUTSIDE_DEFAULT_WIDTH_PX` wide when the area's width (`areaWidth`)
+ * is known; on a narrow window, along the bottom at half the height, since
+ * there the panels are one full-width column and a column to their right
+ * would leave it a third of a phone's width.
  * With nothing open it simply fills the area. The same object when it was
  * already open.
  */
-export function openPanel(arrangement: PanelArrangement, id: PanelId, narrow = false): PanelArrangement {
+export function openPanel(
+  arrangement: PanelArrangement,
+  id: PanelId,
+  narrow = false,
+  areaWidth?: number,
+): PanelArrangement {
   if (isPanelOpen(arrangement, id)) return arrangement
   const rest = { ...arrangement.restore }
   delete rest[id]
@@ -461,20 +492,23 @@ export function openPanel(arrangement: PanelArrangement, id: PanelId, narrow = f
   for (const other of PANEL_IDS) {
     if (other !== id && !open.includes(other) && pruned !== null) pruned = removePanel(pruned, other).root
   }
-  // A panel the default does not hold has no place there: it goes to the
-  // right of everything, at a third of the width.
-  const place = (pruned === null ? null : removePanel(pruned, id).restore) ?? {
-    anchor: open,
-    direction: 'row' as const,
-    side: 'after' as const,
-    size: 1 / 3,
-  }
+  const place = (pruned === null ? null : removePanel(pruned, id).restore) ?? outsideDefaultPlace(open, narrow, areaWidth)
   const placed = insertPanel(arrangement.root, id, place)
   if (placed !== undefined) return { root: placed, restore: rest }
   return {
     root: insertPanel(arrangement.root, id, { ...place, anchor: open }) ?? leaf,
     restore: rest,
   }
+}
+
+/** Where `openPanel` puts a panel the default does not hold, beside the panels `open`. */
+function outsideDefaultPlace(open: PanelId[], narrow: boolean, areaWidth: number | undefined): PanelRestore {
+  if (narrow) return { anchor: open, direction: 'column', side: 'after', size: 0.5 }
+  const share =
+    areaWidth === undefined || !(areaWidth > 0)
+      ? 1 / 3
+      : Math.min(Math.max(OUTSIDE_DEFAULT_WIDTH_PX / areaWidth, OUTSIDE_DEFAULT_MIN_SHARE), OUTSIDE_DEFAULT_MAX_SHARE)
+  return { anchor: open, direction: 'row', side: 'after', size: share }
 }
 
 /** Where a dragged tab is dropped on a frame (#1105): an edge, or the centre, which stacks. */
@@ -597,8 +631,13 @@ export function isPanelShowing(arrangement: PanelArrangement, id: PanelId): bool
  * closed (`openPanel`), its tab brought to the front when it is stacked
  * behind another. The same object when it already shows.
  */
-export function showPanel(arrangement: PanelArrangement, id: PanelId, narrow = false): PanelArrangement {
-  if (!isPanelOpen(arrangement, id)) return openPanel(arrangement, id, narrow)
+export function showPanel(
+  arrangement: PanelArrangement,
+  id: PanelId,
+  narrow = false,
+  areaWidth?: number,
+): PanelArrangement {
+  if (!isPanelOpen(arrangement, id)) return openPanel(arrangement, id, narrow, areaWidth)
   const root = showStackedPanel(arrangement.root as PanelNode, id)
   return root === arrangement.root ? arrangement : { ...arrangement, root }
 }

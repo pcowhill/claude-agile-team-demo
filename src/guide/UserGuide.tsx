@@ -12,9 +12,10 @@ import './UserGuide.css'
 
 /**
  * The in-app user guide (#478, from the approved design #477 §1 and §5;
- * customer feedback #476): a panel docked beside the editor — not a modal,
- * so you can read what *Duck others* does while looking at the checkbox —
- * with a search field, a collapsible table of contents and the section
+ * customer feedback #476): a panel beside the editor's — one of the panel
+ * layout's since #1106, so it is sized, moved and stacked like the others,
+ * and its tab names and closes it — not a modal, so you can read what
+ * *Duck others* does while looking at the checkbox — with a search field, a collapsible table of contents and the section
  * being read. Opened from Help ▾ → User Guide…, F1, or a `#guide/…` URL.
  *
  * Lazily loaded (`React.lazy` in App): this module, the search index and
@@ -160,16 +161,11 @@ export default function UserGuide({ location, constants, onNavigate, onClose }: 
       onKeyDown={onKeyDown}
       data-testid="user-guide"
     >
-      {/* Title, ✕ and search stick together as one header (#666), so the
-          guide is always labelled and closable however far it is scrolled,
-          and the three cannot overlap or drift apart. */}
+      {/* The search band sticks as the header (#638). The guide's title and
+          ✕ were in it too (#666) until the guide became a panel (#1106):
+          the panel's tab names it and closes it now, so there is one close
+          control, not two. */}
       <div className="user-guide-header">
-        <div className="user-guide-bar">
-          <h2 className="user-guide-heading">User Guide</h2>
-          <button type="button" className="user-guide-close" aria-label="Close the user guide" onClick={close}>
-            ✕
-          </button>
-        </div>
         <div className="user-guide-search" role="search">
           <input
             ref={searchRef}

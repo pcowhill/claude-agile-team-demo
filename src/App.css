@@ -76,9 +76,9 @@
   white-space: nowrap;
 }
 
-/* The editor and, while it is open, the user guide docked to its right
-   (#478). A row so the panel takes a column of its own and the editor's
-   grid re-flows into the rest, rather than the panel covering anything. */
+/* The room under the header, which the panel layout fills (#1103). It
+   held the user guide's column beside the editor too, until the guide
+   became a panel (#1106). */
 .app-body {
   flex: 1;
   /* Off, or the body keeps its content-based minimum height and grows back
@@ -91,55 +91,36 @@
   min-width: 0;
 }
 
-/* The guide panel's column (#478). Its looks are the lazy chunk's
-   (src/guide/UserGuide.css); the column itself is laid out here so the
-   loading placeholder occupies the same space before the chunk arrives. It
-   scrolls on its own, within the height of the column it sits in, so
-   reading it never moves the editor. */
+/* The user guide's panel (#478; a panel of the layout since #1106). Its
+   looks are the lazy chunk's (src/guide/UserGuide.css); its box is laid
+   out here so the loading placeholder fills the panel the same way before
+   the chunk arrives. It fills the panel's host (PanelLayout.css) and is its
+   own scroll container, as the other panels' `.panel` boxes are, so
+   reading it never moves the editor, and its sticky search band and the
+   scroll padding below are measured against it. Until #1106 it was a 24rem
+   column beside the editor, and below 1000px it covered the whole window;
+   as a panel it is sized, moved and stacked like any other. */
 .user-guide {
-  flex: 0 0 24rem;
+  flex: 1 1 0;
   min-width: 0;
-  /* The height of the column it sits in, and no more (#524). This was
-     `max-height: 100vh` with `position: sticky; top: 0`: at the top of a
-     scrollable page the panel began at its static position under the header
-     and was allowed a whole viewport below that, so it ended a header-height
-     past the bottom of the window with the lower end of its own scrollbar
-     off-screen — and scrolling down "slightly" fixed it, because sticking at
-     `top: 0` made the two agree again (#519). Sticky goes with it: the page
-     no longer scrolls, so there is nothing left to stick to. */
-  max-height: 100%;
+  min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  border-left: 1px solid #333;
   background: #1f1f1f;
   padding: 0.75rem 1rem 1rem;
   /* Clear of the guide's sticky header (UserGuide.css), so a heading an
-     arrival scrolls to lands below it rather than under it. It was the
-     search band alone (#638), 53px (3.3rem); with the title and ✕ in it
-     (#666) the header measured 89px (5.6rem) in Chromium at 1280×720, 800
-     and 360 wide alike. The heading's own 0.5rem `scroll-margin-top` adds
-     to this. */
-  scroll-padding-top: 5.75rem;
+     arrival scrolls to lands below it rather than under it. The header was
+     the search band alone (#638), then the title, ✕ and band (#666, 89px);
+     since #1106 the panel's tab names and closes the guide, and the header
+     is the band again, 57.2px (3.57rem) in Chromium at 1280×720, 800 and
+     360 wide alike. The heading's own 0.5rem `scroll-margin-top` adds to
+     this. */
+  scroll-padding-top: 3.6rem;
 }
 
 .user-guide-loading {
   color: #999;
   font-size: 0.9rem;
-}
-
-/* Below this width the editor cannot spare a column: the panel covers the
-   viewport instead, and Close or Escape brings the editor back. The
-   breakpoint is where main's grid would otherwise be squeezed into
-   horizontal scroll with the panel beside it. */
-@media (max-width: 1000px) {
-  .user-guide {
-    position: fixed;
-    inset: 0;
-    z-index: 9;
-    flex: none;
-    max-height: none;
-    border-left: none;
-  }
 }
 
 .app-main {

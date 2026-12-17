@@ -12,6 +12,7 @@ import {
   parsePanelArrangement,
   loadPanelLayout,
   MIN_PANEL_PX,
+  OUTSIDE_DEFAULT_WIDTH_PX,
   PANEL_IDS,
   PANEL_LAYOUT_KEY,
   panelIdsIn,
@@ -53,7 +54,8 @@ describe('defaultPanelLayout (#1103)', () => {
   it('holds every panel exactly once: library and preview on top, the timeline below', () => {
     const layout = defaultPanelLayout()
     expect(panelIdsIn(layout)).toEqual(['library', 'preview', 'timeline'])
-    expect(new Set(panelIdsIn(layout))).toEqual(new Set(PANEL_IDS))
+    // Every panel but the user guide, which opens from Help ▾ (#1106).
+    expect(new Set(panelIdsIn(layout))).toEqual(new Set(PANEL_IDS.filter((id) => id !== 'guide')))
     expect(layout).toMatchObject({ kind: 'split', direction: 'column' })
     expect(splitAt(layout, [0])).toMatchObject({ direction: 'row' })
   })
@@ -132,6 +134,10 @@ describe('parsePanelLayout (#1103)', () => {
       row([panel('library'), panel('preview'), panel('timeline')], [1, '1', 1]),
       row([row([panel('library')]), panel('preview'), panel('timeline')]), // a one-child split
       { ...row([panel('library'), panel('preview'), panel('timeline')]), direction: 'diagonal' },
+      // #1103 wrote the default's three panels and nothing else; the guide
+      // (#1106) was never in a bare tree.
+      row([panel('library'), panel('preview'), panel('timeline'), panel('guide')]),
+      row([panel('library'), panel('preview'), panel('guide')]),
     ]) {
       expect(parsePanelLayout(bad)).toBeNull()
     }
@@ -158,7 +164,7 @@ describe('closing and reopening panels (#1104)', () => {
 
   it('reopening a panel puts it back exactly where and at the size it was closed', () => {
     for (const narrow of [false, true]) {
-      for (const id of PANEL_IDS) {
+      for (const id of panelIdsIn(defaultPanelLayout(narrow))) {
         const start = defaultArrangement(narrow)
         const reopened = openPanel(closePanel(start, id), id, narrow)
         expectSameTree(reopened.root, start.root, `${id}, narrow ${narrow}`)
@@ -195,6 +201,30 @@ describe('closing and reopening panels (#1104)', () => {
     const all = openPanel(library, 'preview')
     expect(panelIdsIn(all.root!)).toEqual(['library', 'preview', 'timeline'])
     expect(all.root).toMatchObject({ kind: 'split', direction: 'column' })
+  })
+
+  it('the user guide, which the default does not hold, opens beside everything: 24rem to the right, or along the bottom on a narrow window (#1106)', () => {
+    const wide = openPanel(defaultArrangement(), 'guide', false, 1280)
+    expect(wide.root).toMatchObject({ kind: 'split', direction: 'row' })
+    expect(panelIdsIn(wide.root!)).toEqual(['library', 'preview', 'timeline', 'guide'])
+    expectSameTree(splitAt(wide.root!, [])!.children[0], defaultPanelLayout(), 'the editor, untouched beside it')
+    expect(sizesAt(wide.root!, [])[1]).toBeCloseTo(OUTSIDE_DEFAULT_WIDTH_PX / 1280, 12)
+    // Kept between a fifth and a half of the area.
+    expect(sizesAt(openPanel(defaultArrangement(), 'guide', false, 3840).root!, [])[1]).toBeCloseTo(0.2, 12)
+    expect(sizesAt(openPanel(defaultArrangement(), 'guide', false, 600).root!, [])[1]).toBeCloseTo(0.5, 12)
+    // No width known: a third.
+    expect(sizesAt(openPanel(defaultArrangement(), 'guide').root!, [])[1]).toBeCloseTo(1 / 3, 12)
+
+    const narrow = openPanel(defaultArrangement(true), 'guide', true, 360)
+    expect(narrow.root).toMatchObject({ kind: 'split', direction: 'column' })
+    expect(panelIdsIn(narrow.root!)).toEqual(['library', 'preview', 'timeline', 'guide'])
+    expect(sizesAt(narrow.root!, [])).toEqual([0.5, 0.5])
+
+    // Closed and reopened, it goes back where it was, at the size it had.
+    const resized: PanelArrangement = { root: resizeSplit(wide.root!, [], 0, 200, 1276), restore: {} }
+    const closed = closePanel(resized, 'guide')
+    expect(panelIdsIn(closed.root!)).toEqual(['library', 'preview', 'timeline'])
+    expectSameTree(openPanel(closed, 'guide', false, 1280).root, resized.root)
   })
 
   it('opening an open panel and closing a closed one change nothing', () => {

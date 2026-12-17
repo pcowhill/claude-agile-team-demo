@@ -1,6 +1,6 @@
 # Panels
 
-The editor is three **panels** side by side and one above the other, like a desktop video editor's: the [Media library](media-library.md) at the top left, the [Preview](preview-and-playback.md) at the top right, and the [Timeline](timeline.md) along the bottom. That is where they start; you can move them anywhere in the window and stack them in one area. This page covers [the panels and their tabs](#the-panels-and-their-tabs), [resizing a panel](#resizing-a-panel), [moving a panel](#moving-a-panel), [stacking panels](#stacking-panels), [closing and reopening a panel](#closing-and-reopening-a-panel), [Reset panel layout](#reset-panel-layout) and [scrolling inside a panel](#scrolling-inside-a-panel).
+The editor is three **panels** side by side and one above the other, like a desktop video editor's: the [Media library](media-library.md) at the top left, the [Preview](preview-and-playback.md) at the top right, and the [Timeline](timeline.md) along the bottom. That is where they start; you can move them anywhere in the window and stack them in one area. This guide is a panel too, [the User Guide panel](#the-user-guide-panel), which opens when you ask for it. This page covers [the panels and their tabs](#the-panels-and-their-tabs), [the User Guide panel](#the-user-guide-panel), [resizing a panel](#resizing-a-panel), [moving a panel](#moving-a-panel), [stacking panels](#stacking-panels), [closing and reopening a panel](#closing-and-reopening-a-panel), [Reset panel layout](#reset-panel-layout) and [scrolling inside a panel](#scrolling-inside-a-panel).
 
 ## The panels and their tabs
 
@@ -11,6 +11,18 @@ The editor is three **panels** side by side and one above the other, like a desk
 **Details.** The editor always fits the browser window: the page itself never scrolls, at any window size. The panels share out the room under the header, and when the window changes size they keep their proportions. Below the header, a panel is never made bigger or smaller by what it holds — importing clips, adding rows to the timeline or previewing a library clip leaves every panel exactly where it was. On a narrow window, {{NARROW_WINDOW_PX}} px wide or less (a phone's, for example), the three panels start one above the other instead, full width — the Media library, then the Preview, then the Timeline — and their contents scroll inside them. The editor follows the window across that width while you have not resized or moved anything; once you move a divider or a panel, your arrangement is kept at every window width.
 
 **Related.** [Resizing a panel](#resizing-a-panel) · [Moving a panel](#moving-a-panel) · [Stacking panels](#stacking-panels) · [Closing and reopening a panel](#closing-and-reopening-a-panel) · [Scrolling inside a panel](#scrolling-inside-a-panel)
+
+## The User Guide panel
+
+**Where to find it.** **Help ▾** › **User Guide…**, or press **F1** anywhere outside a text field. **View ▾** lists it too, as **User Guide**, and a link to a page of the guide opens it there.
+
+**What it does.** Opens this guide as a panel of its own, beside the others, so you can read about a control while you use it. The first time, it opens on the right of the window, about {{GUIDE_PANEL_WIDTH_PX}} px wide (never less than a fifth of the window or more than half), and the other panels make room for it. On a narrow window, {{NARROW_WINDOW_PX}} px wide or less, it opens along the bottom instead, at the full width and half the height. It has a tab like any other panel. Drag the tab to move the guide or [stack it with another panel](#stacking-panels), drag a divider beside it to resize it, and press its tab's **✕** to close it. Its search field stays at the top of the panel however far you scroll.
+
+**Details.** Opening the guide while it is stacked behind another panel brings its tab to the front. Closed and opened again, it shows the page you were last reading, or the Quick Start the first time, and it goes back where it was, at the size it had. **Escape** with the focus inside the guide closes it, or first clears a search you have typed. The page you are reading is in the address bar, so a link to it, or reloading the page, opens the guide there, and the browser's **Back** button goes back through the pages you read. Closing the guide takes its page out of the address bar.
+
+**Related.** [Closing and reopening a panel](#closing-and-reopening-a-panel) · [Quick Start](quick-start.md) · [Feature Index](feature-index.md)
+
+**Shortcuts.** F1 (opens the guide) · Esc inside it (closes it, or clears the search first).
 
 ## Resizing a panel
 
@@ -48,7 +60,7 @@ The editor is three **panels** side by side and one above the other, like a desk
 
 ## Closing and reopening a panel
 
-**Where to find it.** The **✕** on a panel's tab closes it. **View ▾** in the page header, between File ▾ and Help ▾, lists every panel — Media library, Preview and Timeline — with a ✓ beside each one that is open.
+**Where to find it.** The **✕** on a panel's tab closes it. **View ▾** in the page header, between File ▾ and Help ▾, lists every panel — Media library, Preview, Timeline and User Guide — with a ✓ beside each one that is open.
 
 **What it does.** Closing a panel takes it out of the window, and the panels beside it grow to fill its room, so the panels left still fill the window edge to edge. In View ▾, choose a panel without a ✓ to open it again, or one with a ✓ to close it, as its ✕ does — unless it is [stacked](#stacking-panels) behind another panel, when choosing it brings its tab to the front instead. A reopened panel goes back where it was closed, beside the same neighbour and at the same size, or as a tab in the stack it was closed from. If that neighbour has been closed or moved since, it goes where the panels start out instead. You can close every panel: the window then says so, and View ▾ opens one again. The panel menu (**≡**) also closes the panel showing in its area.
 
@@ -62,7 +74,7 @@ Closing the **Preview** stops playback, and with it the preview's keys: **Space*
 
 **Where to find it.** **View ▾** › **Reset panel layout**.
 
-**What it does.** Puts every panel back where it starts, at its starting size, opens any that are closed, and takes any stacked panels out of their stacks. It is how to get back to the usual layout from any arrangement.
+**What it does.** Puts every panel back where it starts, at its starting size, opens any that are closed, and takes any stacked panels out of their stacks. It is how to get back to the usual layout from any arrangement. The [User Guide panel](#the-user-guide-panel) stays open if it was open, and goes back to where it first opens; if it was closed, it stays closed.
 
 **Details.** After a reset the editor is as it is on a browser that has never opened it: on a narrow window the panels sit one above the other, and the layout follows the window across {{NARROW_WINDOW_PX}} px again until you move a divider or a panel. A reset changes nothing in the project.
 

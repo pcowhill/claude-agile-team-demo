@@ -682,6 +682,8 @@ describe('closing and reopening panels (#1104)', () => {
       ['✓Media library', 'true'],
       ['✓Preview', 'true'],
       ['✓Timeline', 'true'],
+      // The user guide (#1106): a panel, closed until Help ▾ opens it.
+      ['User Guide', 'false'],
     ])
     expect(within(menu).getByRole('menuitem', { name: 'Reset panel layout' })).toBeInTheDocument()
     await user.keyboard('{Escape}')

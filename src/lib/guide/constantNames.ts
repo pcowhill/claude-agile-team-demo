@@ -108,6 +108,8 @@ export const GUIDE_CONSTANT_NAMES = [
   'PANEL_LARGE_STEP_PX',
   /** The window width, in px, at or under which the default panels stack (#1103). */
   'NARROW_WINDOW_PX',
+  /** The width the User Guide panel first opens at beside the others, in px (#1106). */
+  'GUIDE_PANEL_WIDTH_PX',
   /** Match levels' default target, labelled as Settings shows it, e.g. "−20 dB" (#691). */
   'MATCH_TARGET_DEFAULT',
   /** Match levels' targets, in order, e.g. "−30 dB, …, −16 dB" (#691). */

@@ -1,5 +1,14 @@
 import { expect, test } from '@playwright/test'
-import { expectAlignedRow, expectNoHorizontalScroll, expectNoWrap, expectWithin } from './layout'
+import {
+  expectAlignedRow,
+  expectCovers,
+  expectNoHorizontalScroll,
+  expectNoVerticalPageScroll,
+  expectNoWrap,
+  expectWithin,
+} from './layout'
+import { dragDivider } from './panelDividers'
+import { expectSameBox, expectTiled, layoutBoxes, populate } from './panelFrames'
 import { ADD_SLATE, chooseFromAddMenu } from './timelineMenu'
 
 type Page = import('@playwright/test').Page
@@ -7,8 +16,9 @@ type Locator = import('@playwright/test').Locator
 
 /**
  * The in-app user guide (#478, approved design #477, customer feedback
- * #476) in real Chromium: the Help ▾ menu's place in the header, the docked
- * panel's geometry at both widths, the editor staying operable beside it,
+ * #476) in real Chromium: the Help ▾ menu's place in the header, the
+ * guide's panel (#1106) — where it opens at both widths, and closing,
+ * reopening, resizing and stacking it — the editor staying operable beside it,
  * deep links through the URL hash, search, and F1 — the rendered evidence
  * jsdom cannot give (`development.md`, "a new visible surface").
  */
@@ -66,48 +76,150 @@ test('Help ▾ sits beside File ▾ at its height, is keyboard-operable, and hol
   await expect(helpTrigger(page)).toBeFocused()
 })
 
-test('the panel docks beside the editor at 1280px and covers the viewport at 800px', async ({
+/** The guide panel's frame: its tab row, its body, its edges in the layout. */
+const guideFrame = (page: Page) => page.locator('.panel-frame[data-panel="guide"]')
+const guideTab = (page: Page) => page.getByRole('tab', { name: 'User Guide', exact: true })
+const closeGuideTab = (page: Page) => page.getByRole('button', { name: 'Close User Guide panel', exact: true })
+const viewTrigger = (page: Page) => page.getByRole('button', { name: 'View', exact: true })
+const viewMenu = (page: Page) => page.getByRole('menu', { name: 'View menu' })
+
+/** Presses F1 with nothing focused, as a reader in the editor would. */
+async function pressF1(page: Page) {
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.())
+  await page.keyboard.press('F1')
+}
+
+for (const size of [
+  { width: 1280, height: 720 },
+  { width: 360, height: 640 },
+]) {
+  test(`F1 on a fresh profile opens the guide as a panel, and the panels and the guide tile the area, at ${size.width}×${size.height} on a populated project (#1106)`, async ({
+    page,
+  }, testInfo) => {
+    const wide = size.width > 700
+    await page.setViewportSize(size)
+    await page.goto('./')
+    await populate(page)
+    await pressF1(page)
+    const panel = guide(page)
+    await expect(panel).toBeVisible()
+    await expect(panel.getByRole('heading', { level: 2, name: 'Quick Start' })).toBeVisible()
+    await expect(searchField(page)).toBeFocused()
+    expect(new URL(page.url()).hash).toBe('#guide/quick-start')
+
+    const where = `guide open at ${size.width}×${size.height}`
+    await expectTiled(page, where, ['library', 'preview', 'timeline', 'guide'])
+    await expectNoVerticalPageScroll(page, where)
+    await expectNoHorizontalScroll(page, where)
+
+    // Where it opens: a column on the right, about 24rem, on a wide window;
+    // along the bottom at the full width and half the height on a narrow one.
+    const { area, frames } = await layoutBoxes(page)
+    const box = frames.guide!
+    expect(box.x + box.width, `${where}: the guide's right edge is the area's`).toBeCloseTo(area.x + area.width, 0)
+    expect(box.y + box.height, `${where}: the guide's bottom edge is the area's`).toBeCloseTo(area.y + area.height, 0)
+    if (wide) {
+      expect(box.y, `${where}: the guide runs the area's full height`).toBeCloseTo(area.y, 0)
+      // 384px of the area less the divider, as a share: 384 / 1280 of 1276.
+      expect(Math.abs(box.width - (384 / area.width) * (area.width - 4)), `${where}: width ${box.width}`).toBeLessThanOrEqual(1)
+      for (const id of ['library', 'preview', 'timeline']) {
+        expect(frames[id]!.x + frames[id]!.width, `${where}: ${id} left of the guide`).toBeLessThanOrEqual(box.x + 1)
+      }
+    } else {
+      expect(box.x, `${where}: the guide runs the area's full width`).toBeCloseTo(area.x, 0)
+      expect(Math.abs(box.height - (area.height - 4) / 2), `${where}: height ${box.height}`).toBeLessThanOrEqual(1)
+      for (const id of ['library', 'preview', 'timeline']) {
+        expect(frames[id]!.y + frames[id]!.height, `${where}: ${id} above the guide`).toBeLessThanOrEqual(box.y + 1)
+      }
+    }
+
+    // The guide fills its panel under the tab row, and scrolls inside it.
+    const body = guideFrame(page).getByRole('tabpanel')
+    await expectWithin(panel, body, { what: 'the guide in its panel' })
+    await expectCovers(panel, body, { what: `the guide filling its panel at ${size.width}px` })
+    await expectWithin(panel.getByRole('article'), panel, { axis: 'x', what: 'article' })
+    if (wide) await expectNoWrap(panel.getByRole('navigation', { name: 'Contents' }).getByRole('link'), 'contents entry')
+
+    // The human check for the PR's rendered evidence, re-taken every run.
+    await page.screenshot({ path: testInfo.outputPath(`user-guide-panel-${size.width}.png`) })
+  })
+}
+
+test('the guide panel has one close control, resizes, closes from its tab, reopens from View ▾ and Help ▾ where it was, and stacks with the Timeline (#1106)', async ({
   page,
 }, testInfo) => {
-  await page.goto('./')
   await page.setViewportSize({ width: 1280, height: 720 })
+  await page.goto('./')
+  await populate(page)
   const panel = await openGuide(page)
-  await expect(panel.getByRole('heading', { level: 2, name: 'Quick Start' })).toBeVisible()
-  await expect(searchField(page)).toBeFocused()
+  const everything = ['library', 'preview', 'timeline', 'guide']
+  await expectTiled(page, 'opened from Help ▾', everything)
 
-  const view = await page.evaluate(() => ({
-    width: document.documentElement.clientWidth,
-    height: window.innerHeight,
-  }))
-  const box = (await panel.boundingBox())!
-  expect(box.x, 'panel left').toBeGreaterThanOrEqual(0)
-  expect(box.x + box.width, 'panel right').toBeLessThanOrEqual(view.width)
-  expect(box.y, 'panel top').toBeGreaterThanOrEqual(0)
-  // Docked: it starts below the header, not over it.
-  const header = (await page.locator('.app-header').boundingBox())!
-  expect(box.y, 'panel overlaps the header').toBeGreaterThanOrEqual(header.y + header.height - 1)
-  // And beside the editor: the timeline still has its own room to the left.
-  const timeline = (await page.getByRole('region', { name: 'Timeline' }).boundingBox())!
-  expect(timeline.x + timeline.width, 'timeline runs under the panel').toBeLessThanOrEqual(box.x + 1)
-  await expectNoHorizontalScroll(page, 'guide open at 1280px')
+  // One close control: the tab's ✕. The guide's own ✕ (#666) is gone.
+  await expect(page.getByRole('button', { name: /close (the )?user guide/i })).toHaveCount(1)
+  await expect(closeGuideTab(page)).toBeVisible()
 
-  // Contents entries on one line each; the article inside the panel.
-  const contents = panel.getByRole('navigation', { name: 'Contents' })
-  await expectNoWrap(contents.getByRole('link'), 'contents entry')
-  await expectWithin(panel.getByRole('article'), panel, { axis: 'x', what: 'article' })
+  // Resized by the divider beside it, like any panel.
+  const before = (await layoutBoxes(page)).frames.guide!
+  await dragDivider(page, 'Resize Media library, Preview, Timeline | User Guide', { x: before.x - 200 })
+  await expect.poll(async () => (await layoutBoxes(page)).frames.guide!.width).toBeGreaterThan(before.width + 150)
+  await expectTiled(page, 'resized', everything)
+  const resized = (await layoutBoxes(page)).frames.guide!
 
-  // The human check for the PR's rendered evidence, re-taken every run.
-  await page.screenshot({ path: testInfo.outputPath('user-guide-open-1280.png') })
-  await panel.screenshot({ path: testInfo.outputPath('user-guide-panel-1280.png') })
+  // Closed from its tab: gone, its room taken back, the hash cleared.
+  await closeGuideTab(page).click()
+  await expect(panel).toHaveCount(0)
+  expect(new URL(page.url()).hash).toBe('')
+  await expectTiled(page, 'closed from its tab', ['library', 'preview', 'timeline'])
 
-  // Narrow: the panel is the viewport's width.
-  await page.setViewportSize({ width: 800, height: 1100 })
-  const narrow = (await panel.boundingBox())!
-  const narrowView = await page.evaluate(() => document.documentElement.clientWidth)
-  expect(Math.abs(narrow.width - narrowView), 'panel spans the viewport at 800px').toBeLessThanOrEqual(1)
-  expect(narrow.x, 'panel left at 800px').toBeLessThanOrEqual(1)
-  await expectNoHorizontalScroll(page, 'guide open at 800px')
-  await page.screenshot({ path: testInfo.outputPath('user-guide-open-800.png') })
+  // View ▾ lists it, unchecked, and reopens it where it was, at its size.
+  await viewTrigger(page).click()
+  const item = viewMenu(page).getByRole('menuitemcheckbox', { name: 'User Guide' })
+  await expect(item).toHaveAttribute('aria-checked', 'false')
+  await item.click()
+  await expect(panel).toBeVisible()
+  expect(new URL(page.url()).hash).toBe('#guide/quick-start')
+  expectSameBox((await layoutBoxes(page)).frames.guide, resized, 0.5, 'reopened from View ▾')
+
+  // Closed from View ▾ this time, and reopened from Help ▾: the same place.
+  await viewTrigger(page).click()
+  await expect(viewMenu(page).getByRole('menuitemcheckbox', { name: 'User Guide' })).toHaveAttribute('aria-checked', 'true')
+  await viewMenu(page).getByRole('menuitemcheckbox', { name: 'User Guide' }).click()
+  await expect(panel).toHaveCount(0)
+  expect(new URL(page.url()).hash).toBe('')
+  await openGuide(page)
+  expectSameBox((await layoutBoxes(page)).frames.guide, resized, 0.5, 'reopened from Help ▾')
+
+  // Stacked with the Timeline by dragging its tab to the Timeline's middle.
+  const timeline = (await layoutBoxes(page)).frames.timeline!
+  const from = (await guideTab(page).boundingBox())!
+  await page.mouse.move(from.x + from.width / 2, from.y + from.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(timeline.x + timeline.width / 2, timeline.y + timeline.height / 2, { steps: 10 })
+  await page.mouse.up()
+  await expectTiled(page, 'stacked with the Timeline', ['library', 'preview', 'timeline guide'])
+  await expect(panel).toBeVisible()
+  await expect(guideTab(page)).toHaveAttribute('aria-selected', 'true')
+  await expectCovers(panel, page.locator('.panel-frame[data-panels="timeline guide"]').getByRole('tabpanel'), {
+    what: 'the guide filling the stack',
+  })
+  await page.screenshot({ path: testInfo.outputPath('user-guide-stacked-with-timeline.png') })
+
+  // Behind the Timeline, F1 brings it to the front, on the page it was on.
+  await page.getByRole('tab', { name: 'Timeline', exact: true }).click()
+  await expect(panel).toBeHidden()
+  await pressF1(page)
+  await expect(panel).toBeVisible()
+  await expect(guideTab(page)).toHaveAttribute('aria-selected', 'true')
+  // And so does a link to another page of the guide.
+  await page.getByRole('tab', { name: 'Timeline', exact: true }).click()
+  await expect(panel).toBeHidden()
+  await page.evaluate(() => {
+    window.location.hash = '#guide/concepts'
+  })
+  await expect(panel).toBeVisible()
+  await expect(panel.getByRole('heading', { level: 2, name: 'Concepts' })).toBeVisible()
+  await expect(page.getByRole('button', { name: /close (the )?user guide/i })).toHaveCount(1)
 })
 
 test('the editor stays operable beside the open panel, and Escape closes it only from inside', async ({
@@ -148,11 +260,23 @@ test('deep links: a #guide URL opens the panel on its heading, in-guide links st
   await expect(panel.getByRole('heading', { level: 2, name: 'Concepts' })).toBeVisible()
   const heading = panel.getByRole('heading', { level: 3, name: 'What is saved where' })
   await expect(heading).toBeVisible()
-  // Scrolled to: the heading's top sits inside the panel's visible box, near its top.
-  const panelBox = (await panel.boundingBox())!
-  const headingBox = (await heading.boundingBox())!
-  expect(headingBox.y, 'heading above the panel').toBeGreaterThanOrEqual(panelBox.y - 1)
-  expect(headingBox.y, 'heading not scrolled into view').toBeLessThan(panelBox.y + panelBox.height / 2)
+  // Scrolled to: the heading's top sits inside the panel's scroll area,
+  // near its top, and not under the sticky search band, the panel's header
+  // inside the guide (#1106). Read in one poll, so the boxes come from one
+  // render once the arrival has scrolled.
+  const band = panel.getByRole('search')
+  await expect
+    .poll(async () => {
+      const [panelBox, bandBox, headingBox] = await Promise.all([panel.boundingBox(), band.boundingBox(), heading.boundingBox()])
+      return {
+        inside: headingBox!.y >= panelBox!.y - 1,
+        nearTop: headingBox!.y < panelBox!.y + panelBox!.height / 2,
+        belowHeader: headingBox!.y >= bandBox!.y + bandBox!.height - 1,
+      }
+    }, { message: 'the deep link\'s heading in the panel, below its header' })
+    .toEqual({ inside: true, nearTop: true, belowHeader: true })
+  const scrolled = await panel.evaluate((el) => el.scrollTop)
+  expect(scrolled, 'the panel scrolled to the heading').toBeGreaterThan(0)
 
   // A link in the article: the panel navigates, the page stays.
   const before = new URL(page.url())
@@ -168,6 +292,12 @@ test('deep links: a #guide URL opens the panel on its heading, in-guide links st
   await page.goBack()
   await expect(panel.getByRole('heading', { level: 2, name: 'Quick Start' })).toBeVisible()
   expect(new URL(page.url()).hash).toBe('#guide/quick-start')
+
+  // Reloading with a `#guide/…` hash opens the panel there (#1106).
+  await page.reload()
+  await expect(panel).toBeVisible()
+  await expect(panel.getByRole('heading', { level: 2, name: 'Quick Start' })).toBeVisible()
+  await expect(guideTab(page)).toBeVisible()
 })
 
 test('search: results as you type, the typed prefix highlighted, Enter opens the first hit', async ({
@@ -507,14 +637,15 @@ for (const viewport of [
   { width: 1280, height: 720 },
   { width: 800, height: 720 },
 ]) {
-  test(`after a search hit opens, the search field stays in view, clear of the heading, and so do the next query's results; the title and ✕ stay with it (#666), at ${viewport.width}×${viewport.height} (#638)`, async ({
+  test(`after a search hit opens, the search field stays in view, clear of the heading, and so do the next query's results; the tab's ✕ stays above it all (#666, #1106), at ${viewport.width}×${viewport.height} (#638)`, async ({
     page,
   }) => {
     // #638: opening a hit scrolls the panel to the hit's heading and puts
     // focus back on the search field. The field used to scroll away with the
     // article, so the next query was typed into a field nobody could see.
     // It is sticky now; the panel's scroll padding keeps the heading below
-    // it. 800 wide is the narrow-window sheet, a separate layout.
+    // it. 800 wide was the narrow-window sheet until the guide became a
+    // panel (#1106); it is kept as a second panel width.
     await page.goto('./')
     await page.setViewportSize(viewport)
     const panel = await openGuide(page)
@@ -543,8 +674,8 @@ for (const viewport of [
         // border box against the panel's, both rounded by layout.
         fieldInView:
           fieldBox!.y >= panelBox!.y - 1 && fieldBox!.y + fieldBox!.height <= panelBox!.y + panelBox!.height + 1,
-        // The heading starts at or below the sticky band — the lowest part
-        // of the sticky header, under the title and ✕ since #666 — so
+        // The heading starts at or below the sticky band — the whole sticky
+        // header again since #1106 moved the title and ✕ to the tab — so
         // nothing covers it, and inside the panel's upper half, as #616's
         // test measures.
         headingClear: headingBox!.y >= bandBox!.y + bandBox!.height - 1,
@@ -582,14 +713,15 @@ for (const viewport of [
       )
       .toEqual({ fieldInView: true, firstHitInView: true })
 
-    // #666: the title and ✕ stick with the field. An in-guide link's
-    // arrival lands below all three, and at the very end of a long page the
-    // title, ✕ and field are still in the panel's box, and ✕ — the element
-    // actually under its own centre, not something scrolled over it —
-    // closes the panel.
+    // #666 kept the title and ✕ in view with the field; since #1106 they
+    // are the panel's tab, above the scrolling guide. An in-guide link's
+    // arrival lands below the sticky band, and at the very end of a long
+    // page the field is still in the panel's box, the tab and its ✕ are
+    // still just above it, and ✕ — the element actually under its own
+    // centre, not something scrolled over it — closes the panel.
     await field.fill('')
-    const title = panel.getByRole('heading', { level: 2, name: 'User Guide' })
-    const close = panel.getByRole('button', { name: 'Close the user guide' })
+    const title = guideTab(page)
+    const close = closeGuideTab(page)
     const inPanel = async (box: { y: number; height: number } | null) => {
       const panelBox = (await panel.boundingBox())!
       return box !== null && box.y >= panelBox.y - 1 && box.y + box.height <= panelBox.y + panelBox.height + 1
@@ -613,6 +745,12 @@ for (const viewport of [
     await panel.evaluate((el) => {
       el.scrollTop = el.scrollHeight
     })
+    // The tab row sits directly on top of the guide, inside its frame.
+    const aboveGuide = async (box: { y: number; height: number } | null) => {
+      const panelBox = (await panel.boundingBox())!
+      const frameBox = (await guideFrame(page).boundingBox())!
+      return box !== null && box.y >= frameBox.y - 1 && box.y + box.height <= panelBox.y + 1
+    }
     await expect
       .poll(
         async () => {
@@ -628,8 +766,8 @@ for (const viewport of [
           })
           return {
             atEnd,
-            titleInView: await inPanel(titleBox),
-            closeInView: await inPanel(closeBox),
+            titleInView: await aboveGuide(titleBox),
+            closeInView: await aboveGuide(closeBox),
             fieldInView: await inPanel(fieldBox),
             closeOnTop,
           }
@@ -639,6 +777,7 @@ for (const viewport of [
       .toEqual({ atEnd: true, titleInView: true, closeInView: true, fieldInView: true, closeOnTop: true })
     await close.click()
     await expect(panel).toHaveCount(0)
+    expect(new URL(page.url()).hash).toBe('')
   })
 }
 

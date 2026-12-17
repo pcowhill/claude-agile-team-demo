@@ -1,33 +1,16 @@
-/* The user guide panel's looks (#478). Its column — width, stickiness,
-   the narrow-window sheet — is laid out in App.css so the loading
+/* The user guide panel's looks (#478). Its box — filling its panel and
+   scrolling, since #1106 — is laid out in App.css so the loading
    placeholder has the same box before this chunk arrives. */
-.user-guide-bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  margin-bottom: 0.5rem;
-}
-
-.user-guide-heading {
-  margin: 0;
-  font-size: 1rem;
-}
-
-.user-guide-close {
-  line-height: 1;
-}
-
-/* The header — title, ✕ and the search field — stays in view while the
-   panel scrolls. #638 made the search band sticky: opening a hit scrolls
-   the panel to the hit's heading and puts focus back in the field, so the
-   next query is one keystroke away, and a field that scrolled away left
-   that focus on something the reader could not see. #666 put the title and
-   ✕ in the same sticky box, so the guide is always labelled and closable,
-   and one box means they cannot overlap or drift apart (two sticky boxes
-   would each need the other's height as an inset). On the panel's own
-   background, so the article scrolls underneath it. The panel's
-   `scroll-padding-top` (App.css) keeps an arrival's heading clear of it. */
+/* The header — the search field — stays in view while the panel scrolls.
+   #638 made the search band sticky: opening a hit scrolls the panel to the
+   hit's heading and puts focus back in the field, so the next query is one
+   keystroke away, and a field that scrolled away left that focus on
+   something the reader could not see. #666 put the title and ✕ in the same
+   sticky box, so the guide was always labelled and closable; since #1106
+   the panel's tab does both, always in view above the scrolling body, and
+   the header is the band again. On the panel's own background, so the
+   article scrolls underneath it. The panel's `scroll-padding-top`
+   (App.css) keeps an arrival's heading clear of it. */
 .user-guide-header {
   position: sticky;
   /* A sticky inset counts from the panel's content edge, inside its
