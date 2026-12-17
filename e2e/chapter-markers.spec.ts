@@ -209,6 +209,42 @@ test('a tick’s menu renames, moves and removes; each is one undo step', async 
   await expect(page.locator('.project-dirty')).toBeVisible()
 })
 
+test('a tick’s menu opens whole over the panel edge, every item under the pointer (#1103)', async ({ page }) => {
+  // The tick sits at the bottom of the preview panel, which scrolls
+  // (#1103), so the menu below it reaches past the panel's edge. A
+  // transformed tick made itself the lifted menu's containing block, and
+  // the panel clipped the menu there: in Chromium the third item, Remove,
+  // lay 10 to 31px below the panel's bottom edge, and Firefox could not
+  // click the second.
+  await twoSlates(page)
+  await seekTo(page, 2.5)
+  await page.keyboard.press('m')
+  await page.keyboard.press('Enter')
+  await page.getByRole('button', { name: 'Chapter marker Chapter 1 at 0:03' }).click()
+  const menu = page.getByRole('menu', { name: 'Chapter marker Chapter 1' })
+  await expect(menu).toBeVisible()
+  const measured = await menu.evaluate((node) => {
+    const panel = node.closest('section.panel')!
+    const items = Array.from(node.querySelectorAll('[role="menuitem"]'), (item) => {
+      const rect = item.getBoundingClientRect()
+      const hit = document.elementFromPoint(rect.left + rect.width / 2, rect.top + rect.height / 2)
+      return { item: item.textContent, bottom: rect.bottom, hit: hit !== null && item.contains(hit) }
+    })
+    return {
+      items,
+      panelBottom: panel.getBoundingClientRect().bottom,
+      // A menu the panel contains is the panel's scrollable overflow too.
+      panelOverflow: panel.scrollHeight - panel.clientHeight,
+    }
+  })
+  expect(
+    measured.items.some((item) => item.bottom > measured.panelBottom),
+    `the menu reaches past the panel's bottom, or this test proves nothing: ${JSON.stringify(measured)}`,
+  ).toBe(true)
+  expect(measured.items.map((item) => item.hit), JSON.stringify(measured)).toEqual([true, true, true])
+  expect(measured.panelOverflow, 'the open menu adds nothing to the panel to scroll').toBe(0)
+})
+
 test('M is inert in a field and with an empty timeline; adding on an existing marker reopens its field', async ({
   page,
 }) => {

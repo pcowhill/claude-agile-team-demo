@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test'
 import { presentedExportedFrame } from './decodedFrame'
 import { chooseFromFileMenu } from './fileMenu'
 import { expectNoHorizontalScroll, expectNoWrap, expectWithin } from './layout'
+import { enlargePreview } from './previewView'
 import { ADD_SLATE, addMenu, addMenuTrigger, chooseFromAddMenu, openAddMenu } from './timelineMenu'
 
 type Page = import('@playwright/test').Page
@@ -505,6 +506,12 @@ test('a placed call-out exports as it previews: the yellow box, its dark label a
   const exportStats = await regionStats(page, { video: exported, fromEndSeconds: 2 }, regions)
 
   await page.getByRole('slider', { name: 'Seek within sequence' }).fill('2')
+  // The regions are fractions of the frame, and the box's padding band is
+  // 0.006 of it tall: read on the default panels' stage (#1103), Firefox's
+  // preview sampled it from too few pixel rows, half of them off the box
+  // (mean [252, 127.5, 13] where yellow is [250, 204, 21]). The picture is
+  // what this test compares, so it is read on a large stage.
+  await enlargePreview(page)
   await expect(page.getByTestId('preview-shapes').first()).toBeVisible()
   await expect(page.locator('.preview-text').first()).toHaveText('Click here')
   const png = await page.getByTestId('preview-frame').screenshot({ path: testInfo.outputPath('callout-preview.png') })

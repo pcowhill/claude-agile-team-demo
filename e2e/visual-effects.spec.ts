@@ -1385,6 +1385,11 @@ test.describe("Old film's scratches and dust (#870)", () => {
       { id: 'o1', entryId, type: 'old-film', start: 0, end: 4, params: { amount: 100 } },
     ])
     await openProject(page, project, grey, '0:04')
+    // Read on a large stage, as the tracking band below is (#1103). On the
+    // default panels' smaller preview, Firefox read step 25's scratch at
+    // 0.7359 10.07 apart, preview against saved frame, on all three
+    // attempts (the bound is 10).
+    await enlargePreview(page)
 
     // The first two steps from 1 s on with a scratch and at least two dark specks.
     const chosen: { step: number; damage: Damage }[] = []

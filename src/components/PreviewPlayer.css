@@ -367,16 +367,25 @@
    it can be pressed with the thumb parked on it (the thumb is centred, the
    tick sits below the track's centre). Teal, a third hue: not the marks'
    amber, not the thumb's blue, not the snap tick's yellow. */
+/* Centred on its time without a transform (#1103): a transformed box is
+   the containing block of a `position: fixed` descendant, so the tick's
+   menu, lifted to fixed out of the scrolling preview panel (Menu.tsx, #416),
+   stayed inside the panel and was clipped at its bottom edge. A zero-width
+   flex box centres the tick on its left edge instead, overflowing equally
+   on both sides. */
 .preview-marker {
   position: absolute;
   bottom: 0;
-  transform: translateX(-50%);
+  width: 0;
+  display: flex;
+  justify-content: center;
   z-index: 1;
   line-height: 0;
 }
 
 .preview-marker .menu {
   display: block;
+  flex: none;
 }
 
 .preview-controls .preview-marker-tick {
