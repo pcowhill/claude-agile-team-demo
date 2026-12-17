@@ -11,7 +11,7 @@ import { expectNoHorizontalScroll, expectNoWrap, expectWithin } from './layout'
 import { chooseEffect, openEffectMenu } from './timelineRowMenu'
 import { ADD_SLATE, chooseFromAddMenu } from './timelineMenu'
 import { confirmDisableIfAsked } from './pluginConfirm'
-import { enlargePreview, holdPreviewFrameHeight } from './previewView'
+import { enlargePreview } from './previewView'
 
 /**
  * The Visual effects plugin's two picture effects (#862, step 3a): Vignette
@@ -1197,8 +1197,38 @@ test.describe('Old film (#870)', () => {
  * against its surroundings: a scratch as its column's mean brightness above
  * the median column, which averages out the grain, and a speck as its
  * cell's brightness against eight points three cells around it.
+ *
+ * A speck's brightness is a weighted mean over its cell (#1117), not its
+ * darkest pixel. Both renderers stretch the dust tile, one pixel per cell,
+ * with smoothing, so a speck is a soft bump whose peak pixel depends on
+ * where the cell's centre falls between the pixels it is drawn on. The
+ * saved frame draws a cell in 4 px; the preview draws one in its own
+ * device px, 5.2 to 6.1 of them for frames 700 to 826px tall at a density
+ * of 2. Read at its darkest pixel, natively, the preview's specks were up
+ * to 18.8 darker than the saved frame's, and by an amount that moved with
+ * the frame's size; read after resampling both to 1080p, as this test did
+ * until #1117, up to 12.46, which is why it passed only at the one size it
+ * had been validated at. A Gaussian weight centred on the cell sums the
+ * bump whatever grid it lands on, and its centre is flat, so a pixel's
+ * error in placing it changes almost nothing. Its edges are soft too:
+ * #952 tried a plain sum over a box, and the grain crossing the box's hard
+ * edges put Chromium's preview and saved frame up to 21.7 apart. Measured
+ * in Chromium on the same eight dark specks and one light one at frames
+ * 700, 770.6 and 825.8px tall, the weighted means agree with the saved
+ * frame's within 2.8 at every size (`DAMAGE_TOLERANCE`).
+ *
+ * That also answers #1117's question about the product: the preview draws
+ * dust no darker on a larger stage. Divided by how much of the cell's
+ * peak each renderer's nearest pixel can reach (a smoothed cell's bilinear
+ * peak, `(1 - dx)(1 - dy)` for that pixel's distance from the cell's
+ * centre in cells), the darkest pixels of each speck estimate the same
+ * full darkness at all three sizes and in the saved frame, within about
+ * 10, the grain's noise. What moves with the size is only where the peak
+ * lands on the pixel grid.
  */
 const DUST_COLUMNS = 480
+/** The Gaussian weight's standard deviation, in dust cells (#1117). */
+const DUST_WEIGHT_SIGMA = 0.35
 /**
  * A plain still of one grey `level`, 1920 × 1080 unless told otherwise, so
  * a 1080p frame holds a dust cell in 4 px and a scratch in 2.
@@ -1257,29 +1287,43 @@ async function previewDamage(page: Page): Promise<Damage> {
   return { scratches: scratches.map(({ x }) => x), scratchAlphas: scratches.map(({ alpha }) => alpha), specks }
 }
 
+/** Where the picture lies in a PNG of it, in the PNG's px. */
+type PictureRect = { left: number; top: number; width: number; height: number }
+
+/**
+ * Where the preview's picture lies in a screenshot of `preview-frame`
+ * (#1117). Playwright clips an element's screenshot to its box rounded out
+ * to whole CSS px, so the picture starts a fraction of a CSS px in and is
+ * not the PNG's size: a 700px frame at x 379.78 is 1244.44 CSS px wide,
+ * 2488.9 device px, in a PNG 2492 wide.
+ */
+async function previewPictureRect(page: Page): Promise<PictureRect> {
+  const frame = (await page.getByTestId('preview-frame').boundingBox())!
+  const ratio = await page.evaluate(() => window.devicePixelRatio)
+  return {
+    left: (frame.x - Math.floor(frame.x)) * ratio,
+    top: (frame.y - Math.floor(frame.y)) * ratio,
+    width: frame.width * ratio,
+    height: frame.height * ratio,
+  }
+}
+
 /**
  * Each scratch's column-mean brightness above the median column, and each
- * speck's brightness against its surroundings, in a PNG of the frame.
+ * speck's brightness against its surroundings (a weighted mean, see above),
+ * in a PNG of the frame. `picture` is where the picture lies in the PNG
+ * (`previewPictureRect`); a saved frame is the picture, and leaves it out.
  */
-async function damageOfPng(page: Page, png: Buffer, damage: Omit<Damage, 'scratchAlphas'>): Promise<{ scratches: number[]; specks: number[] }> {
+async function damageOfPng(
+  page: Page,
+  png: Buffer,
+  damage: Omit<Damage, 'scratchAlphas'>,
+  picture?: PictureRect,
+): Promise<{ scratches: number[]; specks: number[] }> {
   return await page.evaluate(
-    async ({ base64, damage, dustColumns }) => {
+    async ({ base64, damage, dustColumns, sigma, picture }) => {
       const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))
       const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
-      // Both renderers' frames measured at one size, 1080p, so a point
-      // falls on the same part of a speck in each: the preview's screenshot
-      // is larger than the saved frame.
-      const canvas = document.createElement('canvas')
-      canvas.width = 1920
-      canvas.height = 1080
-      const ctx = canvas.getContext('2d')!
-      ctx.drawImage(bitmap, 0, 0, 1920, 1080)
-      const { width, height } = canvas
-      const data = ctx.getImageData(0, 0, width, height).data
-      const at = (x: number, y: number) => {
-        const index = (Math.min(height - 1, Math.max(0, y)) * width + Math.min(width - 1, Math.max(0, x))) * 4
-        return (data[index] + data[index + 1] + data[index + 2]) / 3
-      }
       // The scratches are measured on the frame as rendered, not resampled:
       // a scratch is 2 px of a 1080p frame, smoothed, so its peak depends on
       // where it falls between pixels, and resampling a line that thin
@@ -1309,46 +1353,60 @@ async function damageOfPng(page: Page, png: Buffer, damage: Omit<Damage, 'scratc
         for (let dx = -reachX; dx <= reachX; dx++) excess += (profile[x + dx] ?? median) - median
         return excess / perPixel
       })
+      // The specks, in the PNG's own px: no resampling, which would move
+      // a smoothed cell's peak again (#1117).
+      const { left, top, width, height } = picture ?? { left: 0, top: 0, width: native.width, height: native.height }
+      const at = (x: number, y: number) => {
+        const column = Math.min(native.width - 1, Math.max(0, Math.round(x)))
+        const row = Math.min(native.height - 1, Math.max(0, Math.round(y)))
+        const index = (row * native.width + column) * 4
+        return (nativeData[index] + nativeData[index + 1] + nativeData[index + 2]) / 3
+      }
       const cell = width / dustColumns
-      const specks = damage.specks.map(({ x: fx, y: fy, light }) => {
-        const x = Math.floor(fx * width)
-        const y = Math.floor(fy * height)
+      const specks = damage.specks.map(({ x: fx, y: fy }) => {
+        const cx = left + fx * width
+        const cy = top + fy * height
         let around = 0
         for (const [dx, dy] of [[-1, -1], [0, -1], [1, -1], [-1, 0], [1, 0], [-1, 1], [0, 1], [1, 1]]) {
-          around += at(Math.round(x + dx * 3 * cell), Math.round(y + dy * 3 * cell))
+          around += at(cx + dx * 3 * cell, cy + dy * 3 * cell)
         }
-        // The speck's darkest (or, for a light one, brightest) pixel within
-        // half a cell of its centre: the extreme a smoothed cell reaches.
-        const values: number[] = []
-        const reach = Math.floor(cell / 2)
-        for (let dy = -reach; dy <= reach; dy++) for (let dx = -reach; dx <= reach; dx++) values.push(at(x + dx, y + dy))
-        return (light ? Math.max(...values) : Math.min(...values)) - around / 8
+        around /= 8
+        // The cell's mean against its surroundings, each pixel weighted by
+        // a Gaussian of its centre's distance from the cell's, in cells.
+        const reach = Math.ceil(3 * sigma * cell)
+        let sum = 0
+        let weights = 0
+        for (let y = Math.floor(cy) - reach; y <= Math.floor(cy) + reach + 1; y++) {
+          for (let x = Math.floor(cx) - reach; x <= Math.floor(cx) + reach + 1; x++) {
+            const distance = Math.hypot(x + 0.5 - cx, y + 0.5 - cy) / cell
+            const weight = Math.exp(-(distance * distance) / (2 * sigma * sigma))
+            sum += weight * (at(x, y) - around)
+            weights += weight
+          }
+        }
+        return sum / weights
       })
       return { scratches, specks }
     },
-    { base64: png.toString('base64'), damage, dustColumns: DUST_COLUMNS },
+    { base64: png.toString('base64'), damage, dustColumns: DUST_COLUMNS, sigma: DUST_WEIGHT_SIGMA, picture },
   )
 }
 
 /** A scratch's columns must add this much over the median column (summed over 7 px, 0 to 255 each) to count as drawn. */
 const SCRATCH_SEEN = 10
-/** A dark speck must fall this far below its surroundings to count as drawn. */
-const DUST_SEEN = 20
-/** Preview vs saved frame, per speck (0 to 255). */
-const DAMAGE_TOLERANCE = 12
 /**
- * The same in Firefox. A speck's darkest pixel depends on the smoothing
- * that stretches its one tile cell over 4 px of a 1080p frame, and
- * Firefox's preview path smooths less: #952's CI read one dark speck
- * 14.9 deeper in its preview than in its saved frame (-90.6 against
- * -75.7), on all three attempts, while the saved frames of the two
- * browsers agree within 1 and Chromium's preview within 4.3. A summed
- * measure, which any smoothing keeps, was tried and is worse: the grain
- * crossing the sum's edges put Chromium's preview and saved frame up to
- * 21.7 apart. A missing speck still fails `DUST_SEEN` on its own (the
- * saved frame reads about -10 without dust).
+ * A dark speck's weighted mean must fall this far below its surroundings
+ * to count as drawn (#1117). Measured in Chromium's saved frames, 600
+ * points away from any speck or scratch read -16.4 to 14.6: the grain.
+ * The weakest of the specks above read -30.6 in the preview and -31.5 in
+ * the saved frame.
  */
-const FIREFOX_DAMAGE_TOLERANCE = 20
+const DUST_SEEN = 23
+/**
+ * Preview vs saved frame, per speck's weighted mean (0 to 255). Chromium's
+ * largest difference over the three frame sizes above was 2.8.
+ */
+const DAMAGE_TOLERANCE = 6
 /** Preview vs saved frame, per scratch's summed excess. */
 const SCRATCH_TOLERANCE = 10
 /** Preview vs saved frame on the crossfade, as a share of the scratch's full strength: undimmed, the saved frame would be about 0.5 over. */
@@ -1390,17 +1448,8 @@ test.describe("Old film's scratches and dust (#870)", () => {
     // 0.7359 10.07 apart, preview against saved frame, on all three
     // attempts (the bound is 10).
     await enlargePreview(page)
-    // At the size these bounds were set at: the frame 770.6px tall, all the
-    // room the 92px header used to leave (#1114). With the 37px header the
-    // frame grew to 825.8px, and Chromium read step 26's speck at 0.9611
-    // 12.46 apart (the bound is 12); held at 771px instead, step 25's speck
-    // at 0.8167 read 12.79 apart. The reading moves with the frame's size
-    // by a fraction of a pixel, which #1117 follows up.
-    // Firefox is not held: at its unheld 823.3px under the 37px header, this
-    // test passed 3 of 3 with no retries in CI's Firefox (#1119's
-    // measurement run 50112220256), and its divider cannot reach its own
-    // old 768.10px within 0.1px.
-    await holdPreviewFrameHeight(page, { chromium: 770.6 })
+    // Not held at one frame size any more (#1117): the specks' weighted
+    // means agree at every size measured (see `DUST_WEIGHT_SIGMA`).
 
     // The first two steps from 1 s on with a scratch and at least two dark specks.
     const chosen: { step: number; damage: Damage }[] = []
@@ -1425,7 +1474,7 @@ test.describe("Old film's scratches and dust (#870)", () => {
       await testInfo.attach(`preview, step ${step}`, { body: shot, contentType: 'image/png' })
       const saved = await savedFrame(page)
       await testInfo.attach(`saved frame, step ${step}`, { body: saved, contentType: 'image/png' })
-      const preview = await damageOfPng(page, shot, damage)
+      const preview = await damageOfPng(page, shot, damage, await previewPictureRect(page))
       const savedDamage = await damageOfPng(page, saved, damage)
       reports.push({ step, damage, preview, saved: savedDamage })
     }
@@ -1447,7 +1496,7 @@ test.describe("Old film's scratches and dust (#870)", () => {
           expect(saved.specks[index], `${where}: saved frame`).toBeLessThan(-DUST_SEEN)
         }
         expect(Math.abs(preview.specks[index] - saved.specks[index]), `${where}: preview vs saved`).toBeLessThan(
-          testInfo.project.name === 'firefox' ? FIREFOX_DAMAGE_TOLERANCE : DAMAGE_TOLERANCE,
+          DAMAGE_TOLERANCE,
         )
       })
     }
@@ -1608,17 +1657,19 @@ const VHS_WINDOW = { start: 1, end: 3, amount: 100 }
  * - Fringe: `VHS.offset` is 0.2 % of the frame's width, 3.84 px of 1920,
  *   so red and blue sit 7.68 px apart. Each renderer rounds the shift to
  *   whole pixels of the surface it draws on (#980): 4 canvas px in the
- *   saved frame, and in the preview a whole number of its 1888 to 1910
- *   device px, so Chromium, which rounds a fraction, and Firefox, which
- *   truncates one, draw it alike. Before that rounding, Firefox drew 3.8 as
- *   3 and read a fringe of 6.10 and 6.00 (CI run 45739047158). Each channel
- *   lands within half a device pixel of the exact shift, so the fringe,
- *   two channels, within one: 1.02 px of a 1080p frame at the preview's
- *   narrowest 1888 device px. The bound is 1.2 either side, the rest for
- *   reading each channel's halfway point between columns. Measured after
- *   the rounding, both browsers read 8.00 in the saved frame and 8.04
- *   (Chromium) and 8.11 (Firefox) in the preview. Within one browser the
- *   renderers land alike, so they must agree within 0.6, as the edge does.
+ *   saved frame, and in the preview a whole number of its device px, so
+ *   Chromium, which rounds a fraction, and Firefox, which truncates one,
+ *   draw it alike. Before that rounding, Firefox drew 3.8 as 3 and read a
+ *   fringe of 6.10 and 6.00 (CI run 45739047158). How far the drawn fringe
+ *   lands from 7.68 depends on the preview's width, so each renderer is
+ *   compared with the fringe it draws at its own width (`vhsDrawnFringe`,
+ *   #1117), not with the other's. Until #1117 they had to agree within
+ *   0.6, which held only near the one frame size the bound was set at: at
+ *   440px tall the preview draws 7.36 against the saved 8.00. Measured in
+ *   Chromium at frames 380, 407.9 and 440px tall, the preview read 8.51,
+ *   7.93 and 7.36 against 8.53, 7.94 and 7.36 drawn, and the saved frame
+ *   8.00 against 8.00. The bound, `VHS_FRINGE_READ`, is 0.3, for reading
+ *   each channel's halfway point between columns.
  */
 const VHS_LINES_SEEN = 8
 const VHS_LINES_TOLERANCE = 0.35
@@ -1627,9 +1678,9 @@ const VHS_GREY_TOLERANCE = 1.5
 const VHS_SHARP = 1.5
 const VHS_SOFT = 2.5
 const VHS_EDGE_TOLERANCE = 0.6
-const VHS_FRINGE = 2 * 0.002 * 1920
-const VHS_FRINGE_ROUNDING = 1.2
-const VHS_FRINGE_AGREE = 0.6
+/** `VHS.offset`: each channel's shift, as a share of the frame's width. */
+const VHS_OFFSET = 0.002
+const VHS_FRINGE_READ = 0.3
 /** The grey half, where an exported frame's mean is read: inside the window the lines darken it, outside it is the still's 128. */
 const VHS_GREY_BAND = { grey: { x: 0.05, y: 0.1, width: 0.4, height: 0.8 } }
 
@@ -1660,17 +1711,36 @@ async function makeVhsStill(page: Page, size: { width: number; height: number } 
   return Buffer.from(base64, 'base64')
 }
 
-type VhsMeasure = { lines: number; grey: number; edge: number; fringe: number }
+/**
+ * The four measures, and `drawn`: the fringe the renderer draws at the
+ * picture's width, from `vhsDrawnFringe` (#1117).
+ */
+type VhsMeasure = { lines: number; grey: number; edge: number; fringe: number; drawn: number }
+
+/**
+ * The fringe a renderer draws for a picture `width` px wide on its own
+ * surface, in px of a 1080p frame (#1117). Each channel's shift,
+ * `VHS_OFFSET` of the width, is rounded to whole px of that surface (#980):
+ * the saved frame's 1920 canvas px draw 3.84 as 4, a fringe of 8.00, and
+ * the preview draws it in its own device px. At a frame 440px tall at a
+ * density of 2, 1564 device px wide, the shift is 3.13 and draws 3, a
+ * fringe of 7.36; at 407.9px, 1450 wide, 7.94; at 380px, 1351 wide, 8.53.
+ * So the preview's fringe is compared with what it draws, not with the
+ * saved frame's.
+ */
+function vhsDrawnFringe(width: number): number {
+  return (2 * Math.round(VHS_OFFSET * width) * 1920) / width
+}
 
 /**
  * `lines`, `grey`, `edge` and `fringe` (see above) of a PNG of the composed
- * frame, at its own size. `pictureHeight` is the picture's height in the
- * PNG's px when the PNG is a box around it, as a preview screenshot is;
- * a saved frame is the picture, and leaves it out.
+ * frame, at its own size. `picture` is the picture's size in the PNG's px
+ * when the PNG is a box around it, as a preview screenshot is
+ * (`previewPictureRect`); a saved frame is the picture, and leaves it out.
  */
-async function vhsOfPng(page: Page, png: Buffer, pictureHeight?: number): Promise<VhsMeasure> {
+async function vhsOfPng(page: Page, png: Buffer, picture?: { width: number; height: number }): Promise<VhsMeasure> {
   return await page.evaluate(
-    async ({ base64, edgeAt, pictureHeight }) => {
+    async ({ base64, edgeAt, picture }) => {
       const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))
       const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
       const canvas = document.createElement('canvas')
@@ -1710,7 +1780,10 @@ async function vhsOfPng(page: Page, png: Buffer, pictureHeight?: number): Promis
       // heights its divider reached, 404.75 to 435.75px, where the saved
       // frame reads 15.9; at the picture's height it read 17.8 to 17.9 at
       // the four of them measured that way.
-      const period = (pictureHeight ?? height) / 270
+      const period = (picture?.height ?? height) / 270
+      // Widths in px of a 1080p frame are scaled by the picture's width,
+      // for the same reason (#1117).
+      const toFrame = 1920 / (picture?.width ?? width)
       let re = 0
       let im = 0
       profile.forEach((value, index) => {
@@ -1739,7 +1812,7 @@ async function vhsOfPng(page: Page, png: Buffer, pictureHeight?: number): Promis
         if (index <= 0) return index
         return index - 1 + (columns[index - 1] - level) / (columns[index - 1] - columns[index])
       }
-      const edge = ((crossing(low + 0.25 * (high - low)) - crossing(low + 0.75 * (high - low))) * 1920) / width
+      const edge = (crossing(low + 0.25 * (high - low)) - crossing(low + 0.75 * (high - low))) * toFrame
       // The fringe: how far blue's edge sits right of red's, each where its
       // own column profile falls halfway from white to black, in px of a
       // 1080p frame. A blur widens each channel's edge about its middle, so
@@ -1756,11 +1829,11 @@ async function vhsOfPng(page: Page, png: Buffer, pictureHeight?: number): Promis
         if (index <= 0) return from + index
         return from + index - 1 + (profile[index - 1] - level) / (profile[index - 1] - profile[index])
       }
-      const fringe = ((halfway(2) - halfway(0)) * 1920) / width
-      return { lines, grey, edge, fringe }
+      const fringe = (halfway(2) - halfway(0)) * toFrame
+      return { lines, grey, edge, fringe, pictureWidth: picture?.width ?? width }
     },
-    { base64: png.toString('base64'), edgeAt: VHS_EDGE, pictureHeight },
-  )
+    { base64: png.toString('base64'), edgeAt: VHS_EDGE, picture },
+  ).then(({ pictureWidth, ...measure }) => ({ ...measure, drawn: vhsDrawnFringe(pictureWidth) }))
 }
 
 /** Builds the 4 s VHS still (`size`, 1080p by default) with VHS from 1 s to 3 s at Amount 100, and opens that project. */
@@ -1807,10 +1880,8 @@ async function previewVhsAt(page: Page, seconds: number, step: number | null, la
     .getByTestId('preview-frame')
     .screenshot({ path: test.info().outputPath(`vhs-preview-${seconds}s.png`) })
   await test.info().attach(`preview at ${seconds} s (${label})`, { body: png, contentType: 'image/png' })
-  // The picture's height in the screenshot's device px (see `vhsOfPng`).
-  const frame = (await page.getByTestId('preview-frame').boundingBox())!
-  const scale = await page.evaluate(() => window.devicePixelRatio)
-  return await vhsOfPng(page, png, frame.height * scale)
+  // The picture's size in the screenshot's device px (see `vhsOfPng`).
+  return await vhsOfPng(page, png, await previewPictureRect(page))
 }
 
 /** Saves the playhead's frame through the export's composer (Save frame) and returns its measures. */
@@ -1857,13 +1928,18 @@ test.describe('VHS (#870)', () => {
   }, testInfo) => {
     test.setTimeout(180_000)
     await openVhsProject(page)
-    // At the size these bounds were set at, the default panels' frame under
-    // the 92px header (#1114): 407.9px tall, 816 device px. Under the 37px
-    // header it is 440px, and the fringe, rounded to whole device px of a
-    // wider frame, read 7.38 against the saved 8.00 (the bound is 0.6).
-    // #1117 follows that up. Firefox is held at its own height on `main`,
-    // 405.38px, which its divider reaches within 0.5px (#1119's review).
-    await holdPreviewFrameHeight(page, { chromium: 407.9, firefox: 405.38 })
+    // Read on a large stage, as the Old film specks are, and not held at one
+    // frame size (#1117). With each renderer's fringe compared with what it
+    // draws at its own width (`vhsDrawnFringe`), Chromium passed with the
+    // frame held at 407.9, 425, 440, 600, 700 and 825.8px tall. At 380px
+    // the edge read 6.83 against the saved 6.16, 0.67 apart (the bound is
+    // 0.6). A blur of 0.15 % of the width is 2.03 device px there, and
+    // Chromium drew it with a spread of 2.16: the green edge's gradient,
+    // which no colour shift moves, read 2.16, 2.17 and 2.12 device px for
+    // a nominal 2.03, 2.18 and 2.35 at 380, 407.9 and 440px. So on a small
+    // stage the preview is a little softer than the saved frame. A large
+    // stage keeps the blur well above that size.
+    await enlargePreview(page)
     const before = await previewVhsAt(page, 0.5, null, 'before the window')
     const savedBefore = await savedVhsFrame(page, 'before the window')
     const after = await previewVhsAt(page, 3.5, null, 'after the window')
@@ -1897,13 +1973,11 @@ test.describe('VHS (#870)', () => {
           VHS_GREY_DARKENED,
         )
         expect(measure.edge, `step ${step}, ${name}: a softened edge`).toBeGreaterThan(VHS_SOFT)
-        expect(Math.abs(measure.fringe - VHS_FRINGE), `step ${step}, ${name}: red left and blue right`).toBeLessThan(
-          VHS_FRINGE_ROUNDING,
-        )
+        expect(
+          Math.abs(measure.fringe - measure.drawn),
+          `step ${step}, ${name}: red left and blue right, the fringe it draws at its width (${measure.drawn.toFixed(2)})`,
+        ).toBeLessThan(VHS_FRINGE_READ)
       }
-      expect(Math.abs(preview.fringe - saved.fringe), `step ${step}: fringe, preview vs saved`).toBeLessThan(
-        VHS_FRINGE_AGREE,
-      )
       expect(Math.abs(preview.lines - saved.lines) / saved.lines, `step ${step}: lines, preview vs saved`).toBeLessThan(
         VHS_LINES_TOLERANCE,
       )
