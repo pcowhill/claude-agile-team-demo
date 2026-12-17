@@ -5,7 +5,7 @@ import type { FrameSample, SampleRect } from './decodedFrame'
 import { chooseClipAction } from './clipMenu'
 import { ADD_SLATE, chooseFromAddMenu } from './timelineMenu'
 import { openPicture } from './pictureDisclosure'
-import { choosePreviewLayout } from './previewView'
+import { enlargePreview } from './previewView'
 import { expectNoHorizontalScroll, expectWithin } from './layout'
 
 type Page = import('@playwright/test').Page
@@ -196,9 +196,10 @@ test('a 10 px red border reads red just outside the card and the picture just in
   const base = await at(POINTS.base)
   expect(isWhite(base), `export base ${JSON.stringify(base)}`).toBe(true)
 
-  // The preview, at a size where the band is wider than its sample: Fit to
-  // width scales the 640 px frame to ~1.2×.
-  await choosePreviewLayout(page, 'Fit to width')
+  // The preview, at a size where the band is wider than its sample: the
+  // panel enlarged (#1103) scales the 640 px frame well past the ~1.2× that
+  // Fit to width gave it.
+  await enlargePreview(page)
   await page.getByRole('slider', { name: 'Seek within sequence' }).fill(String(SLATE_SECONDS / 2))
   await expect.poll(async () => isRed(await samplePreview(page, POINTS.leftBand))).toBe(true)
   expect(isRed(await samplePreview(page, POINTS.topBand))).toBe(true)
@@ -228,7 +229,7 @@ test('with the Ellipse mask the border follows the ellipse: the card corner read
   const outsideCorner = await at(POINTS.outsideCorner)
   expect(isWhite(outsideCorner), `export outside the corner ${JSON.stringify(outsideCorner)}`).toBe(true)
 
-  await choosePreviewLayout(page, 'Fit to width')
+  await enlargePreview(page)
   await page.getByRole('slider', { name: 'Seek within sequence' }).fill(String(SLATE_SECONDS / 2))
   await expect.poll(async () => isRed(await samplePreview(page, POINTS.leftBand))).toBe(true)
   expect(isRed(await samplePreview(page, POINTS.topBand))).toBe(true)

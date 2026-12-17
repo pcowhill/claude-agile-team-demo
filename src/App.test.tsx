@@ -639,7 +639,7 @@ describe('a placeholder row while a file imports (#798)', () => {
   })
 })
 
-describe('preview layout (#128, #667)', () => {
+describe('panel layout (#1103)', () => {
   function fakeStorage(initial: Record<string, string> = {}) {
     const values = new Map(Object.entries(initial))
     return {
@@ -651,45 +651,89 @@ describe('preview layout (#128, #667)', () => {
     }
   }
 
-  const chooseLayout = async (user: ReturnType<typeof userEvent.setup>, name: string) => {
-    await user.click(screen.getByRole('button', { name: 'Preview view' }))
-    await user.click(screen.getByRole('menuitemradio', { name }))
+  /** jsdom lays nothing out; give every box a 900×600 room so a divider has something to divide. */
+  function stubRoom() {
+    return vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue({
+      x: 0,
+      y: 0,
+      left: 0,
+      top: 0,
+      width: 900,
+      height: 600,
+      right: 900,
+      bottom: 600,
+      toJSON: () => ({}),
+    })
   }
 
-  it('each View ▾ choice applies and is remembered across mounts (#667)', async () => {
-    const storage = fakeStorage()
-    const user = userEvent.setup()
-    const { container, unmount } = render(<App layoutStorage={storage} />)
+  const frameOf = (container: HTMLElement, id: string) => container.querySelector(`.panel-frame[data-panel="${id}"]`)
 
-    const main = container.querySelector('main')
-    expect(main).toHaveAttribute('class', 'app-main')
-
-    await chooseLayout(user, 'Expanded')
-    expect(main).toHaveClass('app-main-preview-expanded')
-
-    // A fresh mount (a page load) restores the remembered choice.
-    unmount()
-    const remounted = render(<App layoutStorage={storage} />)
-    expect(remounted.container.querySelector('main')).toHaveClass('app-main-preview-expanded')
-
-    await chooseLayout(user, 'Fit to width')
-    expect(remounted.container.querySelector('main')).toHaveClass('app-main-preview-fit')
-    expect(remounted.container.querySelector('main')).not.toHaveClass('app-main-preview-expanded')
-    remounted.unmount()
-    const third = render(<App layoutStorage={storage} />)
-    expect(third.container.querySelector('main')).toHaveClass('app-main-preview-fit')
-
-    await chooseLayout(user, 'Default')
-    expect(third.container.querySelector('main')).toHaveAttribute('class', 'app-main')
-    third.unmount()
-    const fourth = render(<App layoutStorage={storage} />)
-    expect(fourth.container.querySelector('main')).toHaveAttribute('class', 'app-main')
+  it('puts each of the three panels in a frame with a tab naming it, inside the editor landmark', () => {
+    const { container } = render(<App layoutStorage={fakeStorage()} />)
+    const main = screen.getByRole('main')
+    for (const [id, name] of [
+      ['library', 'Media library'],
+      ['preview', 'Preview'],
+      ['timeline', 'Timeline'],
+    ]) {
+      const frame = frameOf(container, id)
+      expect(frame).not.toBeNull()
+      expect(main).toContainElement(frame as HTMLElement)
+      expect(frame?.querySelector('.panel-tab')).toHaveTextContent(name)
+      expect(within(frame as HTMLElement).getByRole('region', { name })).toBeInTheDocument()
+    }
+    expect(screen.getAllByRole('separator')).toHaveLength(2)
   })
 
-  it("a browser that chose Expand before View ▾ existed still loads expanded (#667)", () => {
+  it('moves a divider with the arrow keys, and remembers the sizes across mounts', async () => {
+    const room = stubRoom()
+    try {
+      const storage = fakeStorage()
+      const user = userEvent.setup()
+      const { unmount } = render(<App layoutStorage={storage} />)
+      const divider = screen.getByRole('separator', { name: 'Resize Media library | Preview' })
+      expect(divider).toHaveAttribute('aria-orientation', 'vertical')
+      expect(divider).toHaveAttribute('aria-valuenow', '33')
+      divider.focus()
+      // The row's room is 900 less one 4px divider: 50px is 5.6% of it.
+      await user.keyboard('{Shift>}{ArrowRight}{/Shift}')
+      expect(divider).toHaveAttribute('aria-valuenow', '39')
+      await user.keyboard('{ArrowLeft}')
+      expect(divider).toHaveAttribute('aria-valuenow', '38')
+
+      unmount()
+      render(<App layoutStorage={storage} />)
+      expect(screen.getByRole('separator', { name: 'Resize Media library | Preview' })).toHaveAttribute(
+        'aria-valuenow',
+        '38',
+      )
+      // The other divider is the timeline's, and the arrows that move it are up and down.
+      const lower = screen.getByRole('separator', { name: 'Resize Media library, Preview | Timeline' })
+      expect(lower).toHaveAttribute('aria-orientation', 'horizontal')
+      expect(lower).toHaveAttribute('aria-valuenow', '55')
+      lower.focus()
+      await user.keyboard('{ArrowRight}')
+      expect(lower).toHaveAttribute('aria-valuenow', '55')
+      await user.keyboard('{ArrowUp}')
+      expect(lower).toHaveAttribute('aria-valuenow', '53')
+    } finally {
+      room.mockRestore()
+    }
+  })
+
+  it("ignores the preview's retired View ▾ layout keys: the panels open in the default arrangement", () => {
     const { container } = render(
-      <App layoutStorage={fakeStorage({ 'browser-video-editor.preview-expanded': '1' })} />,
+      <App
+        layoutStorage={fakeStorage({
+          'browser-video-editor.preview-layout': 'expanded',
+          'browser-video-editor.preview-expanded': '1',
+        })}
+      />,
     )
-    expect(container.querySelector('main')).toHaveClass('app-main-preview-expanded')
+    expect(container.querySelector('main')).toHaveAttribute('class', 'app-main')
+    expect(screen.getByRole('separator', { name: 'Resize Media library | Preview' })).toHaveAttribute(
+      'aria-valuenow',
+      '33',
+    )
   })
 })

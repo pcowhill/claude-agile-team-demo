@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { enlargeTimeline, resetPanelLayout } from './panelDividers'
 import { chooseClipAction } from './clipMenu'
 import { ADD_SLATE, chooseFromAddMenu } from './timelineMenu'
 import { chooseEffect } from './timelineRowMenu'
@@ -66,6 +67,7 @@ async function setField(field: Locator, value: string) {
 /** The populated project above, with the editor open and in view. */
 async function openEditorWithMoves(page: Page): Promise<Locator> {
   await page.goto('./')
+  await resetPanelLayout(page)
   await chooseFromAddMenu(page, ADD_SLATE)
   await setField(
     page.getByRole('spinbutton', { name: 'Duration of Color slate at position 1 in seconds' }),
@@ -86,6 +88,9 @@ async function openEditorWithMoves(page: Page): Promise<Locator> {
   await page.getByRole('button', { name: `Adjust the placement of ${POSITION} visually` }).click()
   const editor = page.getByRole('dialog', { name: `Adjust the placement of ${POSITION}` })
   await expect(editor.getByTestId('frame-editor-image')).toBeVisible()
+  // The editor opens inside the timeline row, so the timeline panel gets
+  // the room the editor column used to give it (#1103).
+  await enlargeTimeline(page)
   await editor.scrollIntoViewIfNeeded()
   return editor
 }

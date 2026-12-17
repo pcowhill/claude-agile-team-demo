@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { enlargeTimeline, resetPanelLayout } from './panelDividers'
 import { expectNoHorizontalScroll, expectWithin } from './layout'
 import { openPicture } from './pictureDisclosure'
 import { clickRegion } from './frameEditorRegion'
@@ -107,6 +108,7 @@ async function setField(page: Page, label: string, value: string, which = REGION
 /** The red still with `regions` regions added, and the first one's editor open. */
 async function openEditor(page: Page, regions = 1) {
   await page.goto('./')
+  await resetPanelLayout(page)
   await importRedImage(page)
   await openPicture(page, IMAGE)
   for (let index = 0; index < regions; index++) {
@@ -117,6 +119,9 @@ async function openEditor(page: Page, regions = 1) {
   await expect(editor.getByTestId('frame-editor-image')).toBeVisible()
   // `page.mouse` works in viewport coordinates, so the panel has to be on
   // screen before a drag can land on it.
+  // The editor opens inside the timeline row, so the timeline panel gets
+  // the room the editor column used to give it (#1103).
+  await enlargeTimeline(page)
   await editor.scrollIntoViewIfNeeded()
   return editor
 }
@@ -253,11 +258,14 @@ test('snapping to the frame’s centre shows the guides and Alt bypasses it (#49
 }, testInfo) => {
   const editor = await openEditor(page)
   const region = editor.getByTestId('frame-editor-rect')
-  const frameBox = (await editor.getByTestId('frame-editor-frame').boundingBox())!
 
   // Parked top-left, so there is somewhere to snap from: centre (0.25, 0.20).
   await setField(page, 'left', '10')
   await setField(page, 'top', '10')
+  // Typing in a field can scroll the timeline panel to it (#1103), so the
+  // editor is brought back into view and measured after.
+  await editor.scrollIntoViewIfNeeded()
+  const frameBox = (await editor.getByTestId('frame-editor-frame').boundingBox())!
 
   // A move landing within a hundredth of centred, paused mid-drag so the
   // guides are on screen: they belong to the gesture and vanish on release.
@@ -307,6 +315,7 @@ test('the Preview slider spans the window, Loop drives it, and Show result paint
 }, testInfo) => {
   test.setTimeout(120_000)
   await page.goto('./')
+  await resetPanelLayout(page)
   await importRedImage(page)
   await openPicture(page, IMAGE)
   await page.getByRole('button', { name: `Add a redaction region on ${IMAGE}` }).click()
@@ -328,6 +337,9 @@ test('the Preview slider spans the window, Loop drives it, and Show result paint
   const editor = page.getByRole('dialog', { name: `Adjust ${REGION} of ${IMAGE}` })
   const image = editor.getByTestId('frame-editor-image')
   await expect(image).toBeVisible()
+  // The editor opens inside the timeline row, so the timeline panel gets
+  // the room the editor column used to give it (#1103).
+  await enlargeTimeline(page)
   await editor.scrollIntoViewIfNeeded()
 
   // The slider is the window, opened in its middle.

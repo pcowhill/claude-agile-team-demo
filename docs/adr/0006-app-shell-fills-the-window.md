@@ -1,6 +1,6 @@
 # 0006. The app shell fills the window; the editor column scrolls, the page does not
 
-- Status: accepted
+- Status: accepted; its scrolling editor column superseded by 0008 (each panel scrolls instead)
 - Date: 2026-09-17
 - Links: #519 (customer feedback: the guide panel and the timeline sit below
   the window), #524 (the bug, derived from it), #478 (the guide panel this

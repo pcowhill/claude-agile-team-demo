@@ -142,8 +142,7 @@ import {
 } from '../lib/transport'
 import type { LoopSpan } from '../lib/transport'
 import { Menu } from './Menu'
-import { fullScreenRefusal, previewStageClass } from '../lib/previewLayout'
-import type { PreviewLayout } from '../lib/previewLayout'
+import { fullScreenRefusal } from '../lib/fullScreen'
 import { NameField } from './NameField'
 import type { MenuItem } from './Menu'
 import { ShortcutHelpDialog } from './ShortcutHelpDialog'
@@ -154,13 +153,6 @@ import './PreviewPlayer.css'
 
 interface PreviewPlayerProps {
   timeline: TimelineState
-  /**
-   * The panel's layout, chosen from its View ▾ (#128, #667). Owned by App —
-   * Expanded and Fit to width rearrange the app grid, not just this panel.
-   * With no `onSetLayout` the panel offers no View ▾.
-   */
-  layout?: PreviewLayout
-  onSetLayout?: (layout: PreviewLayout) => void
   /**
    * Split the entry at the playhead (#190). The preview owns the playhead,
    * so the razor lives here; the split itself is App's dispatch. Optional so
@@ -1741,36 +1733,14 @@ function withZoom(
 }
 
 /**
- * The three layouts View ▾ offers (#667, from the customer's #660), in the
- * issue's order: the two #128 had, then the new one.
+ * View ▾: Full screen (#958). Until #1103 the menu also held the panel's
+ * layouts, Default / Expanded / Fit to width (#128, #667); the panel layout
+ * replaced them, since dragging the preview panel's borders is how its
+ * picture gets bigger now. `refusal` disables the item and says why
+ * (`fullScreenRefusal`).
  */
-const LAYOUT_OPTIONS: readonly { value: PreviewLayout; label: string }[] = [
-  { value: 'default', label: 'Default' },
-  { value: 'expanded', label: 'Expanded' },
-  { value: 'fit-width', label: 'Fit to width' },
-]
-
-/**
- * View ▾: the layout radio group, the current layout checked, then Full
- * screen (#958) below it as an action — not a fourth layout, since it is
- * never remembered and leaves the layout as it was. `refusal` disables it
- * and says why (`fullScreenRefusal`).
- */
-function viewItems(
-  layout: PreviewLayout,
-  onSetLayout: (layout: PreviewLayout) => void,
-  onFullScreen: () => void,
-  refusal: string | null,
-): MenuItem[] {
+function viewItems(onFullScreen: () => void, refusal: string | null): MenuItem[] {
   return [
-    {
-      kind: 'radio-group',
-      label: 'Layout',
-      value: layout,
-      options: LAYOUT_OPTIONS,
-      onChange: (value) => onSetLayout(value as PreviewLayout),
-    },
-    { kind: 'separator' },
     {
       kind: 'action',
       label: 'Full screen',
@@ -1798,8 +1768,6 @@ function viewItems(
  */
 export function PreviewPlayer({
   timeline,
-  layout = 'default',
-  onSetLayout,
   onSplit,
   onTrimEntry,
   onCutRange,
@@ -3648,15 +3616,13 @@ export function PreviewPlayer({
     <section className="panel preview-panel" aria-label="Preview">
       <div className="preview-header">
         <h2>Preview</h2>
-        {onSetLayout && (
-          <Menu
-            label="View"
-            ariaLabel="Preview view"
-            menuLabel="Preview view menu"
-            className="preview-view-menu"
-            items={viewItems(layout, onSetLayout, toggleFullScreen, fullScreenBlocked)}
-          />
-        )}
+        <Menu
+          label="View"
+          ariaLabel="Preview view"
+          menuLabel="Preview view menu"
+          className="preview-view-menu"
+          items={viewItems(toggleFullScreen, fullScreenBlocked)}
+        />
       </div>
       {/* Source preview (#403): one library clip alone, in place of the
           sequence. The sequence's stage and transport below are hidden, not
@@ -3666,7 +3632,6 @@ export function PreviewPlayer({
         <SourcePreview
           clip={sourceClip}
           aspect={previewAspect}
-          layout={layout}
           onBack={onExitSourcePreview ?? noop}
           pauseRef={sourcePauseRef}
           onAddToTimeline={onAddSourceToTimeline}
@@ -3684,11 +3649,10 @@ export function PreviewPlayer({
           {/* Sized by CSS; sequence audio plays. Controls are the app's own.
               The stage is the layout box; the frame inside it (#176) renders
               at exactly the export frame's aspect ratio — the CSS variable
-              drives both the frame's fit-inside math and the expanded/narrow
-              stage's own aspect-ratio. */}
+              drives the frame's fit-inside math. */}
           <div
             ref={stageRef}
-            className={previewStageClass(layout)}
+            className="preview-stage"
             style={{ '--preview-aspect': String(previewAspect) } as CSSProperties}
             data-testid="preview-stage"
             {...(fullScreen ? { tabIndex: -1 } : {})}

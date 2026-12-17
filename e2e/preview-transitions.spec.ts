@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { dragDivider, TIMELINE_DIVIDER } from './panelDividers'
 import { ADD_SLATE, chooseFromAddMenu } from './timelineMenu'
 
 type Page = import('@playwright/test').Page
@@ -25,9 +26,13 @@ type Page = import('@playwright/test').Page
  */
 async function pinScroll(page: Page) {
   await page.evaluate(() => {
-    const column = document.querySelector('main')
-    if (column === null) throw new Error('no editor column (main) to pin the scroll of — did the shell change?')
-    column.scrollTo(0, 0)
+    // The Preview panel scrolls its own content since #1103; the editor
+    // column (main) did until then (ADR 0006). Both are pinned, so the pin
+    // holds whichever layout the page is in.
+    const panel = document.querySelector('section.preview-panel')
+    if (panel === null) throw new Error('no preview panel to pin the scroll of — did the shell change?')
+    panel.scrollTo(0, 0)
+    document.querySelector('main')?.scrollTo(0, 0)
   })
 }
 async function recordWebm(page: import('@playwright/test').Page): Promise<Buffer> {
@@ -645,26 +650,27 @@ test('seeking into a slide-from-above overlap renders the mid-effect state', asy
   await expect(page.getByTestId('preview-now-playing')).toHaveText('Clip 1 of 2: first.webm')
 })
 
-test('the scroll pin resets the box that actually moves the preview, so a scrolled column no longer breaks a sample (#535)', async ({
+test('the scroll pin resets the box that actually moves the preview, so a scrolled panel no longer breaks a sample (#535, #1103)', async ({
   page,
 }) => {
   // The pin this spec's samples depend on used to be `window.scrollTo(0, 0)`,
   // which stopped doing anything when ADR 0006 made the editor column the
-  // scroll container; the spec stayed green only because nothing in it
-  // scrolled the column. This is the test that shows the pin now pins: the
-  // column is scrolled deliberately, the preview leaves the place its
-  // coordinates were measured at, the old pin moves nothing back, and the
-  // new one does — after which the same rectangle samples the same picture.
+  // scroll container, and the column stopped scrolling when #1103 gave each
+  // panel its own. This is the test that shows the pin pins the box that
+  // moves the preview now, the Preview panel: the panel is scrolled
+  // deliberately, the preview leaves the place its coordinates were measured
+  // at, the old pin moves nothing back, and the new one does — after which
+  // the same rectangle samples the same picture.
   await page.setViewportSize({ width: 1280, height: 720 })
   await page.goto('./')
-  // Enough rows that the column overflows at this size (app-fit.spec.ts
-  // asserts the same with eight); the first slate is what the preview shows.
-  for (let i = 0; i < 8; i += 1) await chooseFromAddMenu(page, ADD_SLATE)
-  await expect(page.getByRole('list', { name: 'Sequence' }).getByRole('listitem')).toHaveCount(8)
-  const column = page.getByRole('main')
+  for (let i = 0; i < 2; i += 1) await chooseFromAddMenu(page, ADD_SLATE)
+  await expect(page.getByRole('list', { name: 'Sequence' }).getByRole('listitem')).toHaveCount(2)
+  // A short top row, so the Preview panel holds more than it shows.
+  await dragDivider(page, TIMELINE_DIVIDER, { y: 300 })
+  const column = page.locator('section.preview-panel')
   await expect
     .poll(() => column.evaluate((node) => node.scrollHeight - node.clientHeight), {
-      message: 'the editor column has more than it can show',
+      message: 'the preview panel has more than it can show',
     })
     .toBeGreaterThan(0)
 
@@ -679,13 +685,13 @@ test('the scroll pin resets the box that actually moves the preview, so a scroll
   }
   const before = await sampleScreenRect(page, probe)
 
-  // Scroll the column to its end: the preview moves, and the old pin leaves
+  // Scroll the panel to its end: the preview moves, and the old pin leaves
   // it there — `window.scrollY` was 0 before and is 0 after, which is all it
   // ever changed.
   await column.evaluate((node) => node.scrollTo(0, node.scrollHeight))
   await expect
     .poll(() => frame.boundingBox().then((box) => box!.y), {
-      message: 'scrolling the column moved the preview',
+      message: 'scrolling the panel moved the preview',
     })
     .not.toBe(pinned.y)
   await page.evaluate(() => window.scrollTo(0, 0))

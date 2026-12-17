@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
+import { enlargePreview } from './previewView'
 import type { Page } from '@playwright/test'
 import { chooseFromFileMenu } from './fileMenu'
 import { chooseFromFrameMenu } from './frameMenu'
@@ -98,6 +99,10 @@ async function setup(page: Page, block: number, extra: readonly PictureFilter[] 
     { name: EFFECT_NAME, block, extra },
   )
   await chooseEffect(page, POSITION, EFFECT_NAME)
+  // A preview frame over 900px wide, read against the saved 1920px frame:
+  // the panel enlarged, since its default share of a 1920×1080 window is
+  // narrower than that (#1103).
+  await enlargePreview(page)
   return ramp
 }
 

@@ -4,6 +4,7 @@ import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
 import { comparePixels, decodePng, isRasterNoise } from '../tools/guide/pngPixels'
 import { GUIDE_FIXTURES_DIR, GUIDE_FIXTURE_CLIPS } from './guideFixtures'
+import { enlargeTimeline } from './panelDividers'
 
 /**
  * Retakes Quick Start's screenshots (#483, from the customer's change on
@@ -92,6 +93,23 @@ const elementShot = (target: Locator, name: string) =>
   writeStable(name, () => target.screenshot(SHOT_OPTIONS))
 
 /**
+ * A screenshot of a panel's content: the panel's width, from its top to the
+ * bottom of what it holds. A panel is the size its layout gives it, not its
+ * content's (#1103), so a shot of the whole panel would carry its empty
+ * space below the rows.
+ */
+async function panelContentShot(page: Page, panel: Locator, name: string): Promise<void> {
+  const clip = await panel.evaluate((node) => {
+    const rect = node.getBoundingClientRect()
+    const last = node.lastElementChild?.getBoundingClientRect()
+    const padding = parseFloat(getComputedStyle(node).paddingBottom)
+    const bottom = Math.min(rect.bottom, (last?.bottom ?? rect.bottom) + padding)
+    return { x: rect.x, y: rect.y, width: rect.width, height: bottom - rect.y }
+  })
+  await pageShot(page, name, { clip })
+}
+
+/**
  * A screenshot of `target` with its surroundings: `frame`'s full width, and
  * `above` / `below` pixels of the rows around it, so a control between two
  * rows is seen between them.
@@ -136,13 +154,15 @@ test('retake the Quick Start screenshots', async ({ page }) => {
   for (const clip of GUIDE_FIXTURE_CLIPS) {
     await page.getByRole('button', { name: `Add ${clip.file} to timeline` }).click()
   }
+  // The timeline panel takes the window (#1103), so both expanded rows show.
+  await enlargeTimeline(page)
   const timeline = page.getByRole('region', { name: 'Timeline' })
   await expect(timeline.getByRole('button', { name: /^Collapse .* at position 2$/ })).toBeVisible()
   // The thumbnails and the preview's first frame are captured from the media;
   // wait for the second row's thumbnail so the shot is not taken mid-capture.
   await expect(timeline.locator('img, canvas').nth(1)).toBeVisible()
   await settle(page)
-  await elementShot(timeline, 'timeline-two-clips.png')
+  await panelContentShot(page, timeline, 'timeline-two-clips.png')
 
   // 4. Add a transition — the boundary's control opens with its type menu and duration.
   await page.getByRole('button', { name: /^Add transition/ }).click()

@@ -1,0 +1,136 @@
+# 0008. The editor is a tree of resizable panels, built in-house
+
+- Status: accepted
+- Date: 2026-12-17
+- Links: #1102 (customer feedback: "GUI Overhaul: Panels"), #1103 (this
+  step), #1104, #1105, #1106 (the later parts, which extend this design),
+  ADR 0006 (the shell that fills the window, which this keeps and whose
+  scrolling column it replaces), #128 / #667 (the preview's View ▾
+  layouts, which this removes)
+
+## Context
+
+The customer asked for the Media library, Preview and Timeline to become
+panels "similar to Premiere Pro's" (#1102). Each panel is a rectangle
+that takes up the available space, with no blank space between
+neighbours. The site always fits the window, with no page scroll bar. A
+panel scrolls inside itself and never changes its own size. Panels
+resize by dragging their borders. Each panel has a tab with a close
+button. A tab can be dragged to move its panel or stack it on another,
+and stacked panels switch by tab. Closed panels reopen from a View menu
+in the top menu. The user guide becomes a panel. The customer also said
+they will add panels and change the header later.
+
+Until #1103 the editor was a CSS grid of bordered boxes with gaps between
+them. Its rows were sized from their content (`max-content`, #576), with
+a `minmax(40dvh, 1fr)` floor under the top row (#128), and the column
+scrolled as a whole when a busy timeline outgrew the window (ADR 0006).
+The preview's View ▾ rearranged that grid with Default, Expanded and Fit
+to width (#128, #667). Every one of those mechanisms makes a panel's size
+depend on its content, which is the opposite of what #1102 asks.
+
+The work is split across four PRs (#1103 to #1106). So the model chosen
+here has to carry tabs, closing, docking and stacking, and an open-ended
+set of panels, without each part having to redesign it.
+
+## Decision
+
+**The layout is a tree.** `src/lib/panelLayout.ts` holds it as plain
+data. A **split** lays its children side by side (`row`) or one above
+another (`column`), and each child has a share of the split's room (the
+shares sum to 1). A **panel** leaf names one panel by id. The default tree
+keeps the grid's arrangement: library and preview on top (a third and
+two thirds), the timeline below.
+
+**Sizes come only from the tree.** `components/PanelLayout.tsx` renders
+each split as a flex box whose children grow by their share from a zero
+basis, so content never feeds back into a size. The shares are scaled by
+1000 in `flex-grow`, because shares that sum to a hair under 1 would hand
+out only that fraction of the free space. Each panel's own `<section>`,
+the element the component already rendered, becomes the panel's scroll
+container (`overflow: auto`, PanelLayout.css). The components keep their
+inner flex columns: the preview stage still takes the room left under its
+transport, and the library list still scrolls under its header. The page,
+the shell and `main` never scroll. ADR 0006's definite-height shell and
+#652's host header and footer are unchanged: the tree divides whatever
+`main` is given.
+
+**Dividers are the only resize.** A divider is `role="separator"` with
+`aria-valuenow`. Dragging it moves only its two neighbours, measured from
+where the drag started so rounding does not accumulate, and it stops at
+`MIN_PANEL_PX` on either side. The arrow keys along its axis move it by
+`PANEL_STEP_PX`, or `PANEL_LARGE_STEP_PX` with Shift. They stop
+propagation, so a focused divider's arrows never reach the transport. The
+tree persists per browser under one `storageName` key (#1086), validated
+on load. A malformed tree, an unknown panel, or a panel twice or missing
+falls back to the default.
+
+**The preview's View ▾ layouts are removed.** Resizing the panel replaces
+them, and the stage's existing "largest frame that fits" rule does the
+rest. Full screen (#958) stays in View ▾. The two retired storage keys
+are left unread.
+
+**Built in-house, not with a docking library.** Libraries such as
+dockview, FlexLayout and react-mosaic would bring docking and stacking
+for free. They were not chosen, for these reasons:
+
+- The model #1102 needs is small: a tree of splits and tab groups, plus
+  four operations (resize, close, move, stack). Parts 2 to 4 add the
+  last three as pure functions over the same tree, tested in Vitest like
+  the rest of `src/lib`.
+- The app has kept its runtime dependencies to a minimum. There are two
+  besides React and React DOM: the MP3 encoder (ADR 0004) and the GIF
+  encoder, which loads only in its plugin's chunk (ADR 0003). A docking
+  library would be the largest of them and would sit in the entry bundle.
+- The library would own the DOM. The repository's e2e specs locate panels
+  by role and accessible name (`region` "Timeline", and so on), and
+  geometry assertions measure the boxes. Keeping each component's own
+  `<section>` as the panel's content keeps every one of those queries
+  working.
+- The look is meant to tend toward Premiere's, not toward a library's
+  theme.
+
+If parts 3 or 4 find the hand-built drag-and-dock too costly, the
+reversible step is to swap the renderer for a library and keep
+`panelLayout.ts`'s tree as the persisted format.
+
+**A panel's content never remounts when the tree changes shape.** Each
+panel's content is portalled into a host element made once per panel and
+moved into whichever frame shows that panel. The portals sit at a fixed
+place in `PanelLayout`'s React tree, so a tree of another shape moves the
+panel's DOM rather than mounting a new component. Rendered straight into
+the frames, a panel whose frame moved in the tree lost its state: the
+timeline's expanded rows, an open menu, the preview's media. The narrow
+default below is the first shape change, and closing (#1104) and docking
+(#1105) will change the shape all the time.
+
+**Adding a panel** is an id in `PANEL_IDS`, a title in `PANEL_TITLES`, a
+place in the default tree, and its content in `App`'s `panels` map.
+`parsePanelLayout` requires every known id to appear exactly once. So when
+a later build adds a panel, an older stored tree falls back to the default
+rather than losing the new panel. #1104 relaxes this once panels can be
+closed.
+
+## Consequences
+
+- No panel can size itself, so content-driven overflow, the class of
+  defect #524, #534, #545 and #576 each fixed in the grid, now scrolls
+  inside the panel instead. Specs that asserted "the panel grows to
+  enclose its rows" now assert "the rows are clipped to and scroll inside
+  the frame" (`app-fit.spec.ts`).
+- A narrow window (`NARROW_WINDOW_PX`, 700 px, the grid's old
+  breakpoint) gets a stacked default instead: library, preview and
+  timeline in one column, full width. At 360 px the desktop arrangement
+  left the library a third of the width, and its buttons could not fit.
+  The narrow default applies only while nothing is stored, and it follows
+  the window across that width. Once the user moves a divider, their tree
+  is kept at every width. This is the team's call. The #1102 triage
+  comment had said there would be no narrow layout, and #1103 corrects
+  that.
+- The library list's #308 cap (`max-height: 50vh`) is gone. The panel
+  bounds the list now, and the cap left the list short of a library
+  panel dragged taller than half the window.
+- Each panel's heading is kept for screen readers and the document
+  outline, but visually hidden, because the tab names the panel.
+- Supersedes ADR 0006 in one respect only: the editor column no longer
+  scrolls; each panel does. The shell still fills the window.

@@ -1,6 +1,4 @@
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { previewStageClass } from '../lib/previewLayout'
-import type { PreviewLayout } from '../lib/previewLayout'
 import type { CSSProperties } from 'react'
 import { targetEditsText } from '../lib/history'
 import type { LibraryClip } from '../lib/mediaLibrary'
@@ -33,8 +31,6 @@ interface SourcePreviewProps {
    * modes; the source letterboxes inside it exactly as a placed clip would.
    */
   aspect: number
-  /** The preview panel's layout (#128, #667), which shapes the stage. */
-  layout?: PreviewLayout
   /** Back to the sequence — the header button, and Escape. */
   onBack: () => void
   /**
@@ -67,7 +63,6 @@ interface SourcePreviewProps {
 export function SourcePreview({
   clip,
   aspect,
-  layout = 'default',
   onBack,
   pauseRef,
   onAddToTimeline,
@@ -269,7 +264,7 @@ export function SourcePreview({
         </span>
       </div>
       <div
-        className={previewStageClass(layout)}
+        className="preview-stage"
         style={{ '--preview-aspect': String(aspect) } as CSSProperties}
       >
         <div className="preview-frame source-preview-frame" data-testid="source-frame">

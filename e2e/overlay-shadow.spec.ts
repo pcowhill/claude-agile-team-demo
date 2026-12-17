@@ -5,7 +5,7 @@ import type { FrameSample, SampleRect } from './decodedFrame'
 import { chooseClipAction } from './clipMenu'
 import { ADD_SLATE, chooseFromAddMenu } from './timelineMenu'
 import { openPicture } from './pictureDisclosure'
-import { choosePreviewLayout } from './previewView'
+import { enlargePreview } from './previewView'
 import { expectNoHorizontalScroll, expectWithin } from './layout'
 
 type Page = import('@playwright/test').Page
@@ -200,9 +200,9 @@ async function samplePreview(page: Page, rect: SampleRect): Promise<Rgb> {
   })
 }
 
-/** The preview at Fit to width (~1.2× the 640 px frame), at the slate's middle. */
+/** The preview enlarged (#1103; it was Fit to width, ~1.2× the 640 px frame), at the slate's middle. */
 async function showPreview(page: Page) {
-  await choosePreviewLayout(page, 'Fit to width')
+  await enlargePreview(page)
   await page.getByRole('slider', { name: 'Seek within sequence' }).fill(String(SLATE_SECONDS / 2))
   await expect(page.getByTestId('preview-overlay-shadow-0')).toBeVisible()
 }

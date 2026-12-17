@@ -103,7 +103,7 @@ test('embedded between a header and a footer, an empty project fits the window w
   }
 })
 
-test('embedded, a populated project scrolls in the editor column and never the page (#652)', async ({
+test('embedded, a populated project scrolls inside its panels and never the page (#652, #1103)', async ({
   page,
 }, testInfo) => {
   // Measured populated, as `development.md` requires of a layout claim: an
@@ -128,11 +128,12 @@ test('embedded, a populated project scrolls in the editor column and never the p
   await expectNoVerticalPageScroll(page, where)
   await expectNoHorizontalScroll(page, where)
 
-  // The overflow went to the editor column — the scrolling the customer
-  // accepts "once the timeline gets populated enough" (#651).
-  const column = page.getByRole('main')
-  const overflow = await column.evaluate((node) => node.scrollHeight - node.clientHeight)
-  expect(overflow, 'the editor column scrolls once the project outgrows it').toBeGreaterThan(0)
+  // The overflow went to the Timeline panel — the scrolling the customer
+  // accepts "once the timeline gets populated enough" (#651), inside the
+  // panel since #1103 (the editor column before it).
+  const panel = page.getByRole('region', { name: 'Timeline' })
+  const overflow = await panel.evaluate((node) => node.scrollHeight - node.clientHeight)
+  expect(overflow, 'the timeline panel scrolls once the project outgrows it').toBeGreaterThan(0)
 
   // And everything in it is reachable above the footer: the last row,
   // scrolled into view, ends above the footer's top.

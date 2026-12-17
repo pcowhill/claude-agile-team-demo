@@ -3,6 +3,19 @@ import { sineWav } from './sineWav'
 import { ADD_TEXT, chooseFromAddMenu } from './timelineMenu'
 
 /**
+ * How tall the timeline's content is, from its first child's top to its
+ * last child's bottom. Its panel's own box is the layout's since #1103 and
+ * does not change with what it holds, so "shortens the timeline" is
+ * measured on the content.
+ */
+const contentHeight = (panel: import('@playwright/test').Locator) =>
+  panel.evaluate((node) => {
+    const first = node.firstElementChild!.getBoundingClientRect()
+    const last = node.lastElementChild!.getBoundingClientRect()
+    return last.bottom - first.top
+  })
+
+/**
  * Section-level collapse (#300): fold a lane to its heading, and the
  * timeline-wide Collapse all / Expand all fold and unfold every section
  * along with every element.
@@ -72,7 +85,7 @@ test('folding a lane keeps its heading; Collapse all leaves only headings; Expan
   await expect(texts).toBeVisible()
   await expect(trimIn).toBeVisible()
   await expect(audioStart).toBeVisible()
-  const expandedHeight = (await timeline.boundingBox())!.height
+  const expandedHeight = await contentHeight(timeline)
 
   // Fold Audio: its list is gone, its heading stays with the expand control.
   await page.getByRole('button', { name: 'Collapse Audio section' }).click()
@@ -95,7 +108,7 @@ test('folding a lane keeps its heading; Collapse all leaves only headings; Expan
   }
   // Row controls only: the header's default subtitle style fields (#250) stay.
   await expect(timeline.getByRole('spinbutton', { name: /Trim in point|Start time|Duration of/ })).toHaveCount(0)
-  const foldedHeight = (await timeline.boundingBox())!.height
+  const foldedHeight = await contentHeight(timeline)
   expect(foldedHeight).toBeLessThan(expandedHeight)
 
   // Expand all: the previous full view returns.
@@ -108,7 +121,7 @@ test('folding a lane keeps its heading; Collapse all leaves only headings; Expan
   await expect(
     page.getByRole('spinbutton', { name: 'Start time of text overlay at position 1 in seconds' }),
   ).toBeVisible()
-  const restoredHeight = (await timeline.boundingBox())!.height
+  const restoredHeight = await contentHeight(timeline)
   expect(restoredHeight).toBeGreaterThan(foldedHeight)
 })
 

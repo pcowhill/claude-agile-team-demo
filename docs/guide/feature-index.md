@@ -12,9 +12,9 @@ This list is checked against the running editor in CI: a control the app shows a
 - **+ Effect** — an expanded sequence entry, overlay or audio track, below its fields. [Timeline › + Effect ▾](timeline.md#effect)
 - **?** — shows the keyboard cheat sheet. [Keyboard shortcuts](keyboard-shortcuts.md#every-shortcut)
 - **× (beside the playhead)** — the position readout, while the review speed is not 1×; how fast the preview is playing. [Preview and playback › Review speed](preview-and-playback.md#review-speed)
-- **← / →** — steps the playhead back and forward by the nudge size. [Keyboard shortcuts](keyboard-shortcuts.md#every-shortcut)
+- **← / →** — steps the playhead back and forward by the nudge size; on a focused panel divider, moves the divider instead. [Keyboard shortcuts](keyboard-shortcuts.md#every-shortcut) · [Panels › Resizing a panel](panels.md#resizing-a-panel)
 - **↑ (move up)** — a sequence entry's main line; moves the entry up the sequence. [Timeline › A row](timeline.md#a-row)
-- **↑ / ↓** — jumps the playhead to the previous or next cut, transition edge or chapter marker. [Preview and playback › Jumping to cuts](preview-and-playback.md#jumping-to-cuts)
+- **↑ / ↓** — jumps the playhead to the previous or next cut, transition edge or chapter marker; on a focused panel divider, moves the divider instead. [Preview and playback › Jumping to cuts](preview-and-playback.md#jumping-to-cuts) · [Panels › Resizing a panel](panels.md#resizing-a-panel)
 - **↓ (move down)** — a sequence entry's main line; moves the entry down the sequence. [Timeline › A row](timeline.md#a-row)
 - **↻ Loop** — the preview transport, replaying the marked range on repeat; and a visual editor’s scrub row, replaying the zoom’s hold, a redaction or spotlight region’s window, or a shape group’s window. And the Trim window, taking Play trim back to In at Out. [Preview and playback › Loop](preview-and-playback.md#loop) · [Visual editors › Loop](visual-editors.md#loop) · [Editing video › The Trim window](editing-video.md#the-trim-window)
 - **⇤ Mark out** — the preview transport; marks the export range's end at the playhead. [Preview and playback › Export marks](preview-and-playback.md#export-marks)
@@ -134,7 +134,6 @@ This list is checked against the running editor in CI: a control the app shows a
 
 ## D
 
-- **Default** — the preview's View ▾; the picture fitted inside the panel, beside the media library. [Preview and playback › The stage and the View ▾ menu](preview-and-playback.md#the-stage-and-the-view-menu)
 - **Default export format** — Settings. [Settings › Default export format](settings.md#default-export-format)
 - **Default subtitle bold** — the Subtitle style disclosure. [Text and subtitles › The default subtitle style](text-and-subtitles.md#the-default-subtitle-style)
 - **Default subtitle centre X** — the Subtitle style disclosure. [Text and subtitles › The default subtitle style](text-and-subtitles.md#the-default-subtitle-style)
@@ -155,6 +154,7 @@ This list is checked against the running editor in CI: a control the app shows a
 - **Disable Visual effects** — File ▾ › Plugins…, once it is on; the same button as Enable. If the open project uses it, it asks first, saying how many times. Effects already in the project stay there and are not drawn while it is off. [Plugins › Visual effects](plugins.md#visual-effects)
 - **Discard and open** — the *Discard unsaved changes?* dialog, raised by File ▾ › Open Project… while changes are unsaved; goes ahead and asks for the file. [Projects › Open Project… and re-linking media](projects.md#open-project-and-re-linking-media)
 - **Discard and start new** — the same dialog, raised by File ▾ › New Project while changes are unsaved; goes ahead and empties the project. [Projects › New Project](projects.md#new-project)
+- **Divider (between panels)** — between the Media library and the Preview, and above the Timeline; drag it, or focus it and press the arrow keys, to resize the panels either side. [Panels › Resizing a panel](panels.md#resizing-a-panel)
 - **Download** — a media library row's ⋯ menu; saves the clip's file on its own, or an extracted audio clip as a WAV. [Media library › Downloading a clip](media-library.md#downloading-a-clip)
 - **Draw shapes…** — an expanded shape group row, beside + Add shape ▾; opens the shape editor. [Shapes and annotations › Drawing shapes on the picture](shapes-and-annotations.md#drawing-shapes-on-the-picture)
 - **Draw-on time** — an expanded shape group row whose Entrance is Draw on, labelled *over*; how long the shapes take to draw on, in seconds. [Shapes and annotations › Drawing the shapes on](shapes-and-annotations.md#drawing-the-shapes-on)
@@ -180,7 +180,6 @@ This list is checked against the running editor in CI: a control the app shows a
 - **End with video** — an audio track's ⋯ menu; trims a track that runs past the video to end with it, with a {{END_WITH_VIDEO_FADE_OUT}} s fade-out. Greyed when there is nothing to trim. [Audio › End with video](audio.md#end-with-video)
 - **Entrance** — an expanded shape group row; *Fade* (the fade-in) or *Draw on*. [Shapes and annotations › Drawing the shapes on](shapes-and-annotations.md#drawing-the-shapes-on) · [Shapes and annotations › A group's timing and fades](shapes-and-annotations.md#a-group-s-timing-and-fades)
 - **Esc** — leaves the source preview, back to the sequence; closes the Trim window without applying, the Split window without splitting, and the Cut window without cutting. [Preview and playback › Keyboard control](preview-and-playback.md#keyboard-control) · [Editing video › The Trim window](editing-video.md#the-trim-window)
-- **Expanded** — the preview's View ▾; the preview as the page's full-width first row. [Preview and playback › The stage and the View ▾ menu](preview-and-playback.md#the-stage-and-the-view-menu)
 - **Export** — File ▾ › Export ▸, which opens the export dialog on a chosen format; and the export dialog's own Export button. [Export › Opening the export dialog](export.md#opening-the-export-dialog)
 - **Export again smaller** — the export dialog, under a size-limited file that came out over its limit; runs the same export again at a lower rate. [Export › The Size limit](export.md#the-size-limit)
 - **Export frame rate** — the export dialog's Output group. [Export › Output settings](export.md#output-settings)
@@ -207,7 +206,6 @@ This list is checked against the running editor in CI: a control the app shows a
 - **Film grain size** — film grain on an expanded sequence entry or overlay; 2 to 10, a grain's width in pixels of a 1080p frame. [Editing video › Film grain](editing-video.md#film-grain)
 - **Film grain start** — film grain on an expanded sequence entry or overlay; the second of the entry's trimmed range, or of the overlay's time on screen, its stretch runs from. [Editing video › Film grain](editing-video.md#film-grain)
 - **Fit photos to this track** — an audio track's ⋯ menu; gives every photo in the sequence the same Shows for, so the video ends where the track ends. Greyed when there is nothing to fit. [Audio › Fit photos to this track](audio.md#fit-photos-to-this-track)
-- **Fit to width** — the preview's View ▾; the picture takes the panel's whole width, beside the media library. [Preview and playback › The stage and the View ▾ menu](preview-and-playback.md#the-stage-and-the-view-menu)
 - **Flip H** — an expanded video or image row › Picture ▸. [Editing video › Orientation](editing-video.md#orientation)
 - **Flip V** — an expanded video or image row › Picture ▸. [Editing video › Orientation](editing-video.md#orientation)
 - **Font** — an expanded text row; the four core fonts, and ten more with the Font pack plugin on, each name drawn in its own font. [Text and subtitles › The properties](text-and-subtitles.md#the-properties) · [Plugins › Font pack](plugins.md#font-pack)
@@ -215,7 +213,7 @@ This list is checked against the running editor in CI: a control the app shows a
 - **frame ▶** — the Trim window and the Cut window; moves the playhead one frame on (not for an audio track). The Split window; moves the split point one frame on (not for an audio track). [Editing video › The Trim window](editing-video.md#the-trim-window) · [Editing video › Split…](editing-video.md#split)
 - **Freeze frame — append after clip** — Frame ▾. [Editing video › Freeze frame](editing-video.md#freeze-frame)
 - **Freeze frame — split & hold** — Frame ▾. [Editing video › Freeze frame](editing-video.md#freeze-frame)
-- **Full screen** — the preview's View ▾, below the layouts; the composed picture alone, filling the screen. [Preview and playback › Full screen](preview-and-playback.md#full-screen)
+- **Full screen** — the preview's View ▾; the composed picture alone, filling the screen. [Preview and playback › Full screen](preview-and-playback.md#full-screen)
 
 ## G
 
@@ -304,6 +302,7 @@ This list is checked against the running editor in CI: a control the app shows a
 
 ## P
 
+- **Panel tab** — the top of each panel; names the panel. [Panels › The panels and their tabs](panels.md#the-panels-and-their-tabs)
 - **Paste settings to all…** — a timeline row's ⋯ menu, once settings are copied; pastes them onto every row you check, as one undo step. [Timeline › Paste settings to all…](timeline.md#paste-settings-to-all)
 - **Pause** — + Effect ▾ on a sequence entry or video overlay; holds a frame for a while. [Editing video › Speed segments and pauses](editing-video.md#speed-segments-and-pauses)
 - **Pause hold** — a pause on an expanded video entry or video overlay; how long the frozen frame holds, in output seconds. [Editing video › Speed segments and pauses](editing-video.md#speed-segments-and-pauses)
@@ -401,7 +400,8 @@ This list is checked against the running editor in CI: a control the app shows a
 - **Shadow opacity** — an expanded overlay row › Picture ▸ › Shadow; 0 to 100 %. [Editing video › Overlay shadow](editing-video.md#overlay-shadow)
 - **Shape group** — Add ▾. [Shapes and annotations › Adding a shape group](shapes-and-annotations.md#adding-a-shape-group)
 - **Shape mask** — an expanded overlay row › Picture ▸. [Editing video › Shape mask](editing-video.md#shape-mask)
-- **Shift + ← / →** — steps the playhead back and forward by the jump size. [Settings › Step sizes](settings.md#step-sizes-playhead-nudge-and-jump)
+- **Shift + ← / →** — steps the playhead back and forward by the jump size; on a focused panel divider, moves the divider a large step instead. [Settings › Step sizes](settings.md#step-sizes-playhead-nudge-and-jump) · [Panels › Resizing a panel](panels.md#resizing-a-panel)
+- **Shift + ↑ / ↓** — on a focused panel divider, moves the divider a large step. [Panels › Resizing a panel](panels.md#resizing-a-panel)
 - **Show result** — a visual editor’s scrub row; draws the frame the viewer gets instead of the outline. [Visual editors › Show result](visual-editors.md#show-result)
 - **Size** — an expanded text row; the line height as a fraction of the frame. [Text and subtitles › The properties](text-and-subtitles.md#the-properties)
 - **Sound library…** — the media library header, once the Sound library plugin is enabled; opens the list of sound effects and music tracks. [Plugins › Sound library](plugins.md#sound-library)
@@ -464,7 +464,7 @@ This list is checked against the running editor in CI: a control the app shows a
 - **VHS end** — VHS on an expanded sequence entry or overlay; the second of the entry's trimmed range, or of the overlay's time on screen, its stretch runs to. [Editing video › VHS](editing-video.md#vhs)
 - **VHS start** — VHS on an expanded sequence entry or overlay; the second of the entry's trimmed range, or of the overlay's time on screen, its stretch runs from. [Editing video › VHS](editing-video.md#vhs)
 - **View** — the media library header; the layout and sorting menu. [Media library › View ▾](media-library.md#view-layout-and-sorting)
-- **View (preview)** — the preview header; the menu of preview layouts, and Full screen. [Preview and playback › The stage and the View ▾ menu](preview-and-playback.md#the-stage-and-the-view-menu)
+- **View (preview)** — the preview header; the menu that holds Full screen. [Preview and playback › The stage and the View ▾ menu](preview-and-playback.md#the-stage-and-the-view-menu)
 - **Vignette** — + Effect ▾ on a sequence entry or overlay, with the Visual effects plugin on; darkens the edges of the frame, or of an overlay's picture, for a stretch of the entry or overlay. [Editing video › Vignette and blur](editing-video.md#vignette-and-blur) · [Plugins › Visual effects](plugins.md#visual-effects) · [Editing video › Visual effects on an overlay](editing-video.md#visual-effects-on-an-overlay)
 - **Vignette end** — a vignette on an expanded sequence entry or overlay; the second of the entry's trimmed range, or of the overlay's time on screen, its stretch runs to. [Editing video › Vignette and blur](editing-video.md#vignette-and-blur)
 - **Vignette start** — a vignette on an expanded sequence entry or overlay; the second of the entry's trimmed range, or of the overlay's time on screen, its stretch runs from. [Editing video › Vignette and blur](editing-video.md#vignette-and-blur)

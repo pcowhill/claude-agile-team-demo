@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { embedBetweenHeaderAndFooter } from './embeddedHost'
+import { enlargeTimeline } from './panelDividers'
 import { ADD_SLATE, chooseFromAddMenu } from './timelineMenu'
 import { effectMenu, effectMenuTrigger } from './timelineRowMenu'
 
@@ -13,7 +14,8 @@ type Locator = import('@playwright/test').Locator
  * app's bottom edge passed the flip check against the window and opened
  * under the footer — the customer named a clip's **+ Effect ▾**.
  *
- * The trigger is placed, by scrolling the editor column, so that its panel
+ * The trigger is placed, by scrolling the Timeline panel (the editor column
+ * until #1103), so that its panel
  * opened downward would end **between** the app's bottom and the window's:
  * the one band where the two rules disagree. Below it both flip; above it
  * neither needs to.
@@ -41,17 +43,21 @@ async function embeddedProject(page: Page) {
   await embedBetweenHeaderAndFooter(page)
   for (let i = 0; i < ROWS; i += 1) await chooseFromAddMenu(page, ADD_SLATE)
   await expect(page.getByRole('list', { name: 'Sequence' }).getByRole('listitem')).toHaveCount(ROWS)
+  // The rows scroll inside the Timeline panel (#1103), so it is given most
+  // of the app's height, as the editor column had, for the triggers to reach
+  // both the band near the bottom and y = 300.
+  await enlargeTimeline(page)
 }
 
 /**
- * Scrolls the editor column so that `trigger`'s bottom edge lands at `y`,
- * and reports whether it could: the column only scrolls so far, so a row
+ * Scrolls the Timeline panel so that `trigger`'s bottom edge lands at `y`,
+ * and reports whether it could: the panel only scrolls so far, so a row
  * near the top cannot be brought down past where it starts, nor the last
  * row up past where it ends.
  */
 async function placeTriggerBottomAt(trigger: Locator, y: number): Promise<boolean> {
   return trigger.evaluate((target, y) => {
-    const column = target.closest('main')!
+    const column = target.closest('section.panel')!
     const want = column.scrollTop + (target.getBoundingClientRect().bottom - y)
     if (want < 0 || want > column.scrollHeight - column.clientHeight) return false
     column.scrollTop = want

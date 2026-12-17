@@ -16,7 +16,7 @@ export type LibraryView = 'list' | 'thumbnails'
 
 /**
  * The slice of Storage this needs; injectable so tests stay deterministic.
- * Structurally identical to `PreviewLayoutStorage`, so `App`'s single
+ * Structurally identical to `PanelLayoutStorage`, so `App`'s single
  * `layoutStorage` prop serves both without either module depending on the
  * other.
  */

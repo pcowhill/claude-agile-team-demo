@@ -172,4 +172,4 @@ Values that have to be read from the file show *Reading…* for a moment; a valu
 
 ## When the list grows
 
-The list of clips never grows past its own panel. Once it would — at about half the window's height, or sooner when the window is short — it scrolls on its own while the title, Import clips, Record ▾, View ▾ (and **Sound library…**, when its [plugin](plugins.md#sound-library) is on) and the selection controls stay at the top, so a large import never pushes the timeline down the page or spills over it. A small gap separates the rows from the scrollbar while the list scrolls.
+The list of clips never grows past its own panel. Once it would, it scrolls on its own while the title, Import clips, Record ▾, View ▾ (and **Sound library…**, when its [plugin](plugins.md#sound-library) is on) and the selection controls stay at the top, so a large import never pushes the timeline aside or spills over it. To see more of the list at once, [make the panel taller](panels.md#resizing-a-panel). A small gap separates the rows from the scrollbar while the list scrolls.

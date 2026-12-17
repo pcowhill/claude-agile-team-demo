@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { enlargeTimeline, resetPanelLayout } from './panelDividers'
 import { chooseClipAction } from './clipMenu'
 import { expectNoHorizontalScroll, expectWithin } from './layout'
 import { openPicture } from './pictureDisclosure'
@@ -110,10 +111,14 @@ async function dragPointer(
 /** A single image entry with its Picture disclosure open and the editor showing. */
 async function openEditor(page: Page) {
   await page.goto('./')
+  await resetPanelLayout(page)
   await page
     .getByTestId('clip-file-input')
     .setInputFiles([{ name: 'base.png', mimeType: 'image/png', buffer: await makePng(page) }])
   await page.getByRole('button', { name: 'Add base.png to timeline' }).click()
+  // The editor opens inside the timeline row, so the timeline panel needs
+  // the room the editor column used to give it (#1103).
+  await enlargeTimeline(page)
   await openPicture(page, position)
   await page.getByRole('button', { name: `Adjust the crop of ${position} visually` }).click()
 
@@ -281,6 +286,7 @@ test("an overlay is cropped on its own source, not inside its placement rectangl
   await chooseClipAction(page, 'cam.png', 'Add as overlay')
 
   const overlay = 'overlay cam.png at position 1'
+  await enlargeTimeline(page)
   await openPicture(page, overlay)
   await page.getByRole('button', { name: `Adjust the crop of ${overlay} visually` }).click()
   const editor = page.getByRole('dialog', { name: `Adjust the crop of ${overlay}` })

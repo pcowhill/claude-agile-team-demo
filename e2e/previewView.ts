@@ -1,21 +1,20 @@
 import { expect } from '@playwright/test'
+import { dragDivider, LIBRARY_PREVIEW_DIVIDER, TIMELINE_DIVIDER } from './panelDividers'
 
 type Page = import('@playwright/test').Page
 type Locator = import('@playwright/test').Locator
 
 /**
- * Reaching the preview's layout choice, which #667 (from the customer's
- * #660) moved from the Expand / Restore size button into a View ▾ menu in
- * the Preview header, adding Fit to width. What Default and Expanded do is
- * unchanged, so the specs that exercise them keep their assertions and only
- * change how they reach the control — these helpers are that change, in one
- * place, as `frameMenu.ts` is for Frame ▾.
+ * The Preview header's View ▾ (#667), and making the preview bigger.
+ *
+ * View ▾ held the preview's layouts, Default / Expanded / Fit to width
+ * (#128, #667), until the panel layout replaced them (#1103, from the
+ * customer's #1102): the preview's picture fits its panel, and dragging the
+ * panel's borders is how it gets bigger. View ▾ keeps Full screen (#958).
  *
  * The trigger reads "View", like the media library's View ▾; its accessible
  * name is "Preview view", so the two never collide in a page-wide query.
  */
-export type PreviewLayoutName = 'Default' | 'Expanded' | 'Fit to width'
-
 export const previewViewTrigger = (page: Page): Locator =>
   page.getByRole('button', { name: 'Preview view', exact: true })
 export const previewViewMenu = (page: Page): Locator =>
@@ -29,20 +28,20 @@ export async function openPreviewView(page: Page): Promise<Locator> {
   return menu
 }
 
-/** View ▾ → `layout`; waits for the menu to close on selection. */
-export async function choosePreviewLayout(page: Page, layout: PreviewLayoutName): Promise<void> {
-  const menu = await openPreviewView(page)
-  await menu.getByRole('menuitemradio', { name: layout, exact: true }).click()
-  await expect(menu).toHaveCount(0)
-}
-
-/** Asserts View ▾ has `layout` checked, then closes the menu unchanged. */
-export async function expectPreviewLayout(page: Page, layout: PreviewLayoutName): Promise<void> {
-  const menu = await openPreviewView(page)
-  await expect(menu.getByRole('menuitemradio', { name: layout, exact: true })).toHaveAttribute(
-    'aria-checked',
-    'true',
-  )
-  await page.keyboard.press('Escape')
-  await expect(menu).toHaveCount(0)
+/**
+ * Makes the preview panel as big as the layout allows (#1103): the media
+ * library's divider dragged to the left edge and the timeline's to the
+ * bottom, so each neighbour is left at its minimum size. This is what the
+ * specs that used View ▾ › Expanded or Fit to width for a bigger picture do
+ * now.
+ */
+export async function enlargePreview(page: Page): Promise<void> {
+  const viewport = page.viewportSize()
+  expect(viewport, 'the page has a viewport size').not.toBeNull()
+  const before = await page.getByRole('region', { name: 'Preview' }).boundingBox()
+  await dragDivider(page, LIBRARY_PREVIEW_DIVIDER, { x: 0 })
+  await dragDivider(page, TIMELINE_DIVIDER, { y: viewport!.height })
+  await expect
+    .poll(async () => (await page.getByRole('region', { name: 'Preview' }).boundingBox())?.width ?? 0)
+    .toBeGreaterThan(before?.width ?? 0)
 }

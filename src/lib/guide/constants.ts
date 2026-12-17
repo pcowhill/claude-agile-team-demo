@@ -2,6 +2,7 @@ import { AUTOSAVE_DEBOUNCE_MS } from '../autosave'
 import { RELATIVE_GATE_DB } from '../audioLevels'
 import { DEFAULT_MATCH_TARGET_DB } from '../matchLevels'
 import { MAX_VOLUME } from '../volume'
+import { MIN_PANEL_PX, NARROW_WINDOW_PX, PANEL_LARGE_STEP_PX, PANEL_STEP_PX } from '../panelLayout'
 import { COLOR_ADJUSTMENT_MAX, COLOR_ADJUSTMENT_MIN } from '../colorAdjustments'
 import { MIN_KEPT_FRACTION } from '../crop'
 import { PICTURE_EFFECT_EASE_SECONDS } from '../pictureLook'
@@ -163,6 +164,10 @@ export function guideConstants(settings: Pick<AppSettings, 'stepSeconds' | 'larg
     RECORDING_KEYFRAME_INTERVAL_SECONDS: String(RECORDING_KEYFRAME_INTERVAL_MS / 1000),
     RECORDING_COUNTDOWN_SECONDS: String(DEFAULT_COUNTDOWN_SECONDS),
     MAX_VOLUME: String(MAX_VOLUME),
+    MIN_PANEL_PX: String(MIN_PANEL_PX),
+    PANEL_STEP_PX: String(PANEL_STEP_PX),
+    PANEL_LARGE_STEP_PX: String(PANEL_LARGE_STEP_PX),
+    NARROW_WINDOW_PX: String(NARROW_WINDOW_PX),
     MAX_VOLUME_DB: String(Math.round(20 * Math.log10(MAX_VOLUME))),
     MATCH_TARGET_DEFAULT: matchTargetLabel(DEFAULT_MATCH_TARGET_DB),
     MATCH_TARGET_CHOICES: MATCH_TARGET_CHOICES.map(matchTargetLabel).join(', '),

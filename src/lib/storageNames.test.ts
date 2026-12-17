@@ -8,39 +8,42 @@ import {
 } from './storageNames'
 
 /**
- * Today's six persisted names, written out as literals on purpose (#1086).
+ * Today's persisted names, written out as literals on purpose (#1086).
  * A live build must keep exactly these: the customer's settings, enabled
  * plugins, layout choices and autosave live under them, and a renamed one is
  * data the customer silently loses. Do not derive this list from the
  * modules; that is what it checks.
+ *
+ * #1103 retired the preview's two layout names (`…preview-layout` and
+ * `…preview-expanded`) along with View ▾'s layouts, deliberately: the panel
+ * layout replaced what they stored. A browser that has them keeps them,
+ * unread. The panel layout is the new name.
  */
 const LIVE_NAMES = [
   'bvep-autosave',
   'browser-video-editor.settings',
   'browser-video-editor.plugins.enabled',
   'browser-video-editor.library-view',
-  'browser-video-editor.preview-layout',
-  'browser-video-editor.preview-expanded',
+  'browser-video-editor.panel-layout',
 ] as const
 
 /** Each module's exported names, in `LIVE_NAMES`' order. Imported fresh so a
  * stubbed `VITE_PREVIEW_PR` is what the modules see at load. */
 async function namesTheModulesUse(): Promise<string[]> {
   vi.resetModules()
-  const [autosave, settings, plugins, libraryView, previewLayout] = await Promise.all([
+  const [autosave, settings, plugins, libraryView, panelLayout] = await Promise.all([
     import('./autosave'),
     import('./settings'),
     import('./plugins'),
     import('./libraryView'),
-    import('./previewLayout'),
+    import('./panelLayout'),
   ])
   return [
     autosave.AUTOSAVE_DB_NAME,
     settings.SETTINGS_KEY,
     plugins.ENABLED_PLUGINS_KEY,
     libraryView.LIBRARY_VIEW_KEY,
-    previewLayout.PREVIEW_LAYOUT_KEY,
-    previewLayout.PREVIEW_EXPANDED_KEY,
+    panelLayout.PANEL_LAYOUT_KEY,
   ]
 }
 
@@ -84,7 +87,7 @@ describe('the names the app persists under', () => {
     vi.resetModules()
   })
 
-  it('are exactly today’s six in a live build', async () => {
+  it('are exactly today’s names in a live build', async () => {
     expect(PREVIEW_PR).toBeNull()
     expect(storageName('browser-video-editor.settings')).toBe('browser-video-editor.settings')
     expect(await namesTheModulesUse()).toEqual([...LIVE_NAMES])
@@ -149,8 +152,8 @@ describe('the storage-name guard', () => {
     expect(persisting).toEqual([
       '/src/lib/autosave.ts',
       '/src/lib/libraryView.ts',
+      '/src/lib/panelLayout.ts',
       '/src/lib/plugins.ts',
-      '/src/lib/previewLayout.ts',
       '/src/lib/settings.ts',
     ])
   })

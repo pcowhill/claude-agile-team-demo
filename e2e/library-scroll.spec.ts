@@ -1,5 +1,4 @@
 import { expect, test } from '@playwright/test'
-import { choosePreviewLayout } from './previewView'
 import type { Locator } from '@playwright/test'
 import { chooseView } from './clipMenu'
 import { expectNoHorizontalScroll, expectWithin } from './layout'
@@ -206,19 +205,13 @@ test('the list stays inside its panel and scrolls there, at window heights the 5
   await expectInsidePanel('at 1280×720 with 14 cards')
   await chooseView(page, 'List')
 
-  // The expanded-preview layout sizes its rows to their content, so here
-  // the 50vh cap is still what bounds the list; it must fit either way.
-  await choosePreviewLayout(page, 'Expanded')
-  await expectInsidePanel('at 1280×720 with the preview expanded')
-  await choosePreviewLayout(page, 'Default')
-
   await page.setViewportSize({ width: 1440, height: 900 })
   await input.setInputFiles(wavs(15, 16))
   await expect(rows).toHaveCount(30)
   await expectInsidePanel('at 1440×900 with 30 rows')
   expect(await scrolls(), 'the list scrolls at 1440×900 with 30 rows').toBe(true)
 
-  // Below 700px the panels stack in content-sized rows: the other layout.
+  // A narrow window: the library panel is a third of 360px (#1103).
   await page.setViewportSize({ width: 360, height: 640 })
   await expectInsidePanel('at 360×640 with 30 rows')
   expect(await scrolls(), 'the list scrolls at 360×640 with 30 rows').toBe(true)

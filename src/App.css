@@ -126,98 +126,24 @@
 .app-main {
   flex: 1;
   min-width: 0;
-  /* The editor scrolls inside its own column instead of scrolling the page
-     (#524). The overflow a busy timeline produces has to go somewhere; sent
-     to the page it put the bottom of the timeline below the window, which is
-     the second half of what the customer reported. Sent here it cannot: the
-     column is exactly the height the window leaves, so every panel is either
-     on screen or reachable by scrolling this box, and the header stays put.
-     `min-height: 0` for the same reason as `.app-body` above. */
+  /* The editor's panels (#1103, from the customer's #1102). Until then
+     this was a grid of bordered boxes with gaps between them, whose rows
+     sized themselves from their content (#128, #524, #576, #667) and which
+     scrolled as one column when a busy timeline outgrew the window. It is
+     now the room the panel layout (components/PanelLayout.tsx) divides,
+     exactly what the header leaves, and it never scrolls: each panel
+     scrolls inside itself. `min-height: 0` for the same reason as
+     `.app-body` above. */
   min-height: 0;
-  overflow-y: auto;
-  display: grid;
-  grid-template-columns: 1fr 2fr;
-  /* The top row (library + preview) never shrinks below a genuinely usable
-     height (#128, customer-approved in #126): a busy timeline pushes the
-     column into vertical scrolling instead of crushing the preview toward a
-     sliver. 40dvh leaves the stage a real picture after panel chrome; it
-     read 40vh until #524 moved that scrolling from the page into this
-     column and made every viewport unit here a dynamic one.
-
-     The timeline's row is `max-content`, not the `minmax(160px, auto)` it
-     read until #576, and the difference is the whole of that bug: once #524
-     gave this column a definite height, a track whose *minimum* is a fixed
-     length can only ever take the space left over in the window, because
-     maximizing tracks distributes free space and never grows one past the
-     container. The row resolved to `429.781px` — column `857.781` less the
-     `380` top row, the `16` gap and `32` of padding — while the timeline
-     needed `856`, so the rows painted through the panel's bottom border and
-     the outline stopped 427px above them (the customer's #575). A
-     content-based minimum is the fix and a fixed one cannot be:
-     `minmax(160px, max-content)` was measured at the same broken `430px`.
-     This is the same medicine, for the same reason, that #526 already gave
-     the two rules below — and those two are why the defect only showed in
-     this layout.
-
-     The `160px` floor went with the fixed minimum: an empty timeline panel
-     is now its content height, measured 160px → 116px at 1880×950, still
-     enclosing what it holds. The rules below have never had a floor, so the
-     three layouts now agree rather than differ. */
-  grid-template-rows: minmax(40dvh, 1fr) max-content;
-  gap: 1rem;
-  padding: 1rem 1.5rem;
+  display: flex;
 }
 
-/* Expanded preview (#128, option B in #126): the preview panel becomes the
-   full-width first row, its height following the video's aspect ratio (the
-   stage rule lives in PreviewPlayer.css); the library, timeline, and export
-   panels flow below into content-sized rows, reached by scrolling the
-   column. */
-.app-main-preview-expanded {
-  grid-template-rows: none;
-  /* Content-sized rows, said explicitly, because `auto` stopped meaning it
-     once #524 gave the shell a definite height. The expanded stage is
-     `flex: 0 0 auto` with an `aspect-ratio`, so its height comes from its
-     width — and in a grid whose own height is definite, an `auto` implicit
-     row credits that item with no height at all: the row resolved to 34px
-     (the panel's padding and border, a zero-height content box) while the
-     stage still laid out at 674px and painted straight over the media
-     library and the timeline, swallowing their clicks. Measured at
-     1280x720: `800.266px` on the old indefinite-height shell, `34px` with
-     the definite one, `800.266px` again with this. `align-content: start`
-     does not help — the row is mis-sized, not mis-placed. */
-  grid-auto-rows: max-content;
-}
-
-/* Every panel goes full width — the library would otherwise sit in a
-   third-width column beside empty space once the preview leaves the row. */
-.app-main-preview-expanded > .panel {
-  grid-column: 1 / -1;
-}
-
-.app-main-preview-expanded .preview-panel {
-  order: -1;
-}
-
-/* Fit to width (#667, from the customer's #660): the preview stays beside
-   the library, and its stage takes the panel's full width with the height
-   following the frame's aspect (the stage rule is PreviewPlayer.css's,
-   shared with Expanded). The top row is content-sized so it grows to that
-   height instead of binding the stage to `minmax(40dvh, 1fr)`; the column
-   scrolls if the row outgrows the window. Every row is `max-content` for
-   the reason `.app-main-preview-expanded` gives: in this definite-height
-   grid an `auto` row credits a width-sized stage with no height. There is
-   no 40dvh floor: a row's fixed minimum is what #576 measured breaking a
-   `max-content` track, and the width-sized stage is the row's height. */
-.app-main-preview-fit {
-  grid-template-rows: none;
-  grid-auto-rows: max-content;
-}
-
+/* A panel's content box. The panel layout draws the frame, the tab and the
+   dividers, and makes this box the panel's scroll container
+   (PanelLayout.css); what is left here is the room between the content and
+   the frame's edge. */
 .panel {
-  border: 1px solid #333;
-  border-radius: 8px;
-  padding: 1rem;
+  padding: 0.5rem 0.75rem 0.75rem;
 }
 
 .panel h2 {
@@ -225,29 +151,35 @@
   font-size: 1rem;
 }
 
-.panel-wide {
-  grid-column: 1 / -1;
+/* The panel's tab names it now (#1103), as Premiere's do, so its heading is
+   kept for screen readers and the document outline but not drawn a second
+   time under the tab. Named one by one, so a dialog's own heading inside
+   a panel is never caught. */
+.library-header > h2,
+.preview-header > h2,
+.timeline-header > h2 {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+/* With the heading no longer drawn, the controls it used to be spread
+   against sit together, as a panel toolbar does: from the left in the
+   library and the timeline, and the preview's View ▾ at the right where it
+   was. */
+.library-header,
+.timeline-header {
+  justify-content: flex-start;
+}
+
+.preview-header {
+  justify-content: flex-end;
 }
 
 .placeholder {
   color: #888;
   font-size: 0.9rem;
-}
-
-@media (max-width: 700px) {
-  .app-main {
-    grid-template-columns: 1fr;
-    grid-template-rows: none;
-    /* For the reason the expanded rule above carries: below this width the
-       stage is `flex: 0 0 auto` with an `aspect-ratio` too (PreviewPlayer's
-       own media query), so the preview panel collapsed to its padding here
-       as soon as any clip was on the timeline. Measured at 360x640 with
-       three slates: panel `386px` before #524, `34px` after, `386px` with
-       this. */
-    grid-auto-rows: max-content;
-  }
-
-  .panel-wide {
-    grid-column: auto;
-  }
 }

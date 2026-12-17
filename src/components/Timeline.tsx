@@ -4227,6 +4227,12 @@ export function Timeline({
                         onCommit={(outPoint) => onTrimEntry(entry.id, entry.inPoint, outPoint)}
                         unit="s"
                       />
+                      {/* Trim… Cut… Split… wrap as one group, as an
+                          overlay's and a track's do (#828): in a row a
+                          little wider than a 360px column, In and Out took
+                          Trim… onto their line and left Cut… and Split…
+                          alone on the next (#1103's panels). */}
+                      <span className="timeline-trim-group">
                       {/* The Trim window (#707): a second way to set the
                           same two numbers, watching the clip. */}
                       <button
@@ -4313,6 +4319,7 @@ export function Timeline({
                           onClose={() => setSplittingId(null)}
                         />
                       )}
+                      </span>
                       <span className="timeline-entry-effective">
                         plays {summaryTime(effectiveDuration(entry))} of{' '}
                         {summaryTime(entry.duration)}

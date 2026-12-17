@@ -131,7 +131,7 @@ test('the editor column lays out within a 360px window with a transition between
   await expect(type).toBeVisible()
   await expectNoHorizontalScroll(page, 'two clips and a transition at 360px')
 
-  const timeline = page.getByRole('main').locator(':scope > .panel', { has: page.getByRole('list', { name: 'Sequence' }) })
+  const timeline = page.getByRole('main').locator('section.panel', { has: page.getByRole('list', { name: 'Sequence' }) })
   for (const [control, what] of [
     [type, 'the transition type'],
     [page.getByRole('spinbutton', { name: `Transition duration ${boundary} in seconds` }), 'the transition duration'],
@@ -245,7 +245,9 @@ test('the editor column lays out within a 360px window with a row of every kind 
   await expect(page.getByRole('list', { name: 'Text overlays' }).getByRole('listitem')).toHaveCount(1)
 
   const column = page.getByRole('main')
-  const panels = column.locator(':scope > .panel')
+  // Each panel is its own <section class="panel">, nested in the panel
+  // layout's frames since #1103 rather than a direct child of main.
+  const panels = column.locator('section.panel')
   // 360 is where it overflowed; 500 and the breakpoint itself already
   // passed and are the regression guard for the fix.
   for (const width of [360, 500, 700]) {

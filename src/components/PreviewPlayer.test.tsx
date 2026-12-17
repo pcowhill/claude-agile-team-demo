@@ -74,7 +74,7 @@ describe('PreviewPlayer', () => {
     expect(frameMenuItem('preview-save-frame')).toBeEnabled()
   })
 
-  describe('View ▾ (#128, #667)', () => {
+  describe('View ▾ (#128, #667, #1103)', () => {
     const oneEntry: TimelineState = {
       entries: [
         {
@@ -91,44 +91,14 @@ describe('PreviewPlayer', () => {
 
     const openView = () => fireEvent.click(screen.getByRole('button', { name: 'Preview view' }))
 
-    it('offers Default, Expanded and Fit to width with the current one checked, and reports a choice, in the empty panel too', () => {
-      const onSetLayout = vi.fn()
-      const { rerender } = render(<PreviewPlayer timeline={{ entries: [] }} onSetLayout={onSetLayout} />)
+    it('holds Full screen alone: the layouts went with the panel layout (#1103), and the stage fills its panel', () => {
+      const { container } = render(<PreviewPlayer timeline={oneEntry} />)
       openView()
-      const options = screen.getAllByRole('menuitemradio')
-      expect(options).toHaveLength(3)
-      ;['Default', 'Expanded', 'Fit to width'].forEach((name, index) =>
-        expect(options[index]).toHaveAccessibleName(name),
-      )
-      expect(screen.getByRole('menuitemradio', { name: 'Default' })).toHaveAttribute('aria-checked', 'true')
-      fireEvent.click(screen.getByRole('menuitemradio', { name: 'Fit to width' }))
-      expect(onSetLayout).toHaveBeenLastCalledWith('fit-width')
-
-      rerender(<PreviewPlayer timeline={{ entries: [] }} layout="expanded" onSetLayout={onSetLayout} />)
-      openView()
-      expect(screen.getByRole('menuitemradio', { name: 'Expanded' })).toHaveAttribute('aria-checked', 'true')
-      expect(screen.getByRole('menuitemradio', { name: 'Default' })).toHaveAttribute('aria-checked', 'false')
-      fireEvent.click(screen.getByRole('menuitemradio', { name: 'Default' }))
-      expect(onSetLayout).toHaveBeenLastCalledWith('default')
-    })
-
-    it('sizes the stage from its width in Expanded and Fit to width only', () => {
-      const { container, rerender } = render(
-        <PreviewPlayer timeline={oneEntry} layout="expanded" onSetLayout={() => {}} />,
-      )
-      expect(container.querySelector('.preview-stage')).toHaveClass('preview-stage-expanded')
-
-      rerender(<PreviewPlayer timeline={oneEntry} layout="fit-width" onSetLayout={() => {}} />)
-      expect(container.querySelector('.preview-stage')).toHaveClass('preview-stage-fit')
-      expect(container.querySelector('.preview-stage')).not.toHaveClass('preview-stage-expanded')
-
-      rerender(<PreviewPlayer timeline={oneEntry} onSetLayout={() => {}} />)
+      const items = screen.getByRole('menu', { name: 'Preview view menu' }).querySelectorAll('[role^="menuitem"]')
+      expect(items).toHaveLength(1)
+      expect(items[0]).toHaveAccessibleName(/Full screen/)
+      expect(screen.queryAllByRole('menuitemradio')).toHaveLength(0)
       expect(container.querySelector('.preview-stage')).toHaveAttribute('class', 'preview-stage')
-    })
-
-    it('renders no View ▾ when no handler is wired', () => {
-      render(<PreviewPlayer timeline={oneEntry} />)
-      expect(screen.queryByRole('button', { name: 'Preview view' })).not.toBeInTheDocument()
     })
 
     describe('Full screen (#958)', () => {
@@ -152,25 +122,20 @@ describe('PreviewPlayer', () => {
       })
       const fullScreenItem = () => screen.getByRole('menuitem', { name: 'Full screen' })
 
-      it('sits below the layouts and asks the browser to show the stage full screen, changing no layout', () => {
+      it('asks the browser to show the stage full screen', () => {
         const requestFullscreen = stubFullScreen(true)
-        const onSetLayout = vi.fn()
-        const { container } = render(<PreviewPlayer timeline={oneEntry} layout="expanded" onSetLayout={onSetLayout} />)
+        const { container } = render(<PreviewPlayer timeline={oneEntry} />)
         openView()
-        const items = screen.getByRole('menu', { name: 'Preview view menu' }).querySelectorAll('[role^="menuitem"]')
-        expect(items).toHaveLength(4)
-        expect(items[3]).toBe(fullScreenItem())
         expect(fullScreenItem()).toBeEnabled()
         expect(fullScreenItem()).not.toHaveAttribute('title')
         fireEvent.click(fullScreenItem())
         expect(requestFullscreen).toHaveBeenCalledTimes(1)
         expect(requestFullscreen.mock.contexts[0]).toBe(container.querySelector('.preview-stage'))
-        expect(onSetLayout).not.toHaveBeenCalled()
       })
 
       it('is disabled, saying why, where the browser refuses full screen', () => {
         const requestFullscreen = stubFullScreen(false)
-        render(<PreviewPlayer timeline={oneEntry} onSetLayout={() => {}} />)
+        render(<PreviewPlayer timeline={oneEntry} />)
         openView()
         expect(fullScreenItem()).toBeDisabled()
         expect(fullScreenItem()).toHaveAttribute('title', 'This browser does not allow full screen on this page')
@@ -180,7 +145,7 @@ describe('PreviewPlayer', () => {
 
       it('is disabled on an empty timeline and in the source preview, where no sequence picture shows', () => {
         const requestFullscreen = stubFullScreen(true)
-        const { unmount } = render(<PreviewPlayer timeline={{ entries: [] }} onSetLayout={() => {}} />)
+        const { unmount } = render(<PreviewPlayer timeline={{ entries: [] }} />)
         openView()
         expect(fullScreenItem()).toBeDisabled()
         expect(fullScreenItem()).toHaveAttribute('title', 'Add clips to the timeline to show the preview full screen')
@@ -188,7 +153,7 @@ describe('PreviewPlayer', () => {
         unmount()
 
         const clip: LibraryClip = { id: 'c9', name: 'audition.webm', duration: 3, url: 'blob:audition', kind: 'video' }
-        render(<PreviewPlayer timeline={oneEntry} onSetLayout={() => {}} sourceClip={clip} onExitSourcePreview={() => {}} />)
+        render(<PreviewPlayer timeline={oneEntry} sourceClip={clip} onExitSourcePreview={() => {}} />)
         openView()
         expect(fullScreenItem()).toBeDisabled()
         expect(fullScreenItem()).toHaveAttribute('title', 'Go back to the sequence to show it full screen')
@@ -201,7 +166,7 @@ describe('PreviewPlayer', () => {
         render(
           <>
             <input aria-label="Name" />
-            <PreviewPlayer timeline={oneEntry} onSetLayout={() => {}} />
+            <PreviewPlayer timeline={oneEntry} />
           </>,
         )
         fireEvent.keyDown(screen.getByRole('textbox', { name: 'Name' }), { key: 'f' })

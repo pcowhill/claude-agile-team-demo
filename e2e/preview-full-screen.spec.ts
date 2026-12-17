@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { chooseClipAction } from './clipMenu'
 import { chooseFromFileMenu } from './fileMenu'
-import { choosePreviewLayout, expectPreviewLayout, openPreviewView } from './previewView'
+import { enlargePreview, openPreviewView } from './previewView'
 import { ADD_TEXT, chooseFromAddMenu } from './timelineMenu'
 import { chooseEffect } from './timelineRowMenu'
 
@@ -260,28 +260,30 @@ test.describe('Preview full screen (#958)', () => {
     await expectFullScreen(page, false)
   })
 
-  test('leaving full screen restores the layout in use, the playhead and the remembered layout', async ({
+  test('leaving full screen restores the panel layout in use, the playhead and the remembered layout', async ({
     page,
   }) => {
     await populate(page, '16:9')
-    await choosePreviewLayout(page, 'Expanded')
+    // A preview panel resized by the user (#1103): what full screen must
+    // come back to, in place of the View ▾ layout this test used before.
+    await enlargePreview(page)
     const stage = page.getByTestId('preview-stage')
-    const expandedBox = await stage.boundingBox()
+    const enlargedBox = await stage.boundingBox()
     const seek = page.getByRole('slider', { name: 'Seek within sequence' })
     await seek.fill('1.5')
     await expect(seek).toHaveValue('1.5')
-    const stored = () => page.evaluate(() => localStorage.getItem('browser-video-editor.preview-layout'))
-    expect(await stored()).toBe('expanded')
+    const stored = () => page.evaluate(() => localStorage.getItem('browser-video-editor.panel-layout'))
+    const before = await stored()
+    expect(before, 'the resized layout is remembered').not.toBeNull()
 
     await enterFromMenu(page)
     // Esc's effect: the browser leaves full screen without asking the app.
     await page.evaluate(() => document.exitFullscreen())
     await expectFullScreen(page, false)
 
-    await expect(stage).toHaveClass(/preview-stage-expanded/)
-    await expect.poll(async () => (await stage.boundingBox())?.width).toBeCloseTo(expandedBox!.width, 0)
+    await expect.poll(async () => (await stage.boundingBox())?.width).toBeCloseTo(enlargedBox!.width, 0)
+    await expect.poll(async () => (await stage.boundingBox())?.height).toBeCloseTo(enlargedBox!.height, 0)
     await expect(seek).toHaveValue('1.5')
-    expect(await stored()).toBe('expanded')
-    await expectPreviewLayout(page, 'Expanded')
+    expect(await stored(), 'full screen leaves the remembered layout as it was').toBe(before)
   })
 })

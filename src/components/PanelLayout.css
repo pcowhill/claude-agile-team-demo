@@ -1,0 +1,134 @@
+/* The editor's panels (#1103, from the customer's #1102). Panels sit edge
+   to edge, like Premiere Pro's, separated only by the dividers that resize
+   them. The layout decides every panel's size: each level of the tree is a
+   flex box whose children grow by their share (`flex: <share> 1 0px`, set
+   inline) from a zero basis, so content never feeds back into a size. A
+   panel's content that is taller or wider than its frame scrolls inside the
+   frame (`.panel-host > .panel` below), never the page. */
+
+.panel-layout {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  background: #111;
+}
+
+.panel-split {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+
+.panel-split-row {
+  flex-direction: row;
+}
+
+.panel-split-column {
+  flex-direction: column;
+}
+
+/* A child's box within its split. `min-*: 0` on both axes, or a flex item
+   keeps its content's minimum and grows past its share: the same reason the
+   shell's own boxes carry it (App.css). */
+.panel-slot {
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+}
+
+.panel-frame {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  background: #1f1f1f;
+}
+
+/* The tab strip: the panel's name in a tab, as Premiere draws it. */
+.panel-tabs {
+  flex: 0 0 auto;
+  display: flex;
+  align-items: flex-end;
+  min-width: 0;
+  overflow: hidden;
+  background: #161616;
+  border-bottom: 1px solid #2c2c2c;
+}
+
+.panel-tab {
+  padding: 0.25rem 0.75rem;
+  font-size: 0.8rem;
+  white-space: nowrap;
+  color: #e6e6e6;
+  background: #1f1f1f;
+  border-top: 2px solid #7e8cff;
+}
+
+.panel-body {
+  flex: 1;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The element the panel's content is portalled into (`PanelLayout.tsx`),
+   moved between frames as the layout changes shape. It passes the body's
+   definite height straight through. */
+.panel-host {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* The panel's own content box is the scroll container: exactly the room
+   the frame leaves under the tab, whatever it holds. Each component keeps
+   its own flex column inside (the preview's stage, the library's list), so
+   those still size themselves against this definite height. */
+.panel-host > .panel {
+  flex: 1 1 0;
+  min-width: 0;
+  min-height: 0;
+  overflow: auto;
+}
+
+.panel-divider {
+  flex: 0 0 4px;
+  background: #111;
+  touch-action: none;
+}
+
+.panel-split-row > .panel-divider {
+  cursor: col-resize;
+}
+
+.panel-split-column > .panel-divider {
+  cursor: row-resize;
+}
+
+.panel-divider:hover,
+.panel-divider:focus-visible {
+  background: #7e8cff;
+  outline: none;
+}
+
+/* While a divider is dragged, text under the pointer is not selected and
+   the cursor stays the resize cursor wherever the pointer strays. */
+.panel-layout-resizing {
+  user-select: none;
+}
+
+.panel-layout-resizing-row,
+.panel-layout-resizing-row * {
+  cursor: col-resize;
+}
+
+.panel-layout-resizing-column,
+.panel-layout-resizing-column * {
+  cursor: row-resize;
+}

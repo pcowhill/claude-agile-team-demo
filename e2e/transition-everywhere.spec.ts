@@ -92,7 +92,7 @@ for (const [width, height] of [
     await expectNoHorizontalScroll(page, where)
     const timeline = page
       .getByRole('main')
-      .locator(':scope > .panel', { has: page.getByRole('list', { name: 'Sequence' }) })
+      .locator('section.panel', { has: page.getByRole('list', { name: 'Sequence' }) })
     const row = page.locator('.timeline-transition').filter({ has: everywhere })
     for (const [control, what] of [
       [page.getByRole('combobox', { name: `Transition type ${FIRST}` }), 'the transition type'],

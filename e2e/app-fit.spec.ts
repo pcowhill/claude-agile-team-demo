@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test'
-import { choosePreviewLayout } from './previewView'
+import { enlargePreview } from './previewView'
 import {
   expectBottomWithinViewport,
   expectNoHorizontalScroll,
@@ -43,7 +43,6 @@ type Page = import('@playwright/test').Page
  */
 
 const guidePanel = (page: Page) => page.getByRole('complementary', { name: 'User Guide' })
-const editorColumn = (page: Page) => page.getByRole('main')
 const timelinePanel = (page: Page) => page.getByRole('region', { name: 'Timeline' })
 const sequenceRows = (page: Page) =>
   page.getByRole('list', { name: 'Sequence' }).getByRole('listitem')
@@ -199,12 +198,13 @@ test('the guide panel ends at the bottom of the window and scrolls on its own (#
   await expectBottomWithinViewport(guidePanel(page), page, 'the guide panel scrolled to its end')
 })
 
-test('a menu in the scrolling column survives the scroll that revealed its trigger, and still closes on a real one (#524)', async ({
+test('a menu in a scrolling panel survives the scroll that revealed its trigger, and still closes on a real one (#524, #1103)', async ({
   page,
 }) => {
-  // The editor column scrolling makes it a clipping ancestor, so a menu
-  // inside it is now *lifted* to `position: fixed` (#416) and closes when
-  // the box under it scrolls. A scroll event is dispatched asynchronously,
+  // A scrolling box is a clipping ancestor, so a menu inside it is *lifted*
+  // to `position: fixed` (#416) and closes when the box under it scrolls.
+  // The box was the editor column from #524 until #1103 gave every panel
+  // its own scrolling; it is the Timeline panel now. A scroll event is dispatched asynchronously,
   // so the scroll a browser performs to bring a trigger into view before
   // clicking it can land after the menu that click opened — closing it at
   // once. Both halves are asserted here: the stale event is ignored, a real
@@ -216,9 +216,9 @@ test('a menu in the scrolling column survives the scroll that revealed its trigg
   const last = 'Color slate at position 6'
   const trigger = page.getByRole('button', { name: `More actions for ${last}`, exact: true })
   const menu = page.getByRole('menu', { name: `More actions for ${last}`, exact: true })
-  const column = editorColumn(page)
+  const column = timelinePanel(page)
 
-  // Opened from the column's far end, where the browser has to scroll to
+  // Opened from the panel's far end, where the browser has to scroll to
   // reach the trigger at all.
   await column.evaluate((node) => node.scrollTo(0, node.scrollHeight))
   await trigger.click()
@@ -238,55 +238,49 @@ test('a menu in the scrolling column survives the scroll that revealed its trigg
   await expect(menu).toHaveCount(0)
 })
 
-test('a project taller than the window stays reachable — in the editor column, not the page (#524)', async ({
+test('a project taller than the window stays reachable — in its own panel, not the page (#524, #1103)', async ({
   page,
 }) => {
   // The fix must not trap content in a clipped box. The overflow moved from
-  // the page to the editor column, so this asserts the column scrolls and
-  // every row can be brought on screen — the same guarantee the page scroll
-  // gave, measured where it now lives.
+  // the page to the editor column (#524), and from the column into each
+  // panel (#1103), so this asserts the Timeline panel scrolls and every row
+  // can be brought on screen — the same guarantee the page scroll gave,
+  // measured where it now lives.
   await page.setViewportSize({ width: 1280, height: 720 })
   await page.goto('./')
   await populate(page, 8)
 
   await expectNoVerticalPageScroll(page, 'fourteen clips, eight slates')
   await expectLibraryListInsidePanel(page, 'fourteen clips, eight slates')
-  const column = editorColumn(page)
-  const overflow = await column.evaluate((node) => ({
+  const overflow = await timelinePanel(page).evaluate((node) => ({
     scrollHeight: node.scrollHeight,
     clientHeight: node.clientHeight,
   }))
   expect(
     overflow.scrollHeight,
-    `the editor column holds ${overflow.scrollHeight}px in ${overflow.clientHeight}px but does not scroll`,
+    `the timeline panel holds ${overflow.scrollHeight}px in ${overflow.clientHeight}px but does not scroll`,
   ).toBeGreaterThan(overflow.clientHeight)
 
   for (const row of await sequenceRows(page).all()) {
     await row.scrollIntoViewIfNeeded()
     await expect(row).toBeInViewport()
   }
-  // Scrolling the column never scrolls the page, whatever it reached.
+  // Scrolling the panel never scrolls the page, whatever it reached.
   expect(await page.evaluate(() => window.scrollY), 'the page scrolled').toBe(0)
 })
 
-test('the timeline panel encloses its rows, however many there are (#576)', async ({ page }) => {
+test('the timeline panel keeps its rows inside its frame, however many there are (#576, #1103)', async ({
+  page,
+}) => {
   // The customer's #575: the outline around the Timeline stopped partway
-  // down while the clip rows carried on below it. Same cause as the preview
-  // defect below — #524's definite-height column changing what a grid row
-  // can do — but the opposite symptom, and nothing here caught it: the rows
-  // stayed reachable by scrolling the column, so every page-fit and
-  // column-scroll assertion in this file was green while the panel's own
-  // border was drawn 427px above its content.
-  //
-  // Measured on `main` at `370d78a`, 1880×950 with five slates: the panel
-  // 430px tall holding 856px of rows, `.sequence-lane` ending at 1361px
-  // against a panel bottom of 934px. Both assertions below fail on that
-  // tree and pass with the row sized `max-content`.
-  const sequenceList = page.getByRole('list', { name: 'Sequence' })
-
+  // down while the clip rows carried on below it. #576 fixed that by letting
+  // the panel grow to its rows. #1103 (the customer's #1102) reverses the
+  // means and keeps the end: the panel's size is the layout's and never its
+  // content's, so the rows scroll *inside* the panel instead, and what must
+  // hold is that none of them paints outside the panel's frame. The panel is
+  // its own scroll container, so overflow is clipped there; this asserts
+  // that, and that the frame lies inside the editor area.
   for (const size of [
-    // The customer's own window, and a desktop size this file already uses
-    // where six rows overflow the row the grid gives them.
     { width: 1880, height: 950, rows: 5 },
     { width: 1280, height: 720, rows: 6 },
   ]) {
@@ -295,70 +289,60 @@ test('the timeline panel encloses its rows, however many there are (#576)', asyn
     await populate(page, size.rows)
     const where = `${size.rows} rows at ${size.width}×${size.height}`
 
-    // The panel holds no more than it can show. Both numbers are read inside
-    // one poll so they come from the same render (`quality-and-ci.md`), and
-    // this is the general statement: any child painting through the bottom
-    // border fails it, not just the sequence lane.
-    await expect
-      .poll(
-        () =>
-          timelinePanel(page).evaluate((node) => node.scrollHeight - node.clientHeight),
-        { message: `the timeline panel's content overflows its border box, ${where}` },
-      )
-      .toBeLessThanOrEqual(1)
-
-    // And the rows by name, so a failure says which material is outside.
-    await expectWithin(sequenceList, timelinePanel(page), {
+    expect(
+      await timelinePanel(page).evaluate((node) => getComputedStyle(node).overflowY),
+      `the timeline panel scrolls its own overflow, ${where}`,
+    ).toBe('auto')
+    await expectWithin(timelinePanel(page), page.locator('.panel-frame[data-panel="timeline"]'), {
       axis: 'y',
-      what: `the timeline's rows, ${where}`,
+      what: `the timeline panel's scroll box in its frame, ${where}`,
     })
+    await expectWithin(page.locator('.panel-frame[data-panel="timeline"]'), page.getByRole('main'), {
+      axis: 'y',
+      what: `the timeline frame in the editor area, ${where}`,
+    })
+    // The last row, scrolled to, is inside the panel's box — on screen, not
+    // painted past a border below it.
+    const last = sequenceRows(page).last()
+    await last.scrollIntoViewIfNeeded()
+    const [row, panel] = await Promise.all([last.boundingBox(), timelinePanel(page).boundingBox()])
+    expect(row!.y, `the last row's top inside the panel, ${where}`).toBeGreaterThanOrEqual(panel!.y - 1)
+    expect(row!.y, `the last row's top inside the panel, ${where}`).toBeLessThan(panel!.y + panel!.height)
 
-    // #524's guarantee is what the fix must not buy this with: the column
-    // still scrolls, the page still does not.
     await expectNoVerticalPageScroll(page, where)
     await expectNoHorizontalScroll(page, where)
   }
 })
 
-test('the preview panel keeps its picture inside it, expanded and at narrow widths (#524)', async ({
+test('the preview panel keeps its picture inside it, enlarged and at narrow widths (#524, #1103)', async ({
   page,
 }) => {
-  // The shell's definite height changed how the editor's grid sizes a row
-  // whose item takes its height from an `aspect-ratio` — which the preview
-  // stage does, expanded and below 700px. An `auto` implicit row credited
-  // it with nothing: the row resolved to the panel's padding and border,
-  // 34px with a zero-height content box, while the stage still laid out at
-  // full size and painted over the media library and the timeline. Every
-  // assertion in this file and in `preview-layout.spec.ts` stayed green
-  // through it, because the stage's own box was never wrong — only the
-  // panel's, and nothing measured whether one was inside the other.
+  // The shell's definite height once changed how the editor's grid sized a
+  // row whose item took its height from an `aspect-ratio`, and the preview
+  // stage painted over the media library and the timeline from a 34px row
+  // (#524). The grid is gone (#1103), and the stage now always takes its
+  // size from the panel; this keeps the guarantee that the picture stays
+  // inside the panel, at the two shapes that broke it: the preview made as
+  // big as the layout allows (what Expanded did), and a narrow window.
   const previewPanel = page.getByRole('region', { name: 'Preview' })
   const picture = page.getByTestId('preview-frame')
 
-  // Expanded, at a desktop size (#128 option B, customer-approved in #126).
   await page.setViewportSize({ width: 1280, height: 720 })
   await page.goto('./')
   await populate(page, 6)
-  await choosePreviewLayout(page, 'Expanded')
-  await expectWithin(picture, previewPanel, {
-    axis: 'y',
-    what: 'the expanded preview picture',
-  })
+  await enlargePreview(page)
+  await expectWithin(picture, previewPanel, { axis: 'y', what: 'the enlarged preview picture' })
+  await expectWithin(picture, previewPanel, { axis: 'x', what: 'the enlarged preview picture' })
 
-  // And it is not merely drawn inside — a control below it still takes the
-  // click. The spilled stage covered the timeline's own buttons, so this
-  // click was refused with "preview-slate intercepts pointer events".
+  // And it is not merely drawn inside — a control in the timeline below it
+  // still takes the click. The spilled stage covered the timeline's own
+  // buttons, so this click was refused with "preview-slate intercepts
+  // pointer events".
   await page.getByRole('button', { name: 'Expand all timeline elements' }).click()
-  await choosePreviewLayout(page, 'Default')
 
-  // The single-column layout below 700px, where the stage takes its height
-  // from its width too — no expanding needed, just a clip on the timeline.
   await page.setViewportSize({ width: 360, height: 640 })
   await page.goto('./')
   await populate(page, 3)
-  await expectWithin(picture, previewPanel, {
-    axis: 'y',
-    what: 'the preview picture in the single-column layout',
-  })
-  await expectLibraryListInsidePanel(page, 'the single-column layout')
+  await expectWithin(picture, previewPanel, { axis: 'y', what: 'the preview picture at 360×640' })
+  await expectLibraryListInsidePanel(page, 'at 360×640')
 })

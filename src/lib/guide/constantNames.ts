@@ -100,6 +100,14 @@ export const GUIDE_CONSTANT_NAMES = [
   'MAX_VOLUME',
   /** …and the same in dB, rounded: "12" for Volume 4. */
   'MAX_VOLUME_DB',
+  /** The smallest a divider's drag leaves a panel, in px (#1103). */
+  'MIN_PANEL_PX',
+  /** How far one arrow press moves a focused panel divider, in px (#1103). */
+  'PANEL_STEP_PX',
+  /** …and with Shift. */
+  'PANEL_LARGE_STEP_PX',
+  /** The window width, in px, at or under which the default panels stack (#1103). */
+  'NARROW_WINDOW_PX',
   /** Match levels' default target, labelled as Settings shows it, e.g. "−20 dB" (#691). */
   'MATCH_TARGET_DEFAULT',
   /** Match levels' targets, in order, e.g. "−30 dB, …, −16 dB" (#691). */

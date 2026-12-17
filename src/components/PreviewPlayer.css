@@ -1,5 +1,5 @@
 /* The panel is a flex column so the player can absorb whatever vertical
-   space the app grid gives the panel (#39). */
+   space its frame in the panel layout gives it (#39, #1103). */
 .preview-panel {
   display: flex;
   flex-direction: column;
@@ -39,17 +39,18 @@
 
 /* The stage takes exactly the panel height left over after the controls and
    now-playing line. The zero flex basis matters: the stage must never make
-   the panel taller than the row the app grid gave it — the guaranteed row
-   minimum (App.css, #128) is what keeps that height usable. The stage is
-   purely a layout box: the picture itself lives in the frame below (#176),
-   centred inside whatever shape the layout hands the stage. The size
-   containment is what lets the frame's cq units measure the stage; the
-   stage's own size is extrinsic (flex basis / aspect-ratio), so it changes
-   nothing else. */
+   the panel taller than the frame the panel layout gave it (#1103). Its
+   minimum is for a panel dragged very short: the picture keeps a usable
+   height and the panel scrolls, rather than the picture shrinking to a
+   line. The stage is purely a layout box: the picture itself lives in the
+   frame below (#176), centred inside whatever shape the layout hands the
+   stage. The size containment is what lets the frame's cq units measure
+   the stage; the stage's own size is extrinsic (its flex basis), so it
+   changes nothing else. */
 .preview-stage {
   position: relative;
   flex: 1 1 0;
-  min-height: 0;
+  min-height: 6rem;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -241,26 +242,10 @@
   pointer-events: none;
 }
 
-/* Expanded (#128, option B in #126): the panel goes full content width and
-   the row is content-sized, so the stage sizes itself from its width by the
-   output frame's aspect ratio (#176) — as wide as it can be, height
-   following along, exactly as the customer sketched. 16:9 until metadata
-   arrives. The frame then fills the stage exactly, since they share the
-   ratio.
-
-   Fit to width (#667, from the customer's #660) is the same stage in the
-   panel's own place beside the library: App.css content-sizes the top row
-   for it, so the row grows to whatever height the panel's width gives. */
-.preview-stage-expanded,
-.preview-stage-fit {
-  flex: 0 0 auto;
-  aspect-ratio: var(--preview-aspect, 16 / 9);
-}
-
 /* Full screen (#958): the stage alone fills the screen. The browser's own
-   fullscreen rules already size it to the viewport; these undo what the
-   layouts above set — the aspect-ratio would otherwise fight that size —
-   and make the bars around a letterboxed picture black, as a player's are.
+   fullscreen rules already size it to the viewport; these keep the flex
+   sizing out of that size's way and make the bars around a letterboxed
+   picture black, as a player's are.
    The frame keeps its fit-inside rule against the stage's container size,
    so it is the largest output-aspect rectangle the screen holds, centred.
    Its rounded corners are the panel's, not the picture's. The stage takes
@@ -268,23 +253,12 @@
    round the whole screen. */
 .preview-stage:fullscreen {
   flex: none;
-  aspect-ratio: auto;
   background: #000;
   outline: none;
 }
 
 .preview-stage:fullscreen > .preview-frame {
   border-radius: 0;
-}
-
-@media (max-width: 700px) {
-  /* Single-column layout (App.css breakpoint): the grid row is
-     content-sized, so a zero flex basis would collapse the stage to nothing.
-     Size it from its width instead. */
-  .preview-stage {
-    flex: 0 0 auto;
-    aspect-ratio: var(--preview-aspect, 16 / 9);
-  }
 }
 
 .preview-controls {

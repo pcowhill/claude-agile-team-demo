@@ -284,7 +284,8 @@ describe('the Cut window on a sequence entry (#827)', () => {
     // Trim… Cut… Split…, side by side on the In / Out line.
     expect(trim.nextElementSibling).toBe(cut)
     expect(cut!.nextElementSibling).toBe(split)
-    expect(cut!.parentElement).toContainElement(inField())
+    expect(cut!.parentElement).toHaveClass('timeline-trim-group')
+    expect(cut!.parentElement!.parentElement).toContainElement(inField())
     // Only the video entry has them: not the still, not the slate.
     expect(screen.queryAllByRole('button', { name: /in the Cut window$/ })).toHaveLength(1)
     expect(screen.queryAllByRole('button', { name: /in the Trim window$/ })).toHaveLength(1)

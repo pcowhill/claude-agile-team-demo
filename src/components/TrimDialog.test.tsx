@@ -324,8 +324,11 @@ describe('the Trim window (#707)', () => {
     const button = trimButton()
     expect(button).toHaveTextContent('Trim…')
     // In the same line as the entry's In and Out fields.
-    expect(button!.parentElement).toContainElement(inField())
-    expect(button!.parentElement).toContainElement(outField())
+    // In the Trim… Cut… Split… group on the In / Out line, as on an overlay
+    // and a track (#828; the entry's group since #1103).
+    expect(button!.parentElement).toHaveClass('timeline-trim-group')
+    expect(button!.parentElement!.parentElement).toContainElement(inField())
+    expect(button!.parentElement!.parentElement).toContainElement(outField())
     expect(trimButton('logo.png at position 2')).toBeNull()
     expect(screen.queryAllByRole('button', { name: /in the Trim window$/ })).toHaveLength(1)
   })

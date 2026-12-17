@@ -2,6 +2,19 @@ import { expect, test } from '@playwright/test'
 import { ADD_TEXT, chooseFromAddMenu } from './timelineMenu'
 
 /**
+ * How tall the timeline's content is, from its first child's top to its
+ * last child's bottom. Its panel's own box is the layout's since #1103 and
+ * does not change with what it holds, so "shortens the timeline" is
+ * measured on the content.
+ */
+const contentHeight = (panel: import('@playwright/test').Locator) =>
+  panel.evaluate((node) => {
+    const first = node.firstElementChild!.getBoundingClientRect()
+    const last = node.lastElementChild!.getBoundingClientRect()
+    return last.bottom - first.top
+  })
+
+/**
  * Collapsible timeline elements (#299): a collapsed row keeps its coverage
  * bar and main line and drops its controls; Collapse all / Expand all act
  * on every lane; the timeline really gets shorter.
@@ -65,7 +78,7 @@ test('collapsing rows hides their controls, keeps the bars, and shortens the tim
   })
   await expect(trimIn).toBeVisible()
   await expect(textStart).toBeVisible()
-  const expandedHeight = (await timeline.boundingBox())!.height
+  const expandedHeight = await contentHeight(timeline)
 
   // Collapse one clip: its controls go, its bar and name stay.
   const clipToggle = page.getByRole('button', { name: 'Collapse clip.webm at position 1' })
@@ -83,13 +96,13 @@ test('collapsing rows hides their controls, keeps the bars, and shortens the tim
   await page.getByRole('button', { name: 'Collapse all timeline elements' }).click()
   await expect(textStart).toHaveCount(0)
   await expect(page.getByRole('spinbutton', { name: /Trim in point|Start time/ })).toHaveCount(0)
-  const collapsedHeight = (await timeline.boundingBox())!.height
+  const collapsedHeight = await contentHeight(timeline)
   expect(collapsedHeight).toBeLessThan(expandedHeight)
 
   // Expand all restores today's full view.
   await page.getByRole('button', { name: 'Expand all timeline elements' }).click()
   await expect(trimIn).toBeVisible()
   await expect(textStart).toBeVisible()
-  const restoredHeight = (await timeline.boundingBox())!.height
+  const restoredHeight = await contentHeight(timeline)
   expect(restoredHeight).toBeGreaterThan(collapsedHeight)
 })

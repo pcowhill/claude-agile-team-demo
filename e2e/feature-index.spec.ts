@@ -1,5 +1,4 @@
 import { readFileSync } from 'node:fs'
-import { choosePreviewLayout } from './previewView'
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
@@ -940,9 +939,6 @@ test('every control in the app has a Feature Index entry (#485)', async ({ page 
   await expect(preview.getByRole('button', { name: /Marks/ })).toBeVisible()
   await record('the preview with both marks set', preview)
 
-  await choosePreviewLayout(page, 'Expanded')
-  await record('the expanded preview', preview)
-  await choosePreviewLayout(page, 'Default')
 
   await page.getByRole('button', { name: 'Export Project…' }).click()
   const exportDialog = page.getByRole('dialog', { name: 'Export project' })

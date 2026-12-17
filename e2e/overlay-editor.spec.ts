@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { enlargeTimeline, resetPanelLayout } from './panelDividers'
 import { chooseClipAction } from './clipMenu'
 import { expectNoHorizontalScroll, expectNoWrap, expectWithin } from './layout'
 import { openPicture } from './pictureDisclosure'
@@ -76,6 +77,7 @@ async function dragPointer(
 /** A base entry with a square still overlaid on it, and the editor opened. */
 async function openEditor(page: Page) {
   await page.goto('./')
+  await resetPanelLayout(page)
   await page
     .getByTestId('clip-file-input')
     .setInputFiles([{ name: 'base.png', mimeType: 'image/png', buffer: await makePng(page) }])
@@ -94,6 +96,9 @@ async function openEditor(page: Page) {
   // Two clips deep, the panel opens below the fold, and `page.mouse` works
   // in viewport coordinates: an un-scrolled drag lands on nothing at all and
   // commits nothing — which is exactly how this spec first failed.
+  // The editor opens inside the timeline row, so the timeline panel gets
+  // the room the editor column used to give it (#1103).
+  await enlargeTimeline(page)
   await editor.scrollIntoViewIfNeeded()
   return editor
 }
@@ -224,7 +229,6 @@ test('Shift on a corner keeps the proportions, and the mask silhouette is drawn 
 }, testInfo) => {
   const editor = await openEditor(page)
   const region = editor.getByTestId('frame-editor-rect')
-  const frameBox = (await editor.getByTestId('frame-editor-frame').boundingBox())!
 
   // A small, plainly non-square box in the top-left, so the se corner has
   // room to be dragged *outwards* and a broken lock is unmistakable.
@@ -239,6 +243,10 @@ test('Shift on a corner keeps the proportions, and the mask silhouette is drawn 
     await expect(box).toHaveValue(value)
   }
   const ratio = 0.3 / 0.2
+  // Typing in a field can scroll the timeline panel to it (#1103), so the
+  // editor is brought back into view and measured after.
+  await editor.scrollIntoViewIfNeeded()
+  const frameBox = (await editor.getByTestId('frame-editor-frame').boundingBox())!
 
   // The south-east corner dragged out with Shift held: the height follows
   // the width through the ratio rather than following the pointer, which is
@@ -267,6 +275,9 @@ test('Shift on a corner keeps the proportions, and the mask silhouette is drawn 
   // The mask (#266) makes the placed silhouette an ellipse, and a plain
   // rectangle would say the wrong thing about where the picture lands.
   await openPicture(page, position)
+  // The editor opens inside the timeline row, so the timeline panel gets
+  // the room the editor column used to give it (#1103).
+  await enlargeTimeline(page)
   await editor.scrollIntoViewIfNeeded()
   expect(await editor.getByTestId('frame-editor-silhouette').count()).toBe(0)
   await page.getByRole('combobox', { name: `Shape mask of ${position}` }).selectOption('ellipse')
@@ -356,6 +367,9 @@ test('a cropped overlay\'s silhouette is drawn on its picture, live while the bo
   }
   const kept = { width: 120, height: 240 }
   await page.getByRole('combobox', { name: `Shape mask of ${position}` }).selectOption('ellipse')
+  // The editor opens inside the timeline row, so the timeline panel gets
+  // the room the editor column used to give it (#1103).
+  await enlargeTimeline(page)
   await editor.scrollIntoViewIfNeeded()
   const silhouette = editor.getByTestId('frame-editor-silhouette')
   await expect(silhouette).toHaveAttribute('data-shape', 'ellipse')

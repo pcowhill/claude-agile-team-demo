@@ -87,26 +87,20 @@
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
-  /* A bounded library (#308): past about half the viewport the list stops
-     growing and scrolls on its own instead of pushing the timeline down the
-     page. Only a max-height — a short list stays exactly as tall as its
-     rows. Everything above the list (title, Import/Record, View ▾, the
-     selection header, import errors) is a sibling of the list, so it stays
-     put while the list scrolls with no sticky positioning. */
-  max-height: 50vh;
+  /* A bounded library (#308): a long list scrolls on its own instead of
+     growing past its panel. Everything above the list (title,
+     Import/Record, View ▾, the selection header, import errors) is a
+     sibling of the list, so it stays put while the list scrolls with no
+     sticky positioning. Since the panels (#1103) the bound is the panel:
+     its frame is the size the layout gives it, whatever it holds, so the
+     list takes the room the header leaves and no more. `flex: 0 1 auto`
+     keeps a short list exactly its rows' height (it does not grow into
+     spare room — #308's second half) and lets a long one shrink;
+     `min-height: 0` is what allows the shrink below its content (#546).
+     #308's `max-height: 50vh` went with #1103: in a library panel dragged
+     taller than half the window it stopped the list short of the room the
+     user had just given it. */
   overflow-y: auto;
-  /* …and never taller than the room its panel has (#546). The cap above
-     was chosen when the panel always grew to fit it; since #524 the
-     panel's row is the height the window leaves, and at ordinary window
-     heights the header, Select all and the padding have used a share of
-     it before the list starts — at 720px high the row is about 420px and
-     the 50vh list 360px, which is 24px past the panel's bottom border.
-     `flex: 0 1 auto` keeps a short list exactly its rows' height (it does
-     not grow into spare room — #308's second half) and lets a long one
-     shrink; `min-height: 0` is what allows the shrink below its content.
-     Where the row is content-sized instead (below 700px and with the
-     preview expanded, `grid-auto-rows: max-content`), the panel grows to
-     the list and the 50vh cap is still what bounds it. */
   flex: 0 1 auto;
   min-height: 0;
 }
@@ -331,7 +325,7 @@
 /* ---------------------------------------------------------------------
    Thumbnail view (#311). The same ul.clip-list becomes a grid, and the
    same li.clip-item becomes a card. Everything the list view sets on
-   .clip-list — the #308 max-height and its internal scrolling — carries
+   .clip-list — its bound and its internal scrolling (#308) — carries
    over untouched, because only the display and the item layout change.
    --------------------------------------------------------------------- */
 .clip-list-thumbnails {
@@ -345,8 +339,8 @@
   /* The column tracks own the layout; the flex properties would not apply
      anyway, but align-content keeps a short grid from stretching its rows. */
   align-content: start;
-  /* Content-sized rows, said explicitly, for the reason App.css gives at
-     `.app-main-preview-expanded`: once the list is a flex item that the
+  /* Content-sized rows, said explicitly, for the reason App.css gave its
+     expanded-preview grid until #1103 removed it: once the list is a flex item that the
      panel can shrink (#546), the grid's own height is definite, and in a
      definite-height grid an `auto` implicit row sizes its aspect-ratio
      cards against the container rather than their content. Measured at

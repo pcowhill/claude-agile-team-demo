@@ -1,3 +1,5 @@
+import { PANEL_LARGE_STEP_PX, PANEL_STEP_PX } from './panelLayout'
+
 /**
  * Every keyboard shortcut the app answers to, in one place (#203, #482):
  * the transport keys the cheat sheet is opened by, the #189 undo/redo
@@ -49,6 +51,15 @@ export const SPLIT_WINDOW_SCOPE = 'In the Split window'
  * the arrows only while focused, as the Trim window's do.
  */
 export const CUT_WINDOW_SCOPE = 'In the Cut window'
+
+/**
+ * A focused panel divider's keys (#1103): the arrows move it, so a panel
+ * can be resized without a pointer. They are the arrows along the divider's
+ * axis — ← / → for one between side-by-side panels, ↑ / ↓ for one between
+ * stacked panels — and they do not reach the transport while the divider
+ * has the focus.
+ */
+export const PANEL_DIVIDER_SCOPE = 'On a focused panel divider'
 
 export const shortcutsFor = (stepSeconds: number, largeStepSeconds: number): readonly Shortcut[] => [
   { keys: ['Space'], does: 'Play / pause the preview' },
@@ -111,6 +122,16 @@ export const shortcutsFor = (stepSeconds: number, largeStepSeconds: number): rea
   },
   { keys: ['Home / End'], does: 'Move the focused clamp to In / Out', scope: CUT_WINDOW_SCOPE },
   { keys: ['Esc'], does: 'Close the window without cutting', scope: CUT_WINDOW_SCOPE },
+  {
+    keys: ['← / →', '↑ / ↓'],
+    does: `Move the divider ${PANEL_STEP_PX} px, resizing the panels either side`,
+    scope: PANEL_DIVIDER_SCOPE,
+  },
+  {
+    keys: ['Shift + ← / →', 'Shift + ↑ / ↓'],
+    does: `Move the divider ${PANEL_LARGE_STEP_PX} px`,
+    scope: PANEL_DIVIDER_SCOPE,
+  },
 ]
 
 /**

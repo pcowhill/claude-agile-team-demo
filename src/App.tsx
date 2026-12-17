@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react'
 import type { DragEvent } from 'react'
 import { MediaLibrary } from './components/MediaLibrary'
 import { PreviewPlayer } from './components/PreviewPlayer'
@@ -31,8 +31,9 @@ import { emptyTimelineHistory, targetEditsText, timelineHistoryReducer } from '.
 import { modalDialogOpen } from './lib/transport'
 import { DEFAULT_TEXT } from './lib/textOverlay'
 import { parseSrt, subtitleOverlaySpec } from './lib/srt'
-import { loadPreviewLayout, savePreviewLayout } from './lib/previewLayout'
-import type { PreviewLayout, PreviewLayoutStorage } from './lib/previewLayout'
+import { defaultPanelLayout, loadPanelLayout, NARROW_WINDOW_PX, savePanelLayout } from './lib/panelLayout'
+import type { PanelLayoutStorage, PanelNode } from './lib/panelLayout'
+import { PanelLayout } from './components/PanelLayout'
 import { loadLibraryView, saveLibraryView } from './lib/libraryView'
 import type { LibraryView } from './lib/libraryView'
 import { loadSettings, saveSettings } from './lib/settings'
@@ -61,25 +62,32 @@ interface AppProps {
   savePort?: SavePort
   /**
    * The per-browser preference store; defaults to localStorage (#128).
-   * Shared by every preference that is not project content — the preview's
-   * expanded state (#128), the media library's view (#311) and the settings
+   * Shared by every preference that is not project content — the panel
+   * layout (#1103), the media library's view (#311) and the settings
    * dialog's values (#286) — each under its own key. One prop because the
    * three want the same `Storage` slice, and injecting once isolates the lot
    * in a test.
    */
-  layoutStorage?: PreviewLayoutStorage
+  layoutStorage?: PanelLayoutStorage
 }
 
+const NARROW_QUERY = `(max-width: ${NARROW_WINDOW_PX}px)`
+
 /**
- * The editor column's class for each preview layout (#128, #667). Expanded
- * moves the preview to its own full-width row; Fit to width keeps it beside
- * the library and content-sizes the top row, so the row grows to the
- * width-sized stage. Both rules are in App.css.
+ * Whether the window is at or under `NARROW_WINDOW_PX` wide (#1103), kept
+ * current as it is resized. False where the browser cannot say (jsdom has
+ * no `matchMedia`).
  */
-const MAIN_CLASS: Record<PreviewLayout, string> = {
-  default: 'app-main',
-  expanded: 'app-main app-main-preview-expanded',
-  'fit-width': 'app-main app-main-preview-fit',
+function useNarrowWindow(): boolean {
+  return useSyncExternalStore(
+    (onChange) => {
+      if (typeof window.matchMedia !== 'function') return () => {}
+      const query = window.matchMedia(NARROW_QUERY)
+      query.addEventListener('change', onChange)
+      return () => query.removeEventListener('change', onChange)
+    },
+    () => typeof window.matchMedia === 'function' && window.matchMedia(NARROW_QUERY).matches,
+  )
 }
 
 function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps) {
@@ -90,21 +98,27 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
   const [history, dispatchTimeline] = useReducer(timelineHistoryReducer, emptyTimelineHistory)
   const timeline = history.present
   const [isDragTarget, setIsDragTarget] = useState(false)
-  // The preview's layout, from its View ▾ (#128, #667): Default, Expanded
-  // to the full content width, or Fit to width in its own place. Remembered
-  // per browser across page loads; a missing or blocked store means Default.
-  const [previewLayout, setPreviewLayout] = useState<PreviewLayout>(() =>
-    loadPreviewLayout(layoutStorage),
+  // The editor's panels and their sizes (#1103, from the customer's #1102).
+  // They replace the preview's View ▾ layouts (#128, #667): dragging a
+  // divider is how the preview gets bigger now. Remembered per browser
+  // across page loads once a divider has moved; until then — and with a
+  // malformed or blocked store — the default arrangement for the window's
+  // width shows, stacked on a narrow window and following the window as it
+  // crosses that width.
+  const [storedPanelLayout, setStoredPanelLayout] = useState<PanelNode | null>(() =>
+    loadPanelLayout(layoutStorage),
   )
-  const handleSetPreviewLayout = useCallback(
-    (next: PreviewLayout) => {
-      setPreviewLayout(next)
-      savePreviewLayout(next, layoutStorage)
+  const narrowWindow = useNarrowWindow()
+  const panelLayout = storedPanelLayout ?? defaultPanelLayout(narrowWindow)
+  const handleSetPanelLayout = useCallback(
+    (next: PanelNode) => {
+      setStoredPanelLayout(next)
+      savePanelLayout(next, layoutStorage)
     },
     [layoutStorage],
   )
   // Which layout the media library's clip list is in (#311). A view
-  // preference, not project content: it lives here beside the preview's
+  // preference, not project content: it lives here beside the panel
   // layout, persists in the same per-browser store under its own
   // key, and never reaches a project file or the autosave snapshot.
   const [libraryView, setLibraryView] = useState<LibraryView>(() =>
@@ -650,7 +664,12 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
         </header>
         {/* The editor and, while open, the guide docked beside it (#478). */}
         <div className="app-body">
-          <main className={MAIN_CLASS[previewLayout]}>
+          <main className="app-main">
+          <PanelLayout
+            layout={panelLayout}
+            onChange={handleSetPanelLayout}
+            panels={{
+              library: (
           <MediaLibrary
             library={library}
             onImportFiles={handleImportFiles}
@@ -679,13 +698,13 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
             view={libraryView}
             onSetView={handleSetLibraryView}
           />
+              ),
+              preview: (
           <PreviewPlayer
             timeline={timeline}
             playheadRef={playheadRef}
             pauseRef={pausePreviewRef}
             onFrameSize={setOutputFrame}
-            layout={previewLayout}
-            onSetLayout={handleSetPreviewLayout}
             stepSeconds={settings.stepSeconds}
             largeStepSeconds={settings.largeStepSeconds}
             onSplit={(id, atSourceTime) =>
@@ -726,6 +745,8 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
             onShortcutHelp={openShortcutHelp}
             onOpenGuide={guide.open}
           />
+              ),
+              timeline: (
           <Timeline
             timeline={timeline}
             canUndo={history.past.length > 0}
@@ -1034,6 +1055,9 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
             onRemoveAudioTrackVolumeChange={(trackId, id) =>
               dispatchTimeline({ type: 'audio-track-volume-change-removed', trackId, id })
             }
+          />
+              ),
+            }}
           />
           </main>
           {guide.location !== null && (

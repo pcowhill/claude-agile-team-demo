@@ -232,7 +232,8 @@ describe('the Split window (#825)', () => {
     // On the In / Out line, after Trim… and Cut… (#827): Trim… Cut… Split…,
     // the customer's order.
     const trim = screen.getByRole('button', { name: `Trim ${ENTRY} in the Trim window` })
-    expect(button!.parentElement).toContainElement(inField())
+    expect(button!.parentElement).toHaveClass('timeline-trim-group')
+    expect(button!.parentElement!.parentElement).toContainElement(inField())
     expect(trim.nextElementSibling?.nextElementSibling).toBe(button)
     // Only the video entry has one: not the still, not the slate.
     expect(splitButton('logo.png at position 2')).toBeNull()
