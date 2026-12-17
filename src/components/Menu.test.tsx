@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { Menu } from './Menu'
 import type { MenuItem } from './Menu'
@@ -233,6 +233,29 @@ describe('Menu (#412)', () => {
     expect(item('Settings…')).toHaveFocus()
     expect(screen.queryByRole('menu', { name: 'Export' })).not.toBeInTheDocument()
     await userEvent.hover(item('Export'))
+    expect(screen.getByRole('menu', { name: 'Export' })).toBeInTheDocument()
+  })
+
+  it('a pointer that only lands on an item, without moving, leaves focus where the keyboard put it (#1115)', async () => {
+    // What a browser sends when a panel opens under a resting pointer:
+    // pointerover and mouseenter, no mousemove (measured in Chromium, #1115).
+    render(<Harness />)
+    trigger().focus()
+    await userEvent.keyboard('{ArrowUp}')
+    expect(item('Settings…')).toHaveFocus()
+    fireEvent.pointerOver(item('New'))
+    fireEvent.mouseOver(item('New'))
+    fireEvent.mouseEnter(item('New'))
+    fireEvent.mouseEnter(item('Export'))
+    expect(item('Settings…')).toHaveFocus()
+    expect(screen.queryByRole('menu', { name: 'Export' })).not.toBeInTheDocument()
+
+    // A pointer that moves takes focus, and opens a submenu item it moves on.
+    fireEvent.mouseMove(item('New'))
+    expect(item('New')).toHaveFocus()
+    fireEvent.mouseMove(screen.getByRole('menuitemradio', { name: 'Thumbnails' }))
+    expect(screen.getByRole('menuitemradio', { name: 'Thumbnails' })).toHaveFocus()
+    fireEvent.mouseMove(item('Export'))
     expect(screen.getByRole('menu', { name: 'Export' })).toBeInTheDocument()
   })
 

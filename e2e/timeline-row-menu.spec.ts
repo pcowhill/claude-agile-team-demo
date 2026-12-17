@@ -88,8 +88,9 @@ test('a row is duplicated by keyboard alone, and the buttons the ⋯ replaced ar
   // Keyboard only: ArrowDown opens on Duplicate — the lone entry's Move up
   // and Move down are disabled, and the arrows skip them — and Enter runs
   // it. The pointer
-  // is parked first, because `Menu`'s hover-follows-focus (#412) would move
-  // focus if the layout shifted an item under the resting pointer.
+  // is parked first, so the check does not depend on where it was left.
+  // (`Menu`'s hover-follows-focus, #412, moved focus to an item the layout
+  // slid under a resting pointer until #1115; now only a moving pointer does.)
   await page.mouse.move(2, 2)
   await rowMenuTrigger(page, SLATE_1).focus()
   await page.keyboard.press('ArrowDown')

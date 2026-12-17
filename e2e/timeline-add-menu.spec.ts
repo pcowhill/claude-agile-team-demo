@@ -75,9 +75,10 @@ test('Add ▾ adds a slate by keyboard alone, and offers exactly the three forme
   // slate then lifts the whole header 68px (the sequence lane replaces the
   // taller empty-sequence placeholder: measured, the trigger goes from
   // y 563–584 to y 495–516). The pointer, still at the old centre y≈574,
-  // is then inside "Subtitles from .srt file…" at y 568–589, and `Menu`'s
-  // hover-follows-focus (#412) moves focus onto it — correct behaviour for
-  // a mouse that is over an item, and not keyboard-only operation at all.
+  // is then inside "Subtitles from .srt file…" at y 568–589. `Menu`'s
+  // hover-follows-focus (#412) used to move focus onto it; since #1115 only
+  // a pointer that moves does, but keyboard-only operation should not
+  // depend on where the pointer was left.
   await page.mouse.move(2, 2)
   await addMenuTrigger(page).focus()
   await page.keyboard.press('ArrowDown')
