@@ -43,6 +43,22 @@ import {
 } from './pictureEffect'
 import type { PictureEffect, PictureEffectDefinition } from './pictureEffect'
 
+/**
+ * Asserts that two texture tiles hold the same bytes. `toEqual` walks a
+ * typed array element by element through vitest's deep equality, which
+ * takes about 0.9 s for one 480 × 270 tile (518,400 bytes). Two of those
+ * left a test near vitest's 5 s timeout on CI, and once over it (#1098).
+ * This loop takes milliseconds, and a failure still names the first byte
+ * that differs.
+ */
+function expectSameBytes(actual: Uint8ClampedArray, expected: Uint8ClampedArray): void {
+  expect(actual.length, 'byte count').toBe(expected.length)
+  let index = 0
+  while (index < actual.length && actual[index] === expected[index]) index++
+  const difference = index === actual.length ? null : { index, actual: actual[index], expected: expected[index] }
+  expect(difference, 'the first byte that differs').toBeNull()
+}
+
 const vignette: PictureEffectDefinition = {
   id: 'vignette',
   name: 'Vignette',
@@ -247,7 +263,7 @@ describe('generated textures (#870)', () => {
   it('the same seed draws the same pixels, and the next step a different pattern', () => {
     const first = grainTile(grain(50), 16 / 9)
     const again = grainTile(grain(50), 16 / 9)
-    expect(again.data).toEqual(first.data)
+    expectSameBytes(again.data, first.data)
     const next = grainTile(grain(51), 16 / 9)
     let differing = 0
     for (let index = 3; index < first.data.length; index += 4) {
@@ -313,8 +329,8 @@ describe('Old film\'s scratches and dust (#870, step 2a(ii))', () => {
   it('a scratches tile is fixed in size, and the same seed draws the same pixels', () => {
     const tile = scratchesTile(scratches(50), 16 / 9)
     expect([tile.width, tile.height]).toEqual([SCRATCH_COLUMNS, SCRATCH_ROWS])
-    expect(scratchesTile(scratches(50), 4 / 3).data).toEqual(tile.data)
-    expect(scratchesTile(scratches(50), 16 / 9).data).toEqual(tile.data)
+    expectSameBytes(scratchesTile(scratches(50), 4 / 3).data, tile.data)
+    expectSameBytes(scratchesTile(scratches(50), 16 / 9).data, tile.data)
   })
 
   it('scratches are white full-height columns, at most three, often none, and move from step to step', () => {
@@ -363,7 +379,7 @@ describe('Old film\'s scratches and dust (#870, step 2a(ii))', () => {
     const tile = dustTile(dust(50), 16 / 9)
     expect([tile.width, tile.height]).toEqual([DUST_COLUMNS, 270])
     expect(dustTile(dust(50), 1).height).toBe(DUST_COLUMNS)
-    expect(dustTile(dust(50), 16 / 9).data).toEqual(tile.data)
+    expectSameBytes(dustTile(dust(50), 16 / 9).data, tile.data)
   })
 
   it('dust is a few specks, none to six, mostly dark, each at most Amount strong, in new places each step', () => {
@@ -406,9 +422,9 @@ describe('Old film\'s scratches and dust (#870, step 2a(ii))', () => {
 
   it('textureTile draws each kind with its own tile, and textureTileKey changes exactly when the tile does', () => {
     const grain = { kind: 'grain' as const, amount: 0.3, cell: 1 / 64, seed: 9 }
-    expect(textureTile(grain, 16 / 9).data).toEqual(grainTile(grain, 16 / 9).data)
-    expect(textureTile(scratches(9), 16 / 9).data).toEqual(scratchesTile(scratches(9), 16 / 9).data)
-    expect(textureTile(dust(9), 16 / 9).data).toEqual(dustTile(dust(9), 16 / 9).data)
+    expectSameBytes(textureTile(grain, 16 / 9).data, grainTile(grain, 16 / 9).data)
+    expectSameBytes(textureTile(scratches(9), 16 / 9).data, scratchesTile(scratches(9), 16 / 9).data)
+    expectSameBytes(textureTile(dust(9), 16 / 9).data, dustTile(dust(9), 16 / 9).data)
     const key = textureTileKey(dust(9), 16 / 9)
     expect(textureTileKey(dust(9), 16 / 9)).toBe(key)
     expect(textureTileKey(dust(10), 16 / 9)).not.toBe(key)
@@ -435,8 +451,8 @@ describe("VHS's scanlines (#870, step 2b(i))", () => {
   it('a scanlines tile is one column of 540 rows whatever the aspect, and the same seed draws the same pixels', () => {
     const tile = scanlinesTile(scanlines(50), 16 / 9)
     expect([tile.width, tile.height]).toEqual([1, SCANLINE_ROWS])
-    expect(scanlinesTile(scanlines(50), 4 / 3).data).toEqual(tile.data)
-    expect(scanlinesTile(scanlines(50), 16 / 9).data).toEqual(tile.data)
+    expectSameBytes(scanlinesTile(scanlines(50), 4 / 3).data, tile.data)
+    expectSameBytes(scanlinesTile(scanlines(50), 16 / 9).data, tile.data)
   })
 
   it('every other row is a black line, between 75 % and 100 % of Amount, and the gaps are clear', () => {
@@ -476,7 +492,7 @@ describe("VHS's scanlines (#870, step 2b(i))", () => {
   })
 
   it('textureTile draws scanlines with their own tile, and textureTileKey tells them from dust at the same seed', () => {
-    expect(textureTile(scanlines(9), 16 / 9).data).toEqual(scanlinesTile(scanlines(9), 16 / 9).data)
+    expectSameBytes(textureTile(scanlines(9), 16 / 9).data, scanlinesTile(scanlines(9), 16 / 9).data)
     const key = textureTileKey(scanlines(9), 16 / 9)
     expect(textureTileKey(scanlines(10), 16 / 9)).not.toBe(key)
     expect(textureTileKey(scanlines(9, 0.3), 16 / 9)).not.toBe(key)
@@ -507,8 +523,8 @@ describe("VHS's tracking band (#870, step 2b(i)b)", () => {
     // Step 24 is in a burst with a band (see the next test's steps).
     const tile = trackingTile(tracking(24), 16 / 9)
     expect([tile.width, tile.height]).toEqual([TRACKING_COLUMNS, TRACKING_ROWS])
-    expect(trackingTile(tracking(24), 4 / 3).data).toEqual(tile.data)
-    expect(trackingTile(tracking(24), 16 / 9).data).toEqual(tile.data)
+    expectSameBytes(trackingTile(tracking(24), 4 / 3).data, tile.data)
+    expectSameBytes(trackingTile(tracking(24), 16 / 9).data, tile.data)
     expect(bandRows(tile.data).size).toBe(TRACKING_BAND_ROWS)
   })
 
@@ -597,7 +613,7 @@ describe("VHS's tracking band (#870, step 2b(i)b)", () => {
   })
 
   it('textureTile draws the band with its own tile, and textureTileKey tells it from scanlines at the same seed', () => {
-    expect(textureTile(tracking(30), 16 / 9).data).toEqual(trackingTile(tracking(30), 16 / 9).data)
+    expectSameBytes(textureTile(tracking(30), 16 / 9).data, trackingTile(tracking(30), 16 / 9).data)
     const key = textureTileKey(tracking(30), 16 / 9)
     expect(textureTileKey(tracking(31), 16 / 9)).not.toBe(key)
     expect(textureTileKey(tracking(30, 0.3), 16 / 9)).not.toBe(key)
