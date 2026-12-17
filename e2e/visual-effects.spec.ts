@@ -1403,8 +1403,13 @@ const SCRATCH_SEEN = 10
  */
 const DUST_SEEN = 23
 /**
- * Preview vs saved frame, per speck's weighted mean (0 to 255). Chromium's
- * largest difference over the three frame sizes above was 2.8.
+ * Preview vs saved frame, per speck's weighted mean (0 to 255), in both
+ * browsers. Chromium's largest difference over the three frame sizes above
+ * was 2.8 locally and 3.73 in CI; Firefox's was 1.31 in CI (dispatched run
+ * 50150755074). Firefox needed a looser bound than Chromium's while specks
+ * were read at their darkest pixel, because its preview smooths a cell
+ * less (#952's CI read one speck 14.9 deeper in the preview); a weighted
+ * mean sums the bump however it is smoothed.
  */
 const DAMAGE_TOLERANCE = 6
 /** Preview vs saved frame, per scratch's summed excess. */
