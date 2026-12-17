@@ -17,8 +17,10 @@
 #                                  in FILE (needs a fresh `apt-get update`,
 #                                  which install-deps has just run)
 #   apt-debs.sh install DIR        install DIR's .deb files with dpkg alone, no
-#                                  mirror; on failure, purge what it added so
-#                                  the network steps start from a clean dpkg
+#                                  mirror; on failure, purge the packages it
+#                                  added that the image lacked (an upgrade of
+#                                  an image package can stay half-done: ci.yml's
+#                                  repair step completes it, #1083)
 set -euo pipefail
 export LC_ALL=C
 
@@ -71,8 +73,13 @@ case "${1:-}" in
       exit 0
     fi
     cat "$before.log"
-    # Leave dpkg as it was, so the network steps after this one install
-    # into a consistent system rather than one with half-configured packages.
+    # Undo what can be undone, so the network steps after this one install
+    # into a system as close to the image as possible. Packages the image
+    # did not have are purged. Upgrades of packages it did have are not:
+    # the image's own version is not at hand to go back to, so an upgrade
+    # dpkg unpacked but could not configure stays that way (#1082 left
+    # libasound2t64 so). ci.yml's "Repair dpkg after a failed cache install"
+    # step completes those from the mirror before install-deps runs (#1083).
     mapfile -t ours < <(for deb in "${debs[@]}"; do dpkg-deb -f "$deb" Package; done | sort -u \
       | comm -23 - <(sed 's/:.*//' "$before" | sort -u))
     if [ "${#ours[@]}" -gt 0 ]; then

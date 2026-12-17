@@ -131,8 +131,9 @@ jobs:
           key: apt-debs-${{ steps.runner-image.outputs.id }}-playwright-${{ steps.playwright-version.outputs.version }}-chromium-firefox-pulseaudio
 
       # dpkg alone, no mirror. If it fails (a cache that no longer fits),
-      # the script purges what it added and the network steps below run as
-      # they did before the cache existed.
+      # the script purges what it added that the image lacked, the repair
+      # step below completes any upgrade it left half-done (#1083), and the
+      # network steps run as they did before the cache existed.
       - name: Install system packages from the cache
         id: deps-from-cache
         if: steps.apt-cache.outputs.cache-hit == 'true'
@@ -168,6 +169,26 @@ jobs:
           grep -rl 'dl\.google\.com' /etc/apt/sources.list.d/ 2>/dev/null \
             | xargs -r sudo rm -f
           sudo rm -f /etc/apt/sources.list.d/google-chrome.list
+
+      # A failed cache install can leave an upgrade of a package the image
+      # already had unpacked but not configured (#1083). apt-debs.sh cannot
+      # undo it: it purges only what the image lacked, and the image's own
+      # version of an upgraded package is not at hand to go back to. Every
+      # apt step below would then refuse to run ("Unmet dependencies"), as
+      # both install-deps attempts and settle-dpkg.sh did on #1082. So,
+      # only after a failed cache install, let apt complete the half-done
+      # upgrades from the mirror, which has the versions they depend on.
+      # Bounded like the other apt steps (#85); continue-on-error, because
+      # install-deps and its retry are what the job relies on, and on a
+      # healthy dpkg this finds nothing to do.
+      - name: Repair dpkg after a failed cache install
+        if: steps.deps-from-cache.outcome == 'failure'
+        timeout-minutes: 4
+        continue-on-error: true
+        run: |
+          sudo apt-get update
+          sudo apt-get install -f -y --no-install-recommends -o DPkg::Lock::Timeout=120
+          sudo dpkg --audit
 
       # Split from the browser download so a hang is attributable to one
       # half or the other; apt is quick since ubuntu-latest already carries
