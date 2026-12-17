@@ -1,4 +1,4 @@
-import { Fragment, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react'
 import {
@@ -7,15 +7,53 @@ import {
   PANEL_LARGE_STEP_PX,
   PANEL_STEP_PX,
   PANEL_TITLES,
+  canDock,
+  dockPanel,
+  dockZoneAt,
   panelIdsIn,
   resizeSplit,
+  showStackedPanel,
 } from '../lib/panelLayout'
-import type { PanelId, PanelNode, SplitPath } from '../lib/panelLayout'
+import type { DockZone, PanelId, PanelNode, SplitPath } from '../lib/panelLayout'
+import { Menu } from './Menu'
+import type { MenuItem } from './Menu'
 import './PanelLayout.css'
+
+/** How far, in px, a pressed tab must move before it is being dragged rather than clicked. */
+const TAB_DRAG_THRESHOLD_PX = 5
+
+/** A tab being dragged (#1105): which panel, and where the pointer went down. */
+interface TabDrag {
+  id: PanelId
+  pointerId: number
+  x: number
+  y: number
+  /** Past the threshold: a drag, not a click. */
+  moving: boolean
+  /** Escape pressed: the drag is over, and the release does nothing. */
+  cancelled: boolean
+}
+
+/** The drop the pointer is over: the frame's panels, and the zone. */
+interface DropTarget {
+  frame: PanelId[]
+  zone: DockZone
+}
+
+const ZONE_WORDS: Record<Exclude<DockZone, 'center'>, string> = {
+  left: 'Left of',
+  right: 'Right of',
+  top: 'Above',
+  bottom: 'Below',
+}
 
 interface PanelLayoutProps {
   /** The open panels' tree, or null when every panel is closed (#1104). */
   layout: PanelNode | null
+  /**
+   * Every change to the tree: a divider moved (#1103), a tab dragged to
+   * dock or stack its panel, a stacked tab chosen (#1105).
+   */
   onChange: (layout: PanelNode) => void
   /** The ✕ on a panel's tab (#1104). Without it, tabs have no ✕. */
   onClosePanel?: (id: PanelId) => void
@@ -35,10 +73,27 @@ interface PanelLayoutProps {
  * panel's content is not rendered at all, so it unmounts: a closed preview
  * stops playing, and its keys stop answering. Reopening mounts it afresh.
  * With every panel closed, the area shows a hint pointing to View ▾.
- * Dragging a tab to dock or stack it is #1105.
+ *
+ * Docking and stacking (#1105). A frame is one panel or a stack of them,
+ * and its tab row is a WAI-ARIA tablist: clicking a tab, or the arrow keys
+ * along the row, shows that panel. A stacked panel that is not showing
+ * stays mounted, hidden, so switching tabs keeps its state. Dragging a tab
+ * past `TAB_DRAG_THRESHOLD_PX` starts a dock: the frame under the pointer
+ * shows the zone a drop would use (`dockZoneAt`) — an edge splits that
+ * frame, the centre stacks into it — and releasing there docks the panel
+ * (`dockPanel`). Releasing anywhere else, or Escape, changes nothing. The
+ * keyboard route is the frame's ≡ panel menu, which offers the same drops
+ * as menu items for the panel showing.
  */
 export function PanelLayout({ layout, onChange, onClosePanel, panels }: PanelLayoutProps) {
   const [resizing, setResizing] = useState<'row' | 'column' | null>(null)
+  const [dragging, setDragging] = useState<PanelId | null>(null)
+  const [dropTarget, setDropTarget] = useState<DropTarget | null>(null)
+  const tabDragRef = useRef<TabDrag | null>(null)
+  // A release that ended a drag must not also count as a click on the tab.
+  const suppressClickRef = useRef(false)
+  const rootRef = useRef<HTMLDivElement>(null)
+  const idBase = useId()
   // The tree as the drag found it, so each move is measured from where the
   // drag started rather than accumulating rounding from the last move.
   const dragRef = useRef<{ start: PanelNode; origin: number; room: number } | null>(null)
@@ -116,41 +171,246 @@ export function PanelLayout({ layout, onChange, onClosePanel, panels }: PanelLay
     if (next !== layout) onChange(next)
   }
 
-  function renderNode(node: PanelNode, path: SplitPath): ReactNode {
-    if (node.kind === 'panel') {
-      const title = PANEL_TITLES[node.id]
-      return (
-        <div className="panel-frame" data-panel={node.id}>
-          <div className="panel-tabs">
-            <span className="panel-tab">
-              {/* Hidden: the region inside carries the panel's accessible
-                  name, so the tab's name is not announced twice. #1105
-                  makes it a real tab. */}
-              <span className="panel-tab-label" aria-hidden="true">
-                {title}
-              </span>
-              {onClosePanel !== undefined && (
-                <button
-                  type="button"
-                  className="panel-tab-close"
-                  aria-label={`Close ${title} panel`}
-                  title={`Close ${title} panel`}
-                  onClick={() => onClosePanel(node.id)}
-                >
-                  ✕
-                </button>
-              )}
-            </span>
-          </div>
+  // Escape ends a tab drag with nothing changed. Listened for on the window
+  // in the capture phase while a drag is under way, so it is the drag's
+  // alone: the guide, a dialog or the transport never see it.
+  useEffect(() => {
+    if (dragging === null) return
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      if (tabDragRef.current !== null) tabDragRef.current.cancelled = true
+      setDropTarget(null)
+      setDragging(null)
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [dragging])
+
+  /** The frame under a page point and the zone of it, when a drop there would change anything. */
+  function dropTargetAt(id: PanelId, x: number, y: number): DropTarget | null {
+    const frames = rootRef.current?.querySelectorAll<HTMLElement>('.panel-frame') ?? []
+    for (const element of frames) {
+      const box = element.getBoundingClientRect()
+      if (x < box.left || x >= box.right || y < box.top || y >= box.bottom) continue
+      const frame = (element.dataset.panels ?? '').split(' ') as PanelId[]
+      const zone = dockZoneAt((x - box.left) / box.width, (y - box.top) / box.height)
+      return canDock(id, frame, zone) ? { frame, zone } : null
+    }
+    return null
+  }
+
+  function startTabDrag(event: PointerEvent<HTMLButtonElement>, id: PanelId) {
+    if (event.button !== 0 || layout === null) return
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+    tabDragRef.current = { id, pointerId: event.pointerId, x: event.clientX, y: event.clientY, moving: false, cancelled: false }
+  }
+
+  function moveTabDrag(event: PointerEvent<HTMLButtonElement>) {
+    const drag = tabDragRef.current
+    if (drag === null || drag.pointerId !== event.pointerId || drag.cancelled) return
+    if (!drag.moving) {
+      if (Math.hypot(event.clientX - drag.x, event.clientY - drag.y) < TAB_DRAG_THRESHOLD_PX) return
+      drag.moving = true
+      setDragging(drag.id)
+    }
+    const next = dropTargetAt(drag.id, event.clientX, event.clientY)
+    setDropTarget((current) =>
+      current?.zone === next?.zone && current?.frame.join(' ') === next?.frame.join(' ') ? current : next,
+    )
+  }
+
+  function endTabDrag(event: PointerEvent<HTMLButtonElement>, drop: boolean) {
+    const drag = tabDragRef.current
+    if (drag === null || drag.pointerId !== event.pointerId) return
+    tabDragRef.current = null
+    event.currentTarget.releasePointerCapture?.(event.pointerId)
+    if (!drag.moving) return
+    suppressClickRef.current = true
+    setDragging(null)
+    setDropTarget(null)
+    if (!drop || drag.cancelled || layout === null) return
+    // Where the pointer is let go, not the last move's target: a release
+    // with no move after the zone changed still lands where it shows.
+    const target = dropTargetAt(drag.id, event.clientX, event.clientY)
+    if (target === null) return
+    const next = dockPanel(layout, drag.id, target.frame, target.zone)
+    if (next !== layout) onChange(next)
+  }
+
+  function showTab(id: PanelId) {
+    if (layout === null) return
+    const next = showStackedPanel(layout, id)
+    if (next !== layout) onChange(next)
+  }
+
+  function handleTabKeyDown(event: KeyboardEvent<HTMLButtonElement>, ids: readonly PanelId[], id: PanelId) {
+    const at = ids.indexOf(id)
+    let to: number
+    if (event.key === 'ArrowLeft') to = (at - 1 + ids.length) % ids.length
+    else if (event.key === 'ArrowRight') to = (at + 1) % ids.length
+    else if (event.key === 'Home') to = 0
+    else if (event.key === 'End') to = ids.length - 1
+    else return
+    event.preventDefault()
+    // The arrows switch tabs only: the transport's ←/→ are listened for on
+    // the window, and choosing a tab is not a seek.
+    event.stopPropagation()
+    showTab(ids[to])
+    const list = event.currentTarget.closest('[role="tablist"]')
+    // Focus follows the choice once the re-render has made it the tab stop.
+    requestAnimationFrame(() => list?.querySelector<HTMLElement>(`[data-tab="${ids[to]}"]`)?.focus())
+  }
+
+  /** The ≡ panel menu's drops for the panel showing in a frame: the keyboard route (#1105). */
+  function panelMenuItems(active: PanelId): MenuItem[] {
+    if (layout === null) return []
+    const title = PANEL_TITLES[active]
+    const frames = framesIn(layout)
+    const dock = (frame: readonly PanelId[], zone: DockZone) => () => {
+      const next = dockPanel(layout, active, frame, zone)
+      if (next !== layout) onChange(next)
+    }
+    const items: MenuItem[] = []
+    for (const frame of frames) {
+      const own = frame.includes(active)
+      // Its own frame only when stacked there: moving it beside the tabs it leaves.
+      if (own && frame.length === 1) continue
+      const others = frame.filter((each) => each !== active)
+      const name = others.map((each) => PANEL_TITLES[each]).join(', ')
+      const zones: DockZone[] = own ? ['left', 'right', 'top', 'bottom'] : ['left', 'right', 'top', 'bottom', 'center']
+      items.push({
+        kind: 'submenu',
+        label: `Move ${title} next to ${name}`,
+        testId: `panel-move-${others.join('-')}`,
+        items: zones.map(
+          (zone): MenuItem => ({
+            kind: 'action',
+            label: zone === 'center' ? `Stack with ${name}` : `${ZONE_WORDS[zone]} ${name}`,
+            onSelect: dock(frame, zone),
+          }),
+        ),
+      })
+    }
+    if (onClosePanel !== undefined) {
+      if (items.length > 0) items.push({ kind: 'separator' })
+      items.push({ kind: 'action', label: `Close ${title}`, onSelect: () => onClosePanel(active) })
+    }
+    return items
+  }
+
+  function renderFrame(ids: PanelId[], active: PanelId): ReactNode {
+    const key = ids.join('-')
+    const tabId = (id: PanelId) => `${idBase}-tab-${id}`
+    const bodyId = `${idBase}-body-${key}`
+    const target = dropTarget !== null && dropTarget.frame.join(' ') === ids.join(' ') ? dropTarget : null
+    const activeTitle = PANEL_TITLES[active]
+    return (
+      <div className="panel-frame" data-panel={active} data-panels={ids.join(' ')}>
+        <div className="panel-tabs">
           <div
-            className="panel-body"
-            ref={(body) => {
-              if (body !== null && hosts[node.id].parentNode !== body) body.appendChild(hosts[node.id])
-            }}
+            className="panel-tablist"
+            role="tablist"
+            aria-label={ids.length === 1 ? `${activeTitle} panel` : `Stacked panels: ${ids.map((id) => PANEL_TITLES[id]).join(', ')}`}
+          >
+            {ids.map((id) => {
+              const title = PANEL_TITLES[id]
+              const showing = id === active
+              return (
+                <span
+                  key={id}
+                  role="presentation"
+                  className={[
+                    'panel-tab',
+                    showing ? 'panel-tab-active' : '',
+                    dragging === id ? 'panel-tab-dragging' : '',
+                  ].join(' ').trim()}
+                >
+                  <button
+                    type="button"
+                    role="tab"
+                    id={tabId(id)}
+                    data-tab={id}
+                    className="panel-tab-label"
+                    aria-selected={showing}
+                    aria-controls={bodyId}
+                    tabIndex={showing ? 0 : -1}
+                    title={`${title} — drag to move or stack the panel`}
+                    onClick={() => {
+                      if (suppressClickRef.current) {
+                        suppressClickRef.current = false
+                        return
+                      }
+                      showTab(id)
+                    }}
+                    onPointerDown={(event) => {
+                      suppressClickRef.current = false
+                      startTabDrag(event, id)
+                    }}
+                    onPointerMove={moveTabDrag}
+                    onPointerUp={(event) => endTabDrag(event, true)}
+                    onPointerCancel={(event) => endTabDrag(event, false)}
+                    onKeyDown={(event) => handleTabKeyDown(event, ids, id)}
+                  >
+                    {title}
+                  </button>
+                  {onClosePanel !== undefined && (
+                    <button
+                      type="button"
+                      className="panel-tab-close"
+                      aria-label={`Close ${title} panel`}
+                      title={`Close ${title} panel`}
+                      onClick={() => onClosePanel(id)}
+                    >
+                      ✕
+                    </button>
+                  )}
+                </span>
+              )
+            })}
+          </div>
+          <Menu
+            label="≡"
+            caret={false}
+            ariaLabel={`${activeTitle} panel menu`}
+            title={`${activeTitle} panel menu: move, stack or close the panel`}
+            menuLabel={`${activeTitle} panel menu`}
+            items={panelMenuItems(active)}
+            className="panel-menu"
+            triggerClassName="panel-menu-trigger"
           />
         </div>
-      )
-    }
+        <div
+          className="panel-body"
+          id={bodyId}
+          role="tabpanel"
+          aria-labelledby={tabId(active)}
+          ref={(body) => {
+            if (body === null) return
+            for (const id of ids) {
+              if (hosts[id].parentNode !== body) body.appendChild(hosts[id])
+              // A stacked panel behind another stays mounted, hidden, so
+              // its state survives switching tabs (#1105).
+              hosts[id].hidden = id !== active
+            }
+          }}
+        />
+        {target !== null && (
+          <div
+            className={`panel-drop-zone panel-drop-zone-${target.zone}`}
+            data-testid="panel-drop-zone"
+            data-zone={target.zone}
+            aria-hidden="true"
+          />
+        )}
+      </div>
+    )
+  }
+
+  function renderNode(node: PanelNode, path: SplitPath): ReactNode {
+    if (node.kind === 'panel') return renderFrame([node.id], node.id)
+    if (node.kind === 'stack') return renderFrame(node.ids, node.active)
     return (
       <div className={`panel-split panel-split-${node.direction}`}>
         {node.children.map((child, index) => (
@@ -186,9 +446,15 @@ export function PanelLayout({ layout, onChange, onClosePanel, panels }: PanelLay
 
   return (
     <div
-      className={
-        resizing === null ? 'panel-layout' : `panel-layout panel-layout-resizing panel-layout-resizing-${resizing}`
-      }
+      ref={rootRef}
+      className={[
+        'panel-layout',
+        resizing === null ? '' : `panel-layout-resizing panel-layout-resizing-${resizing}`,
+        dragging === null ? '' : 'panel-layout-docking',
+      ]
+        .join(' ')
+        .replace(/\s+/g, ' ')
+        .trim()}
       data-testid="panel-layout"
     >
       {layout === null ? (
@@ -204,6 +470,13 @@ export function PanelLayout({ layout, onChange, onClosePanel, panels }: PanelLay
       ))}
     </div>
   )
+}
+
+/** Every frame's panels, in document order: a leaf's one, a stack's in tab order. */
+function framesIn(node: PanelNode): PanelId[][] {
+  if (node.kind === 'panel') return [[node.id]]
+  if (node.kind === 'stack') return [node.ids.slice()]
+  return node.children.flatMap(framesIn)
 }
 
 function names(node: PanelNode): string {

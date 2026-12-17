@@ -35,12 +35,13 @@ import {
   closePanel,
   defaultArrangement,
   isPanelOpen,
+  isPanelShowing,
   loadPanelLayout,
   NARROW_WINDOW_PX,
-  openPanel,
   PANEL_IDS,
   PANEL_TITLES,
   savePanelLayout,
+  showPanel,
 } from './lib/panelLayout'
 import type { PanelArrangement, PanelId, PanelLayoutStorage, PanelNode } from './lib/panelLayout'
 import { PanelLayout } from './components/PanelLayout'
@@ -117,7 +118,9 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
   // width shows, stacked on a narrow window and following the window as it
   // crosses that width. Closing a panel, reopening it and resetting the
   // layout come from the tabs' ✕ and View ▾ (#1104); the open panels are
-  // remembered with the sizes.
+  // remembered with the sizes. Dragging a tab docks or stacks its panel,
+  // and the arrangement — stacks and which tab shows — is remembered too
+  // (#1105).
   const [storedPanelLayout, setStoredPanelLayout] = useState<PanelArrangement | null>(() =>
     loadPanelLayout(layoutStorage),
   )
@@ -132,22 +135,26 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
   )
   const handleSetPanelLayout = (root: PanelNode) => storePanelArrangement({ ...panelArrangement, root })
   const handleClosePanel = (id: PanelId) => storePanelArrangement(closePanel(panelArrangement, id))
+  // Opens a closed panel, or brings a stacked one's tab to the front (#1105).
   const handleOpenPanel = (id: PanelId) => {
-    const next = openPanel(panelArrangement, id, narrowWindow)
+    const next = showPanel(panelArrangement, id, narrowWindow)
     if (next !== panelArrangement) storePanelArrangement(next)
   }
   const previewOpen = isPanelOpen(panelArrangement, 'preview')
   // View ▾ (#1104): one item per panel, checked while it is open, and Reset
   // panel layout, which forgets the stored layout so the next render is a
   // fresh profile's — the default for the window's width, following it
-  // across 700px again until a divider moves.
+  // across 700px again until a divider moves. A stacked panel whose tab is
+  // behind another is open, so checked; choosing it brings its tab to the
+  // front rather than closing it (#1105).
   const viewItems: MenuItem[] = [
     ...PANEL_IDS.map(
       (id): MenuItem => ({
         kind: 'checkbox',
         label: PANEL_TITLES[id],
         checked: isPanelOpen(panelArrangement, id),
-        onChange: (checked) => (checked ? handleOpenPanel(id) : handleClosePanel(id)),
+        onChange: (checked) =>
+          checked || !isPanelShowing(panelArrangement, id) ? handleOpenPanel(id) : handleClosePanel(id),
       }),
     ),
     { kind: 'separator' },
@@ -570,8 +577,8 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
     if (sourcePreviewId !== null && sourceClip === null) setSourcePreviewId(null)
   }, [sourcePreviewId, sourceClip])
   // Previewing a clip shows it in the Preview panel, so a closed one opens
-  // again for it (#1104): the library's Preview item would otherwise do
-  // nothing visible.
+  // again for it (#1104), and a stacked one comes to the front (#1105): the
+  // library's Preview item would otherwise do nothing visible.
   const reopenPreviewRef = useRef<() => void>(() => {})
   reopenPreviewRef.current = () => handleOpenPanel('preview')
   const handlePreviewClip = useCallback((clip: LibraryClip) => {

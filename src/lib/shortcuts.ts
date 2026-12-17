@@ -61,6 +61,15 @@ export const CUT_WINDOW_SCOPE = 'In the Cut window'
  */
 export const PANEL_DIVIDER_SCOPE = 'On a focused panel divider'
 
+/**
+ * A focused panel tab's keys (#1105): the WAI-ARIA tabs pattern, so the
+ * panels stacked in one area switch without a pointer. Like a divider's,
+ * the arrows do not reach the transport while a tab has the focus. Escape
+ * during a tab drag cancels the drag; it is not listed, being a pointer
+ * gesture's key rather than a shortcut.
+ */
+export const PANEL_TAB_SCOPE = 'On a focused panel tab'
+
 export const shortcutsFor = (stepSeconds: number, largeStepSeconds: number): readonly Shortcut[] => [
   { keys: ['Space'], does: 'Play / pause the preview' },
   { keys: ['← / →'], does: `Step the playhead ${stepSeconds} s back / forward` },
@@ -132,6 +141,8 @@ export const shortcutsFor = (stepSeconds: number, largeStepSeconds: number): rea
     does: `Move the divider ${PANEL_LARGE_STEP_PX} px`,
     scope: PANEL_DIVIDER_SCOPE,
   },
+  { keys: ['← / →'], does: 'Show the previous / next panel stacked in the same area', scope: PANEL_TAB_SCOPE },
+  { keys: ['Home / End'], does: 'Show the first / last panel stacked in the same area', scope: PANEL_TAB_SCOPE },
 ]
 
 /**

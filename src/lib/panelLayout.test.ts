@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
+  canDock,
   closePanel,
   defaultArrangement,
   defaultPanelLayout,
+  dockPanel,
+  dockZoneAt,
   isPanelOpen,
+  isPanelShowing,
   openPanel,
   parsePanelArrangement,
   loadPanelLayout,
@@ -14,6 +18,7 @@ import {
   parsePanelLayout,
   resizeSplit,
   savePanelLayout,
+  showPanel,
   splitAt,
 } from './panelLayout'
 import type { PanelArrangement, PanelLayoutStorage, PanelNode, PanelSplit } from './panelLayout'
@@ -37,7 +42,7 @@ const sizesAt = (root: PanelNode, path: number[]) => (splitAt(root, path) as Pan
 function expectSameTree(actual: PanelNode | null, expected: PanelNode | null, what = '') {
   expect(actual?.kind, what).toBe(expected?.kind)
   if (actual === null || expected === null) return expect(actual, what).toBe(expected)
-  if (actual.kind === 'panel' || expected.kind === 'panel') return expect(actual, what).toEqual(expected)
+  if (actual.kind !== 'split' || expected.kind !== 'split') return expect(actual, what).toEqual(expected)
   expect(actual.direction, what).toBe(expected.direction)
   expect(actual.children.length, what).toBe(expected.children.length)
   actual.sizes.forEach((share, index) => expect(share, what).toBeCloseTo(expected.sizes[index], 12))
@@ -237,6 +242,174 @@ describe('parsePanelArrangement (#1104)', () => {
       root: { kind: 'panel', id: 'library' },
       restore: { preview: { anchor: ['library'], direction: 'row', side: 'after', size: 0.6 } },
     })
+  })
+})
+
+describe('docking and stacking panels (#1105)', () => {
+  const desk = defaultPanelLayout()
+
+  it('reads the zone under a point: an edge within a quarter of it, the nearest in a corner, else the centre', () => {
+    expect(dockZoneAt(0.1, 0.5)).toBe('left')
+    expect(dockZoneAt(0.9, 0.5)).toBe('right')
+    expect(dockZoneAt(0.5, 0.05)).toBe('top')
+    expect(dockZoneAt(0.5, 0.8)).toBe('bottom')
+    expect(dockZoneAt(0.5, 0.5)).toBe('center')
+    expect(dockZoneAt(0.26, 0.74)).toBe('center')
+    expect(dockZoneAt(0.05, 0.2)).toBe('left')
+    expect(dockZoneAt(0.2, 0.05)).toBe('top')
+  })
+
+  it('docks the timeline to the right of the library: the top row gains it, halving the library', () => {
+    const docked = dockPanel(desk, 'timeline', ['library'], 'right')
+    expectSameTree(docked, {
+      kind: 'split',
+      direction: 'row',
+      sizes: [1 / 6, 1 / 6, 2 / 3],
+      children: [
+        { kind: 'panel', id: 'library' },
+        { kind: 'panel', id: 'timeline' },
+        { kind: 'panel', id: 'preview' },
+      ],
+    })
+  })
+
+  it('docks across the axis by splitting the target in half', () => {
+    const docked = dockPanel(desk, 'timeline', ['preview'], 'bottom')
+    expectSameTree(docked, {
+      kind: 'split',
+      direction: 'row',
+      sizes: [1 / 3, 2 / 3],
+      children: [
+        { kind: 'panel', id: 'library' },
+        {
+          kind: 'split',
+          direction: 'column',
+          sizes: [0.5, 0.5],
+          children: [
+            { kind: 'panel', id: 'preview' },
+            { kind: 'panel', id: 'timeline' },
+          ],
+        },
+      ],
+    })
+  })
+
+  it('stacks into the centre, showing the dropped panel; the split it left collapses', () => {
+    const stacked = dockPanel(desk, 'library', ['timeline'], 'center')
+    expectSameTree(stacked, {
+      kind: 'split',
+      direction: 'column',
+      sizes: [0.55, 0.45],
+      children: [
+        { kind: 'panel', id: 'preview' },
+        { kind: 'stack', ids: ['timeline', 'library'], active: 'library' },
+      ],
+    })
+    const arrangement = { root: stacked, restore: {} }
+    expect(isPanelOpen(arrangement, 'timeline')).toBe(true)
+    expect(isPanelShowing(arrangement, 'timeline')).toBe(false)
+    expect(isPanelShowing(arrangement, 'library')).toBe(true)
+  })
+
+  it('undocks a tab out of a stack onto another edge, or beside the tabs it leaves', () => {
+    const stacked = dockPanel(desk, 'library', ['timeline'], 'center')
+    // Back in the default's places: the library takes half of the preview's room.
+    expectSameTree(
+      dockPanel(stacked, 'library', ['preview'], 'left'),
+      {
+        kind: 'split',
+        direction: 'column',
+        sizes: [0.55, 0.45],
+        children: [
+          {
+            kind: 'split',
+            direction: 'row',
+            sizes: [0.5, 0.5],
+            children: [
+              { kind: 'panel', id: 'library' },
+              { kind: 'panel', id: 'preview' },
+            ],
+          },
+          { kind: 'panel', id: 'timeline' },
+        ],
+      },
+      'onto the preview',
+    )
+    expectSameTree(
+      dockPanel(stacked, 'library', ['timeline', 'library'], 'right'),
+      {
+        kind: 'split',
+        direction: 'column',
+        sizes: [0.55, 0.45],
+        children: [
+          { kind: 'panel', id: 'preview' },
+          {
+            kind: 'split',
+            direction: 'row',
+            sizes: [0.5, 0.5],
+            children: [
+              { kind: 'panel', id: 'timeline' },
+              { kind: 'panel', id: 'library' },
+            ],
+          },
+        ],
+      },
+      'beside its own stack',
+    )
+  })
+
+  it('changes nothing for a drop that would not move anything, or a frame that is not there', () => {
+    expect(canDock('library', ['library'], 'left')).toBe(false)
+    expect(canDock('library', ['library', 'timeline'], 'center')).toBe(false)
+    expect(canDock('library', ['library', 'timeline'], 'top')).toBe(true)
+    expect(dockPanel(desk, 'library', ['library'], 'right')).toBe(desk)
+    expect(dockPanel(desk, 'library', ['library', 'preview'], 'right')).toBe(desk)
+    const stacked = dockPanel(desk, 'library', ['timeline'], 'center')
+    expect(dockPanel(stacked, 'library', ['timeline', 'library'], 'center')).toBe(stacked)
+  })
+
+  it("closing a stack's showing tab shows the next; reopening puts it back in the stack, showing", () => {
+    let arrangement: PanelArrangement = { root: dockPanel(desk, 'preview', ['timeline'], 'center'), restore: {} }
+    arrangement = { ...arrangement, root: dockPanel(arrangement.root!, 'library', ['timeline', 'preview'], 'center') }
+    expect(arrangement.root).toEqual({ kind: 'stack', ids: ['timeline', 'preview', 'library'], active: 'library' })
+    const shown = showPanel(arrangement, 'preview')
+    expect(shown.root).toEqual({ kind: 'stack', ids: ['timeline', 'preview', 'library'], active: 'preview' })
+    expect(showPanel(shown, 'preview')).toBe(shown)
+    const closed = closePanel(shown, 'preview')
+    expect(closed.root).toEqual({ kind: 'stack', ids: ['timeline', 'library'], active: 'library' })
+    expect(closePanel(closed, 'library').root).toEqual({ kind: 'panel', id: 'timeline' })
+    const reopened = openPanel(closed, 'preview')
+    expect(reopened.root).toEqual({ kind: 'stack', ids: ['timeline', 'library', 'preview'], active: 'preview' })
+  })
+
+  it('round-trips a stacked layout, and refuses a malformed stack or one naming an unknown panel', () => {
+    const storage = fakeStorage()
+    const stacked = closePanel({ root: dockPanel(desk, 'library', ['timeline'], 'center'), restore: {} }, 'library')
+    const restacked = openPanel(stacked, 'library')
+    savePanelLayout(restacked, storage)
+    expect(loadPanelLayout(storage)).toEqual(restacked)
+    savePanelLayout(stacked, storage)
+    expect(loadPanelLayout(storage)).toEqual(stacked)
+    const stackOf = (ids: unknown, active: unknown) => ({
+      kind: 'arrangement',
+      root: { kind: 'split', direction: 'row', sizes: [1, 1], children: [{ kind: 'panel', id: 'preview' }, { kind: 'stack', ids, active }] },
+      restore: {},
+    })
+    expect(parsePanelArrangement(stackOf(['library', 'timeline'], 'timeline'))).not.toBeNull()
+    for (const bad of [
+      stackOf(['library', 'scopes'], 'library'),
+      stackOf(['library', 'timeline'], 'scopes'),
+      stackOf(['library', 'timeline'], 'preview'),
+      stackOf(['library'], 'library'),
+      stackOf(['library', 'library'], 'library'),
+      stackOf(['library', 'preview'], 'library'),
+      stackOf('library', 'library'),
+    ]) {
+      expect(parsePanelArrangement(bad), JSON.stringify(bad)).toBeNull()
+    }
+    for (const text of ['{"kind":"arrangement","root":{"kind":"stack"', JSON.stringify(stackOf(['library', 'scopes'], 'library'))]) {
+      expect(loadPanelLayout(fakeStorage({ [PANEL_LAYOUT_KEY]: text })), text).toBeNull()
+    }
   })
 })
 

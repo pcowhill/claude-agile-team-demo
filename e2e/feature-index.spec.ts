@@ -24,7 +24,9 @@ import { sineWav } from './sineWav'
  *
  * - the header: File ▾ (and its Export ▸ submenu), View ▾ (#1104), Help ▾,
  *   Save, Export Project…
- * - the panel tabs and their ✕ (#1104), recorded from the editor's area
+ * - the panel tabs and their ✕ (#1104), recorded from the editor's area;
+ *   the Timeline's ≡ panel menu and its first Move … next to … submenu
+ *   (#1105)
  * - the media library: its own controls, Record ▾, View ▾, and a row's ⋯
  * - the preview: the transport, Frame ▾, and — since #536 — a chapter
  *   marker: the preview while its name field is open, the badge under the
@@ -232,6 +234,26 @@ const SHAPE_RULES: { pattern: RegExp; replacement: string; why: string }[] = [
     pattern: /^(Expand|Collapse) .+ section$/,
     replacement: '$1 section',
     why: "a section heading's fold names its own section",
+  },
+  {
+    pattern: /^(?:Media library|Preview|Timeline) panel menu$/,
+    replacement: '≡ (panel menu)',
+    why: "a panel's menu trigger is the ≡ glyph; its accessible name says which panel's (#1105)",
+  },
+  {
+    pattern: /^Move (?:Media library|Preview|Timeline) next to .+$/,
+    replacement: 'Move … next to …',
+    why: 'the panel menu names the panel it moves and the panel it moves it beside (#1105)',
+  },
+  {
+    pattern: /^(Left of|Right of|Above|Below|Stack with) (?:Media library|Preview|Timeline)(?:, (?:Media library|Preview|Timeline))*$/,
+    replacement: '$1 …',
+    why: 'a place in the panel menu names the panel, or the stacked panels, it is beside (#1105)',
+  },
+  {
+    pattern: /^Close (?:Media library|Preview|Timeline)$/,
+    replacement: 'Close (panel menu)',
+    why: "the panel menu's Close names the panel it closes (#1105); a tab's ✕ says \"Close … panel\" and is mapped below",
   },
 ]
 
@@ -801,6 +823,18 @@ test('every control in the app has a Feature Index entry (#485)', async ({ page 
     await page.keyboard.press('Escape')
     await expect(menu).toHaveCount(0)
   }
+  // A panel's ≡ menu (#1105), and the places one of its Move … next to …
+  // submenus offers. Every panel's menu has the same items, named for it.
+  await page.getByRole('button', { name: 'Timeline panel menu', exact: true }).click()
+  const panelMenu = page.getByRole('menu', { name: 'Timeline panel menu' })
+  await expect(panelMenu).toBeVisible()
+  await record('a panel menu (≡)', panelMenu)
+  await panelMenu.getByRole('menuitem', { name: 'Move Timeline next to Preview' }).click()
+  const placeMenu = page.getByRole('menu', { name: 'Move Timeline next to Preview' })
+  await expect(placeMenu).toBeVisible()
+  await record("a panel menu's Move … next to …", placeMenu)
+  await page.keyboard.press('Escape')
+  await expect(panelMenu).toHaveCount(0)
 
   // ── A chapter marker (#536) ─────────────────────────────────────────
   //

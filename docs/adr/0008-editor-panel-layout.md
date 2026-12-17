@@ -168,3 +168,58 @@ build on them.
   narrow window it follows the window across 700 px again. The storage
   slice every preference shares has no `removeItem`, so a reset writes
   JSON `null`, which reads back as nothing stored.
+
+## Addendum: docking and stacking panels (#1105)
+
+Part 3 drags a panel's tab to dock the panel beside another or stack it
+with another, and stacked panels switch by tab. The choices made there:
+
+- **A stack is a third kind of node, not a property of a leaf.**
+  `{ kind: 'stack', ids, active }` holds two or more panels in tab order
+  and the one showing. A stack left with one panel becomes a plain
+  `panel` leaf again, so a frame with one tab is always a leaf, and the
+  rest of the tree code only meets a stack where it means one. A frame,
+  in the view, is a leaf or a stack. (The narrow-window default this ADR
+  calls "stacked" is a column split, not a stack. The guide now says
+  "one above the other" for it, so "stack" means only the tab group.)
+- **Docking is one pure function, `dockPanel`.** The dragged panel leaves
+  its place exactly as closing it would, then joins the target frame:
+  the centre makes or extends a stack, showing the dropped panel; an edge
+  splits the target in half. When the target's own split already runs
+  along that axis, the panel joins that split beside it, taking half the
+  target's share, rather than nesting a second split along the same axis.
+  So the default's shape comes back from a stack by one drop, and
+  deep chains of one-way splits do not build up.
+- **The drop zone is read from the frame under the pointer**, by its box,
+  not by the event's target: an edge within a quarter of the frame's
+  width or height (`DOCK_EDGE_SHARE`), the nearest in a corner, and
+  otherwise the centre. The highlight is the half the panel would take,
+  or the whole frame for a stack. A drop that would change nothing (on
+  its own lone frame, or the centre of its own stack) shows no zone.
+  Escape, or a release with no zone lit, ends the drag with the layout
+  unchanged. Premiere draws separate target shapes; one rule over the
+  whole frame is smaller and needs no extra hit areas.
+- **A stacked panel behind another stays mounted, hidden.** Its host
+  element stays in the stack's body with `hidden`, so switching tabs
+  keeps the timeline's rows and the preview's place, as Premiere does.
+  A closed panel still unmounts (#1104). The consequence is that a
+  Preview behind another panel keeps answering its keys (Space, the
+  arrows), which the guide states; `isPanelOpen` stays true for it, and
+  `isPanelShowing` is the test for "visible". View ▾ keeps its ✓ for
+  such a panel, and choosing it brings its tab to the front rather than
+  closing it, because a ✓ that closed a panel the user cannot see would
+  look like nothing happened.
+- **The keyboard route is a ≡ panel menu** at the right of each frame's
+  tab row, built on the shared `Menu` (#412). It offers, for the panel
+  showing, one "Move … next to …" submenu per other frame, each with
+  Left of, Right of, Above, Below and Stack with, plus Close. Premiere
+  has the same ≡ menu on its panels. A context menu on the tab was the
+  alternative; it would need a second way to open it (Shift+F10) and
+  would sit inside the tab list. The tab row itself is a WAI-ARIA
+  `tablist`: ← / → and Home / End move between tabs, with automatic
+  activation, and stop at the tab so the transport never sees them. Each
+  tab's ✕ stays a separate button beside its tab, as in #1104.
+- **A closed stacked panel's place is the stack.** `PanelRestore.side`
+  gains `'stack'`: reopening puts the panel back as a tab, showing,
+  while a frame holds exactly the panels it was stacked with; otherwise
+  it goes where the default puts it, as before.

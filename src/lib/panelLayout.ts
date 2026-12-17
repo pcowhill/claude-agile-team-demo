@@ -39,6 +39,18 @@ export interface PanelLeaf {
 }
 
 /**
+ * Panels stacked in one area (#1105): a tab group. Its tab row shows every
+ * panel in `ids`, in tab order, and only `active`'s content shows below
+ * it. A group holds at least two panels; a group left with one is a plain
+ * `PanelLeaf` again, so a frame with one tab is always a leaf.
+ */
+export interface PanelStack {
+  kind: 'stack'
+  ids: PanelId[]
+  active: PanelId
+}
+
+/**
  * Children side by side (`row`) or stacked top to bottom (`column`).
  * `sizes[i]` is child i's share of the split's room once the dividers are
  * taken out; the shares sum to 1.
@@ -50,7 +62,7 @@ export interface PanelSplit {
   sizes: number[]
 }
 
-export type PanelNode = PanelLeaf | PanelSplit
+export type PanelNode = PanelLeaf | PanelStack | PanelSplit
 
 /** Where a split sits in the tree: child indices from the root. */
 export type SplitPath = readonly number[]
@@ -176,9 +188,20 @@ function replaceSplit(node: PanelNode, path: SplitPath, replacement: PanelSplit)
   return { ...node, children }
 }
 
-/** Every panel id in the tree, in document order. */
+/** Every panel id in the tree, in document order; a stack's in tab order. */
 export function panelIdsIn(node: PanelNode): PanelId[] {
-  return node.kind === 'panel' ? [node.id] : node.children.flatMap(panelIdsIn)
+  if (node.kind === 'panel') return [node.id]
+  if (node.kind === 'stack') return node.ids.slice()
+  return node.children.flatMap(panelIdsIn)
+}
+
+/**
+ * The frame for `ids`: one panel's leaf, or a stack of them showing
+ * `active` (the first when `active` is not among them).
+ */
+function frameOf(ids: readonly PanelId[], active: PanelId): PanelLeaf | PanelStack {
+  if (ids.length === 1) return { kind: 'panel', id: ids[0] }
+  return { kind: 'stack', ids: ids.slice(), active: ids.includes(active) ? active : ids[0] }
 }
 
 function isPanelId(value: unknown): value is PanelId {
@@ -189,7 +212,8 @@ function isPanelId(value: unknown): value is PanelId {
  * `value` as a layout, or null when it is not one this build can show:
  * malformed, a panel this build does not know, a panel twice or missing,
  * a split with fewer than two children or sizes that are not positive
- * numbers. Sizes are normalised to sum to exactly 1.
+ * numbers, a stack (#1105) of fewer than two panels or showing one it does
+ * not hold. Sizes are normalised to sum to exactly 1.
  */
 export function parsePanelLayout(value: unknown): PanelNode | null {
   const node = parseNode(value, 0)
@@ -203,6 +227,12 @@ function parseNode(value: unknown, depth: number): PanelNode | null {
   if (depth > 8 || typeof value !== 'object' || value === null) return null
   const record = value as Record<string, unknown>
   if (record.kind === 'panel') return isPanelId(record.id) ? { kind: 'panel', id: record.id } : null
+  if (record.kind === 'stack') {
+    const { ids, active } = record
+    if (!Array.isArray(ids) || ids.length < 2 || !ids.every(isPanelId)) return null
+    if (new Set(ids).size !== ids.length || !isPanelId(active) || !ids.includes(active)) return null
+    return { kind: 'stack', ids: ids.slice(), active }
+  }
   if (record.kind !== 'split') return null
   if (record.direction !== 'row' && record.direction !== 'column') return null
   const { children, sizes } = record
@@ -234,7 +264,12 @@ function parseNode(value: unknown, depth: number): PanelNode | null {
 export interface PanelRestore {
   anchor: PanelId[]
   direction: 'row' | 'column'
-  side: 'before' | 'after'
+  /**
+   * `stack` (#1105): it was a tab in a stack, and `anchor` is the panels
+   * left in that stack; it goes back in as a tab, and `direction` and
+   * `size` say nothing.
+   */
+  side: 'before' | 'after' | 'stack'
   /** Its share of the split it was in, between 0 and 1. */
   size: number
 }
@@ -273,6 +308,16 @@ function pathToPanels(node: PanelNode, ids: readonly PanelId[], path: number[] =
   return undefined
 }
 
+/** The path to the leaf or stack that holds `id`, or undefined. */
+function pathToFrameOf(node: PanelNode, id: PanelId, path: number[] = []): number[] | undefined {
+  if (node.kind !== 'split') return panelIdsIn(node).includes(id) ? path : undefined
+  for (let index = 0; index < node.children.length; index += 1) {
+    const found = pathToFrameOf(node.children[index], id, [...path, index])
+    if (found !== undefined) return found
+  }
+  return undefined
+}
+
 function nodeAt(root: PanelNode, path: readonly number[]): PanelNode {
   let node = root
   for (const index of path) node = (node as PanelSplit).children[index]
@@ -293,10 +338,25 @@ function replaceAt(node: PanelNode, path: readonly number[], replacement: PanelN
  * share its room in proportion to their sizes, and a split left with one
  * child is replaced by that child, so the panels left still tile the area
  * with no gap. Removing the last panel leaves null, with no place to record.
+ *
+ * A panel in a stack (#1105) leaves the stack and nothing else: the stack
+ * keeps its area, shows the tab after it when it was the one showing (the
+ * tab before it when it was the last), and is a plain panel again when one
+ * is left. Its place is the stack it was in.
  */
 function removePanel(root: PanelNode, id: PanelId): { root: PanelNode | null; restore: PanelRestore | null } {
-  const path = pathToPanels(root, [id])
+  const path = pathToFrameOf(root, id)
   if (path === undefined) return { root, restore: null }
+  const frame = nodeAt(root, path)
+  if (frame.kind === 'stack') {
+    const at = frame.ids.indexOf(id)
+    const ids = frame.ids.filter((each) => each !== id)
+    const active = frame.active === id ? ids[Math.min(at, ids.length - 1)] : frame.active
+    return {
+      root: replaceAt(root, path, frameOf(ids, active)),
+      restore: { anchor: ids, direction: 'row', side: 'stack', size: 0.5 },
+    }
+  }
   if (path.length === 0) return { root: null, restore: null }
   const parentPath = path.slice(0, -1)
   const index = path[path.length - 1]
@@ -320,12 +380,20 @@ function removePanel(root: PanelNode, id: PanelId): { root: PanelNode | null; re
  * The tree with panel `id` put back by `restore`: into the anchor's own
  * split when that split runs along the same axis, its siblings giving up
  * the share in proportion; otherwise the anchor and the panel become a new
- * split of their own, in the anchor's place. Undefined when no node holds
- * exactly the anchor's panels any more.
+ * split of their own, in the anchor's place. A panel closed from a stack
+ * (#1105) goes back into it as the tab showing. Undefined when no node
+ * holds exactly the anchor's panels any more.
  */
 function insertPanel(root: PanelNode, id: PanelId, restore: PanelRestore): PanelNode | undefined {
   const anchorPath = pathToPanels(root, restore.anchor)
   if (anchorPath === undefined) return undefined
+  if (restore.side === 'stack') {
+    // Back in as a tab, showing — but only into a frame: when those panels
+    // have been split apart since, there is no stack to go back into.
+    const anchor = nodeAt(root, anchorPath)
+    if (anchor.kind === 'split') return undefined
+    return replaceAt(root, anchorPath, frameOf([...panelIdsIn(anchor), id], id))
+  }
   // Kept off the extremes, so a place recorded in a very different split
   // still gives the panel, and the neighbour it shares with, real room.
   const size = Math.min(Math.max(restore.size, 0.1), 0.9)
@@ -409,13 +477,139 @@ export function openPanel(arrangement: PanelArrangement, id: PanelId, narrow = f
   }
 }
 
+/** Where a dragged tab is dropped on a frame (#1105): an edge, or the centre, which stacks. */
+export type DockZone = 'left' | 'right' | 'top' | 'bottom' | 'center'
+
+/** The edge band a drop zone covers, as a share of the frame's width or height. */
+export const DOCK_EDGE_SHARE = 0.25
+
+/**
+ * The zone of a frame under a point (#1105), the point given as fractions
+ * of the frame's width (`fx`) and height (`fy`) from its top-left corner.
+ * Within `DOCK_EDGE_SHARE` of an edge it is that edge — the nearest, in a
+ * corner — and otherwise the centre. Premiere's drop zones, without its
+ * drawn targets: the whole frame is the target.
+ */
+export function dockZoneAt(fx: number, fy: number): DockZone {
+  const edges: [DockZone, number][] = [
+    ['left', fx],
+    ['right', 1 - fx],
+    ['top', fy],
+    ['bottom', 1 - fy],
+  ]
+  let best: DockZone = 'center'
+  let nearest = DOCK_EDGE_SHARE
+  for (const [zone, distance] of edges) {
+    if (distance < nearest) {
+      best = zone
+      nearest = distance
+    }
+  }
+  return best
+}
+
+/**
+ * Whether dropping `id` on the frame holding `target` in `zone` would
+ * change anything. A panel dropped on its own frame when it is alone
+ * there, or on the centre of the stack it is already in, would not, and
+ * the view shows no drop zone for it.
+ */
+export function canDock(id: PanelId, target: readonly PanelId[], zone: DockZone): boolean {
+  if (!target.includes(id)) return true
+  return target.length > 1 && zone !== 'center'
+}
+
+/**
+ * The tree with panel `id` docked against the frame holding `target`
+ * (#1105), the panels of a frame as the view shows them:
+ * - `center` stacks it into that frame as a tab, showing;
+ * - an edge splits that frame in half, the panel on that side. When the
+ *   frame's own split already runs along that axis, the panel joins it
+ *   beside the frame instead of nesting a split, and takes half the
+ *   frame's share.
+ *
+ * The panel leaves wherever it was first, exactly as closing it would
+ * (its neighbours take its room), so dragging a tab out of a stack onto an
+ * edge of the same stack undocks it beside the panels left there. The same
+ * tree when nothing would change (`canDock`) or `target` names no frame.
+ */
+export function dockPanel(root: PanelNode, id: PanelId, target: readonly PanelId[], zone: DockZone): PanelNode {
+  if (!canDock(id, target, zone)) return root
+  const held = panelIdsIn(root)
+  if (!held.includes(id) || !target.every((each) => held.includes(each))) return root
+  const framePath = pathToPanels(root, target)
+  if (framePath === undefined || nodeAt(root, framePath).kind === 'split') return root
+  const removed = removePanel(root, id).root
+  const rest = target.filter((each) => each !== id)
+  if (removed === null || rest.length === 0) return root
+  const path = pathToPanels(removed, rest)
+  if (path === undefined) return root
+  const frame = nodeAt(removed, path)
+  if (zone === 'center') return replaceAt(removed, path, frameOf([...panelIdsIn(frame), id], id))
+  const direction = zone === 'left' || zone === 'right' ? 'row' : 'column'
+  const before = zone === 'left' || zone === 'top'
+  const leaf: PanelLeaf = { kind: 'panel', id }
+  if (path.length > 0) {
+    const parentPath = path.slice(0, -1)
+    const parent = nodeAt(removed, parentPath) as PanelSplit
+    if (parent.direction === direction) {
+      const index = path[path.length - 1]
+      const half = parent.sizes[index] / 2
+      const children = parent.children.slice()
+      const sizes = parent.sizes.slice()
+      children.splice(before ? index : index + 1, 0, leaf)
+      sizes.splice(index, 1, half, half)
+      return replaceAt(removed, parentPath, { ...parent, children, sizes })
+    }
+  }
+  return replaceAt(removed, path, {
+    kind: 'split',
+    direction,
+    children: before ? [leaf, frame] : [frame, leaf],
+    sizes: [0.5, 0.5],
+  })
+}
+
+/**
+ * The tree with panel `id`'s tab brought to the front of its stack
+ * (#1105). The same tree when it is not stacked, already showing, or not
+ * open.
+ */
+export function showStackedPanel(root: PanelNode, id: PanelId): PanelNode {
+  const path = pathToFrameOf(root, id)
+  if (path === undefined) return root
+  const frame = nodeAt(root, path)
+  if (frame.kind !== 'stack' || frame.active === id) return root
+  return replaceAt(root, path, { ...frame, active: id })
+}
+
+/** Whether `id` is open and its content showing: not a tab behind another in a stack (#1105). */
+export function isPanelShowing(arrangement: PanelArrangement, id: PanelId): boolean {
+  if (arrangement.root === null) return false
+  const path = pathToFrameOf(arrangement.root, id)
+  if (path === undefined) return false
+  const frame = nodeAt(arrangement.root, path)
+  return frame.kind !== 'stack' || frame.active === id
+}
+
+/**
+ * The arrangement with panel `id` showing (#1105): opened when it is
+ * closed (`openPanel`), its tab brought to the front when it is stacked
+ * behind another. The same object when it already shows.
+ */
+export function showPanel(arrangement: PanelArrangement, id: PanelId, narrow = false): PanelArrangement {
+  if (!isPanelOpen(arrangement, id)) return openPanel(arrangement, id, narrow)
+  const root = showStackedPanel(arrangement.root as PanelNode, id)
+  return root === arrangement.root ? arrangement : { ...arrangement, root }
+}
+
 function parseRestore(value: unknown): PanelRestore | null {
   if (typeof value !== 'object' || value === null) return null
   const record = value as Record<string, unknown>
   const { anchor, direction, side, size } = record
   if (!Array.isArray(anchor) || anchor.length === 0 || !anchor.every(isPanelId)) return null
   if (direction !== 'row' && direction !== 'column') return null
-  if (side !== 'before' && side !== 'after') return null
+  if (side !== 'before' && side !== 'after' && side !== 'stack') return null
   if (typeof size !== 'number' || !(size > 0 && size < 1)) return null
   return { anchor: anchor.slice(), direction, side, size }
 }

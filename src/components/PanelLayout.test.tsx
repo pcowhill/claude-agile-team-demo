@@ -1,9 +1,10 @@
 import { describe, expect, it } from 'vitest'
-import { fireEvent, render, screen } from '@testing-library/react'
+import { fireEvent, render, screen, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { PanelLayout } from './PanelLayout'
-import { closePanel, defaultArrangement, defaultPanelLayout } from '../lib/panelLayout'
-import type { PanelId } from '../lib/panelLayout'
+import { closePanel, defaultArrangement, defaultPanelLayout, dockPanel } from '../lib/panelLayout'
+import type { PanelId, PanelNode } from '../lib/panelLayout'
 
 /** A panel with state of its own, the way the timeline's expanded rows are. */
 function Counter({ id }: { id: PanelId }) {
@@ -21,6 +22,22 @@ const panels = {
   library: <Counter id="library" />,
   preview: <Counter id="preview" />,
   timeline: <Counter id="timeline" />,
+}
+
+/** PanelLayout holding its own tree, as App does, so a tab or menu change shows. */
+function Controlled({ initial, onLayout }: { initial: PanelNode; onLayout?: (layout: PanelNode) => void }) {
+  const [layout, setLayout] = useState<PanelNode>(initial)
+  return (
+    <PanelLayout
+      layout={layout}
+      onChange={(next) => {
+        setLayout(next)
+        onLayout?.(next)
+      }}
+      onClosePanel={() => {}}
+      panels={panels}
+    />
+  )
 }
 
 describe('PanelLayout (#1103)', () => {
@@ -54,6 +71,92 @@ describe('PanelLayout (#1103)', () => {
     rerender(<PanelLayout layout={defaultPanelLayout(false)} onChange={() => {}} panels={panels} />)
     expect(screen.getByRole('button', { name: 'timeline 1' })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'timeline' })).toBe(timeline)
+  })
+
+  it('a stack shows one panel at a time, keeps the others mounted, and switches by tab, click or arrow keys (#1105)', async () => {
+    const user = userEvent.setup()
+    const stacked = dockPanel(defaultPanelLayout(false), 'library', ['timeline'], 'center')
+    const { container } = render(<Controlled initial={stacked} />)
+    const stack = container.querySelector('.panel-frame[data-panels="timeline library"]') as HTMLElement
+    const tabs = within(stack).getByRole('tablist', { name: 'Stacked panels: Timeline, Media library' })
+    expect(within(tabs).getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Timeline', 'Media library'])
+    expect(within(tabs).getByRole('tab', { name: 'Media library' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('region', { name: 'library' })).toBeVisible()
+    // The timeline is behind: still mounted, not shown.
+    expect(screen.queryByRole('region', { name: 'timeline' })).toBeNull()
+    expect(container.querySelector('[data-panel-host="timeline"]')).not.toBeVisible()
+
+    fireEvent.click(screen.getByRole('button', { name: 'library 0' }))
+    await user.click(within(tabs).getByRole('tab', { name: 'Timeline' }))
+    expect(screen.getByRole('region', { name: 'timeline' })).toBeVisible()
+    expect(screen.queryByRole('region', { name: 'library' })).toBeNull()
+
+    // Arrow keys move along the row, wrapping; the library kept its count.
+    within(tabs).getByRole('tab', { name: 'Timeline' }).focus()
+    await user.keyboard('{ArrowRight}')
+    expect(within(tabs).getByRole('tab', { name: 'Media library' })).toHaveAttribute('aria-selected', 'true')
+    expect(screen.getByRole('button', { name: 'library 1' })).toBeVisible()
+    await user.keyboard('{ArrowRight}')
+    expect(within(tabs).getByRole('tab', { name: 'Timeline' })).toHaveAttribute('aria-selected', 'true')
+  })
+
+  it("the ≡ panel menu moves and stacks the panel showing without a pointer: the keyboard route (#1105)", async () => {
+    const user = userEvent.setup()
+    const layouts: PanelNode[] = []
+    const { container } = render(<Controlled initial={defaultPanelLayout(false)} onLayout={(next) => layouts.push(next)} />)
+    // Stack the timeline with the media library, by keyboard alone.
+    screen.getByRole('button', { name: 'Timeline panel menu' }).focus()
+    await user.keyboard('{Enter}')
+    const menu = screen.getByRole('menu', { name: 'Timeline panel menu' })
+    // Less each submenu's ▸.
+    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent?.replace('▸', ''))).toEqual([
+      'Move Timeline next to Media library',
+      'Move Timeline next to Preview',
+      'Close Timeline',
+    ])
+    await user.keyboard('{ArrowRight}')
+    const submenu = screen.getByRole('menu', { name: 'Move Timeline next to Media library' })
+    expect(within(submenu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'Left of Media library',
+      'Right of Media library',
+      'Above Media library',
+      'Below Media library',
+      'Stack with Media library',
+    ])
+    await user.keyboard('{End}{Enter}')
+    expect(layouts.at(-1)).toEqual({
+      kind: 'split',
+      direction: 'row',
+      sizes: [1 / 3, 2 / 3],
+      children: [
+        { kind: 'stack', ids: ['library', 'timeline'], active: 'timeline' },
+        { kind: 'panel', id: 'preview' },
+      ],
+    })
+    expect(container.querySelectorAll('.panel-frame')).toHaveLength(2)
+
+    // Then move it out of the stack, below the preview.
+    screen.getByRole('button', { name: 'Timeline panel menu' }).focus()
+    await user.keyboard('{Enter}')
+    await user.click(screen.getByRole('menuitem', { name: 'Move Timeline next to Preview' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Below Preview' }))
+    expect(layouts.at(-1)).toEqual({
+      kind: 'split',
+      direction: 'row',
+      sizes: [1 / 3, 2 / 3],
+      children: [
+        { kind: 'panel', id: 'library' },
+        {
+          kind: 'split',
+          direction: 'column',
+          sizes: [0.5, 0.5],
+          children: [
+            { kind: 'panel', id: 'preview' },
+            { kind: 'panel', id: 'timeline' },
+          ],
+        },
+      ],
+    })
   })
 
   it("unmounts a closed panel and keeps the others' state; with none open, shows the way back (#1104)", () => {

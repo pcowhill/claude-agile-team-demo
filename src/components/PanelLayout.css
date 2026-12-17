@@ -39,6 +39,8 @@
 }
 
 .panel-frame {
+  /* The containing block for a drop zone's highlight (#1105). */
+  position: relative;
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -47,7 +49,9 @@
   background: #1f1f1f;
 }
 
-/* The tab strip: the panel's name in a tab, as Premiere draws it. */
+/* The tab strip: the panel's name in a tab, as Premiere draws it, then
+   the frame's ≡ panel menu at the far right (#1105). A stack's tabs sit
+   side by side; the one showing is lit, the others recede. */
 .panel-tabs {
   flex: 0 0 auto;
   display: flex;
@@ -58,16 +62,94 @@
   border-bottom: 1px solid #2c2c2c;
 }
 
+.panel-tablist {
+  flex: 1 1 auto;
+  display: flex;
+  align-items: flex-end;
+  min-width: 0;
+  overflow: hidden;
+}
+
 .panel-tab {
+  flex: 0 1 auto;
   display: flex;
   align-items: center;
-  gap: 0.4rem;
-  padding: 0.25rem 0.35rem 0.25rem 0.75rem;
+  gap: 0.15rem;
+  min-width: 0;
+  padding: 0 0.35rem 0 0;
   font-size: 0.8rem;
   white-space: nowrap;
+  color: #a8a8a8;
+  background: #161616;
+  border-top: 2px solid transparent;
+}
+
+.panel-tab-active {
   color: #e6e6e6;
   background: #1f1f1f;
-  border-top: 2px solid #7e8cff;
+  border-top-color: #7e8cff;
+}
+
+/* The tab's name is the tab: click it to show the panel, drag it to move
+   or stack the panel (#1105). */
+.panel-tab-label {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  padding: 0.25rem 0.25rem 0.25rem 0.75rem;
+  border: 0;
+  font: inherit;
+  color: inherit;
+  background: transparent;
+  cursor: grab;
+  user-select: none;
+  touch-action: none;
+}
+
+.panel-tab-label:focus-visible {
+  outline: 2px solid #7e8cff;
+  outline-offset: -2px;
+}
+
+.panel-tab:not(.panel-tab-active):hover {
+  color: #e6e6e6;
+}
+
+/* The tab being dragged stays where it is, dimmed, while the drop zone
+   shows where it would go. */
+.panel-tab-dragging {
+  opacity: 0.5;
+}
+
+/* The frame's ≡ menu (#1105): move, stack or close the panel showing,
+   without a pointer. */
+.panel-menu {
+  flex: 0 0 auto;
+  align-self: center;
+}
+
+.panel-menu-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 1.5rem;
+  height: 1.4rem;
+  margin: 0 0.2rem;
+  padding: 0 0.3rem;
+  border: 0;
+  border-radius: 3px;
+  font-size: 0.85rem;
+  line-height: 1;
+  color: #9a9a9a;
+  background: transparent;
+  cursor: pointer;
+}
+
+.panel-menu-trigger:hover,
+.panel-menu-trigger:focus-visible,
+.panel-menu-trigger[aria-expanded='true'] {
+  color: #fff;
+  background: #3a3a3a;
 }
 
 /* The tab's ✕ (#1104): small and quiet until pointed at, like Premiere's. */
@@ -124,6 +206,11 @@
   flex-direction: column;
 }
 
+/* A stacked panel whose tab is not showing (#1105): mounted, not shown. */
+.panel-host[hidden] {
+  display: none;
+}
+
 /* The panel's own content box is the scroll container: exactly the room
    the frame leaves under the tab, whatever it holds. Each component keeps
    its own flex column inside (the preview's stage, the library's list), so
@@ -169,4 +256,44 @@
 .panel-layout-resizing-column,
 .panel-layout-resizing-column * {
   cursor: row-resize;
+}
+
+/* Docking (#1105). While a tab is dragged, the frame under the pointer
+   lights the zone a drop would use: the half on that edge, where the
+   panel would go, or the whole frame for the centre, which stacks. The
+   highlight is drawn over the frame and takes no pointer events, so the
+   frame under it is still what the pointer is over. */
+.panel-layout-docking,
+.panel-layout-docking * {
+  cursor: grabbing;
+  user-select: none;
+}
+
+.panel-drop-zone {
+  position: absolute;
+  z-index: 5;
+  box-sizing: border-box;
+  pointer-events: none;
+  background: rgb(126 140 255 / 28%);
+  border: 2px solid #7e8cff;
+}
+
+.panel-drop-zone-left {
+  inset: 0 50% 0 0;
+}
+
+.panel-drop-zone-right {
+  inset: 0 0 0 50%;
+}
+
+.panel-drop-zone-top {
+  inset: 0 0 50% 0;
+}
+
+.panel-drop-zone-bottom {
+  inset: 50% 0 0 0;
+}
+
+.panel-drop-zone-center {
+  inset: 0;
 }
