@@ -293,7 +293,8 @@ jobs:
       # the PulseAudio step and Firefox's here, in one job (#586); with a job
       # per browser the job's log is already one browser's (#1047).
       - name: Browser tests
-        run: npm run test:e2e -- --project=${{ matrix.project }}
+        # #1015 measurement only (never merged): the one spec, repeated, every result listed.
+        run: npx playwright test e2e/thumbnails.spec.ts e2e/library-thumbnails.spec.ts --project=${{ matrix.project }} --repeat-each=25 --retries=0 --reporter=list
 
       - uses: actions/upload-artifact@v4
         if: failure()

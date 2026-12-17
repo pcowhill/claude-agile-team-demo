@@ -89,11 +89,43 @@ test('a video entry gains a captured thumbnail that re-captures on a new in-poin
   await inPoint.fill('1')
   await inPoint.blur()
   await expect(thumbnail).toBeVisible()
-  await expect(async () => {
-    const retrimmedSrc = await thumbnail.getAttribute('src')
-    expect(retrimmedSrc).toMatch(/^data:image\/jpeg/)
-    expect(retrimmedSrc).not.toBe(initialSrc)
-  }).toPass()
+  // #1015 measurement only (never merged): the mean colour of each capture.
+  const meanColour = (src: string | null) =>
+    page.evaluate(async (s) => {
+      if (!s) return null
+      const img = new Image()
+      img.src = s
+      await img.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = img.naturalWidth
+      canvas.height = img.naturalHeight
+      const ctx = canvas.getContext('2d')!
+      ctx.drawImage(img, 0, 0)
+      const data = ctx.getImageData(0, 0, canvas.width, canvas.height).data
+      const sum = [0, 0, 0]
+      for (let i = 0; i < data.length; i += 4) for (let c = 0; c < 3; c++) sum[c] += data[i + c]
+      return sum.map((v) => Math.round(v / (data.length / 4)))
+    }, src)
+  let lastSrc: string | null = null
+  let attempts = 0
+  let outcome = 'failed'
+  try {
+    await expect(async () => {
+      attempts++
+      const retrimmedSrc = await thumbnail.getAttribute('src')
+      lastSrc = retrimmedSrc
+      expect(retrimmedSrc).toMatch(/^data:image\/jpeg/)
+      expect(retrimmedSrc).not.toBe(initialSrc)
+    }).toPass({ timeout: 15_000 })
+    outcome = 'passed'
+  } finally {
+    const initial = await meanColour(initialSrc)
+    const last = lastSrc === initialSrc ? 'same as initial' : JSON.stringify(await meanColour(lastSrc))
+    console.log(
+      `#1015 ${test.info().project.name} repeat ${test.info().repeatEachIndex}: ${outcome} after ${attempts} attempts; ` +
+        `initial ${JSON.stringify(initial)} (${initialSrc?.length} chars), last ${last}`,
+    )
+  }
 })
 
 test('a re-capture holds the thumbnail\'s place: the row and the timeline above it never move (#967)', async ({
