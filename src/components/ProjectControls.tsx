@@ -104,6 +104,13 @@ interface ProjectControlsProps {
    */
   onOpenGuide?: () => void
   onOpenShortcutHelp?: () => void
+  /**
+   * The View ▾ menu's items (#1104): the panels to show or hide, and Reset
+   * panel layout. The App owns the layout, so it builds them; this renders
+   * the menu between File ▾ and Help ▾, in Premiere's order. Without them,
+   * no View ▾ renders.
+   */
+  viewItems?: readonly MenuItem[]
 }
 
 /**
@@ -169,6 +176,7 @@ export function ProjectControls({
   isTypeSupported = mediaRecorderSupports,
   onOpenGuide,
   onOpenShortcutHelp,
+  viewItems,
 }: ProjectControlsProps) {
   // The port touches window at creation, so default lazily, once.
   const portRef = useRef<SavePort | null>(port ?? null)
@@ -814,6 +822,9 @@ export function ProjectControls({
         disabled={saving}
         className="project-file-menu"
       />
+      {viewItems !== undefined && (
+        <Menu label="View" menuLabel="View menu" items={viewItems} className="project-view-menu" />
+      )}
       {helpItems !== null && (
         <Menu label="Help" menuLabel="Help menu" items={helpItems} className="project-help-menu" />
       )}

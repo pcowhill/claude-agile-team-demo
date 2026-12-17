@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest'
 import {
+  closePanel,
+  defaultArrangement,
   defaultPanelLayout,
+  isPanelOpen,
+  openPanel,
+  parsePanelArrangement,
   loadPanelLayout,
   MIN_PANEL_PX,
   PANEL_IDS,
@@ -11,7 +16,7 @@ import {
   savePanelLayout,
   splitAt,
 } from './panelLayout'
-import type { PanelLayoutStorage, PanelNode, PanelSplit } from './panelLayout'
+import type { PanelArrangement, PanelLayoutStorage, PanelNode, PanelSplit } from './panelLayout'
 
 function fakeStorage(initial: Record<string, string> = {}): PanelLayoutStorage & {
   values: Map<string, string>
@@ -27,6 +32,17 @@ function fakeStorage(initial: Record<string, string> = {}): PanelLayoutStorage &
 }
 
 const sizesAt = (root: PanelNode, path: number[]) => (splitAt(root, path) as PanelSplit).sizes
+
+/** `actual` is `expected`'s tree, with every share equal to 12 places (shares are re-derived by division). */
+function expectSameTree(actual: PanelNode | null, expected: PanelNode | null, what = '') {
+  expect(actual?.kind, what).toBe(expected?.kind)
+  if (actual === null || expected === null) return expect(actual, what).toBe(expected)
+  if (actual.kind === 'panel' || expected.kind === 'panel') return expect(actual, what).toEqual(expected)
+  expect(actual.direction, what).toBe(expected.direction)
+  expect(actual.children.length, what).toBe(expected.children.length)
+  actual.sizes.forEach((share, index) => expect(share, what).toBeCloseTo(expected.sizes[index], 12))
+  actual.children.forEach((child, index) => expectSameTree(child, expected.children[index], what))
+}
 
 describe('defaultPanelLayout (#1103)', () => {
   it('holds every panel exactly once: library and preview on top, the timeline below', () => {
@@ -117,6 +133,113 @@ describe('parsePanelLayout (#1103)', () => {
   })
 })
 
+describe('closing and reopening panels (#1104)', () => {
+  const close = (arrangement: PanelArrangement, ...ids: Parameters<typeof closePanel>[1][]) =>
+    ids.reduce(closePanel, arrangement)
+
+  it('closing a panel gives its room to its neighbours, which still tile the area', () => {
+    const closed = closePanel(defaultArrangement(), 'timeline')
+    // The top row is all that is left, and it takes the whole area.
+    expect(closed.root).toEqual(splitAt(defaultPanelLayout(), [0]))
+    expect(isPanelOpen(closed, 'timeline')).toBe(false)
+    // Three stacked panels: the two left share the closed one's room in
+    // proportion to what they had (0.3 : 0.35).
+    const stacked = closePanel(defaultArrangement(true), 'preview')
+    expect(panelIdsIn(stacked.root!)).toEqual(['library', 'timeline'])
+    const [library, timeline] = sizesAt(stacked.root!, [])
+    expect(library).toBeCloseTo(0.3 / 0.65, 12)
+    expect(timeline).toBeCloseTo(0.35 / 0.65, 12)
+  })
+
+  it('reopening a panel puts it back exactly where and at the size it was closed', () => {
+    for (const narrow of [false, true]) {
+      for (const id of PANEL_IDS) {
+        const start = defaultArrangement(narrow)
+        const reopened = openPanel(closePanel(start, id), id, narrow)
+        expectSameTree(reopened.root, start.root, `${id}, narrow ${narrow}`)
+        expect(reopened.restore).toEqual({})
+      }
+    }
+    // And from a resized layout, not only the default.
+    const resized: PanelArrangement = {
+      root: resizeSplit(resizeSplit(defaultPanelLayout(), [], 0, -100, 600), [0], 0, 150, 900),
+      restore: {},
+    }
+    expectSameTree(openPanel(closePanel(resized, 'preview'), 'preview').root, resized.root)
+  })
+
+  it('closing every panel leaves nothing, and the first panel opened then fills the area', () => {
+    const empty = close(defaultArrangement(), 'library', 'preview', 'timeline')
+    expect(empty.root).toBeNull()
+    expect(openPanel(empty, 'preview').root).toEqual({ kind: 'panel', id: 'preview' })
+  })
+
+  it('a panel whose neighbour has gone reopens where the default arrangement puts it', () => {
+    // Library closed beside the preview; then the preview closes too. The
+    // library's neighbour no longer exists, so it goes where the default
+    // puts it among the open panels: above the timeline.
+    const both = close(defaultArrangement(), 'library', 'preview')
+    const library = openPanel(both, 'library')
+    expect(library.root).toMatchObject({ kind: 'split', direction: 'column' })
+    expect(panelIdsIn(library.root!)).toEqual(['library', 'timeline'])
+    expect(sizesAt(library.root!, [])[0]).toBeCloseTo(0.55, 12)
+    // The preview was closed from above the timeline, and the timeline is
+    // still there, so that is where it goes back: its own place wins over
+    // the default's while it exists. Reset panel layout is the way back to
+    // the default.
+    const all = openPanel(library, 'preview')
+    expect(panelIdsIn(all.root!)).toEqual(['library', 'preview', 'timeline'])
+    expect(all.root).toMatchObject({ kind: 'split', direction: 'column' })
+  })
+
+  it('opening an open panel and closing a closed one change nothing', () => {
+    const start = defaultArrangement()
+    expect(openPanel(start, 'library')).toBe(start)
+    const closed = closePanel(start, 'library')
+    expect(closePanel(closed, 'library')).toBe(closed)
+  })
+})
+
+describe('parsePanelArrangement (#1104)', () => {
+  it('reads what it wrote: a partial tree, an empty one, and the places of closed panels', () => {
+    for (const arrangement of [
+      closePanel(defaultArrangement(), 'timeline'),
+      closePanel(closePanel(defaultArrangement(true), 'library'), 'preview'),
+      { root: null, restore: {} },
+    ]) {
+      const written = JSON.parse(JSON.stringify({ kind: 'arrangement', ...arrangement }))
+      expect(parsePanelArrangement(written)).toEqual(arrangement)
+    }
+  })
+
+  it("reads #1103's bare tree as nothing closed, and refuses a malformed one", () => {
+    expect(parsePanelArrangement(defaultPanelLayout())).toEqual(defaultArrangement())
+    expect(parsePanelArrangement({ kind: 'panel', id: 'timeline' })).toBeNull()
+    expect(parsePanelArrangement({ kind: 'arrangement', root: { kind: 'panel', id: 'scopes' } })).toBeNull()
+    const twice = { kind: 'split', direction: 'row', sizes: [1, 1], children: [
+      { kind: 'panel', id: 'library' },
+      { kind: 'panel', id: 'library' },
+    ] }
+    expect(parsePanelArrangement({ kind: 'arrangement', root: twice, restore: {} })).toBeNull()
+  })
+
+  it("drops a place it cannot read, or one for a panel that is open, keeping the rest", () => {
+    const parsed = parsePanelArrangement({
+      kind: 'arrangement',
+      root: { kind: 'panel', id: 'library' },
+      restore: {
+        preview: { anchor: ['library'], direction: 'row', side: 'after', size: 0.6 },
+        timeline: { anchor: ['library'], direction: 'diagonal', side: 'after', size: 0.4 },
+        library: { anchor: ['preview'], direction: 'row', side: 'before', size: 0.4 },
+      },
+    })
+    expect(parsed).toEqual({
+      root: { kind: 'panel', id: 'library' },
+      restore: { preview: { anchor: ['library'], direction: 'row', side: 'after', size: 0.6 } },
+    })
+  })
+})
+
 describe('panel layout persistence (#1103)', () => {
   it('has none with nothing stored, a blocked store, or something malformed, so the default applies', () => {
     expect(loadPanelLayout(fakeStorage())).toBeNull()
@@ -132,13 +255,23 @@ describe('panel layout persistence (#1103)', () => {
       },
     }
     expect(loadPanelLayout(throwing)).toBeNull()
-    expect(() => savePanelLayout(defaultPanelLayout(), throwing)).not.toThrow()
+    expect(() => savePanelLayout(defaultArrangement(), throwing)).not.toThrow()
   })
 
-  it('round-trips a resized layout', () => {
+  it('round-trips a resized layout, with a panel closed (#1104)', () => {
     const storage = fakeStorage()
-    const resized = resizeSplit(defaultPanelLayout(), [], 0, -120, 600)
+    const resized = { root: resizeSplit(defaultPanelLayout(), [], 0, -120, 600), restore: {} }
     savePanelLayout(resized, storage)
     expect(loadPanelLayout(storage)).toEqual(resized)
+    const closed = closePanel(resized, 'timeline')
+    savePanelLayout(closed, storage)
+    expect(loadPanelLayout(storage)).toEqual(closed)
+  })
+
+  it('forgets the layout on a reset, so the default applies again (#1104)', () => {
+    const storage = fakeStorage()
+    savePanelLayout(closePanel(defaultArrangement(), 'timeline'), storage)
+    savePanelLayout(null, storage)
+    expect(loadPanelLayout(storage)).toBeNull()
   })
 })

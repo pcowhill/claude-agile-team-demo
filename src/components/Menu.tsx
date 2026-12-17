@@ -14,7 +14,7 @@ import './Menu.css'
  *
  * Items are data, not children, so a menu is declared as a list: actions
  * (with an optional shortcut hint), radio groups (list / thumbnail view,
- * sort keys), submenus (File ▾ → Export ▸) and separators.
+ * sort keys), checkable items (View ▾'s panels, #1104), submenus (File ▾ → Export ▸) and separators.
  *
  * Behaviour (WAI-ARIA menu button pattern):
  * - the trigger carries `aria-haspopup="menu"` / `aria-expanded`; click,
@@ -80,11 +80,25 @@ export interface MenuSubmenu {
   testId?: string
 }
 
+/**
+ * An item that is on or off (#1104: View ▾'s one item per panel). Selecting
+ * it calls `onChange` with the other state and closes the menu, as a radio
+ * does.
+ */
+export interface MenuCheckbox {
+  kind: 'checkbox'
+  label: ReactNode
+  checked: boolean
+  onChange: (checked: boolean) => void
+  disabled?: boolean
+  testId?: string
+}
+
 export interface MenuSeparator {
   kind: 'separator'
 }
 
-export type MenuItem = MenuAction | MenuRadioGroup | MenuSubmenu | MenuSeparator
+export type MenuItem = MenuAction | MenuRadioGroup | MenuCheckbox | MenuSubmenu | MenuSeparator
 
 interface MenuProps {
   /** The trigger's visible content; a string doubles as its accessible name. */
@@ -470,6 +484,31 @@ function MenuPanel({
                   )
                 })}
               </div>
+            )
+          case 'checkbox':
+            return (
+              <button
+                key={index}
+                type="button"
+                role="menuitemcheckbox"
+                aria-checked={item.checked}
+                tabIndex={-1}
+                className="menu-item"
+                disabled={item.disabled}
+                aria-disabled={item.disabled ? true : undefined}
+                data-testid={item.testId}
+                onClick={() => select(() => item.onChange(!item.checked))}
+                onMouseEnter={(event) => {
+                  setOpenSubmenu(null)
+                  event.currentTarget.focus()
+                }}
+                onFocus={() => setOpenSubmenu(null)}
+              >
+                <span className="menu-check" aria-hidden="true">
+                  {item.checked ? '✓' : ''}
+                </span>
+                <span className="menu-item-label">{item.label}</span>
+              </button>
             )
           case 'submenu': {
             const isOpen = openSubmenu === index

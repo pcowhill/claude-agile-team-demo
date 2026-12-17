@@ -56,9 +56,9 @@ export async function chooseClipAction(page: Page, clipName: string, item: strin
 }
 
 export const viewMenuTrigger = (page: Page): Locator =>
-  page.getByRole('button', { name: 'View', exact: true })
+  page.getByRole('button', { name: 'Library view', exact: true })
 
-export const viewMenu = (page: Page): Locator => page.getByRole('menu', { name: 'View menu' })
+export const viewMenu = (page: Page): Locator => page.getByRole('menu', { name: 'Library view menu' })
 
 /** Opens View ▾ and returns its panel, visible. */
 export async function openViewMenu(page: Page): Promise<Locator> {

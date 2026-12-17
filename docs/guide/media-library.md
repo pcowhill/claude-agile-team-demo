@@ -76,7 +76,7 @@ For a sound effect or a background music track you do not have a file for, enabl
 
 **What it does.** Shows one clip alone in the preview panel — to tell two similarly named songs apart, or to remind yourself what a recording contains — without adding it to the timeline.
 
-**Details.** The panel switches to the clip: a video or audio clip gets its own Play/Pause, seek slider and time readout, and an image simply shows, letterboxed into the same frame shape the sequence uses. **Back to sequence** in the panel's header, or **Escape**, returns to the sequence exactly where it was — playhead, marks and all. While a clip is previewed, **Space** and the arrow keys drive the previewed clip rather than the sequence, and the panel's header offers the row's placing actions so you can add the clip from there. Nothing done here reaches the project, the autosave or the export.
+**Details.** The panel switches to the clip: a video or audio clip gets its own Play/Pause, seek slider and time readout, and an image simply shows, letterboxed into the same frame shape the sequence uses. **Back to sequence** in the panel's header, or **Escape**, returns to the sequence exactly where it was — playhead, marks and all. While a clip is previewed, **Space** and the arrow keys drive the previewed clip rather than the sequence, and the panel's header offers the row's placing actions so you can add the clip from there. If the Preview panel is [closed](panels.md#closing-and-reopening-a-panel), previewing a clip opens it again. Nothing done here reaches the project, the autosave or the export.
 
 **Related.** [Add](#add) · [Preview](quick-start.md#6-preview)
 

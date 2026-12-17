@@ -597,8 +597,16 @@ export function MediaLibrary({
             library, as the toggle was, so the preference can be set before
             importing and the header does not reflow on the first import;
             the Sort group inside appears only with more than one clip, also
-            as today. */}
-        <Menu label="View" menuLabel="View menu" className="library-view-menu" items={viewItems} />
+            as today. Named "Library view" for assistive technology since
+            the header gained its own View ▾ (#1104), as the preview's is
+            "Preview view". */}
+        <Menu
+          label="View"
+          ariaLabel="Library view"
+          menuLabel="Library view menu"
+          className="library-view-menu"
+          items={viewItems}
+        />
       </div>
 
       {library.failures.length + downloadFailures.length > 0 && (

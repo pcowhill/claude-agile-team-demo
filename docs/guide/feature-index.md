@@ -31,6 +31,7 @@ This list is checked against the running editor in CI: a control the app shows a
 - **▾ (expand a row)** — a row's main line; shows the element's fields. [Timeline › A row](timeline.md#a-row)
 - **▾ (fold a section)** — a section heading; folds that whole section away. [Timeline › Collapsing rows and folding sections](timeline.md#collapsing-rows-and-folding-sections)
 - **◀ frame** — the Trim window and the Cut window; moves the playhead one frame back (not for an audio track). The Split window; moves the split point one frame back (not for an audio track, which has no frames). [Editing video › The Trim window](editing-video.md#the-trim-window) · [Editing video › Cut…](editing-video.md#cut) · [Editing video › Split…](editing-video.md#split)
+- **✕ (close a panel)** — a panel's tab; closes the panel, and the others take its room. The header's View ▾ reopens it. [Panels › Closing and reopening a panel](panels.md#closing-and-reopening-a-panel)
 - **✕ (close a visual editor)** — the top-right of any visual editor; leaves the value as committed, as Escape does. On the panel shown when an editor could not load, dismisses the panel and leaves the row as it was, Escape included. [Visual editors › What each editor shows](visual-editors.md#what-each-editor-shows) · [Visual editors › When an editor cannot load](visual-editors.md#when-an-editor-cannot-load)
 - **✕ (close the Cut window)** — the top-right of the Cut window; closes it without cutting, as Cancel and Esc do. [Editing video › Cut…](editing-video.md#cut)
 - **✕ (close the Split window)** — the top-right of the Split window; closes it without splitting, as Cancel and Esc do. [Editing video › Split…](editing-video.md#split)
@@ -248,9 +249,9 @@ This list is checked against the running editor in CI: a control the app shows a
 - **Label** — the Title template gallery, Call-out; the words in the yellow box. [Plugins › Title templates](plugins.md#title-templates)
 - **Left edge** — an expanded overlay row; the placement rectangle's left edge, in percent of the frame's width. Also a shape's box in an expanded shape group row (*x*, *y*, *w*, *h*). [Glossary › Placement rectangle](glossary.md#placement-rectangle) · [Shapes and annotations › The shapes in a group](shapes-and-annotations.md#the-shapes-in-a-group)
 - **Left label** — the Title template gallery, the three before / after templates; the words on the left half, *Before* to begin with. [Plugins › Title templates](plugins.md#title-templates)
-- **Length** — View ▾ › Sort by. [Media library › View ▾](media-library.md#view-layout-and-sorting)
+- **Length** — the media library's View ▾ › Sort by. [Media library › View ▾](media-library.md#view-layout-and-sorting)
 - **Line style** — a shape in an expanded shape group row › Line; solid, dashed or dotted, for a border or an arrow's shaft. Also the shape editor's style bar, for the selected shapes. [Shapes and annotations › A shape's style](shapes-and-annotations.md#a-shape-s-style) · [Shapes and annotations › Styling and ordering shapes in the editor](shapes-and-annotations.md#styling-and-ordering-shapes-in-the-editor)
-- **List** — View ▾; the list layout. [Media library › List and Thumbnail views](media-library.md#list-and-thumbnail-views)
+- **List** — the media library's View ▾; the list layout. [Media library › List and Thumbnail views](media-library.md#list-and-thumbnail-views)
 - **Look** — an expanded video or image row › Picture ▸; the preset grade. [Editing video › Colour adjustments](editing-video.md#colour-adjustments)
 - **Lower third** — the Title template gallery; a name and an optional role on a dark bar with an amber strip, at the lower left, for 5 s. [Plugins › Title templates](plugins.md#title-templates)
 
@@ -260,6 +261,7 @@ This list is checked against the running editor in CI: a control the app shows a
 - **Marked range** — the export dialog's Range group, once the preview's marks form a range. [Export › The Range line](export.md#the-range-line)
 - **Match levels** — the timeline header; sets every element's Volume toward one level, as one undo step. [Audio › Match levels](audio.md#match-levels)
 - **Match levels target** — Settings; the level Match levels aims for. [Settings › Match levels target](settings.md#match-levels-target)
+- **Media library** — the header's View ▾; shows or hides the Media library panel. [Panels › Closing and reopening a panel](panels.md#closing-and-reopening-a-panel)
 - **Microphone** — Record ▾. [Recording › Microphone](recording.md#microphone)
 - **Minimal chapter card** — the Title template gallery; a centred title and an optional subtitle with a short rule between them, over the picture, for 3 s. [Plugins › Title templates](plugins.md#title-templates)
 - **Minimal lower third** — the Title template gallery; a name and an optional role at the lower left with a thin rule between them, for 5 s. [Plugins › Title templates](plugins.md#title-templates)
@@ -278,7 +280,7 @@ This list is checked against the running editor in CI: a control the app shows a
 
 ## N
 
-- **Name** — View ▾ › Sort by. Also the Title template gallery, the four lower thirds; the larger line. [Media library › View ▾](media-library.md#view-layout-and-sorting) · [Plugins › Title templates](plugins.md#title-templates)
+- **Name** — the media library's View ▾ › Sort by. Also the Title template gallery, the four lower thirds; the larger line. [Media library › View ▾](media-library.md#view-layout-and-sorting) · [Plugins › Title templates](plugins.md#title-templates)
 - **Name of chapter marker** — the preview, while a marker's name is being edited — a new marker opens on it, and Rename… reopens it; Enter commits, Escape keeps what it had. [Preview and playback › Chapter markers](preview-and-playback.md#chapter-markers)
 - **New Project** — File ▾. [Projects › New Project](projects.md#new-project)
 - **New still or slate duration** — Settings. [Settings › New still or slate duration](settings.md#new-still-or-slate-duration)
@@ -302,7 +304,7 @@ This list is checked against the running editor in CI: a control the app shows a
 
 ## P
 
-- **Panel tab** — the top of each panel; names the panel. [Panels › The panels and their tabs](panels.md#the-panels-and-their-tabs)
+- **Panel tab** — the top of each panel; names the panel, and its **✕** closes it. [Panels › The panels and their tabs](panels.md#the-panels-and-their-tabs)
 - **Paste settings to all…** — a timeline row's ⋯ menu, once settings are copied; pastes them onto every row you check, as one undo step. [Timeline › Paste settings to all…](timeline.md#paste-settings-to-all)
 - **Pause** — + Effect ▾ on a sequence entry or video overlay; holds a frame for a while. [Editing video › Speed segments and pauses](editing-video.md#speed-segments-and-pauses)
 - **Pause hold** — a pause on an expanded video entry or video overlay; how long the frozen frame holds, in output seconds. [Editing video › Speed segments and pauses](editing-video.md#speed-segments-and-pauses)
@@ -320,7 +322,7 @@ This list is checked against the running editor in CI: a control the app shows a
 - **Playhead nudge (← / →)** — Settings. [Settings › Step sizes](settings.md#step-sizes-playhead-nudge-and-jump)
 - **Plugins…** — File ▾; opens the plugin manager. [Plugins › The plugin manager](plugins.md#the-plugin-manager)
 - **PNG image sequence (ZIP)** — the export dialog's Format group, once the More export formats plugin is enabled. [Export › PNG image sequence](export.md#png-image-sequence-plugin)
-- **Preview** — a media library row's ⋯ menu, the same as the row's **▶**; and the slider under a visual editor’s still, which scrubs the zoom’s envelope, a redaction or spotlight region’s window, a shape group’s window, or the window of an overlay with Moves, choosing which of its places the overlay editor edits. [Media library › Preview a clip](media-library.md#preview-a-clip) · [Visual editors › The Preview slider](visual-editors.md#the-preview-slider) · [Editing video › Overlay move](editing-video.md#overlay-move)
+- **Preview** — a media library row's ⋯ menu, the same as the row's **▶**; the header's View ▾, where it shows or hides the Preview panel; and the slider under a visual editor’s still, which scrubs the zoom’s envelope, a redaction or spotlight region’s window, a shape group’s window, or the window of an overlay with Moves, choosing which of its places the overlay editor edits. [Media library › Preview a clip](media-library.md#preview-a-clip) · [Visual editors › The Preview slider](visual-editors.md#the-preview-slider) · [Editing video › Overlay move](editing-video.md#overlay-move)
 - **Properties…** — a media library row's ⋯ menu; opens a dialog of what the clip's file is: type, size, length, dimensions, sound and placements. [Media library › A clip's properties](media-library.md#a-clip-s-properties)
 
 ## Q
@@ -367,6 +369,7 @@ This list is checked against the running editor in CI: a control the app shows a
 - **Reset crop** — an expanded video or image row › Picture ▸ › Crop, and the **Reset** button in the crop editor. [Editing video › Crop](editing-video.md#crop) · [Visual editors › Reset](visual-editors.md#reset)
 - **Reset default subtitle style** — the Subtitle style disclosure. [Text and subtitles › The default subtitle style](text-and-subtitles.md#the-default-subtitle-style)
 - **Reset orientation** — an expanded video or image row › Picture ▸. [Editing video › Orientation](editing-video.md#orientation)
+- **Reset panel layout** — the header's View ▾; puts every panel back where and at the size it starts, closed ones included. [Panels › Reset panel layout](panels.md#reset-panel-layout)
 - **Resume from chapter N** — the export dialog, once an Each chapter run has stopped early; carries on from that chapter with the run's own settings, writing only the files still missing. [Export › Exporting each chapter as its own file](export.md#exporting-each-chapter-as-its-own-file)
 - **Resume recording** — the recording dialog, while paused; carries on into the same clip. [Recording › Pause and resume](recording.md#pause-and-resume)
 - **Review speed** — the preview transport; how fast the preview plays, at 0.5×, 1×, 1.5× or 2×. [Preview and playback › Review speed](preview-and-playback.md#review-speed)
@@ -438,8 +441,9 @@ This list is checked against the running editor in CI: a control the app shows a
 - **Tail x** — an arrow in an expanded shape group row › Tail; the tail's distance across the frame, 0 to 1. [Shapes and annotations › Arrows and lines](shapes-and-annotations.md#arrows-and-lines)
 - **Tail y** — an arrow in an expanded shape group row › Tail; the tail's distance down the frame, 0 to 1. [Shapes and annotations › Arrows and lines](shapes-and-annotations.md#arrows-and-lines)
 - **Text overlay** — Add ▾. [Text and subtitles › Adding a text overlay](text-and-subtitles.md#adding-a-text-overlay)
-- **Thumbnails** — View ▾; the thumbnail layout. [Media library › List and Thumbnail views](media-library.md#list-and-thumbnail-views)
+- **Thumbnails** — the media library's View ▾; the thumbnail layout. [Media library › List and Thumbnail views](media-library.md#list-and-thumbnail-views)
 - **Time fields** — Settings; shows the boxes where you type a time in seconds or as minutes and seconds (1:23.500). [Settings › Time fields](settings.md#time-fields)
+- **Timeline** — the header's View ▾; shows or hides the Timeline panel. [Panels › Closing and reopening a panel](panels.md#closing-and-reopening-a-panel)
 - **Tip x** — an arrow in an expanded shape group row › Tip; the tip's distance across the frame, 0 to 1. [Shapes and annotations › Arrows and lines](shapes-and-annotations.md#arrows-and-lines)
 - **Tip y** — an arrow in an expanded shape group row › Tip; the tip's distance down the frame, 0 to 1. [Shapes and annotations › Arrows and lines](shapes-and-annotations.md#arrows-and-lines)
 - **Title** — the Title template gallery, the four chapter cards; the large line. [Plugins › Title templates](plugins.md#title-templates)
@@ -449,7 +453,7 @@ This list is checked against the running editor in CI: a control the app shows a
 - **Transition type** — a transition control between two entries; which transition it is. [Editing video › Transitions](editing-video.md#transitions-crossfade-slides-wipes-pushes-fades-irises-and-cross-zoom)
 - **Trim…** — an expanded video sequence entry, video overlay or audio track, beside In and Out; opens the Trim window (for a track, with no picture: its waveform is the strip). Not on an image overlay. [Editing video › The Trim window](editing-video.md#the-trim-window)
 - **Try again** — the panel shown when a visual editor could not load; asks for the editor again without reloading, which opens it where the browser fetches it again and otherwise says to reload. [Visual editors › When an editor cannot load](visual-editors.md#when-an-editor-cannot-load)
-- **Type** — View ▾ › Sort by. [Media library › View ▾](media-library.md#view-layout-and-sorting)
+- **Type** — the media library's View ▾ › Sort by. [Media library › View ▾](media-library.md#view-layout-and-sorting)
 
 ## U
 
@@ -463,7 +467,8 @@ This list is checked against the running editor in CI: a control the app shows a
 - **VHS amount** — VHS on an expanded sequence entry or overlay; 0 to 100 %, how soft the picture, how wide its colour fringes, how dark its scanlines and how bright its tracking band are. [Editing video › VHS](editing-video.md#vhs)
 - **VHS end** — VHS on an expanded sequence entry or overlay; the second of the entry's trimmed range, or of the overlay's time on screen, its stretch runs to. [Editing video › VHS](editing-video.md#vhs)
 - **VHS start** — VHS on an expanded sequence entry or overlay; the second of the entry's trimmed range, or of the overlay's time on screen, its stretch runs from. [Editing video › VHS](editing-video.md#vhs)
-- **View** — the media library header; the layout and sorting menu. [Media library › View ▾](media-library.md#view-layout-and-sorting)
+- **View** — the header menu that shows or hides each panel, and holds Reset panel layout. [Panels › Closing and reopening a panel](panels.md#closing-and-reopening-a-panel)
+- **View (media library)** — the media library header; the layout and sorting menu. [Media library › View ▾](media-library.md#view-layout-and-sorting)
 - **View (preview)** — the preview header; the menu that holds Full screen. [Preview and playback › The stage and the View ▾ menu](preview-and-playback.md#the-stage-and-the-view-menu)
 - **Vignette** — + Effect ▾ on a sequence entry or overlay, with the Visual effects plugin on; darkens the edges of the frame, or of an overlay's picture, for a stretch of the entry or overlay. [Editing video › Vignette and blur](editing-video.md#vignette-and-blur) · [Plugins › Visual effects](plugins.md#visual-effects) · [Editing video › Visual effects on an overlay](editing-video.md#visual-effects-on-an-overlay)
 - **Vignette end** — a vignette on an expanded sequence entry or overlay; the second of the entry's trimmed range, or of the overlay's time on screen, its stretch runs to. [Editing video › Vignette and blur](editing-video.md#vignette-and-blur)

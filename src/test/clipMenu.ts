@@ -75,15 +75,15 @@ export async function chooseClipAction(clipName: string, item: string): Promise<
 
 /** Opens View ▾ if it is not already open, and returns its panel. */
 export async function openViewMenu(): Promise<HTMLElement> {
-  if (screen.queryByRole('menu', { name: 'View menu' }) === null) {
-    await userEvent.click(screen.getByRole('button', { name: 'View' }))
+  if (screen.queryByRole('menu', { name: 'Library view menu' }) === null) {
+    await userEvent.click(screen.getByRole('button', { name: 'Library view' }))
   }
-  return screen.getByRole('menu', { name: 'View menu' })
+  return screen.getByRole('menu', { name: 'Library view menu' })
 }
 
 /** Closes View ▾ if it is open. */
 export async function closeViewMenu(): Promise<void> {
-  if (screen.queryByRole('menu', { name: 'View menu' }) !== null) {
+  if (screen.queryByRole('menu', { name: 'Library view menu' }) !== null) {
     await userEvent.keyboard('{Escape}')
   }
 }

@@ -59,12 +59,50 @@
 }
 
 .panel-tab {
-  padding: 0.25rem 0.75rem;
+  display: flex;
+  align-items: center;
+  gap: 0.4rem;
+  padding: 0.25rem 0.35rem 0.25rem 0.75rem;
   font-size: 0.8rem;
   white-space: nowrap;
   color: #e6e6e6;
   background: #1f1f1f;
   border-top: 2px solid #7e8cff;
+}
+
+/* The tab's ✕ (#1104): small and quiet until pointed at, like Premiere's. */
+.panel-tab-close {
+  flex: 0 0 auto;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 1.1rem;
+  height: 1.1rem;
+  padding: 0;
+  border: 0;
+  border-radius: 3px;
+  font-size: 0.7rem;
+  line-height: 1;
+  color: #9a9a9a;
+  background: transparent;
+  cursor: pointer;
+}
+
+.panel-tab-close:hover,
+.panel-tab-close:focus-visible {
+  color: #fff;
+  background: #3a3a3a;
+}
+
+/* With every panel closed (#1104): the area stays, empty but for the way
+   back. It is the layout's only child, centred in the same box. */
+.panel-layout-empty {
+  flex: 1;
+  align-self: center;
+  margin: 0;
+  padding: 1rem;
+  text-align: center;
+  color: #b8b8b8;
 }
 
 .panel-body {

@@ -28,12 +28,23 @@ import {
 } from './lib/timeline'
 import { defaultShapeGroup } from './lib/shapes'
 import { emptyTimelineHistory, targetEditsText, timelineHistoryReducer } from './lib/history'
-import { modalDialogOpen } from './lib/transport'
+import { modalDialogOpen, targetClaimsKeys, transportActionForKey } from './lib/transport'
 import { DEFAULT_TEXT } from './lib/textOverlay'
 import { parseSrt, subtitleOverlaySpec } from './lib/srt'
-import { defaultPanelLayout, loadPanelLayout, NARROW_WINDOW_PX, savePanelLayout } from './lib/panelLayout'
-import type { PanelLayoutStorage, PanelNode } from './lib/panelLayout'
+import {
+  closePanel,
+  defaultArrangement,
+  isPanelOpen,
+  loadPanelLayout,
+  NARROW_WINDOW_PX,
+  openPanel,
+  PANEL_IDS,
+  PANEL_TITLES,
+  savePanelLayout,
+} from './lib/panelLayout'
+import type { PanelArrangement, PanelId, PanelLayoutStorage, PanelNode } from './lib/panelLayout'
 import { PanelLayout } from './components/PanelLayout'
+import type { MenuItem } from './components/Menu'
 import { loadLibraryView, saveLibraryView } from './lib/libraryView'
 import type { LibraryView } from './lib/libraryView'
 import { loadSettings, saveSettings } from './lib/settings'
@@ -104,19 +115,44 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
   // across page loads once a divider has moved; until then — and with a
   // malformed or blocked store — the default arrangement for the window's
   // width shows, stacked on a narrow window and following the window as it
-  // crosses that width.
-  const [storedPanelLayout, setStoredPanelLayout] = useState<PanelNode | null>(() =>
+  // crosses that width. Closing a panel, reopening it and resetting the
+  // layout come from the tabs' ✕ and View ▾ (#1104); the open panels are
+  // remembered with the sizes.
+  const [storedPanelLayout, setStoredPanelLayout] = useState<PanelArrangement | null>(() =>
     loadPanelLayout(layoutStorage),
   )
   const narrowWindow = useNarrowWindow()
-  const panelLayout = storedPanelLayout ?? defaultPanelLayout(narrowWindow)
-  const handleSetPanelLayout = useCallback(
-    (next: PanelNode) => {
+  const panelArrangement = storedPanelLayout ?? defaultArrangement(narrowWindow)
+  const storePanelArrangement = useCallback(
+    (next: PanelArrangement | null) => {
       setStoredPanelLayout(next)
       savePanelLayout(next, layoutStorage)
     },
     [layoutStorage],
   )
+  const handleSetPanelLayout = (root: PanelNode) => storePanelArrangement({ ...panelArrangement, root })
+  const handleClosePanel = (id: PanelId) => storePanelArrangement(closePanel(panelArrangement, id))
+  const handleOpenPanel = (id: PanelId) => {
+    const next = openPanel(panelArrangement, id, narrowWindow)
+    if (next !== panelArrangement) storePanelArrangement(next)
+  }
+  const previewOpen = isPanelOpen(panelArrangement, 'preview')
+  // View ▾ (#1104): one item per panel, checked while it is open, and Reset
+  // panel layout, which forgets the stored layout so the next render is a
+  // fresh profile's — the default for the window's width, following it
+  // across 700px again until a divider moves.
+  const viewItems: MenuItem[] = [
+    ...PANEL_IDS.map(
+      (id): MenuItem => ({
+        kind: 'checkbox',
+        label: PANEL_TITLES[id],
+        checked: isPanelOpen(panelArrangement, id),
+        onChange: (checked) => (checked ? handleOpenPanel(id) : handleClosePanel(id)),
+      }),
+    ),
+    { kind: 'separator' },
+    { kind: 'action', label: 'Reset panel layout', onSelect: () => storePanelArrangement(null) },
+  ]
   // Which layout the media library's clip list is in (#311). A view
   // preference, not project content: it lives here beside the panel
   // layout, persists in the same per-browser store under its own
@@ -533,7 +569,15 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
   useEffect(() => {
     if (sourcePreviewId !== null && sourceClip === null) setSourcePreviewId(null)
   }, [sourcePreviewId, sourceClip])
-  const handlePreviewClip = useCallback((clip: LibraryClip) => setSourcePreviewId(clip.id), [])
+  // Previewing a clip shows it in the Preview panel, so a closed one opens
+  // again for it (#1104): the library's Preview item would otherwise do
+  // nothing visible.
+  const reopenPreviewRef = useRef<() => void>(() => {})
+  reopenPreviewRef.current = () => handleOpenPanel('preview')
+  const handlePreviewClip = useCallback((clip: LibraryClip) => {
+    setSourcePreviewId(clip.id)
+    reopenPreviewRef.current()
+  }, [])
   const handleExitSourcePreview = useCallback(() => setSourcePreviewId(null), [])
 
   const handleRemoveClip = useCallback((clip: LibraryClip) => {
@@ -602,6 +646,25 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
   // settings; memoised so the search index is built once per change.
   const constants = useMemo(() => guideConstants(settings), [settings])
 
+  // `?` and F1 are the preview's keys (#203, #478), handled in its
+  // transport listener; with the Preview panel closed (#1104) that listener
+  // is gone, so they are answered here instead, under the same guards. The
+  // preview's other keys have nothing to act on then and do nothing.
+  const openGuide = guide.open
+  useEffect(() => {
+    if (previewOpen) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      const action = transportActionForKey(event)
+      if (action?.kind !== 'shortcut-help' && action?.kind !== 'user-guide') return
+      if (targetClaimsKeys(event.target) || modalDialogOpen(document)) return
+      event.preventDefault()
+      if (action.kind === 'shortcut-help') openShortcutHelp()
+      else openGuide()
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [previewOpen, openShortcutHelp, openGuide])
+
   const hasFiles = (event: DragEvent) => event.dataTransfer.types.includes('Files')
 
   const handleDragEnter = (event: DragEvent) => {
@@ -660,14 +723,16 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
             exportRange={exportRange}
             onOpenGuide={guide.open}
             onOpenShortcutHelp={openShortcutHelp}
+            viewItems={viewItems}
           />
         </header>
         {/* The editor and, while open, the guide docked beside it (#478). */}
         <div className="app-body">
           <main className="app-main">
           <PanelLayout
-            layout={panelLayout}
+            layout={panelArrangement.root}
             onChange={handleSetPanelLayout}
+            onClosePanel={handleClosePanel}
             panels={{
               library: (
           <MediaLibrary

@@ -47,13 +47,16 @@ afterEach(() => {
 })
 
 describe('Help ▾ (#478)', () => {
-  it('sits in the header beside File ▾ with the two help surfaces, each showing its key', async () => {
+  it('sits in the header after File ▾ and View ▾ with the two help surfaces, each showing its key', async () => {
     const user = userEvent.setup()
     render(<App />)
-    // Beside File ▾: the Help menu's wrapper is the next element after File's.
+    // File, View, Help (#1104, Premiere's order): Help's wrapper is the next
+    // element after View's, which is the next after File's.
     const fileWrapper = screen.getByRole('button', { name: 'File' }).parentElement!
+    const view = screen.getByRole('button', { name: 'View' })
     const help = screen.getByRole('button', { name: 'Help' })
-    expect(fileWrapper.nextElementSibling).toBe(help.parentElement)
+    expect(fileWrapper.nextElementSibling).toBe(view.parentElement)
+    expect(view.parentElement!.nextElementSibling).toBe(help.parentElement)
     expect(help).toHaveAttribute('aria-haspopup', 'menu')
 
     const menu = await openHelpMenu(user)

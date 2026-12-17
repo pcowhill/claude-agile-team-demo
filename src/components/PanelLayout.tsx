@@ -14,8 +14,11 @@ import type { PanelId, PanelNode, SplitPath } from '../lib/panelLayout'
 import './PanelLayout.css'
 
 interface PanelLayoutProps {
-  layout: PanelNode
+  /** The open panels' tree, or null when every panel is closed (#1104). */
+  layout: PanelNode | null
   onChange: (layout: PanelNode) => void
+  /** The ✕ on a panel's tab (#1104). Without it, tabs have no ✕. */
+  onClosePanel?: (id: PanelId) => void
   /** Each panel's content. A panel brings its own `<section>` (#1103). */
   panels: Readonly<Record<PanelId, ReactNode>>
 }
@@ -28,10 +31,13 @@ interface PanelLayoutProps {
  * panel's size: the content scrolls inside it when it is taller or wider
  * (`PanelLayout.css`).
  *
- * The tab names the panel and does nothing else yet. Closing a panel from
- * its tab is #1104, and dragging it to dock or stack is #1105.
+ * The tab names the panel and closes it with its ✕ (#1104). A closed
+ * panel's content is not rendered at all, so it unmounts: a closed preview
+ * stops playing, and its keys stop answering. Reopening mounts it afresh.
+ * With every panel closed, the area shows a hint pointing to View ▾.
+ * Dragging a tab to dock or stack it is #1105.
  */
-export function PanelLayout({ layout, onChange, panels }: PanelLayoutProps) {
+export function PanelLayout({ layout, onChange, onClosePanel, panels }: PanelLayoutProps) {
   const [resizing, setResizing] = useState<'row' | 'column' | null>(null)
   // The tree as the drag found it, so each move is measured from where the
   // drag started rather than accumulating rounding from the last move.
@@ -55,6 +61,8 @@ export function PanelLayout({ layout, onChange, panels }: PanelLayoutProps) {
     return made
   })
 
+  const open = layout === null ? [] : panelIdsIn(layout)
+
   function roomOf(divider: HTMLElement, direction: 'row' | 'column', children: number): number {
     const box = divider.parentElement?.getBoundingClientRect()
     if (box === undefined) return 0
@@ -62,7 +70,7 @@ export function PanelLayout({ layout, onChange, panels }: PanelLayoutProps) {
   }
 
   function startDrag(event: PointerEvent<HTMLDivElement>, direction: 'row' | 'column', children: number) {
-    if (event.button !== 0) return
+    if (event.button !== 0 || layout === null) return
     event.preventDefault()
     event.currentTarget.focus()
     event.currentTarget.setPointerCapture?.(event.pointerId)
@@ -98,7 +106,7 @@ export function PanelLayout({ layout, onChange, panels }: PanelLayoutProps) {
   ) {
     const back = direction === 'row' ? 'ArrowLeft' : 'ArrowUp'
     const forward = direction === 'row' ? 'ArrowRight' : 'ArrowDown'
-    if (event.key !== back && event.key !== forward) return
+    if ((event.key !== back && event.key !== forward) || layout === null) return
     event.preventDefault()
     // The arrows move only this divider: the preview's transport keys
     // (Space, ←/→) are listened for on the window, and a resize is not a seek.
@@ -110,13 +118,29 @@ export function PanelLayout({ layout, onChange, panels }: PanelLayoutProps) {
 
   function renderNode(node: PanelNode, path: SplitPath): ReactNode {
     if (node.kind === 'panel') {
+      const title = PANEL_TITLES[node.id]
       return (
         <div className="panel-frame" data-panel={node.id}>
-          {/* Presentational: the region inside carries the panel's
-              accessible name, so the tab is not announced twice. #1104
-              gives it a close button and #1105 makes it a real tab. */}
-          <div className="panel-tabs" aria-hidden="true">
-            <span className="panel-tab">{PANEL_TITLES[node.id]}</span>
+          <div className="panel-tabs">
+            <span className="panel-tab">
+              {/* Hidden: the region inside carries the panel's accessible
+                  name, so the tab's name is not announced twice. #1105
+                  makes it a real tab. */}
+              <span className="panel-tab-label" aria-hidden="true">
+                {title}
+              </span>
+              {onClosePanel !== undefined && (
+                <button
+                  type="button"
+                  className="panel-tab-close"
+                  aria-label={`Close ${title} panel`}
+                  title={`Close ${title} panel`}
+                  onClick={() => onClosePanel(node.id)}
+                >
+                  ✕
+                </button>
+              )}
+            </span>
           </div>
           <div
             className="panel-body"
@@ -167,8 +191,15 @@ export function PanelLayout({ layout, onChange, panels }: PanelLayoutProps) {
       }
       data-testid="panel-layout"
     >
-      {renderNode(layout, [])}
-      {PANEL_IDS.map((id) => (
+      {layout === null ? (
+        <p className="panel-layout-empty">
+          Every panel is closed. Open one from <strong>View ▾</strong> in the menu bar.
+        </p>
+      ) : (
+        renderNode(layout, [])
+      )}
+      {/* Only the open panels: a closed one unmounts (#1104). */}
+      {open.map((id) => (
         <Fragment key={id}>{createPortal(panels[id], hosts[id])}</Fragment>
       ))}
     </div>

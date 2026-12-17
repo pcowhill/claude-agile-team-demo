@@ -42,7 +42,8 @@ test('enabling the GIF plugin adds its export format; disabling removes it', asy
   await chooseFromFileMenu(page, 'Plugins…')
   await expect(page.getByText('GIF export v1.0.0')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Enable GIF export' })).toBeVisible()
-  await page.getByRole('button', { name: 'Close' }).click()
+  // The dialog's Close: each panel tab's ✕ is named "Close <panel> panel" (#1104).
+  await page.getByRole('dialog', { name: 'Plugins' }).getByRole('button', { name: 'Close' }).click()
 
   // Before enabling: the export picker offers the core formats only.
   await openExportModal(page)

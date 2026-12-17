@@ -134,3 +134,37 @@ closed.
   outline, but visually hidden, because the tab names the panel.
 - Supersedes ADR 0006 in one respect only: the editor column no longer
   scrolls; each panel does. The shell still fills the window.
+
+## Addendum: closing and reopening panels (#1104)
+
+Part 2 closes a panel from its tab's ✕ or from the header's View ▾, and
+reopens it from View ▾. Three choices were made there, and later parts
+build on them.
+
+- **A closed panel is removed from the tree, and its place is recorded
+  beside it.** The stored layout becomes an arrangement:
+  `{ kind: 'arrangement', root, restore }`. `root` is the tree of the open
+  panels, or null when every panel is closed. `restore` maps a closed
+  panel to the neighbour it was closed from, named by the panels that
+  neighbour holds, plus the side, the axis and its share of the split.
+  The neighbour is named by its panels because a node has no identity
+  that survives a reload. Reopening puts the panel back beside that
+  neighbour while one holds exactly those panels. Otherwise it goes where
+  the default arrangement puts it among the panels open now. The
+  alternative was to keep closed leaves in the tree with zero size. That
+  would leave dividers with nothing to divide, and every consumer of the
+  tree would need to skip hidden leaves. #1103's bare tree is still read,
+  as nothing closed.
+- **A closed panel unmounts.** Its content is not portalled anywhere, so
+  a closed Preview stops playing and its window-level keys stop
+  listening, and a reopened panel starts afresh. Keeping it mounted in a
+  detached host would have kept its state. It would also have kept a
+  hidden preview playing sound and answering Space. `?` and F1, which the
+  preview's key handler owned, are answered by the app while the Preview
+  is closed. Previewing a library clip reopens the Preview, since that is
+  where the clip shows.
+- **Reset panel layout forgets the stored layout** rather than storing
+  the default. The editor then behaves as a fresh profile does, and on a
+  narrow window it follows the window across 700 px again. The storage
+  slice every preference shares has no `removeItem`, so a reset writes
+  JSON `null`, which reads back as nothing stored.

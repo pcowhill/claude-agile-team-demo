@@ -10,8 +10,9 @@ import { storageName } from './storageNames'
  * to resize. A panel's size therefore comes from the layout alone, never
  * from what it holds — content taller than its panel scrolls inside it.
  *
- * Parts 2–4 extend this same tree: closing a panel removes its leaf
- * (#1104), docking and stacking move leaves and add tab groups (#1105), and
+ * Parts 2–4 extend this same tree: closing a panel removes its leaf and
+ * records where it was, so reopening puts it back (#1104, `closePanel` /
+ * `openPanel`), docking and stacking move leaves and add tab groups (#1105), and
  * the user guide becomes one more panel id (#1106). New panels are one more
  * entry in `PANEL_IDS` plus their content in `App`.
  *
@@ -223,6 +224,237 @@ function parseNode(value: unknown, depth: number): PanelNode | null {
   }
 }
 
+/**
+ * Where a closed panel goes back to (#1104): beside the neighbour it was
+ * closed from, on the same side, along the same axis, at the share of the
+ * split it had. The neighbour is named by the panels it holds — a panel, or
+ * a split such as the top row — because a node has no identity of its own
+ * that outlives a re-render or a reload.
+ */
+export interface PanelRestore {
+  anchor: PanelId[]
+  direction: 'row' | 'column'
+  side: 'before' | 'after'
+  /** Its share of the split it was in, between 0 and 1. */
+  size: number
+}
+
+/**
+ * The whole layout (#1104): the open panels' tree, or null when every panel
+ * is closed, and where each closed panel was. A panel in `PANEL_IDS` that
+ * is not in `root` is closed; `restore` holds a place for it only when it
+ * was closed from one, and a closed panel without one goes back to where
+ * the default arrangement puts it.
+ */
+export interface PanelArrangement {
+  root: PanelNode | null
+  restore: Partial<Record<PanelId, PanelRestore>>
+}
+
+/** The default arrangement for the window's width (`defaultPanelLayout`), with nothing closed. */
+export function defaultArrangement(narrow = false): PanelArrangement {
+  return { root: defaultPanelLayout(narrow), restore: {} }
+}
+
+/** Whether `id` is open in the arrangement. */
+export function isPanelOpen(arrangement: PanelArrangement, id: PanelId): boolean {
+  return arrangement.root !== null && panelIdsIn(arrangement.root).includes(id)
+}
+
+/** The path to the node holding exactly `ids` (in any order), or undefined. */
+function pathToPanels(node: PanelNode, ids: readonly PanelId[], path: number[] = []): number[] | undefined {
+  const held = panelIdsIn(node)
+  if (held.length === ids.length && ids.every((id) => held.includes(id))) return path
+  if (node.kind !== 'split') return undefined
+  for (let index = 0; index < node.children.length; index += 1) {
+    const found = pathToPanels(node.children[index], ids, [...path, index])
+    if (found !== undefined) return found
+  }
+  return undefined
+}
+
+function nodeAt(root: PanelNode, path: readonly number[]): PanelNode {
+  let node = root
+  for (const index of path) node = (node as PanelSplit).children[index]
+  return node
+}
+
+function replaceAt(node: PanelNode, path: readonly number[], replacement: PanelNode): PanelNode {
+  if (path.length === 0) return replacement
+  const split = node as PanelSplit
+  const [head, ...rest] = path
+  const children = split.children.slice()
+  children[head] = replaceAt(children[head], rest, replacement)
+  return { ...split, children }
+}
+
+/**
+ * The tree without panel `id`, and where it was. Its split's other children
+ * share its room in proportion to their sizes, and a split left with one
+ * child is replaced by that child, so the panels left still tile the area
+ * with no gap. Removing the last panel leaves null, with no place to record.
+ */
+function removePanel(root: PanelNode, id: PanelId): { root: PanelNode | null; restore: PanelRestore | null } {
+  const path = pathToPanels(root, [id])
+  if (path === undefined) return { root, restore: null }
+  if (path.length === 0) return { root: null, restore: null }
+  const parentPath = path.slice(0, -1)
+  const index = path[path.length - 1]
+  const parent = nodeAt(root, parentPath) as PanelSplit
+  const first = index === 0
+  const restore: PanelRestore = {
+    anchor: panelIdsIn(parent.children[first ? 1 : index - 1]),
+    direction: parent.direction,
+    side: first ? 'before' : 'after',
+    size: parent.sizes[index],
+  }
+  const children = parent.children.filter((_, each) => each !== index)
+  const kept = parent.sizes.filter((_, each) => each !== index)
+  const total = kept.reduce((sum, size) => sum + size, 0)
+  const replacement: PanelNode =
+    children.length === 1 ? children[0] : { ...parent, children, sizes: kept.map((size) => size / total) }
+  return { root: replaceAt(root, parentPath, replacement), restore }
+}
+
+/**
+ * The tree with panel `id` put back by `restore`: into the anchor's own
+ * split when that split runs along the same axis, its siblings giving up
+ * the share in proportion; otherwise the anchor and the panel become a new
+ * split of their own, in the anchor's place. Undefined when no node holds
+ * exactly the anchor's panels any more.
+ */
+function insertPanel(root: PanelNode, id: PanelId, restore: PanelRestore): PanelNode | undefined {
+  const anchorPath = pathToPanels(root, restore.anchor)
+  if (anchorPath === undefined) return undefined
+  // Kept off the extremes, so a place recorded in a very different split
+  // still gives the panel, and the neighbour it shares with, real room.
+  const size = Math.min(Math.max(restore.size, 0.1), 0.9)
+  const leaf: PanelLeaf = { kind: 'panel', id }
+  if (anchorPath.length > 0) {
+    const parentPath = anchorPath.slice(0, -1)
+    const parent = nodeAt(root, parentPath) as PanelSplit
+    if (parent.direction === restore.direction) {
+      const at = anchorPath[anchorPath.length - 1] + (restore.side === 'after' ? 1 : 0)
+      const children = parent.children.slice()
+      children.splice(at, 0, leaf)
+      const sizes = parent.sizes.map((share) => share * (1 - size))
+      sizes.splice(at, 0, size)
+      return replaceAt(root, parentPath, { ...parent, children, sizes })
+    }
+  }
+  const anchor = nodeAt(root, anchorPath)
+  const split: PanelSplit = {
+    kind: 'split',
+    direction: restore.direction,
+    children: restore.side === 'before' ? [leaf, anchor] : [anchor, leaf],
+    sizes: restore.side === 'before' ? [size, 1 - size] : [1 - size, size],
+  }
+  return replaceAt(root, anchorPath, split)
+}
+
+/**
+ * The arrangement with panel `id` closed (#1104): its leaf removed, and the
+ * place it was recorded so reopening it puts it back. The same object when
+ * it was not open.
+ */
+export function closePanel(arrangement: PanelArrangement, id: PanelId): PanelArrangement {
+  if (arrangement.root === null || !isPanelOpen(arrangement, id)) return arrangement
+  const { root, restore } = removePanel(arrangement.root, id)
+  const rest = { ...arrangement.restore }
+  if (restore === null) delete rest[id]
+  else rest[id] = restore
+  return { root, restore: rest }
+}
+
+/**
+ * The arrangement with panel `id` open again (#1104). In order:
+ * 1. where it was closed from, when that neighbour still exists;
+ * 2. where the default arrangement for the window's width (`narrow`) puts
+ *    it, among the panels open now — the default with every closed panel
+ *    but this one taken out, and this one put back beside the neighbour it
+ *    has there;
+ * 3. failing both (the panels open now are arranged unlike the default),
+ *    beside everything, on the side and axis the default gives it — or,
+ *    for a panel the default does not hold, to the right of everything.
+ * With nothing open it simply fills the area. The same object when it was
+ * already open.
+ */
+export function openPanel(arrangement: PanelArrangement, id: PanelId, narrow = false): PanelArrangement {
+  if (isPanelOpen(arrangement, id)) return arrangement
+  const rest = { ...arrangement.restore }
+  delete rest[id]
+  const leaf: PanelLeaf = { kind: 'panel', id }
+  if (arrangement.root === null) return { root: leaf, restore: rest }
+  const stored = arrangement.restore[id]
+  const restored = stored === undefined ? undefined : insertPanel(arrangement.root, id, stored)
+  if (restored !== undefined) return { root: restored, restore: rest }
+  const open = panelIdsIn(arrangement.root)
+  let pruned: PanelNode | null = defaultPanelLayout(narrow)
+  for (const other of PANEL_IDS) {
+    if (other !== id && !open.includes(other) && pruned !== null) pruned = removePanel(pruned, other).root
+  }
+  // A panel the default does not hold has no place there: it goes to the
+  // right of everything, at a third of the width.
+  const place = (pruned === null ? null : removePanel(pruned, id).restore) ?? {
+    anchor: open,
+    direction: 'row' as const,
+    side: 'after' as const,
+    size: 1 / 3,
+  }
+  const placed = insertPanel(arrangement.root, id, place)
+  if (placed !== undefined) return { root: placed, restore: rest }
+  return {
+    root: insertPanel(arrangement.root, id, { ...place, anchor: open }) ?? leaf,
+    restore: rest,
+  }
+}
+
+function parseRestore(value: unknown): PanelRestore | null {
+  if (typeof value !== 'object' || value === null) return null
+  const record = value as Record<string, unknown>
+  const { anchor, direction, side, size } = record
+  if (!Array.isArray(anchor) || anchor.length === 0 || !anchor.every(isPanelId)) return null
+  if (direction !== 'row' && direction !== 'column') return null
+  if (side !== 'before' && side !== 'after') return null
+  if (typeof size !== 'number' || !(size > 0 && size < 1)) return null
+  return { anchor: anchor.slice(), direction, side, size }
+}
+
+/**
+ * `value` as an arrangement, or null when it is not one this build can
+ * show. Two shapes are read: `{ kind: 'arrangement', root, restore }`,
+ * written since #1104, whose tree may hold any of the panels (each once)
+ * or be null; and a bare tree, as #1103 wrote it, which must hold every
+ * panel and is read as nothing closed. A place that cannot be read is
+ * dropped rather than refusing the whole layout: the panel then reopens
+ * where the default puts it.
+ */
+export function parsePanelArrangement(value: unknown): PanelArrangement | null {
+  if (typeof value !== 'object' || value === null) return null
+  const record = value as Record<string, unknown>
+  if (record.kind !== 'arrangement') {
+    const root = parsePanelLayout(value)
+    return root === null ? null : { root, restore: {} }
+  }
+  let root: PanelNode | null = null
+  if (record.root !== null) {
+    root = parseNode(record.root, 0)
+    if (root === null) return null
+    const ids = panelIdsIn(root)
+    if (new Set(ids).size !== ids.length) return null
+  }
+  const restore: Partial<Record<PanelId, PanelRestore>> = {}
+  if (typeof record.restore === 'object' && record.restore !== null) {
+    for (const [id, place] of Object.entries(record.restore as Record<string, unknown>)) {
+      const parsed = parseRestore(place)
+      if (isPanelId(id) && parsed !== null && (root === null || !panelIdsIn(root).includes(id))) {
+        restore[id] = parsed
+      }
+    }
+  }
+  return { root, restore }
+}
+
 export const PANEL_LAYOUT_KEY = storageName('browser-video-editor.panel-layout')
 
 /** The slice of Storage this needs; injectable so tests stay deterministic. */
@@ -238,26 +470,36 @@ function defaultStorage(): PanelLayoutStorage | null {
 }
 
 /**
- * The remembered layout, or null when there is none this build can show —
- * nothing stored, a blocked store, or something malformed — and the
- * default arrangement for the window's width applies. Never throws.
+ * The remembered arrangement, or null when there is none this build can
+ * show — nothing stored, a blocked store, something malformed, or the
+ * layout reset (#1104) — and the default arrangement for the window's
+ * width applies. Never throws.
  */
-export function loadPanelLayout(storage: PanelLayoutStorage | null = defaultStorage()): PanelNode | null {
+export function loadPanelLayout(storage: PanelLayoutStorage | null = defaultStorage()): PanelArrangement | null {
   try {
     const stored = storage?.getItem(PANEL_LAYOUT_KEY) ?? null
-    return stored === null ? null : parsePanelLayout(JSON.parse(stored))
+    return stored === null ? null : parsePanelArrangement(JSON.parse(stored))
   } catch {
     return null
   }
 }
 
-/** Remembers the layout. Best-effort: a full or blocked store loses only the preference. */
+/**
+ * Remembers the arrangement, or with null forgets it (Reset panel layout,
+ * #1104), so the next load is a fresh profile's. Null is written as the
+ * JSON `null`, which reads back as nothing stored: the storage slice every
+ * preference shares has no `removeItem`. Best-effort: a full or blocked
+ * store loses only the preference.
+ */
 export function savePanelLayout(
-  layout: PanelNode,
+  arrangement: PanelArrangement | null,
   storage: PanelLayoutStorage | null = defaultStorage(),
 ): void {
   try {
-    storage?.setItem(PANEL_LAYOUT_KEY, JSON.stringify(layout))
+    storage?.setItem(
+      PANEL_LAYOUT_KEY,
+      JSON.stringify(arrangement === null ? null : { kind: 'arrangement', ...arrangement }),
+    )
   } catch {
     // Losing the preference is acceptable; breaking the resize is not.
   }

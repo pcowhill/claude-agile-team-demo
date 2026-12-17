@@ -22,8 +22,9 @@ import { sineWav } from './sineWav'
  * never opens, so the list is written here rather than left to be inferred —
  * a session that adds a new surface adds it here too:
  *
- * - the header: File ▾ (and its Export ▸ submenu), Help ▾, Save, Export
- *   Project…
+ * - the header: File ▾ (and its Export ▸ submenu), View ▾ (#1104), Help ▾,
+ *   Save, Export Project…
+ * - the panel tabs and their ✕ (#1104), recorded from the editor's area
  * - the media library: its own controls, Record ▾, View ▾, and a row's ⋯
  * - the preview: the transport, Frame ▾, and — since #536 — a chapter
  *   marker: the preview while its name field is open, the badge under the
@@ -527,6 +528,18 @@ const ALIASES: { from: string; to: string; why: string }[] = [
     why: 'the preview header\'s View ▾ (#667); its accessible name says which panel, as the media library has a View ▾ too',
   },
   {
+    from: 'Library view',
+    to: 'View (media library)',
+    why: "the media library header's View ▾; its accessible name says which panel's, since the header's own View ▾ (#1104) is the plain View",
+  },
+  {
+    from: 'Close Media library panel',
+    to: '✕ (close a panel)',
+    why: "a panel tab's close is the ✕ glyph with no words; its accessible name says which panel (#1104)",
+  },
+  { from: 'Close Preview panel', to: '✕ (close a panel)', why: "as above, the Preview panel's tab" },
+  { from: 'Close Timeline panel', to: '✕ (close a panel)', why: "as above, the Timeline panel's tab" },
+  {
     from: 'Add a shape to',
     to: '+ Add shape',
     why: "a shape group's + Add shape ▾ (#683); its accessible name says which group it adds to",
@@ -771,6 +784,8 @@ test('every control in the app has a Feature Index entry (#485)', async ({ page 
   ).toBeVisible()
 
   await record('the header', page.locator('header'))
+  // The panels' tabs sit outside the regions they name (#1104).
+  await record('the panel tabs', page.getByRole('main'))
   await record('the media library', library)
   await record('the preview', preview)
   await record('the timeline', timeline)
@@ -778,7 +793,7 @@ test('every control in the app has a Feature Index entry (#485)', async ({ page 
   // The header menus. The panel is taken as "the menu that is open" rather
   // than by name: not every panel is named for its trigger's word (Record ▾
   // opens a menu named "Recording sources").
-  for (const trigger of ['File', 'Help', 'Record', 'View', 'Preview view', 'Frame']) {
+  for (const trigger of ['File', 'View', 'Help', 'Record', 'Library view', 'Preview view', 'Frame']) {
     await page.getByRole('button', { name: trigger, exact: true }).click()
     const menu = page.getByRole('menu')
     await expect(menu).toBeVisible()

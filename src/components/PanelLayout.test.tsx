@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { PanelLayout } from './PanelLayout'
-import { defaultPanelLayout } from '../lib/panelLayout'
+import { closePanel, defaultArrangement, defaultPanelLayout } from '../lib/panelLayout'
 import type { PanelId } from '../lib/panelLayout'
 
 /** A panel with state of its own, the way the timeline's expanded rows are. */
@@ -54,5 +54,37 @@ describe('PanelLayout (#1103)', () => {
     rerender(<PanelLayout layout={defaultPanelLayout(false)} onChange={() => {}} panels={panels} />)
     expect(screen.getByRole('button', { name: 'timeline 1' })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'timeline' })).toBe(timeline)
+  })
+
+  it("unmounts a closed panel and keeps the others' state; with none open, shows the way back (#1104)", () => {
+    const closed: PanelId[] = []
+    const { rerender, container } = render(
+      <PanelLayout
+        layout={defaultPanelLayout(false)}
+        onChange={() => {}}
+        onClosePanel={(id) => closed.push(id)}
+        panels={panels}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'library 0' }))
+    fireEvent.click(screen.getByRole('button', { name: 'timeline 0' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Close Timeline panel' }))
+    expect(closed).toEqual(['timeline'])
+
+    const without = closePanel(defaultArrangement(), 'timeline').root
+    rerender(<PanelLayout layout={without} onChange={() => {}} onClosePanel={() => {}} panels={panels} />)
+    expect(screen.queryByRole('region', { name: 'timeline' })).toBeNull()
+    expect(screen.getByRole('button', { name: 'library 1' })).toBeInTheDocument()
+    expect(container.querySelectorAll('.panel-frame')).toHaveLength(2)
+
+    // Reopened, it mounts afresh: a closed panel keeps no state.
+    rerender(<PanelLayout layout={defaultPanelLayout(false)} onChange={() => {}} panels={panels} />)
+    expect(screen.getByRole('button', { name: 'timeline 0' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /^Close / })).toBeNull()
+
+    rerender(<PanelLayout layout={null} onChange={() => {}} panels={panels} />)
+    expect(container.querySelectorAll('.panel-frame')).toHaveLength(0)
+    expect(screen.queryByRole('region')).toBeNull()
+    expect(container).toHaveTextContent('Every panel is closed. Open one from View ▾ in the menu bar.')
   })
 })

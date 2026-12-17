@@ -639,6 +639,153 @@ describe('a placeholder row while a file imports (#798)', () => {
   })
 })
 
+describe('closing and reopening panels (#1104)', () => {
+  function fakeStorage() {
+    const values = new Map<string, string>()
+    return {
+      values,
+      getItem: (key: string) => values.get(key) ?? null,
+      setItem: (key: string, value: string) => {
+        values.set(key, value)
+      },
+    }
+  }
+
+  // The Sequence list is not rendered while the timeline is empty.
+  const sequenceRows = () => {
+    const list = screen.queryByRole('list', { name: 'Sequence' })
+    return list === null ? [] : within(list).queryAllByRole('listitem')
+  }
+  const frames = (container: HTMLElement) =>
+    Array.from(container.querySelectorAll('.panel-frame'), (frame) => frame.getAttribute('data-panel'))
+
+  async function openViewMenu(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByRole('button', { name: 'View' }))
+    return screen.getByRole('menu', { name: 'View menu' })
+  }
+
+  async function addSlate(user: ReturnType<typeof userEvent.setup>) {
+    await user.click(screen.getByRole('button', { name: /^Add$/ }))
+    await user.click(screen.getByRole('menuitem', { name: 'Color slate' }))
+  }
+
+  it("closes a panel from its tab's ✕, and View ▾ lists every panel, checked while open, to reopen it", async () => {
+    const user = userEvent.setup()
+    const storage = fakeStorage()
+    const { container, unmount } = render(<App layoutStorage={storage} />)
+    const menu = await openViewMenu(user)
+    expect(
+      within(menu)
+        .getAllByRole('menuitemcheckbox')
+        .map((item) => [item.textContent, item.getAttribute('aria-checked')]),
+    ).toEqual([
+      ['✓Media library', 'true'],
+      ['✓Preview', 'true'],
+      ['✓Timeline', 'true'],
+    ])
+    expect(within(menu).getByRole('menuitem', { name: 'Reset panel layout' })).toBeInTheDocument()
+    await user.keyboard('{Escape}')
+
+    await user.click(screen.getByRole('button', { name: 'Close Timeline panel' }))
+    expect(frames(container)).toEqual(['library', 'preview'])
+    expect(screen.queryByRole('region', { name: 'Timeline' })).toBeNull()
+    expect(within(await openViewMenu(user)).getByRole('menuitemcheckbox', { name: 'Timeline' })).toHaveAttribute(
+      'aria-checked',
+      'false',
+    )
+    await user.keyboard('{Escape}')
+
+    // Still closed on the next load, and View ▾ brings it back.
+    unmount()
+    const again = render(<App layoutStorage={storage} />)
+    expect(frames(again.container)).toEqual(['library', 'preview'])
+    await user.click(within(await openViewMenu(user)).getByRole('menuitemcheckbox', { name: 'Timeline' }))
+    expect(frames(again.container)).toEqual(['library', 'preview', 'timeline'])
+    // Unchecking closes it as the ✕ does.
+    await user.click(within(await openViewMenu(user)).getByRole('menuitemcheckbox', { name: 'Media library' }))
+    expect(frames(again.container)).toEqual(['preview', 'timeline'])
+  })
+
+  it('closing the Preview with a project loaded leaves the timeline as it was, and no layout change is an undo step', async () => {
+    const user = userEvent.setup()
+    render(<App layoutStorage={fakeStorage()} />)
+    await addSlate(user)
+    await addSlate(user)
+    expect(sequenceRows()).toHaveLength(2)
+    const before = sequenceRows().map((row) => row.textContent)
+
+    await user.click(screen.getByRole('button', { name: 'Close Preview panel' }))
+    expect(screen.queryByRole('region', { name: 'Preview' })).toBeNull()
+    expect(sequenceRows().map((row) => row.textContent)).toEqual(before)
+
+    // One Undo takes back the second slate: the close was not a step.
+    await user.click(screen.getByRole('button', { name: /^Undo/ }))
+    expect(sequenceRows()).toHaveLength(1)
+    expect(screen.queryByRole('region', { name: 'Preview' })).toBeNull()
+
+    // Reopening the preview and closing and reopening the timeline are not
+    // steps either, and the timeline comes back holding the same project:
+    // one Redo restores the slate, and one more Undo then empties it.
+    await user.click(within(await openViewMenu(user)).getByRole('menuitemcheckbox', { name: 'Preview' }))
+    await user.click(screen.getByRole('button', { name: 'Close Timeline panel' }))
+    await user.click(within(await openViewMenu(user)).getByRole('menuitemcheckbox', { name: 'Timeline' }))
+    expect(sequenceRows()).toHaveLength(1)
+    await user.click(screen.getByRole('button', { name: /^Redo/ }))
+    expect(sequenceRows().map((row) => row.textContent)).toEqual(before)
+    await user.click(screen.getByRole('button', { name: /^Undo/ }))
+    await user.click(screen.getByRole('button', { name: /^Undo/ }))
+    expect(sequenceRows()).toHaveLength(0)
+    expect(screen.getByRole('button', { name: /^Undo/ })).toBeDisabled()
+  })
+
+  it("with the Preview closed, ? and F1 still open help, and the preview's own keys do nothing", async () => {
+    const user = userEvent.setup()
+    render(<App layoutStorage={fakeStorage()} />)
+    await addSlate(user)
+    await user.click(screen.getByRole('button', { name: 'Close Preview panel' }))
+    // Space, the arrows, M, Q and F have no preview to act on.
+    for (const key of [' ', 'ArrowRight', 'm', 'q', 'f']) {
+      expect(() =>
+        act(() => {
+          window.dispatchEvent(new KeyboardEvent('keydown', { key, cancelable: true }))
+        }),
+      ).not.toThrow()
+    }
+    expect(sequenceRows()).toHaveLength(1)
+    expect(screen.queryByRole('dialog')).toBeNull()
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: '?', shiftKey: true, cancelable: true }))
+    })
+    const sheet = screen.getByRole('dialog', { name: 'Keyboard shortcuts' })
+    await user.click(within(sheet).getByRole('button', { name: 'Close' }))
+    act(() => {
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'F1', cancelable: true }))
+    })
+    expect(window.location.hash).toMatch(/^#guide/)
+    window.location.hash = ''
+  })
+
+  it('with every panel closed shows a hint to View ▾, which reopens one; Reset panel layout restores the default', async () => {
+    const user = userEvent.setup()
+    const storage = fakeStorage()
+    const { container } = render(<App layoutStorage={storage} />)
+    for (const name of ['Media library', 'Preview', 'Timeline']) {
+      await user.click(screen.getByRole('button', { name: `Close ${name} panel` }))
+    }
+    expect(frames(container)).toEqual([])
+    expect(screen.getByRole('main')).toHaveTextContent('Every panel is closed. Open one from View ▾ in the menu bar.')
+    await user.click(within(await openViewMenu(user)).getByRole('menuitemcheckbox', { name: 'Preview' }))
+    expect(frames(container)).toEqual(['preview'])
+    expect(screen.queryByText(/Every panel is closed/)).toBeNull()
+
+    await user.click(within(await openViewMenu(user)).getByRole('menuitem', { name: 'Reset panel layout' }))
+    expect(frames(container)).toEqual(['library', 'preview', 'timeline'])
+    expect(screen.getAllByRole('separator')).toHaveLength(2)
+    // Forgotten, not stored: the next load is a fresh profile's.
+    expect(storage.values.get('browser-video-editor.panel-layout')).toBe('null')
+  })
+})
+
 describe('panel layout (#1103)', () => {
   function fakeStorage(initial: Record<string, string> = {}) {
     const values = new Map(Object.entries(initial))

@@ -201,6 +201,34 @@ describe('Menu (#412)', () => {
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
   })
 
+  it('a checkbox item shows its state, is reached by the arrows, and choosing it calls back with the other state and closes (#1104)', async () => {
+    const user = userEvent.setup()
+    const onChange = vi.fn()
+    const items: MenuItem[] = [
+      { kind: 'checkbox', label: 'Timeline', checked: true, onChange },
+      { kind: 'checkbox', label: 'Preview', checked: false, onChange },
+    ]
+    render(<Menu label="View" menuLabel="View menu" items={items} />)
+    await user.click(screen.getByRole('button', { name: 'View' }))
+    const menu = screen.getByRole('menu', { name: 'View menu' })
+    const [timeline, preview] = within(menu).getAllByRole('menuitemcheckbox')
+    expect(timeline).toHaveAccessibleName('Timeline')
+    expect(timeline).toHaveAttribute('aria-checked', 'true')
+    expect(timeline).toHaveTextContent('✓')
+    expect(preview).toHaveAttribute('aria-checked', 'false')
+    expect(preview).not.toHaveTextContent('✓')
+    expect(timeline).toHaveFocus()
+    await user.keyboard('{ArrowDown}')
+    expect(preview).toHaveFocus()
+    await user.keyboard('{Enter}')
+    expect(onChange).toHaveBeenLastCalledWith(true)
+    expect(screen.queryByRole('menu')).toBeNull()
+    await user.click(screen.getByRole('button', { name: 'View' }))
+    await user.click(within(screen.getByRole('menu')).getByRole('menuitemcheckbox', { name: 'Timeline' }))
+    expect(onChange).toHaveBeenLastCalledWith(false)
+    expect(screen.queryByRole('menu')).toBeNull()
+  })
+
   it('a submenu opens on ArrowRight with its first item focused, ArrowLeft returns to the parent item', async () => {
     render(<Harness />)
     await userEvent.click(trigger())

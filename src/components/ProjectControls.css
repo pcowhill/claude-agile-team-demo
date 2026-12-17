@@ -15,6 +15,7 @@
    triggers are sized by the rows they sit in. */
 .project-controls > button,
 .project-file-menu > .menu-trigger,
+.project-view-menu > .menu-trigger,
 .project-help-menu > .menu-trigger {
   display: inline-flex;
   align-items: center;
@@ -28,6 +29,7 @@
    under the trigger: the wrapper is taller than its button, and the row
    centres the wrapper. A flex wrapper is exactly the trigger's box. */
 .project-file-menu,
+.project-view-menu,
 .project-help-menu {
   display: inline-flex;
 }
