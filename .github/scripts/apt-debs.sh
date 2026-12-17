@@ -68,7 +68,7 @@ case "${1:-}" in
     # and every browser job failed). With it, dpkg deconfigures the broken
     # package and configures it again once its own upgrade is unpacked, as
     # apt did on the run that filled the cache.
-    if sudo dpkg -i --auto-deconfigure "${debs[@]}" > "$before.log" 2>&1; then
+    if sudo dpkg -i "${debs[@]}" > "$before.log" 2>&1; then
       tail -n 3 "$before.log"
       exit 0
     fi
