@@ -76,8 +76,28 @@ test('cancel discards the webcam capture without touching the library (#226)', a
   await page.getByRole('button', { name: 'Record' }).click()
   await page.getByRole('menuitem', { name: 'Webcam' }).click()
   await expect(page.getByRole('dialog', { name: 'Recording webcam' })).toBeVisible()
+  // MEASUREMENT ONLY (#932): what the dialog is, and what state it is in,
+  // when one is still open after Cancel. Never merged.
+  const atClick = await page.evaluate(() => ({
+    t: performance.now(),
+    dialogs: [...document.querySelectorAll('[role="dialog"]')].map((d) => d.textContent?.slice(0, 200)),
+    phase: document.querySelector('[data-testid="record-phase"]')?.textContent ?? null,
+  }))
   await page.getByRole('button', { name: 'Cancel' }).click()
-
-  await expect(page.getByRole('dialog')).toHaveCount(0)
+  try {
+    await expect(page.getByRole('dialog')).toHaveCount(0)
+  } catch (error) {
+    const after = await page.evaluate(() => ({
+      t: performance.now(),
+      dialogs: [...document.querySelectorAll('[role="dialog"]')].map((d) => ({
+        label: d.getAttribute('aria-label') ?? document.getElementById(d.getAttribute('aria-labelledby') ?? '')?.textContent,
+        text: d.textContent?.slice(0, 300),
+        cancelDisabled: (d.querySelector('button') as HTMLButtonElement | null)?.disabled,
+      })),
+    }))
+    console.log(`MEASURE-932 FAIL atClick=${JSON.stringify(atClick)} after=${JSON.stringify(after)}`)
+    throw error
+  }
+  console.log(`MEASURE-932 ok atClick=${JSON.stringify(atClick)}`)
   await expect(page.getByText('No clips yet', { exact: false })).toBeVisible()
 })
