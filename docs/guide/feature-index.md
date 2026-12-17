@@ -69,9 +69,9 @@ This list is checked against the running editor in CI: a control the app shows a
 - **Background fill** — an expanded sequence entry › Picture ▸. [Editing video › Background fill](editing-video.md#background-fill)
 - **Backspace** — the shape editor's picture, with shapes selected; removes them, as Delete does. [Shapes and annotations › Drawing shapes on the picture](shapes-and-annotations.md#drawing-shapes-on-the-picture)
 - **Badge** — + Add shape ▾ on a shape group; a filled circle with the group's next number in it. Also the shape editor's tool for placing one with a click. [Shapes and annotations › Numbered badges](shapes-and-annotations.md#numbered-badges) · [Shapes and annotations › Drawing shapes on the picture](shapes-and-annotations.md#drawing-shapes-on-the-picture)
-- **Below …** — the panel menu (**≡**) › Move … next to …; puts the panel below the one named, which gives it the bottom half of its room. [Panels › Moving a panel](panels.md#moving-a-panel)
 - **Before / after** — the Title template gallery; a left and a right label, each in a dark box at the top of its half of the frame, for 5 s. [Plugins › Title templates](plugins.md#title-templates)
 - **Before / after split** — the Title template gallery; a thin line down the middle, and a left and a right label centred in their halves on a dark band along the bottom, for 5 s. [Plugins › Title templates](plugins.md#title-templates)
+- **Below …** — the panel menu (**≡**) › Move … next to …; puts the panel below the one named, which gives it the bottom half of its room. [Panels › Moving a panel](panels.md#moving-a-panel)
 - **Blur** — + Effect ▾ on a sequence entry or overlay, with the Visual effects plugin on; blurs the whole picture for a stretch of the entry or overlay. [Editing video › Vignette and blur](editing-video.md#vignette-and-blur) · [Plugins › Visual effects](plugins.md#visual-effects) · [Editing video › Visual effects on an overlay](editing-video.md#visual-effects-on-an-overlay)
 - **Blur amount** — a blur on an expanded sequence entry or overlay; 0 to 5 % of the frame's width, or of an overlay's picture. [Editing video › Vignette and blur](editing-video.md#vignette-and-blur)
 - **Blur end** — a blur on an expanded sequence entry or overlay; the second of the entry's trimmed range, or of the overlay's time on screen, its stretch runs to. [Editing video › Vignette and blur](editing-video.md#vignette-and-blur)
@@ -251,9 +251,9 @@ This list is checked against the running editor in CI: a control the app shows a
 ## L
 
 - **Label** — the Title template gallery, Call-out; the words in the yellow box. [Plugins › Title templates](plugins.md#title-templates)
-- **Left of …** — the panel menu (**≡**) › Move … next to …; puts the panel to the left of the one named, which gives it the left half of its room. [Panels › Moving a panel](panels.md#moving-a-panel)
 - **Left edge** — an expanded overlay row; the placement rectangle's left edge, in percent of the frame's width. Also a shape's box in an expanded shape group row (*x*, *y*, *w*, *h*). [Glossary › Placement rectangle](glossary.md#placement-rectangle) · [Shapes and annotations › The shapes in a group](shapes-and-annotations.md#the-shapes-in-a-group)
 - **Left label** — the Title template gallery, the three before / after templates; the words on the left half, *Before* to begin with. [Plugins › Title templates](plugins.md#title-templates)
+- **Left of …** — the panel menu (**≡**) › Move … next to …; puts the panel to the left of the one named, which gives it the left half of its room. [Panels › Moving a panel](panels.md#moving-a-panel)
 - **Length** — the media library's View ▾ › Sort by. [Media library › View ▾](media-library.md#view-layout-and-sorting)
 - **Line style** — a shape in an expanded shape group row › Line; solid, dashed or dotted, for a border or an arrow's shaft. Also the shape editor's style bar, for the selected shapes. [Shapes and annotations › A shape's style](shapes-and-annotations.md#a-shape-s-style) · [Shapes and annotations › Styling and ordering shapes in the editor](shapes-and-annotations.md#styling-and-ordering-shapes-in-the-editor)
 - **List** — the media library's View ▾; the list layout. [Media library › List and Thumbnail views](media-library.md#list-and-thumbnail-views)
@@ -271,7 +271,6 @@ This list is checked against the running editor in CI: a control the app shows a
 - **Minimal chapter card** — the Title template gallery; a centred title and an optional subtitle with a short rule between them, over the picture, for 3 s. [Plugins › Title templates](plugins.md#title-templates)
 - **Minimal lower third** — the Title template gallery; a name and an optional role at the lower left with a thin rule between them, for 5 s. [Plugins › Title templates](plugins.md#title-templates)
 - **Move** — + Effect ▾ on a video or image overlay; glides the overlay to a new place and size during the video. [Editing video › Overlay move](editing-video.md#overlay-move)
-- **Move … next to …** — the panel menu (**≡**), once for each other panel; opens the places beside that panel the panel showing can move to: Left of, Right of, Above, Below and Stack with. [Panels › Moving a panel](panels.md#moving-a-panel)
 - **Move down** — a sequence entry's ⋯ menu; the same as the row's **↓**. [Timeline › The ⋯ menu](timeline.md#the-menu)
 - **Move glide** — a Move on an expanded overlay; how long the glide takes, in seconds. 0 jumps. [Editing video › Overlay move](editing-video.md#overlay-move)
 - **Move height** — a Move on an expanded overlay; the height it glides to, in percent of the frame. [Editing video › Overlay move](editing-video.md#overlay-move)
@@ -281,6 +280,7 @@ This list is checked against the running editor in CI: a control the app shows a
 - **Move top edge** — a Move on an expanded overlay; the top edge it glides to, in percent of the frame. [Editing video › Overlay move](editing-video.md#overlay-move)
 - **Move up** — a sequence entry's ⋯ menu; the same as the row's **↑**. [Timeline › The ⋯ menu](timeline.md#the-menu)
 - **Move width** — a Move on an expanded overlay; the width it glides to, in percent of the frame. [Editing video › Overlay move](editing-video.md#overlay-move)
+- **Move … next to …** — the panel menu (**≡**), once for each other panel; opens the places beside that panel the panel showing can move to: Left of, Right of, Above, Below and Stack with. [Panels › Moving a panel](panels.md#moving-a-panel)
 - **MP4** — the export dialog's Format group, and File ▾ › Export ▸. [Export › Formats and what decides them](export.md#formats-and-what-decides-them)
 - **Mute** — an expanded video entry or video overlay; an audio track has none. [Audio › Volume and mute](audio.md#volume-and-mute)
 
@@ -379,8 +379,8 @@ This list is checked against the running editor in CI: a control the app shows a
 - **Resume from chapter N** — the export dialog, once an Each chapter run has stopped early; carries on from that chapter with the run's own settings, writing only the files still missing. [Export › Exporting each chapter as its own file](export.md#exporting-each-chapter-as-its-own-file)
 - **Resume recording** — the recording dialog, while paused; carries on into the same clip. [Recording › Pause and resume](recording.md#pause-and-resume)
 - **Review speed** — the preview transport; how fast the preview plays, at 0.5×, 1×, 1.5× or 2×. [Preview and playback › Review speed](preview-and-playback.md#review-speed)
-- **Right of …** — the panel menu (**≡**) › Move … next to …; puts the panel to the right of the one named, which gives it the right half of its room. [Panels › Moving a panel](panels.md#moving-a-panel)
 - **Right label** — the Title template gallery, the three before / after templates; the words on the right half, *After* to begin with. [Plugins › Title templates](plugins.md#title-templates)
+- **Right of …** — the panel menu (**≡**) › Move … next to …; puts the panel to the right of the one named, which gives it the right half of its room. [Panels › Moving a panel](panels.md#moving-a-panel)
 - **Role (optional)** — the Title template gallery, the four lower thirds; the smaller line under the name. [Plugins › Title templates](plugins.md#title-templates)
 - **Rotate** — an expanded video or image row › Picture ▸; each press turns the source 90°. [Editing video › Orientation](editing-video.md#orientation)
 
