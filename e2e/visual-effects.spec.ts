@@ -13,6 +13,15 @@ import { ADD_SLATE, chooseFromAddMenu } from './timelineMenu'
 import { confirmDisableIfAsked } from './pluginConfirm'
 import { enlargePreview } from './previewView'
 
+// MEASUREMENT ONLY (#1119's review): logs the preview frame's box where
+// #1114 holds it. Never merged.
+async function logFrame(page: Page, where: string): Promise<void> {
+  const box = await page.getByTestId('preview-frame').boundingBox()
+  const dpr = await page.evaluate(() => window.devicePixelRatio)
+  const browser = page.context().browser()?.browserType().name()
+  console.log(`MEASURE-1119 ${browser} ${where} frame=${JSON.stringify(box)} dpr=${dpr} viewport=${JSON.stringify(page.viewportSize())}`)
+}
+
 /**
  * The Visual effects plugin's two picture effects (#862, step 3a): Vignette
  * and Blur on a still, through the real chain. There is no + Effect ▾ item
@@ -1390,6 +1399,7 @@ test.describe("Old film's scratches and dust (#870)", () => {
     // 0.7359 10.07 apart, preview against saved frame, on all three
     // attempts (the bound is 10).
     await enlargePreview(page)
+    await logFrame(page, 'old-film after enlargePreview')
 
     // The first two steps from 1 s on with a scratch and at least two dark specks.
     const chosen: { step: number; damage: Damage }[] = []
@@ -1829,6 +1839,7 @@ test.describe('VHS (#870)', () => {
   }, testInfo) => {
     test.setTimeout(180_000)
     await openVhsProject(page)
+    await logFrame(page, 'vhs after openVhsProject')
     const before = await previewVhsAt(page, 0.5, null, 'before the window')
     const savedBefore = await savedVhsFrame(page, 'before the window')
     const after = await previewVhsAt(page, 3.5, null, 'after the window')
