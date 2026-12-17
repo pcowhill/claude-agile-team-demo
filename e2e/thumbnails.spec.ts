@@ -64,6 +64,44 @@ async function makePng(page: import('@playwright/test').Page): Promise<Buffer> {
   return Buffer.from(pngBase64, 'base64')
 }
 
+/**
+ * The mean colour of each image `src`, read in one page evaluation, as
+ * "[r, g, b]" or a note saying why it could not be read. For a failure
+ * message only (#1015), so it never throws.
+ */
+async function meanColours(page: import('@playwright/test').Page, srcs: (string | null)[]): Promise<string[]> {
+  return page
+    .evaluate(
+      (sources) =>
+        Promise.all(
+          sources.map(async (source) => {
+            if (!source) return 'no src'
+            try {
+              const image = new Image()
+              image.src = source
+              await image.decode()
+              const canvas = document.createElement('canvas')
+              canvas.width = image.naturalWidth
+              canvas.height = image.naturalHeight
+              const context = canvas.getContext('2d')!
+              context.drawImage(image, 0, 0)
+              const { data } = context.getImageData(0, 0, canvas.width, canvas.height)
+              const sums = [0, 0, 0]
+              for (let index = 0; index < data.length; index += 4) {
+                for (let channel = 0; channel < 3; channel++) sums[channel] += data[index + channel]
+              }
+              const pixels = data.length / 4
+              return `[${sums.map((sum) => Math.round(sum / pixels)).join(', ')}]`
+            } catch (error) {
+              return `unreadable (${String(error)})`
+            }
+          }),
+        ),
+      srcs,
+    )
+    .catch((error: unknown) => srcs.map(() => `unreadable (${String(error)})`))
+}
+
 test('a video entry gains a captured thumbnail that re-captures on a new in-point', async ({
   page,
 }) => {
@@ -89,11 +127,28 @@ test('a video entry gains a captured thumbnail that re-captures on a new in-poin
   await inPoint.fill('1')
   await inPoint.blur()
   await expect(thumbnail).toBeVisible()
-  await expect(async () => {
-    const retrimmedSrc = await thumbnail.getAttribute('src')
-    expect(retrimmedSrc).toMatch(/^data:image\/jpeg/)
-    expect(retrimmedSrc).not.toBe(initialSrc)
-  }).toPass()
+  // The poll ends at 15 s, inside the 30 s test timeout, so a miss still
+  // leaves time to describe both captures in the failure (#1015). That
+  // flake was seen twice in full-suite CI runs and never on demand, and the
+  // description is what tells its two causes apart: a black first capture
+  // drew a frame that had not been presented (the #276 shape), and a
+  // coloured one that never changed means the re-capture never landed.
+  let retrimmedSrc: string | null = null
+  try {
+    await expect(async () => {
+      retrimmedSrc = await thumbnail.getAttribute('src')
+      expect(retrimmedSrc).toMatch(/^data:image\/jpeg/)
+      expect(retrimmedSrc).not.toBe(initialSrc)
+    }).toPass({ timeout: 15_000 })
+  } catch (error) {
+    const [initialColour, retrimmedColour] = await meanColours(page, [initialSrc, retrimmedSrc])
+    throw new Error(
+      `The thumbnail did not re-capture after the new in-point (#1015). ` +
+        `First capture's mean RGB: ${initialColour}. ` +
+        `Last src read: ${retrimmedSrc === initialSrc ? 'the first capture, unchanged' : `mean RGB ${retrimmedColour}`}. ` +
+        `The recording starts red, about [217, 39, 39].\n\n${error instanceof Error ? error.message : String(error)}`,
+    )
+  }
 })
 
 test('a re-capture holds the thumbnail\'s place: the row and the timeline above it never move (#967)', async ({
