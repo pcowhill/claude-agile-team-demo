@@ -153,6 +153,57 @@ export function removedPreview(trigger: Trigger): number | null {
   return null
 }
 
+/**
+ * Whether a removed preview's comment should now say so: unless the PR is
+ * a preview again, open and labelled, because someone relabelled or
+ * reopened it after the run that removed it planned. Then a later run owns
+ * its comment, and *Preview removed* would contradict what that run posts.
+ */
+export function removalStands(pull: Pull, open: boolean): boolean {
+  return !(open && isPreviewPull(pull))
+}
+
+/**
+ * The name of `deploy.yml`'s step that publishes the site. `supersededBy`
+ * looks for it in other runs' jobs, so the two must agree (a test reads
+ * the workflow for it).
+ */
+export const DEPLOY_JOB = 'deploy'
+export const DEPLOY_STEP = 'Deploy to Pages'
+
+/** A run of `deploy.yml`, as far as ordering deploys cares. */
+export interface DeployRun {
+  id: number
+  /**
+   * When the run's latest attempt started. Its plan read GitHub's state
+   * just after, so this orders plans, re-runs included (a re-run plans
+   * afresh, but keeps the run's creation time).
+   */
+  startedAt: string
+  /** The conclusion of its `DEPLOY_STEP`, or null if that step never ran. */
+  deployStep: string | null
+}
+
+/**
+ * A run started after this one whose deploy step published, if there is
+ * one (#1092). Each deploy publishes the whole site as its plan saw it, and
+ * deploys are serialized in the order they *reach* the `deploy` job, not
+ * the order they planned. So a run that reaches it after a later-planned
+ * run has published would put an older site back: a preview that run
+ * removed, or one that run had rebuilt. That run stands down instead.
+ *
+ * Only a later run that has **already published** counts, not one that
+ * merely planned. A run that will publish later corrects the site itself
+ * when it does. A run that never publishes would leave nothing live at all
+ * if this one stood down for it. Such a run is cancelled while pending by
+ * the `pages` concurrency group, or stops after a CI failure.
+ */
+export function supersededBy(self: { id: number; startedAt: string }, runs: readonly DeployRun[]): number | null {
+  const after = (run: DeployRun) =>
+    run.startedAt > self.startedAt || (run.startedAt === self.startedAt && run.id > self.id)
+  return runs.find((run) => run.id !== self.id && after(run) && run.deployStep === 'success')?.id ?? null
+}
+
 /** Marks the one comment per PR that the deploy keeps up to date. */
 export const COMMENT_MARKER = '<!-- customer-preview-deploy (#1087) -->'
 
@@ -184,8 +235,8 @@ export function previewComment(pr: number, outcome: PreviewOutcome, runUrl: stri
       break
     case 'removed':
       lines.push(
-        `**Preview removed** by [this deploy](${runUrl}): the PR was closed or lost the ` +
-          `\`${PREVIEW_LABEL}\` label.`,
+        `**Preview removed:** the PR was closed or lost the \`${PREVIEW_LABEL}\` label. ` +
+          `Recorded by [this deploy run](${runUrl}).`,
       )
       break
   }

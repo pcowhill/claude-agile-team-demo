@@ -2,6 +2,8 @@ import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import {
   COMMENT_MARKER,
+  DEPLOY_JOB,
+  DEPLOY_STEP,
   PREVIEW_LABEL,
   RELAY_WORKFLOW,
   RELAY_WORKFLOW_PATH,
@@ -9,10 +11,12 @@ import {
   previewComment,
   previewUrl,
   relayEvent,
+  removalStands,
   removedPreview,
   shouldDeploy,
+  supersededBy,
 } from './pagesDeploy.ts'
-import type { Pull, Trigger } from './pagesDeploy.ts'
+import type { DeployRun, Pull, Trigger } from './pagesDeploy.ts'
 
 const pull = (number: number, over: Partial<Pull> = {}): Pull => ({
   number,
@@ -167,6 +171,55 @@ describe('relayEvent', () => {
   })
 })
 
+describe('supersededBy', () => {
+  // Runs of deploy.yml, as the `deploy` job's check reads them (#1092).
+  const self = { id: 100, startedAt: '2026-12-17T05:49:00Z' }
+  const run = (id: number, startedAt: string, deployStep: string | null): DeployRun => ({ id, startedAt, deployStep })
+
+  it('is nothing when no run started after this one', () => {
+    expect(supersededBy(self, [])).toBeNull()
+    // Earlier runs, however they ended, are what this one's plan already saw.
+    expect(supersededBy(self, [run(90, '2026-12-17T05:40:00Z', 'success')])).toBeNull()
+  })
+
+  it("is the later run that has published, whose plan of the site is newer than this one's", () => {
+    // #1092's step 3: B planned while PR X was labelled; A planned after
+    // X was unlabelled and published first. B, reaching deploy, finds A.
+    expect(supersededBy(self, [run(101, '2026-12-17T05:51:00Z', 'success')])).toBe(101)
+  })
+
+  it('ignores a later run that has not published: it may never, and if it does it corrects the site itself', () => {
+    for (const step of [null, 'skipped', 'cancelled', 'failure']) {
+      expect(supersededBy(self, [run(101, '2026-12-17T05:51:00Z', step)])).toBeNull()
+    }
+  })
+
+  it('orders runs that started in the same second by id, and never counts this run itself', () => {
+    expect(supersededBy(self, [run(100, self.startedAt, 'success')])).toBeNull()
+    expect(supersededBy(self, [run(99, self.startedAt, 'success')])).toBeNull()
+    expect(supersededBy(self, [run(102, self.startedAt, 'success')])).toBe(102)
+  })
+
+  it('names the job and step deploy.yml publishes with', () => {
+    // The check finds another run's publish by these names, so a rename in
+    // the workflow alone would make every run look unpublished.
+    const deployFile = readFileSync('.github/workflows/deploy.yml', 'utf8')
+    expect(deployFile).toMatch(new RegExp(`^  ${DEPLOY_JOB}:$`, 'm'))
+    expect(deployFile).toMatch(new RegExp(`- name: ${DEPLOY_STEP}\\n\\s+id: deployment\\n[^\\n]*\\n\\s+uses: actions/deploy-pages@`))
+  })
+})
+
+describe('removalStands', () => {
+  it('records the removal unless the PR is an open, labelled preview again', () => {
+    expect(removalStands(pull(7), true)).toBe(true)
+    expect(removalStands(labelled(7), false)).toBe(true)
+    expect(removalStands(labelled(7, { sameRepo: false }), true)).toBe(true)
+    // Relabelled (or reopened) after the removing run planned: a later run
+    // builds it and posts its link, which this must not contradict.
+    expect(removalStands(labelled(7), true)).toBe(false)
+  })
+})
+
 describe('previewComment', () => {
   const run = 'https://github.com/o/r/actions/runs/1'
 
@@ -184,6 +237,14 @@ describe('previewComment', () => {
     const body = previewComment(5, { kind: 'deployed', sha: 'abcdef123' }, run)
     expect(body).toContain('https://pcowhill.github.io/claude-agile-team-demo/preview/pr-5/')
     expect(body).toContain('abcdef1')
+    expect(body).toContain(run)
+  })
+
+  it('records a removal without claiming this run published it: a run that stood down records one too', () => {
+    const body = previewComment(5, { kind: 'removed' }, run)
+    expect(body).toContain('Preview removed')
+    expect(body).not.toContain('pcowhill.github.io')
+    expect(body).not.toMatch(/removed\*\* by/)
     expect(body).toContain(run)
   })
 

@@ -5,7 +5,7 @@
 - Links: #1075 (customer request), #1077 (design, approved by the
   customer), #1086 / #1089 (storage names), #1087 (this deploy),
   #1088 / #1090 (the team's rules for previews), #1094 (the relay of PR
-  events)
+  events), #1092 (deploy ordering)
 
 ## Context
 
@@ -49,6 +49,17 @@ As approved in #1077:
 - **The live app never steps back.** Runs can finish out of order, so the
   deploy job stands down when its live commit is no longer main's newest
   passing one; the run for the newer commit deploys instead.
+- **Nor does the site as a whole** (#1092). A run also stands down when a
+  `deploy.yml` run that started after it has already published, because
+  that run planned the whole site later, previews included. It stands down
+  only for a run that **has** published, not for one that merely planned
+  later or for a newer state it reads itself. Such a run may never
+  publish: the `pages` concurrency group cancels an older pending deploy,
+  and a push to a labelled PR changes the preview set with no deploy
+  following it if CI fails. Standing down for one of those could leave
+  the site older than not standing down would. A run that stands down
+  still edits its removed PR's comment to *Preview removed*, unless that
+  PR is a preview again.
 
 ## Consequences
 

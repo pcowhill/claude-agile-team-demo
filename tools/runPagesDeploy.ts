@@ -4,6 +4,8 @@
  * `pagesDeploy.ts`, which is unit-tested; this file is only I/O.
  *
  *   node tools/runPagesDeploy.ts plan     — writes the plan to $GITHUB_OUTPUT
+ *   node tools/runPagesDeploy.ts check    — whether a later run has already
+ *                                           published (#1092), to $GITHUB_OUTPUT
  *   node tools/runPagesDeploy.ts comment  — posts or edits each PR's comment
  *
  * Runs in `.github/workflows/deploy.yml` on `main`'s own checkout, never on
@@ -13,14 +15,18 @@
 import { appendFileSync, readFileSync } from 'node:fs'
 import {
   COMMENT_MARKER,
+  DEPLOY_JOB,
+  DEPLOY_STEP,
   RELAY_WORKFLOW_PATH,
   isPreviewPull,
   previewComment,
   relayEvent,
+  removalStands,
   removedPreview,
   shouldDeploy,
+  supersededBy,
 } from './pagesDeploy.ts'
-import type { Preview, PreviewOutcome, Pull, Trigger } from './pagesDeploy.ts'
+import type { DeployRun, Preview, PreviewOutcome, Pull, Trigger } from './pagesDeploy.ts'
 
 const env = (name: string): string => {
   const value = process.env[name]
@@ -61,6 +67,7 @@ async function githubList<T>(path: string): Promise<T[]> {
 
 interface ApiPull {
   number: number
+  state: string
   head: { sha: string; repo: { full_name: string } | null }
   labels: { name: string }[]
 }
@@ -192,6 +199,48 @@ async function plan(): Promise<void> {
   })
 }
 
+interface ApiRun {
+  id: number
+  run_started_at: string
+}
+
+/** How many of `deploy.yml`'s newest runs `check` reads. A run takes a few
+ * minutes from its start to its deploy step, and far fewer than 30 runs
+ * start in that time, so a later publisher is always among them. */
+const RECENT_RUNS = 30
+
+/**
+ * Whether this run may still publish: no `deploy.yml` run started after it
+ * has already done so (#1092). Runs in the `deploy` job, inside the `pages`
+ * concurrency group, so no other run can publish between this check and
+ * this run's own deploy step.
+ */
+async function check(): Promise<void> {
+  const self = await github<ApiRun>(`/actions/runs/${env('GITHUB_RUN_ID')}`)
+  const { workflow_runs: recent } = await github<{ workflow_runs: ApiRun[] }>(
+    `/actions/workflows/deploy.yml/runs?per_page=${RECENT_RUNS}`,
+  )
+  const runs: DeployRun[] = []
+  // Only a run that started later can supersede this one, so only those
+  // need their jobs read.
+  for (const run of recent.filter((r) => r.id !== self.id && r.run_started_at >= self.run_started_at)) {
+    const { jobs } = await github<{ jobs: { name: string; steps?: { name: string; conclusion: string | null }[] }[] }>(
+      `/actions/runs/${run.id}/jobs?per_page=100`,
+    )
+    const step = jobs.find((job) => job.name === DEPLOY_JOB)?.steps?.find((s) => s.name === DEPLOY_STEP)
+    runs.push({ id: run.id, startedAt: run.run_started_at, deployStep: step?.conclusion ?? null })
+    console.log(`run ${run.id}, started ${run.run_started_at}: ${DEPLOY_STEP} ${step?.conclusion ?? 'did not run'}`)
+  }
+  const later = supersededBy({ id: self.id, startedAt: self.run_started_at }, runs)
+  if (later === null) console.log(`No run started after this one (${self.run_started_at}) has published.`)
+  else {
+    console.log(
+      `::notice::Not deploying: run ${later}, started after this one, has already published a newer plan of the site.`,
+    )
+  }
+  output({ current: String(later === null) })
+}
+
 /**
  * Posts the PR's deploy comment, or edits the one already there, so a PR
  * carries one such comment however many deploys it sees. `editOnly`: a PR
@@ -209,20 +258,30 @@ async function comment(): Promise<void> {
   const previews = JSON.parse(env('PREVIEWS')) as Preview[]
   const built = new Set((JSON.parse(process.env.BUILT || '[]') as number[]).map(Number))
   const runUrl = env('RUN_URL')
-  for (const { number, sha } of previews) {
-    const outcome: PreviewOutcome = built.has(number) ? { kind: 'deployed', sha } : { kind: 'failed', sha }
-    await upsertComment(number, previewComment(number, outcome, runUrl))
-  }
+  // A run whose deploy stood down published nothing, so it has no preview
+  // links to give. Its removal still stands, and no other run records it:
+  // the run that published, or will, was started by another event (#1092).
+  const deployed = process.env.DEPLOYED === 'true'
+  if (deployed) {
+    for (const { number, sha } of previews) {
+      const outcome: PreviewOutcome = built.has(number) ? { kind: 'deployed', sha } : { kind: 'failed', sha }
+      await upsertComment(number, previewComment(number, outcome, runUrl))
+    }
+  } else console.log('This run did not deploy: no preview links to post.')
   const removed = Number(process.env.REMOVED || '')
   if (removed > 0 && !previews.some((p) => p.number === removed)) {
-    await upsertComment(removed, previewComment(removed, { kind: 'removed' }, runUrl), true)
+    const pull = await github<ApiPull>(`/pulls/${removed}`)
+    if (removalStands(toPull(pull), pull.state === 'open')) {
+      await upsertComment(removed, previewComment(removed, { kind: 'removed' }, runUrl), true)
+    } else console.log(`#${removed} is a preview again: its comment is left to the run that builds it`)
   }
 }
 
 const command = process.argv[2]
 if (command === 'plan') await plan()
+else if (command === 'check') await check()
 else if (command === 'comment') await comment()
 else {
-  console.error('usage: node tools/runPagesDeploy.ts plan|comment')
+  console.error('usage: node tools/runPagesDeploy.ts plan|check|comment')
   process.exit(2)
 }

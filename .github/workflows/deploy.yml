@@ -221,11 +221,16 @@ jobs:
       pages: write
       id-token: write
       actions: read
+      # Checks out `main`'s scripts for the check below.
+      contents: read
     environment:
       name: github-pages
       url: ${{ steps.deployment.outputs.page_url }}
     outputs:
       deployed: ${{ steps.deployment.outcome == 'success' }}
+      # Stood down on one of the checks below, rather than failed: its
+      # removed preview's comment is still edited (#1092).
+      stood_down: ${{ steps.current.outputs.current == 'false' || steps.later.outputs.current == 'false' }}
     steps:
       # Runs can finish building out of order. One whose live commit is no
       # longer main's newest passing one stands down, so the live app never
@@ -244,15 +249,41 @@ jobs:
             echo "current=false" >> "$GITHUB_OUTPUT"
             echo "::notice::Not deploying $ROOT: main's newest passing commit is now $newest, whose own run deploys it."
           fi
-      - id: deployment
-        if: github.event_name == 'workflow_dispatch' || steps.current.outputs.current == 'true'
+      # The same for the whole site (#1092). Deploys run in the order they
+      # reach this job, not the order they planned, so one that planned
+      # earlier can arrive after a later plan has already published. It
+      # would put back what that plan removed, a closed or unlabelled PR's
+      # preview, or an older build of one. It stands down instead.
+      # `main`'s own script, as in `plan`: no PR code is checked out here.
+      - if: github.event_name != 'workflow_dispatch' && steps.current.outputs.current == 'true'
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - if: github.event_name != 'workflow_dispatch' && steps.current.outputs.current == 'true'
+        uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Check no later run has published
+        id: later
+        if: github.event_name != 'workflow_dispatch' && steps.current.outputs.current == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node tools/runPagesDeploy.ts check
+      # The name is read by that check in other runs (`DEPLOY_STEP`).
+      - name: Deploy to Pages
+        id: deployment
+        if: github.event_name == 'workflow_dispatch' || steps.later.outputs.current == 'true'
         uses: actions/deploy-pages@v4
 
   comment:
     # Each preview PR gets one comment with its link, edited on later
-    # deploys rather than added to.
+    # deploys rather than added to. A run that stood down posts no links,
+    # but still records the preview its event removed (#1092): the run
+    # that publishes was started by some other event, so it would not.
     needs: [plan, build-previews, deploy]
-    if: always() && needs.deploy.outputs.deployed == 'true'
+    if: >-
+      always() && (needs.deploy.outputs.deployed == 'true' ||
+      (needs.deploy.outputs.stood_down == 'true' && needs.plan.outputs.removed != ''))
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -271,5 +302,6 @@ jobs:
           PREVIEWS: ${{ needs.plan.outputs.previews }}
           BUILT: ${{ needs.build-previews.outputs.built }}
           REMOVED: ${{ needs.plan.outputs.removed }}
+          DEPLOYED: ${{ needs.deploy.outputs.deployed }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: node tools/runPagesDeploy.ts comment
