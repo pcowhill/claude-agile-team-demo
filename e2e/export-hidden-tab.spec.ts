@@ -53,12 +53,24 @@ interface HideableBrowser {
   close: () => Promise<void>
 }
 
+/**
+ * The full Chromium to start: the one the config launches for the other
+ * specs. `playwright.config.ts` sets `launchOptions.executablePath` only
+ * when `tools/chromiumExecutable.ts` substitutes another revision for
+ * Playwright's pinned one, as in session containers, which ship a different
+ * revision (#1111). Otherwise, as in CI, it is Playwright's own.
+ */
+function chromiumExecutable(): string {
+  return test.info().project.use.launchOptions?.executablePath ?? chromium.executablePath()
+}
+
 /** Playwright's full Chromium, in new headless mode, reached over CDP. */
 async function launchHideableChromium(): Promise<HideableBrowser> {
   const port = await freePort()
   const profile = await mkdtemp(join(tmpdir(), 'export-hidden-tab-'))
+  const executable = chromiumExecutable()
   const child: ChildProcess = spawn(
-    chromium.executablePath(),
+    executable,
     [
       '--headless=new',
       `--remote-debugging-port=${port}`,
@@ -80,7 +92,7 @@ async function launchHideableChromium(): Promise<HideableBrowser> {
   }
   if (browser === null) {
     child.kill()
-    throw new Error(`Chromium at ${chromium.executablePath()} did not open a DevTools endpoint`)
+    throw new Error(`Chromium at ${executable} did not open a DevTools endpoint`)
   }
   const context = browser.contexts()[0]
   const page = context.pages()[0] ?? (await context.newPage())
@@ -230,17 +242,23 @@ async function exportHiddenMidway(hideable: HideableBrowser, format: string | nu
 }
 
 let hideable: HideableBrowser
+/** The browser this test launched, if its launch succeeded; what afterEach closes. */
+let launched: HideableBrowser | undefined
 
 test.beforeEach(async () => {
   hideable = await launchHideableChromium()
+  launched = hideable
   await hideable.page.goto(test.info().project.use.baseURL ?? '/')
   // The click is the user activation the export's AudioContext needs.
   await hideable.page.getByRole('heading', { name: 'Browser Video Editor' }).click()
   await captureDownloads(hideable.page)
 })
 
+// A launch that failed left nothing to close, and its own error is the one
+// worth reading (#1111).
 test.afterEach(async () => {
-  await hideable.close()
+  await launched?.close()
+  launched = undefined
 })
 
 test('a WebM exported with its tab hidden across a cut is as long as the timeline, and its picture keeps moving (#1073)', async () => {
