@@ -222,6 +222,56 @@ test('the guide panel has one close control, resizes, closes from its tab, reope
   await expect(page.getByRole('button', { name: /close (the )?user guide/i })).toHaveCount(1)
 })
 
+test('opening and closing the guide on a fresh profile stores no layout, so the panels still follow the window across 700px (#1106)', async ({
+  page,
+}) => {
+  // Before the guide was a panel, F1 changed nothing in the stored layout,
+  // and the default arrangement followed the window across 700px until a
+  // divider or a panel moved (#1103, Panels › Reset panel layout). Opening
+  // the guide is neither, so it must not pin the desktop arrangement.
+  const stored = () => page.evaluate(() => localStorage.getItem('browser-video-editor.panel-layout'))
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.goto('./')
+  await populate(page)
+  await pressF1(page)
+  const panel = guide(page)
+  await expect(panel).toBeVisible()
+  expect(await stored(), 'F1 stores no layout').toBeNull()
+
+  // Narrowed with the guide open: the phone arrangement, the guide along the bottom.
+  await page.setViewportSize({ width: 360, height: 640 })
+  await expect(page.getByRole('separator', { name: 'Resize Preview | Timeline' })).toBeVisible()
+  await expectTiled(page, 'narrowed to 360px with the guide open', ['library', 'preview', 'timeline', 'guide'])
+  await expect
+    .poll(async () => {
+      const { area, frames } = await layoutBoxes(page)
+      const box = frames.guide!
+      return {
+        fullWidth: Math.abs(box.x - area.x) <= 1 && Math.abs(box.width - area.width) <= 1,
+        atBottom: Math.abs(box.y + box.height - (area.y + area.height)) <= 1,
+      }
+    }, { message: 'the guide along the bottom at 360px' })
+    .toEqual({ fullWidth: true, atBottom: true })
+
+  // Closed from its tab, still nothing stored, and widened again: the
+  // desktop default, which the window still decides.
+  await closeGuideTab(page).click()
+  await expect(panel).toHaveCount(0)
+  expect(new URL(page.url()).hash).toBe('')
+  expect(await stored(), 'closing the guide stores no layout').toBeNull()
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await expect(page.getByRole('separator', { name: 'Resize Media library | Preview' })).toBeVisible()
+  await expectTiled(page, 'widened to 1280px after closing the guide', ['library', 'preview', 'timeline'])
+
+  // Moving a divider with the guide open is the user's arrangement, and is stored.
+  await pressF1(page)
+  await expect(panel).toBeVisible()
+  const before = (await layoutBoxes(page)).frames.guide!
+  await dragDivider(page, 'Resize Media library, Preview, Timeline | User Guide', { x: before.x - 100 })
+  await expect.poll(stored, { message: 'a divider moved beside the guide stores the layout' }).not.toBeNull()
+  expect(await stored()).toContain('"guide"')
+})
+
 test('the editor stays operable beside the open panel, and Escape closes it only from inside', async ({
   page,
 }) => {

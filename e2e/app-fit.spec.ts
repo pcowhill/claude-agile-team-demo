@@ -128,7 +128,25 @@ test('the editor fits the window on load at every supported width, header wrappe
     await expectNoVerticalPageScroll(page, `${populated}, guide open`)
     await expectNoHorizontalScroll(page, `${populated}, guide open`)
     await expectBottomWithinViewport(guidePanel(page), page, `the guide panel, ${populated}`)
-    await expectLibraryListInsidePanel(page, `${populated}, guide open`)
+    if (size.width > 700) {
+      await expectLibraryListInsidePanel(page, `${populated}, guide open`)
+    } else {
+      // On a phone-width window the guide opens along the bottom at half
+      // the height (#1106), and the library's share of the rest is shorter
+      // than its own toolbar, so its list is scrolled out of the panel, not
+      // in it. What #545 guards still holds: the panel stays inside its
+      // frame and clips the list, so nothing paints over the Preview.
+      // (Before #1106's review this case read the desktop layout stored at
+      // 1280px by the first F1, so it never measured the phone one.)
+      await expectWithin(libraryPanel(page), page.locator('.panel-frame[data-panel="library"]'), {
+        axis: 'y',
+        what: `the library panel, ${populated}, guide open`,
+      })
+      expect(
+        await libraryPanel(page).evaluate((el) => getComputedStyle(el).overflowY),
+        `the library panel clips its list, ${populated}, guide open`,
+      ).toBe('auto')
+    }
   }
 })
 
