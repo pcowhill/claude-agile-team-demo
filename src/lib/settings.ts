@@ -5,6 +5,7 @@ import type { TimeFormat } from './timeFormat'
 import { SCREEN_RECORDING_QUALITY_CHOICES } from './recording'
 import type { ScreenRecordingQuality } from './recording'
 import { LARGE_STEP_SECONDS, STEP_SECONDS } from './transport'
+import { storageName } from './storageNames'
 
 /**
  * Per-user, per-device preferences (#286, from customer feedback #281): the
@@ -29,7 +30,7 @@ import { LARGE_STEP_SECONDS, STEP_SECONDS } from './transport'
  * together keeps holding.
  */
 
-export const SETTINGS_KEY = 'browser-video-editor.settings'
+export const SETTINGS_KEY = storageName('browser-video-editor.settings')
 
 /** What to do at startup when an autosaved session from before is found. */
 export type SessionRestoreMode = 'ask' | 'always' | 'never'

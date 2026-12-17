@@ -1,6 +1,7 @@
 import type { LibraryClip, MediaLibraryState } from './mediaLibrary'
 import { audioTracksOf, shapeGroupsOf, textsOf } from './timeline'
 import type { TimelineState } from './timeline'
+import { storageName } from './storageNames'
 
 /**
  * Crash-safe autosave (#194): the editor periodically snapshots the full
@@ -43,7 +44,9 @@ import type { TimelineState } from './timeline'
 /** Milliseconds of quiet after the last change before a snapshot pass. */
 export const AUTOSAVE_DEBOUNCE_MS = 1500
 
-const DB_NAME = 'bvep-autosave'
+/** The IndexedDB database's name; through `storageName` so a preview build
+ * keeps its own (#1086). */
+export const AUTOSAVE_DB_NAME = storageName('bvep-autosave')
 const DB_VERSION = 1
 const STRUCTURE_STORE = 'structure'
 const MEDIA_STORE = 'media'
@@ -107,7 +110,7 @@ export async function openAutosaveStore(
   factory: IDBFactory | undefined = globalThis.indexedDB,
 ): Promise<AutosaveStore> {
   if (factory === undefined) throw new Error('IndexedDB is unavailable')
-  const openRequest = factory.open(DB_NAME, DB_VERSION)
+  const openRequest = factory.open(AUTOSAVE_DB_NAME, DB_VERSION)
   openRequest.onupgradeneeded = () => {
     const db = openRequest.result
     if (!db.objectStoreNames.contains(STRUCTURE_STORE)) db.createObjectStore(STRUCTURE_STORE)

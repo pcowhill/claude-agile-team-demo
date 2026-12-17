@@ -1,3 +1,5 @@
+import { storageName } from './storageNames'
+
 /**
  * Remembered media-library view choice (#311): whether the clip list shows
  * one text row per clip or a grid of thumbnail cards. The customer asked to
@@ -7,7 +9,7 @@
  * and the autosave snapshot.
  */
 
-export const LIBRARY_VIEW_KEY = 'browser-video-editor.library-view'
+export const LIBRARY_VIEW_KEY = storageName('browser-video-editor.library-view')
 
 /** The two layouts of the same clip list. `list` is the default. */
 export type LibraryView = 'list' | 'thumbnails'

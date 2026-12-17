@@ -1,5 +1,6 @@
 import type { MediaLibraryState } from './mediaLibrary'
 import type { TimelineState } from './timeline'
+import { storageName } from './storageNames'
 
 /**
  * The plugin runtime (#197, ADR 0003): plugins are built-in optional modules,
@@ -107,7 +108,7 @@ export type PluginStatus =
   /** The last enable attempt failed (chunk unreachable, activate threw). */
   | { kind: 'failed'; message: string }
 
-export const ENABLED_PLUGINS_KEY = 'browser-video-editor.plugins.enabled'
+export const ENABLED_PLUGINS_KEY = storageName('browser-video-editor.plugins.enabled')
 
 /** The slice of Storage this needs; injectable so tests stay deterministic. */
 export type PluginStorage = Pick<Storage, 'getItem' | 'setItem'>

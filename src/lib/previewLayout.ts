@@ -1,3 +1,5 @@
+import { storageName } from './storageNames'
+
 /**
  * Remembered preview layout choice. #128 made it a toggle: the preview in
  * its place beside the media library, or expanded to the full content
@@ -12,14 +14,14 @@
 /** The three views View ▾ offers. `default` is the layout with nothing stored. */
 export type PreviewLayout = 'default' | 'expanded' | 'fit-width'
 
-export const PREVIEW_LAYOUT_KEY = 'browser-video-editor.preview-layout'
+export const PREVIEW_LAYOUT_KEY = storageName('browser-video-editor.preview-layout')
 
 /**
  * #128's two-valued key, `'1'` for expanded and `'0'` for not. Read only
  * when the three-valued key above holds nothing, so a browser that chose
  * Expand before #667 keeps its layout on upgrade. Never written.
  */
-export const PREVIEW_EXPANDED_KEY = 'browser-video-editor.preview-expanded'
+export const PREVIEW_EXPANDED_KEY = storageName('browser-video-editor.preview-expanded')
 
 const LAYOUTS: readonly PreviewLayout[] = ['default', 'expanded', 'fit-width']
 
