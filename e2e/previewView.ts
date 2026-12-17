@@ -56,7 +56,7 @@ export async function enlargePreview(page: Page): Promise<void> {
  * header did in #1114 (92px to 37px). The preview's picture must be limited
  * by its panel's height, as it is in a wide window.
  */
-export async function holdPreviewFrameHeight(page: Page, height: number): Promise<void> {
+export async function holdPreviewFrameHeight(page: Page, height: number, tolerance = 0.1): Promise<void> {
   const frame = page.getByTestId('preview-frame')
   const divider = page.getByRole('separator', { name: TIMELINE_DIVIDER, exact: true })
   for (let attempt = 0; attempt < 5; attempt++) {
@@ -72,5 +72,5 @@ export async function holdPreviewFrameHeight(page: Page, height: number): Promis
     .poll(async () => Math.abs((await frame.boundingBox())!.height - height), {
       message: `the preview frame is ${height}px tall`,
     })
-    .toBeLessThanOrEqual(0.1)
+    .toBeLessThanOrEqual(tolerance)
 }

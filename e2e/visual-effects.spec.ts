@@ -1656,12 +1656,12 @@ async function makeVhsStill(page: Page, size: { width: number; height: number } 
   return Buffer.from(base64, 'base64')
 }
 
-type VhsMeasure = { lines: number; grey: number; edge: number; fringe: number }
+type VhsMeasure = { lines: number; grey: number; edge: number; fringe: number; probe?: unknown }
 
 /** `lines`, `grey`, `edge` and `fringe` (see above) of a PNG of the composed frame, at its own size. */
-async function vhsOfPng(page: Page, png: Buffer): Promise<VhsMeasure> {
+async function vhsOfPng(page: Page, png: Buffer, pictureHeight: number | null = null): Promise<VhsMeasure> {
   return await page.evaluate(
-    async ({ base64, edgeAt }) => {
+    async ({ base64, edgeAt, pictureHeight }) => {
       const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))
       const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
       const canvas = document.createElement('canvas')
@@ -1701,6 +1701,35 @@ async function vhsOfPng(page: Page, png: Buffer): Promise<VhsMeasure> {
         im += (value - grey) * Math.sin(phase)
       })
       const lines = (2 / profile.length) * Math.hypot(re, im)
+      // MEASUREMENT ONLY (#1119's review): the component's amplitude at
+      // other periods near the nominal one. Never merged.
+      const amplitudeAt = (p: number) => {
+        let r = 0
+        let i = 0
+        profile.forEach((value, index) => {
+          const phase = (2 * Math.PI * (y0 + index)) / p
+          r += (value - grey) * Math.cos(phase)
+          i += (value - grey) * Math.sin(phase)
+        })
+        return (2 / profile.length) * Math.hypot(r, i)
+      }
+      const best = (window: number) => {
+        let top = { d: 0, amp: 0 }
+        for (let d = -window; d <= window + 1e-9; d += 0.0005) {
+          const amp = amplitudeAt(period * (1 + d))
+          if (amp > top.amp) top = { d: Math.round(d * 10000) / 10000, amp: Math.round(amp * 100) / 100 }
+        }
+        return top
+      }
+      const probe = {
+        h: height,
+        picture: pictureHeight,
+        atPicture: pictureHeight ? Math.round(amplitudeAt(pictureHeight / 270) * 100) / 100 : null,
+        w05: best(0.005),
+        w1: best(0.01),
+        w2: best(0.02),
+        w3: best(0.03),
+      }
       // The edge's width: the column profile across it, 2 % of the width
       // either side, and the distance between where it crosses three
       // quarters and one quarter of the way from black to white, in px of a
@@ -1739,9 +1768,9 @@ async function vhsOfPng(page: Page, png: Buffer): Promise<VhsMeasure> {
         return from + index - 1 + (profile[index - 1] - level) / (profile[index - 1] - profile[index])
       }
       const fringe = ((halfway(2) - halfway(0)) * 1920) / width
-      return { lines, grey, edge, fringe }
+      return { lines, grey, edge, fringe, probe }
     },
-    { base64: png.toString('base64'), edgeAt: VHS_EDGE },
+    { base64: png.toString('base64'), edgeAt: VHS_EDGE, pictureHeight },
   )
 }
 
@@ -1789,7 +1818,9 @@ async function previewVhsAt(page: Page, seconds: number, step: number | null, la
     .getByTestId('preview-frame')
     .screenshot({ path: test.info().outputPath(`vhs-preview-${seconds}s.png`) })
   await test.info().attach(`preview at ${seconds} s (${label})`, { body: png, contentType: 'image/png' })
-  return await vhsOfPng(page, png)
+  const frameBox = (await page.getByTestId('preview-frame').boundingBox())!
+  const dpr = await page.evaluate(() => window.devicePixelRatio)
+  return await vhsOfPng(page, png, frameBox.height * dpr)
 }
 
 /** Saves the playhead's frame through the export's composer (Save frame) and returns its measures. */
@@ -1843,7 +1874,9 @@ test.describe('VHS (#870)', () => {
     // 880-px box holds a picture of 877.5. The fringe, rounded to whole
     // device px of a wider frame, read 7.38 against the saved 8.00 (the
     // bound is 0.6). #1117 follows that up.
-    await holdPreviewFrameHeight(page, 407.9)
+    // MEASUREMENT ONLY (#1119's review): held at VHS_TARGET, or unheld.
+    if (process.env.VHS_TARGET !== 'none') await holdPreviewFrameHeight(page, Number(process.env.VHS_TARGET), 0.65)
+    console.log(`MEASURE-1119 ${testInfo.project.name} target=${process.env.VHS_TARGET} frame=${JSON.stringify(await page.getByTestId('preview-frame').boundingBox())}`)
     const before = await previewVhsAt(page, 0.5, null, 'before the window')
     const savedBefore = await savedVhsFrame(page, 'before the window')
     const after = await previewVhsAt(page, 3.5, null, 'after the window')

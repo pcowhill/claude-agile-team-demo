@@ -293,7 +293,12 @@ jobs:
       # the PulseAudio step and Firefox's here, in one job (#586); with a job
       # per browser the job's log is already one browser's (#1047).
       - name: Browser tests
-        run: npm run test:e2e -- --project=${{ matrix.project }}
+        # MEASUREMENT ONLY (#1119's review): the VHS lines measure at nearby periods, never merged.
+        run: |
+          for target in none 407.9 404.75 420.75; do
+            echo "=== VHS_TARGET=$target"
+            VHS_TARGET=$target npx playwright test e2e/visual-effects.spec.ts --project=${{ matrix.project }} --reporter=list --retries=0 -g "draw the same scanlines, softening" || true
+          done
 
       - uses: actions/upload-artifact@v4
         if: failure()
