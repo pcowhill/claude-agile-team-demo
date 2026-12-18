@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { PanelLayout } from './PanelLayout'
@@ -95,12 +95,17 @@ describe('PanelLayout (#1103)', () => {
     expect(screen.queryByRole('region', { name: 'library' })).toBeNull()
 
     // Arrow keys move along the row, wrapping; the library kept its count.
+    // The focus follows the choice a frame later (a requestAnimationFrame in
+    // handleTabKeyDown), so each press waits for it before the next one:
+    // pressed sooner, the second arrow would act on the first tab again (#1170).
     within(tabs).getByRole('tab', { name: 'Timeline List' }).focus()
     await user.keyboard('{ArrowRight}')
     expect(within(tabs).getByRole('tab', { name: 'Media library' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByRole('button', { name: 'library 1' })).toBeVisible()
+    await waitFor(() => expect(within(tabs).getByRole('tab', { name: 'Media library' })).toHaveFocus())
     await user.keyboard('{ArrowRight}')
     expect(within(tabs).getByRole('tab', { name: 'Timeline List' })).toHaveAttribute('aria-selected', 'true')
+    await waitFor(() => expect(within(tabs).getByRole('tab', { name: 'Timeline List' })).toHaveFocus())
   })
 
   it("the ≡ panel menu moves and stacks the panel showing without a pointer: the keyboard route (#1105)", async () => {
