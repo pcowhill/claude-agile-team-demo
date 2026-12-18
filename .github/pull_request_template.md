@@ -21,6 +21,11 @@
 
 <!-- What was actually executed (local runs, CI). Never claim tests passed
      unless they were really run. State honestly if something is untested.
+     Locally: lint, typecheck, unit tests, and the browser specs this change
+     touches. Name the spec files and the command, and never call a
+     targeted run the full suite: CI runs that. A change to many specs or
+     to shared test infrastructure runs the whole suite locally; say which
+     case this is. See "Pull Requests" in docs/rules/development.md.
      UI-affecting change? jsdom has no layout, so rendered evidence is
      required too: a screenshot you inspected (say what you saw) for a new
      surface, plus a geometry assertion for anything a later change could

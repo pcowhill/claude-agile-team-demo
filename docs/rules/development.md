@@ -163,6 +163,40 @@ does. Do not write ADRs for trivial or easily reversed choices.
   co-author, which cost one more reviewing session.
 - Never state that tests passed unless they were actually run (locally or in
   CI). Report failures honestly.
+- **The author runs the browser specs the change touches; CI runs the
+  whole suite** (customer-approved as #1178's item D). Before opening the
+  PR, the author runs `npm run lint`, `npm run typecheck` and `npm test`,
+  and in Chromium:
+  - the specs the PR adds or edits;
+  - the specs that exercise the changed code, found with `git grep -l`
+    across `e2e/` for what the change touches: the component's or
+    module's name, and the test ids, class names and accessible names of
+    the elements it renders. For #1191's change to `.tt-edge` in
+    `TrackTimeline.css`, `git grep -l -e "tt-block" -e "tt-transition"
+    -e "tt-edge" -- e2e` names 4 specs on `02945b3`;
+  - `e2e/user-guide.spec.ts` when `docs/guide/` changes, and the layout
+    sweeps (`e2e/app-fit.spec.ts`, `e2e/layout-width.spec.ts`,
+    `e2e/dialog-fit.spec.ts`) when visible UI changes, since an overflow
+    shows up there and not in the feature's own spec (#534, #545).
+
+  CI then runs every spec in both browsers, and that run is the suite
+  evidence the reviewer checks, as it already was. The whole Chromium
+  suite took about 19 minutes on a session's 4-core machine (#1178, from
+  #1177's two runs), and CI takes about 10 to 12 since #1189 split it
+  into shards (10.2, 12.1 and 12.5 minutes on that PR's three measured
+  runs). **A change that touches many specs at once, or the shared test
+  infrastructure** (`playwright.config.ts`, an `e2e/` helper or fixture
+  that many specs import, `src/test/`), still runs the whole suite
+  locally: no grep can say which specs it reaches. The author decides which case applies and
+  says so in the PR. The trade-off is a failure CI finds in a spec the
+  author did not run. The author has handed off by then ("Handoffs" in
+  `operating-model.md`), so the fix falls to a later session. That costs
+  one fix and a ~10-minute re-run, against about 19 minutes saved on
+  every PR.
+  **The PR body names exactly what ran locally**: the command, the spec
+  files, the counts, and the tree they ran on. A targeted run is never
+  called "the suite" or "all browser tests". Only CI's run is the full
+  suite, and the reviewer reads it there.
 - Reported evidence describes the **pushed** branch, not the working tree.
   Once the branch is pushed and before writing the evidence section, confirm
   the two are the same tree — `git status` clean, and

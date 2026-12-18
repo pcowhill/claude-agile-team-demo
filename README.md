@@ -107,8 +107,9 @@ The override wins over both, and must point at the browser binary rather
 than the directory holding it. See [`tools/chromiumExecutable.ts`](tools/chromiumExecutable.ts)
 for the resolution order and issue #24 for the failure it replaces.
 
-The suite also runs under **Firefox** (#586). CI always runs it, in the same
-job as Chromium. Locally it is opt-in, because a machine with only Chromium
+The suite also runs under **Firefox** (#586). CI always runs it, in jobs of
+its own beside Chromium's (#1047), each browser's suite split into three
+shards (#1182). Locally it is opt-in, because a machine with only Chromium
 would fail it at launch:
 
 ```bash
