@@ -18,8 +18,8 @@ import {
 } from '../lib/blockDrag'
 import type { BlockDrop, BlockEdge, ResizedBlock, SnappedStart } from '../lib/blockDrag'
 import type { PlayheadStore } from '../lib/playheadStore'
-import { selectionOfBlock } from '../lib/selection'
-import type { Selection } from '../lib/selection'
+import { rangeSelection, selectionOfBlock, toggledSelection } from '../lib/selection'
+import type { Selection, Selections } from '../lib/selection'
 import type { TimelineState } from '../lib/timeline'
 import { totalDuration } from '../lib/timeline'
 import { LARGE_STEP_SECONDS, STEP_SECONDS } from '../lib/transport'
@@ -63,6 +63,9 @@ import './TrackTimeline.css'
  * visual editors: a click on a block selects its element (`onSelect`), and
  * the selected element's block is highlighted (`selection`). A click on
  * empty track space, or Escape while the focus is in the panel, clears it.
+ * Several can be selected (#1145): Ctrl/Cmd-click toggles a block, and
+ * Shift-click selects the blocks of one track from the anchor to it
+ * (`onSelectMany`); every selected block is highlighted (`selections`).
  *
  * Plain DOM, positioned in px from one number, `pxPerSecond`: blocks are
  * elements with accessible names, so specs and screen readers find them as
@@ -92,6 +95,13 @@ interface TrackTimelineProps {
   selection?: Selection | null
   /** Selects an element, or clears the selection with null (#1139). */
   onSelect?: (selection: Selection | null) => void
+  /**
+   * Every selected element (#1145), the anchor (`selection`) last. Defaults
+   * to `selection` alone.
+   */
+  selections?: Selections
+  /** Replaces the selection with several elements: Ctrl/Cmd- and Shift-click (#1145). */
+  onSelectMany?: (selections: Selections) => void
   /** Opens the Inspector on an element (#1140): a double-click on its block. */
   onOpenProperties?: (selection: Selection) => void
   /**
@@ -145,6 +155,8 @@ export function TrackTimeline({
   largeStepSeconds = LARGE_STEP_SECONDS,
   selection = null,
   onSelect,
+  selections: selectionsProp,
+  onSelectMany,
   onOpenProperties,
   onMoveBlock,
 }: TrackTimelineProps) {
@@ -310,6 +322,17 @@ export function TrackTimeline({
     for (const track of model.tracks) for (const lane of track.lanes) for (const block of lane) kinds.set(block.id, block.kind)
     return kinds
   }, [model])
+  // The run a Shift-click ranges over (#1145): every block of the clicked
+  // block's track, all its lanes, by start (and by lane where two start
+  // together), as the selections they stand for.
+  const trackOrder = (id: string): Selections => {
+    const track = model.tracks.find((each) => each.lanes.some((lane) => lane.some((block) => block.id === id)))
+    if (track === undefined) return []
+    return track.lanes
+      .flatMap((lane, at) => lane.map((block) => ({ block, at })))
+      .sort((a, b) => a.block.start - b.block.start || a.at - b.at)
+      .map(({ block }) => selectionOfBlock(block.kind, block.id))
+  }
   const handleGridClick = (event: MouseEvent<HTMLDivElement>) => {
     // The click that ends a drag (#1141) is not a click: the drag has
     // already selected its block, and the release may be over empty space
@@ -323,7 +346,15 @@ export function TrackTimeline({
     if (block !== null) {
       const id = block.dataset.id
       const kind = id === undefined ? undefined : blockKinds.get(id)
-      if (id !== undefined && kind !== undefined) onSelect(selectionOfBlock(kind, id))
+      if (id === undefined || kind === undefined) return
+      const element = selectionOfBlock(kind, id)
+      // Ctrl/Cmd-click toggles the block, Shift-click ranges over its track
+      // from the anchor (#1145); a plain click selects it alone.
+      if (onSelectMany !== undefined && (event.ctrlKey || event.metaKey)) {
+        onSelectMany(toggledSelection(selections, element))
+      } else if (onSelectMany !== undefined && event.shiftKey) {
+        onSelectMany(rangeSelection(selections, trackOrder(id), element))
+      } else onSelect(element)
       return
     }
     if (event.target.closest('.tt-ruler, .tt-corner, .tt-header, .tt-transition') !== null) return
@@ -350,6 +381,11 @@ export function TrackTimeline({
     onSelect(null)
   }
   const selectedId = selection?.id ?? null
+  const selections = useMemo(
+    () => selectionsProp ?? (selection === null ? [] : [selection]),
+    [selectionsProp, selection],
+  )
+  const selectedIds = useMemo(() => new Set(selections.map((each) => each.id)), [selections])
 
   // The keyboard route to the blocks (#1140, part 3). Each lane is one Tab
   // stop, a roving `tabIndex`: the block last focused in it, or else the
@@ -694,8 +730,8 @@ export function TrackTimeline({
                   return (
                     <li
                       key={block.id}
-                      className={`tt-block tt-block-${block.kind}${block.id === selectedId ? ' tt-block-selected' : ''}${block === dragged ? ' tt-block-dragging' : ''}${block === dragged && resize !== null ? ' tt-block-resizing' : ''}`}
-                      aria-current={block.id === selectedId ? 'true' : undefined}
+                      className={`tt-block tt-block-${block.kind}${selectedIds.has(block.id) ? ' tt-block-selected' : ''}${block === dragged ? ' tt-block-dragging' : ''}${block === dragged && resize !== null ? ' tt-block-resizing' : ''}`}
+                      aria-current={selectedIds.has(block.id) ? 'true' : undefined}
                       aria-label={blockLabel(block)}
                       title={blockLabel(block)}
                       data-id={block.id}
@@ -782,7 +818,7 @@ export function TrackTimeline({
       )),
     // `x`, `blockLabel` and `laneTabStop` are derived from these each render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [model, pxPerSecond, format, selectedId, laneFocus, drag, retime?.start, resize?.start, resize?.end, rippled, dropped],
+    [model, pxPerSecond, format, selectedId, selectedIds, laneFocus, drag, retime?.start, resize?.start, resize?.end, rippled, dropped],
   )
 
   const empty = model.tracks.every((track) => track.lanes.every((lane) => lane.length === 0))

@@ -4,7 +4,16 @@ import { DEFAULT_TEXT } from './textOverlay'
 import type { AudioTrack, TimelineEntry, TimelineState } from './timeline'
 import { BLOCK_KIND_LABELS, trackModel } from './trackLayout'
 import type { BlockKind } from './trackLayout'
-import { sameSelection, selectionExists, selectionOfBlock } from './selection'
+import {
+  anchorOf,
+  isSelected,
+  rangeSelection,
+  sameSelection,
+  selectionExists,
+  selectionOfBlock,
+  toggledSelection,
+} from './selection'
+import type { Selection } from './selection'
 import type { VideoOverlay } from './videoOverlay'
 
 const entry = (overrides: Partial<TimelineEntry> & { id: string }): TimelineEntry => ({
@@ -34,6 +43,47 @@ const state: TimelineState = {
     { id: 'a1', clipId: 'tone', name: 'tone.wav', url: 'blob:tone', duration: 20, offset: 0, inPoint: 0, outPoint: 8 } as AudioTrack,
   ],
 }
+
+describe('several selected elements (#1145)', () => {
+  const e = (id: string): Selection => ({ kind: 'entry', id })
+  const order = [e('e1'), e('e2'), e('e3'), e('e4')]
+
+  it('the anchor is the last element added, and nothing selected has none', () => {
+    expect(anchorOf([])).toBeNull()
+    expect(anchorOf([e('e1'), e('e3')])).toEqual(e('e3'))
+  })
+
+  it('Ctrl/Cmd-click adds an element as the new anchor, and takes a selected one out', () => {
+    const two = toggledSelection([e('e1')], e('e3'))
+    expect(two).toEqual([e('e1'), e('e3')])
+    expect(isSelected(two, e('e3'))).toBe(true)
+    // Taking the anchor out leaves the one added before it as the anchor.
+    const back = toggledSelection(two, e('e3'))
+    expect(back).toEqual([e('e1')])
+    expect(anchorOf(back)).toEqual(e('e1'))
+    expect(toggledSelection(back, e('e1'))).toEqual([])
+    // Same id, other kind: another element.
+    expect(toggledSelection([e('x')], { kind: 'text', id: 'x' })).toHaveLength(2)
+  })
+
+  it('Shift-click selects the run from the anchor to the element, either way, and keeps the anchor', () => {
+    const forward = rangeSelection([e('e2')], order, e('e4'))
+    expect(forward.map((each) => each.id)).toEqual(['e3', 'e4', 'e2'])
+    expect(anchorOf(forward)).toEqual(e('e2'))
+    // A second Shift-click ranges from the same anchor, replacing the first range.
+    const backward = rangeSelection(forward, order, e('e1'))
+    expect(backward.map((each) => each.id)).toEqual(['e1', 'e2'])
+    // Elements selected outside the run are replaced by it.
+    expect(rangeSelection([e('x'), e('e1')], order, e('e2')).map((each) => each.id)).toEqual(['e2', 'e1'])
+    // Shift-click on the anchor itself selects it alone.
+    expect(rangeSelection([e('e1'), e('e3')], order, e('e3'))).toEqual([e('e3')])
+  })
+
+  it('Shift-click with no anchor, or one outside the run, selects the element alone', () => {
+    expect(rangeSelection([], order, e('e3'))).toEqual([e('e3')])
+    expect(rangeSelection([{ kind: 'text', id: 't1' }], order, e('e3'))).toEqual([e('e3')])
+  })
+})
 
 describe('the shared selection (#1139)', () => {
   it('a block selects the element it draws, for every block kind the Timeline draws', () => {

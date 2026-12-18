@@ -16,7 +16,7 @@ The selected element's settings, in a panel of their own. Select an element in t
 
 **Where to find it.** The Inspector panel.
 
-**What it does.** Shows the selected element's name and what kind of element it is (*Video clip*, *Still*, *Color slate*, *Audio track*, *Video overlay*, *Image overlay*, *Text overlay* or *Shape group*), followed by its settings. With nothing selected, it says **Select an element in the Timeline or the Timeline List to see its settings.**
+**What it does.** Shows the selected element's name and what kind of element it is (*Video clip*, *Still*, *Color slate*, *Audio track*, *Video overlay*, *Image overlay*, *Text overlay* or *Shape group*), followed by its settings. With nothing selected, it says **Select an element in the Timeline or the Timeline List to see its settings.** With several selected, it shows how many, as *2 elements*, and says **Select one element to see and change its settings.**
 
 **Details.** Every kind of element on the timeline shows in the Inspector. A text overlay's name is the first line of its text, as its block in the Timeline shows it. An edit in the Inspector is an ordinary edit: [Undo](undo-redo.md) takes it back, and the Preview shows it at once. Controls that a [plugin](plugins.md) adds appear or disappear in the Inspector exactly as they do in the Timeline List row. With the Visual effects plugin turned off, for example, a picture effect's row reads *(unavailable)* in both places.
 

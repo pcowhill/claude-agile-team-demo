@@ -9,8 +9,8 @@ import { TrackTimeline } from './components/TrackTimeline'
 import { openAutosaveStore } from './lib/autosave'
 import { blockDropAction } from './lib/blockDrag'
 import { createPlayheadStore } from './lib/playheadStore'
-import { selectionExists } from './lib/selection'
-import type { Selection } from './lib/selection'
+import { anchorOf, selectionExists } from './lib/selection'
+import type { Selection, Selections } from './lib/selection'
 import type { AutosaveStore } from './lib/autosave'
 import { extractAudioClip } from './lib/extractAudio'
 import { FREEZE_STILL_DURATION, freezeFrameClip } from './lib/freezeFrame'
@@ -616,12 +616,18 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
   // project, not in the autosave, not an undo step, so Undo after a
   // selection still undoes the last edit. An element that leaves the
   // timeline (removed, undone away, another project opened) takes the
-  // selection with it: `selected` is null at once, and the state follows.
-  const [selection, setSelection] = useState<Selection | null>(null)
-  const selected = selection !== null && selectionExists(timeline, selection) ? selection : null
+  // selection with it: it drops out of `selected` at once, and the state
+  // follows. Several can be selected (#1145): a list, its anchor last
+  // (`Selections` in lib/selection.ts).
+  const [selections, setSelections] = useState<Selections>([])
+  const selected = useMemo(
+    () => selections.filter((each) => selectionExists(timeline, each)),
+    [selections, timeline],
+  )
   useEffect(() => {
-    if (selection !== null && selected === null) setSelection(null)
-  }, [selection, selected])
+    if (selected.length !== selections.length) setSelections(selected)
+  }, [selections, selected])
+  const setSelection = useCallback((element: Selection | null) => setSelections(element === null ? [] : [element]), [])
   // Opens the Inspector on an element (#1140): a double-click on a Timeline
   // block, or Properties in a Timeline List row's ⋯ menu. It selects the
   // element, then opens the Inspector, or brings its tab to the front.
@@ -804,8 +810,10 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
               dispatchTimeline({ type: 'element-duplicated', kind, id, newId: crypto.randomUUID() })
             }
             onRenameElement={(id, name) => dispatchTimeline({ type: 'element-renamed', id, name })}
-            selection={selected}
+            selection={anchorOf(selected)}
+            selections={selected}
             onSelect={setSelection}
+            onSelectMany={setSelections}
             onOpenProperties={openProperties}
             visualEditors={settings.visualEditors}
             onSetCanvasPreset={(preset) => dispatchTimeline({ type: 'canvas-preset-set', preset })}
@@ -1250,8 +1258,10 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
             }}
             stepSeconds={settings.stepSeconds}
             largeStepSeconds={settings.largeStepSeconds}
-            selection={selected}
+            selection={anchorOf(selected)}
+            selections={selected}
             onSelect={setSelection}
+            onSelectMany={setSelections}
             onOpenProperties={openProperties}
             onMoveBlock={(drop) => {
               // A dropped drag (#1141) or edge (#1142): one action, so one Undo step.

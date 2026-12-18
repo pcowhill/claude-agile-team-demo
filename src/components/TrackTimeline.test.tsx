@@ -95,6 +95,58 @@ describe('the graphical Timeline selection (#1139)', () => {
   })
 })
 
+describe('several selected on the graphical Timeline (#1145, step 1)', () => {
+  /** Three clips on the video track, and a text overlay on its own track. */
+  const three: TimelineState = {
+    entries: [entry('a', 10), entry('b', 10), entry('c', 10)],
+    texts: [{ ...DEFAULT_TEXT, id: 't', content: 'Hello', offset: 2, duration: 3 }],
+  }
+  const block = (name: RegExp) => screen.getByRole('listitem', { name })
+  const a = { kind: 'entry', id: 'a' } as const
+  const b = { kind: 'entry', id: 'b' } as const
+  const c = { kind: 'entry', id: 'c' } as const
+
+  it('Ctrl-click and Cmd-click add a block to the selection, and take a selected one out', () => {
+    const onSelect = vi.fn()
+    const onSelectMany = vi.fn()
+    render(<TrackTimeline timeline={three} onSelect={onSelect} onSelectMany={onSelectMany} selections={[a]} selection={a} />)
+    fireEvent.click(block(/^c\.webm/), { ctrlKey: true })
+    expect(onSelectMany).toHaveBeenLastCalledWith([a, c])
+    fireEvent.click(block(/^Hello/), { metaKey: true })
+    expect(onSelectMany).toHaveBeenLastCalledWith([a, { kind: 'text', id: 't' }])
+    fireEvent.click(block(/^a\.webm/), { ctrlKey: true })
+    expect(onSelectMany).toHaveBeenLastCalledWith([])
+    expect(onSelect).not.toHaveBeenCalled()
+  })
+
+  it('Shift-click selects the blocks of the track from the anchor, and a block on another track alone', () => {
+    const onSelect = vi.fn()
+    const onSelectMany = vi.fn()
+    render(<TrackTimeline timeline={three} onSelect={onSelect} onSelectMany={onSelectMany} selections={[a]} selection={a} />)
+    fireEvent.click(block(/^c\.webm/), { shiftKey: true })
+    expect(onSelectMany).toHaveBeenLastCalledWith([b, c, a])
+    fireEvent.click(block(/^Hello/), { shiftKey: true })
+    expect(onSelectMany).toHaveBeenLastCalledWith([{ kind: 'text', id: 't' }])
+  })
+
+  it('every selected block is ringed, and a plain click still selects one alone', () => {
+    const onSelect = vi.fn()
+    render(<TrackTimeline timeline={three} onSelect={onSelect} onSelectMany={vi.fn()} selections={[a, c]} selection={c} />)
+    expect(block(/^a\.webm/)).toHaveClass('tt-block-selected')
+    expect(block(/^c\.webm/)).toHaveAttribute('aria-current', 'true')
+    expect(block(/^b\.webm/)).not.toHaveAttribute('aria-current')
+    fireEvent.click(block(/^b\.webm/))
+    expect(onSelect).toHaveBeenLastCalledWith(b)
+  })
+
+  it('without onSelectMany a modified click selects the block alone, as before', () => {
+    const onSelect = vi.fn()
+    render(<TrackTimeline timeline={three} onSelect={onSelect} selection={a} />)
+    fireEvent.click(block(/^c\.webm/), { ctrlKey: true })
+    expect(onSelect).toHaveBeenLastCalledWith(c)
+  })
+})
+
 describe("the graphical Timeline blocks' keyboard route (#1140, part 3)", () => {
   /** Three clips on the Video track, and one audio track on the Audio track. */
   const threeClips: TimelineState = {

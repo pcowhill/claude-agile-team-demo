@@ -11,8 +11,13 @@ import type { BlockKind } from './trackLayout'
  * timeline's elements with settings of their own.
  *
  * Session state, held by `App` above the panels: never part of a project,
- * a project file or the autosave snapshot, and never an undo step. One
- * element at a time; several come with #1145.
+ * a project file or the autosave snapshot, and never an undo step.
+ *
+ * Several elements can be selected at once (#1145, step 1): the app holds
+ * a list, `Selections` below, whose last item is the element clicked last
+ * without Shift. That one is the *anchor* a Shift-click ranges from, and
+ * the one the views scroll to and the visual editors and the Inspector
+ * treat as "the" selection while it is the only one.
  */
 export interface Selection {
   kind: SettingsElementKind
@@ -61,4 +66,49 @@ export function selectionExists(timeline: TimelineState, selection: Selection): 
     case 'shape-group':
       return shapeGroupsOf(timeline).some((group) => group.id === id)
   }
+}
+
+/**
+ * Every selected element (#1145), in the order they were added, the anchor
+ * last. Empty when nothing is selected. Never holds one element twice.
+ */
+export type Selections = readonly Selection[]
+
+/** The anchor: the element clicked last without Shift, or null when none. */
+export function anchorOf(selections: Selections): Selection | null {
+  return selections.length === 0 ? null : selections[selections.length - 1]
+}
+
+/** Whether the element is among the selected ones. */
+export function isSelected(selections: Selections, element: Selection): boolean {
+  return selections.some((each) => sameSelection(each, element))
+}
+
+/**
+ * Ctrl/Cmd-click (#1145): the element leaves the selection if it was in it,
+ * and otherwise joins it as the new anchor. Taking the anchor out leaves
+ * the element added before it as the anchor.
+ */
+export function toggledSelection(selections: Selections, element: Selection): Selections {
+  return isSelected(selections, element)
+    ? selections.filter((each) => !sameSelection(each, element))
+    : [...selections, element]
+}
+
+/**
+ * Shift-click (#1145): the elements from the anchor to the clicked one, both
+ * included, in `order`, the run of elements the click ranges over (one
+ * Timeline track's blocks by start, or one Timeline List section's rows).
+ * The range replaces the selection and the anchor stays the anchor, so a
+ * second Shift-click ranges from the same place. When there is no anchor,
+ * or it is not in `order` (another track, another section), the click
+ * selects the clicked element alone, as a plain click does.
+ */
+export function rangeSelection(selections: Selections, order: Selections, element: Selection): Selections {
+  const anchor = anchorOf(selections)
+  const from = anchor === null ? -1 : order.findIndex((each) => sameSelection(each, anchor))
+  const to = order.findIndex((each) => sameSelection(each, element))
+  if (from === -1 || to === -1 || anchor === null) return [element]
+  const range = order.slice(Math.min(from, to), Math.max(from, to) + 1)
+  return [...range.filter((each) => !sameSelection(each, anchor)), anchor]
 }

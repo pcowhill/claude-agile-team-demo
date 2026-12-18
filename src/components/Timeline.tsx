@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties, KeyboardEvent, MouseEvent, ReactNode } from 'react'
-import type { Selection } from '../lib/selection'
+import { rangeSelection, toggledSelection } from '../lib/selection'
+import type { Selection, Selections } from '../lib/selection'
 import { textName } from '../lib/trackLayout'
 import type {
   AudioTrack,
@@ -260,6 +261,18 @@ interface TimelineProps {
    * Without it, rows are not selectable.
    */
   onSelect?: (selection: Selection | null) => void
+  /**
+   * Every selected element (#1145), the anchor (`selection`) last: each one's
+   * row is highlighted, and the Inspector shows how many there are. Defaults
+   * to `selection` alone.
+   */
+  selections?: Selections
+  /**
+   * Replaces the selection with several elements (#1145): Ctrl/Cmd-click on a
+   * row toggles it, and Shift-click selects the rows of its section from the
+   * anchor to it. Without it, those clicks select the row alone.
+   */
+  onSelectMany?: (selections: Selections) => void
   /**
    * Which view this is (#1140). `list`, the default, is the Timeline List.
    * `inspector` is the Inspector panel: the selected element's settings
@@ -3186,6 +3199,8 @@ export function Timeline({
   onRenameElement,
   selection = null,
   onSelect,
+  selections: selectionsProp,
+  onSelectMany,
   variant = 'list',
   onOpenProperties,
   inspectorGroups = NO_INSPECTOR_GROUPS,
@@ -3461,11 +3476,13 @@ export function Timeline({
   // of the Preview's frame.
   const timelineRootRef = useRef<HTMLElement>(null)
   const selectedId = selection?.id ?? null
+  const selections = selectionsProp ?? (selection === null ? [] : [selection])
+  const selectedIds = new Set(selections.map((each) => each.id))
   // The id this list selected itself, so the effect below scrolls only for
   // a selection made elsewhere: the row clicked here is already in view.
   const selectedHere = useRef<string | null>(null)
   const rowClass = (base: string, id: string) =>
-    selectedId === id ? `${base} timeline-row-selected` : base
+    selectedIds.has(id) ? `${base} timeline-row-selected` : base
   const selectRow = (kind: SettingsElementKind, id: string) => (event: MouseEvent<HTMLLIElement>) => {
     if (onSelect === undefined || !(event.target instanceof Element)) return
     const row = event.currentTarget
@@ -3482,7 +3499,37 @@ export function Timeline({
     if (main === null || main.parentElement !== row) return
     if (event.target.closest(ROW_CONTROLS) !== null) return
     selectedHere.current = id
-    onSelect({ kind, id })
+    // Ctrl/Cmd-click toggles the row, Shift-click ranges over its section
+    // from the anchor (#1145); a plain click selects it alone.
+    if (onSelectMany !== undefined && (event.ctrlKey || event.metaKey)) {
+      onSelectMany(toggledSelection(selections, { kind, id }))
+    } else if (onSelectMany !== undefined && event.shiftKey) {
+      onSelectMany(rangeSelection(selections, sectionOrder(kind), { kind, id }))
+    } else onSelect({ kind, id })
+  }
+  // The run a Shift-click ranges over (#1145): the rows of one section, in
+  // the order the list shows them.
+  const sectionOrder = (kind: SettingsElementKind): Selections => {
+    const ids =
+      kind === 'entry'
+        ? entries.map((each) => each.id)
+        : kind === 'audio-track'
+          ? audioTracks.map((each) => each.id)
+          : kind === 'video-overlay'
+            ? videoOverlays.map((each) => each.id)
+            : kind === 'shape-group'
+              ? shapeGroups.map((each) => each.id)
+              : texts.map((each) => each.id)
+    return ids.map((id) => ({ kind, id }))
+  }
+  // A Shift-press on a row's main line would extend the page's text
+  // selection across the rows; the click that follows selects rows instead.
+  const keepTextSelection = (event: MouseEvent<HTMLLIElement>) => {
+    if (onSelectMany === undefined || !event.shiftKey || !(event.target instanceof Element)) return
+    const main = event.target.closest(ROW_MAIN_LINE)
+    if (main === null || main.parentElement !== event.currentTarget) return
+    if (event.target.closest(ROW_CONTROLS) !== null) return
+    event.preventDefault()
   }
   // Escape with the focus in the list clears the selection, unless it was
   // meant for something inside: a field, a menu or a dialog has its own
@@ -5908,7 +5955,16 @@ export function Timeline({
     return (
       <section className="panel inspector" aria-label="Inspector">
         <h2 className="inspector-title">Inspector</h2>
-        {inspected === null ? (
+        {selections.length > 1 ? (
+          // Several selected (#1145, step 1): how many, and no fields yet,
+          // since a field here would edit only one of them.
+          <div className="inspector-element">
+            <h3 className="inspector-heading">
+              <span className="inspector-name">{selections.length} elements</span>
+            </h3>
+            <p className="placeholder">Select one element to see and change its settings.</p>
+          </div>
+        ) : inspected === null ? (
           <p className="placeholder">Select an element in the Timeline or the Timeline List to see its settings.</p>
         ) : (
           <div className="inspector-element" key={inspected.id}>
@@ -6168,8 +6224,9 @@ export function Timeline({
                 key={entry.id}
                 className={rowClass('timeline-entry', entry.id)}
                 data-selection-id={entry.id}
-                aria-current={selectedId === entry.id ? 'true' : undefined}
+                aria-current={selectedIds.has(entry.id) ? 'true' : undefined}
                 onClick={selectRow('entry', entry.id)}
+                onMouseDown={keepTextSelection}
               >
                 {/* Coverage at a glance (#180), like the audio lane's strip:
                     the entry's output interval against the sequence span.
@@ -6302,8 +6359,9 @@ export function Timeline({
                   key={track.id}
                   className={rowClass('audio-track', track.id)}
                   data-selection-id={track.id}
-                  aria-current={selectedId === track.id ? 'true' : undefined}
+                  aria-current={selectedIds.has(track.id) ? 'true' : undefined}
                   onClick={selectRow('audio-track', track.id)}
+                  onMouseDown={keepTextSelection}
                 >
                   {/* Position/size at a glance; the numeric fields below are
                       the precise, accessible controls. */}
@@ -6417,8 +6475,9 @@ export function Timeline({
                   key={overlay.id}
                   className={rowClass('video-overlay', overlay.id)}
                   data-selection-id={overlay.id}
-                  aria-current={selectedId === overlay.id ? 'true' : undefined}
+                  aria-current={selectedIds.has(overlay.id) ? 'true' : undefined}
                   onClick={selectRow('video-overlay', overlay.id)}
+                  onMouseDown={keepTextSelection}
                 >
                   {/* Position/size at a glance, like the audio lane's strip;
                       the numeric fields below are the precise controls. */}
@@ -6506,8 +6565,9 @@ export function Timeline({
                   key={group.id}
                   className={rowClass('shape-group', group.id)}
                   data-selection-id={group.id}
-                  aria-current={selectedId === group.id ? 'true' : undefined}
+                  aria-current={selectedIds.has(group.id) ? 'true' : undefined}
                   onClick={selectRow('shape-group', group.id)}
+                  onMouseDown={keepTextSelection}
                 >
                   <div className="audio-track-strip" aria-hidden="true">
                     <div
@@ -6558,8 +6618,9 @@ export function Timeline({
                   key={text.id}
                   className={rowClass('text-overlay', text.id)}
                   data-selection-id={text.id}
-                  aria-current={selectedId === text.id ? 'true' : undefined}
+                  aria-current={selectedIds.has(text.id) ? 'true' : undefined}
                   onClick={selectRow('text', text.id)}
+                  onMouseDown={keepTextSelection}
                 >
                   {/* Coverage at a glance (#180): the overlay's window
                       against the sequence span, like every other lane. */}
