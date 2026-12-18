@@ -278,10 +278,16 @@ test.describe("dragging a block's edge on the Timeline (#1142, part 1)", () => {
     // sequence is longer, so px before and after the drop do not compare.
     const after = await read(page)
     expectTouching(after.blocks, 'after the still grew')
+    // The still's change is read from its block's name, in milliseconds,
+    // not from Shows for, which shows hundredths: in Firefox the drag lands
+    // on 1.497 s and the field reads 1.5 s more (#1166's review, run
+    // 50338251033).
     const slateBefore = span(before.blocks[3].label)
     const slateAfter = span(after.blocks[3].label)
-    expect(Math.abs(slateAfter.start - slateBefore.start - (grown - shown)), 'the slate moved by the still’s change').toBeLessThanOrEqual(0.001)
-    expect(span(after.blocks[2].label).start, 'the still kept its start').toBe(was.start)
+    const stillAfter = span(after.blocks[2].label)
+    const change = stillAfter.end - stillAfter.start - (was.end - was.start)
+    expect(Math.abs(slateAfter.start - slateBefore.start - change), 'the slate moved by the still’s change').toBeLessThanOrEqual(0.001)
+    expect(stillAfter.start, 'the still kept its start').toBe(was.start)
     await expect(timeline(page).getByTestId('tt-edge-readout')).toHaveCount(0)
 
     // One Undo puts it back.
@@ -319,9 +325,13 @@ test.describe("dragging a block's edge on the Timeline (#1142, part 1)", () => {
     })
     expect(await label()).toEqual(moved)
 
-    // The right edge dragged far past the left: it stops at 0.1 s long.
+    // The right edge dragged past the left, and let go 10 px before the
+    // block's start (0.1 s is about 1.4 px here): it stops at 0.1 s long.
+    // The release stays inside the viewport. Firefox clamps a move off its
+    // left to x = 0 and delivers no pointerup for it (#1166's review, run
+    // 50338251033).
     box = (await textBlock.boundingBox())!
-    await dragAt(page, box, box.x + box.width - 2, -box.width - 200)
+    await dragAt(page, box, box.x + box.width - 2, -(box.width - 2) - 10)
     await expect.poll(async () => (await label()).end).not.toBe(was.end)
     const shortest = await label()
     expect(shortest.start).toBe(moved.start)
