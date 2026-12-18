@@ -1,3 +1,4 @@
+import { armPresentedFrame } from './presentedFrame'
 import { coverCrop } from './thumbnails'
 
 /**
@@ -91,9 +92,17 @@ export async function captureTrimFrames(url: string, times: number[]): Promise<(
     )
     for (const [index, time] of times.entries()) {
       if (Math.abs(video.currentTime - time) > 0.001) {
+        // 'seeked' can fire before the sought frame is presented, and a draw
+        // then gets the previous seek's frame, so a frame repeats its left
+        // neighbour (#1131, #1015's shape): 41 of 4560 frames under load,
+        // measured in local Chromium. Armed before the seek, as #276
+        // requires; it is bounded, and immediate without
+        // requestVideoFrameCallback.
+        const presented = armPresentedFrame(video, time)
         const seeked = settle(video, 'seeked', SEEK_TIMEOUT_MS)
         video.currentTime = time
         if (!(await seeked)) continue
+        await presented()
       }
       try {
         context.drawImage(video, sx, sy, sw, sh, 0, 0, TRIM_FRAME_WIDTH, TRIM_FRAME_HEIGHT)
