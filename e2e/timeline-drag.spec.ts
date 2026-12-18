@@ -336,6 +336,80 @@ test.describe("dragging a block's edge on the Timeline (#1142, part 1)", () => {
   })
 })
 
+test.describe('MEASURE #1142 Firefox', () => {
+  test('measure: still edge drop values, and a text edge drag released off-viewport vs inside', async ({ page }) => {
+    const m: Record<string, unknown> = {}
+    await setUp(page)
+    await timeline(page).getByRole('button', { name: 'Snap' }).click()
+    const before = await read(page)
+    m.pxPerSecond = before.pxPerSecond
+    m.viewport = page.viewportSize()
+    m.panel = await timeline(page).boundingBox()
+    const stillBlock = videoLane(page).locator('.tt-block-image')
+    const showsFor = list(page).getByRole('spinbutton', { name: `Duration of ${STILL} at position 3 in seconds` })
+    m.shown = await showsFor.inputValue()
+    m.stillBefore = await stillBlock.getAttribute('aria-label')
+    m.slateBefore = before.blocks[3].label
+    const sbox = (await stillBlock.boundingBox())!
+    m.stillBox = sbox
+    const y0 = sbox.y + sbox.height / 2
+    await page.mouse.move(sbox.x + sbox.width - 2, y0)
+    await page.mouse.down()
+    await page.mouse.move(sbox.x + sbox.width - 2 + 1.5 * before.pxPerSecond, y0, { steps: 10 })
+    await page.mouse.up()
+    await page.waitForTimeout(500)
+    m.grownField = await showsFor.inputValue()
+    m.stillAfter = await stillBlock.getAttribute('aria-label')
+    m.slateAfter = (await read(page)).blocks[3].label
+
+    const textBlock = timeline(page).locator('.tt-block-text')
+    m.textBefore = await textBlock.getAttribute('aria-label')
+    const events: string[] = []
+    await page.exposeFunction('__log1142', (line: string) => events.push(line))
+    await page.evaluate(() => {
+      for (const type of ['pointermove', 'pointerup', 'pointercancel', 'lostpointercapture']) {
+        document.addEventListener(type, (event) => {
+          const e = event as PointerEvent
+          ;(window as unknown as { __log1142: (line: string) => void }).__log1142(`${type} ${Math.round(e.clientX)}`)
+        }, true)
+      }
+    })
+    // Inside the viewport: the end edge released 10 px left of the block's start.
+    let box = (await textBlock.boundingBox())!
+    m.textBox = box
+    const y = box.y + box.height / 2
+    m.inTargetX = box.x - 10
+    await page.mouse.move(box.x + box.width - 2, y)
+    await page.mouse.down()
+    await page.mouse.move(box.x - 10, y, { steps: 10 })
+    await page.mouse.up()
+    await page.waitForTimeout(500)
+    m.inAfterLabel = await textBlock.getAttribute('aria-label')
+    m.inEvents = events.slice(-4)
+    await undo(page).click()
+    await page.waitForTimeout(500)
+    m.afterUndoLabel = await textBlock.getAttribute('aria-label')
+    events.length = 0
+
+    // As the PR's test does: released at x = box.x + box.width - 2 - box.width - 200.
+    box = (await textBlock.boundingBox())!
+    const offTarget = box.x + box.width - 2 + (-box.width - 200)
+    m.offTargetX = offTarget
+    await page.mouse.move(box.x + box.width - 2, y)
+    await page.mouse.down()
+    await page.mouse.move(offTarget, y, { steps: 10 })
+    m.offMidResizing = await textBlock.evaluate((el) => el.classList.contains('tt-block-resizing'))
+    m.offMidLabel = await textBlock.getAttribute('aria-label')
+    await page.mouse.up()
+    await page.waitForTimeout(500)
+    m.offAfterResizing = await textBlock.evaluate((el) => el.classList.contains('tt-block-resizing'))
+    m.offAfterLabel = await textBlock.getAttribute('aria-label')
+    m.offEvents = events.slice(-6)
+    console.log('MEASURE1142 ' + JSON.stringify(m))
+    throw new Error('MEASURE1142 ' + JSON.stringify(m))
+  })
+})
+
 test.describe('dragging blocks on the Timeline (#1141, part 1)', () => {
   test('dragging the first sequence block past the third puts it third, with a drop marker on the way; one Undo puts it back', async ({
     page,

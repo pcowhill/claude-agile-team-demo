@@ -74,6 +74,8 @@ const escapeRegExp = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&
 
 export default defineConfig({
   testDir: './e2e',
+  // Measurement-only branch (#1142, #779): run just this spec.
+  testMatch: /timeline-drag\.spec\.ts/,
   fullyParallel: true,
   forbidOnly: !!process.env.CI,
   retries: process.env.CI ? 2 : 0,
