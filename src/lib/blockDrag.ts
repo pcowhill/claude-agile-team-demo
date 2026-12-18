@@ -1,4 +1,5 @@
 import { remappedDuration, sourceTimeAtOutput } from './remap'
+import type { RemapEffect } from './remap'
 import { audioTracksOf, isStillEntry, remapsForEntry, shapeGroupsOf, textsOf, videoOverlaysOf } from './timeline'
 import type { TimelineAction, TimelineState } from './timeline'
 import type { BlockKind, TrackBlock, TrackModel } from './trackLayout'
@@ -203,8 +204,9 @@ const toMillisecond = (seconds: number) => Math.round(seconds * 1000) / 1000
  *   the entries after it ripple when it is dropped. The moving end is what
  *   snaps.
  *
- * The length is never under MIN_EDGE_DURATION, nor over `longest` (a video
- * entry's source bound, from `edgeLongest`), and the start never goes
+ * The length is never under `shortest` (MIN_EDGE_DURATION, or for a video
+ * entry with pauses `edgeShortest`), nor over `longest` (a video entry's
+ * source bound, from `edgeLongest`), and the start never goes
  * before 0. When the moving edge comes within `reach` seconds of a target,
  * it lands exactly on that target, unrounded, unless that would break one
  * of those bounds. Otherwise the new times are rounded to the millisecond,
@@ -218,14 +220,15 @@ export function resizedBlock(
   targets: readonly number[],
   reach: number,
   longest = Infinity,
+  shortest = MIN_EDGE_DURATION,
 ): ResizedBlock {
   const { start, end } = block
   const sequence = isSequenceBlock(block.kind)
   // The time the moving edge is dragged to, and its bounds.
   const movesStart = edge === 'start' && !sequence
   const dragged = movesStart ? start + delta : sequence && edge === 'start' ? end - delta : end + delta
-  const lowest = movesStart ? 0 : start + MIN_EDGE_DURATION
-  const highest = movesStart ? end - MIN_EDGE_DURATION : start + Math.max(longest, MIN_EDGE_DURATION)
+  const lowest = movesStart ? 0 : start + shortest
+  const highest = movesStart ? end - shortest : start + Math.max(longest, shortest)
   const place = (time: number, snappedTo: number | null): ResizedBlock => {
     const [from, to] = movesStart ? [time, end] : [start, time]
     return { start: from, end: to, duration: snappedTo === null ? toMillisecond(to - from) : to - from, snappedTo }
@@ -388,6 +391,27 @@ export function edgeLongest(state: TimelineState, id: string, kind: BlockKind, e
   return remappedDuration(trimmed, remapsForEntry(state, id))
 }
 
+/** The pauses' holds in `effects`: output that no trim removes, as a pause keeps its hold (`clampRemap`). */
+function pauseHolds(effects: readonly RemapEffect[]): number {
+  return effects.reduce((sum, effect) => (effect.kind === 'pause' ? sum + effect.hold : sum), 0)
+}
+
+/**
+ * The shortest a block can be made by dragging an edge (#1142, part 2a), in
+ * output seconds: MIN_EDGE_DURATION, and for a video entry its pauses' holds
+ * on top. A pause keeps its hold however short the range around it gets
+ * (`clampRemap` moves it to the range's end), so no trim plays for less.
+ * Never more than the block's length now, so a drag never lengthens it.
+ */
+export function edgeShortest(state: TimelineState, id: string, kind: BlockKind): number {
+  if (kind !== 'video') return MIN_EDGE_DURATION
+  const entry = videoEntryOf(state, id)
+  if (entry === undefined) return MIN_EDGE_DURATION
+  const effects = remapsForEntry(state, id)
+  const now = remappedDuration(entry.outPoint - entry.inPoint, effects)
+  return Math.min(pauseHolds(effects) + MIN_EDGE_DURATION, now)
+}
+
 /**
  * The In and Out that make video entry `id` last `duration` output seconds
  * with its `edge` dragged (#1142, part 2a). The end edge moves Out and keeps
@@ -399,9 +423,12 @@ export function edgeLongest(state: TimelineState, id: string, kind: BlockKind, e
  * places in the trimmed range (`remap.ts`), so cutting either end removes
  * output from the end of the remapped range. A longer length plays at
  * normal speed past the last segment. A shorter one is where the output
- * time `duration` falls in the source (`sourceTimeAtOutput`).
+ * time `duration`, less the pauses' holds, falls in the source through the
+ * speed segments alone (`sourceTimeAtOutput`): a pause past the cut is not
+ * dropped but moved to the range's end, keeping its hold (`clampRemap`).
  * In stays at 0 or later and Out at the source's length or earlier, which
- * `edgeLongest` has already bounded `duration` to.
+ * `edgeLongest` has already bounded `duration` to, as `edgeShortest` has
+ * bounded it below.
  */
 export function entryTrimForLength(
   state: TimelineState,
@@ -414,7 +441,11 @@ export function entryTrimForLength(
   const effects = remapsForEntry(state, id)
   const trimmed = entry.outPoint - entry.inPoint
   const now = remappedDuration(trimmed, effects)
-  const length = duration >= now ? trimmed + (duration - now) : sourceTimeAtOutput(trimmed, effects, duration)
+  // A pause keeps its hold however short the range gets, so only the speed
+  // segments' output is cut: solve for the length without the holds.
+  const speeds = effects.filter((effect) => effect.kind !== 'pause')
+  const length =
+    duration >= now ? trimmed + (duration - now) : sourceTimeAtOutput(trimmed, speeds, Math.max(duration - pauseHolds(effects), 0))
   return edge === 'end'
     ? { inPoint: entry.inPoint, outPoint: Math.min(entry.inPoint + length, entry.duration) }
     : { inPoint: Math.max(entry.outPoint - length, 0), outPoint: entry.outPoint }

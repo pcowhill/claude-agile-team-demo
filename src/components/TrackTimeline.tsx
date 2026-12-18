@@ -5,6 +5,7 @@ import {
   DRAG_THRESHOLD_PX,
   dropMarkerTime,
   edgeLongest,
+  edgeShortest,
   edgeSnapTargets,
   entryTrimForLength,
   hasEdges,
@@ -538,12 +539,14 @@ export function TrackTimeline({
     return snappedStart(block, dx / perSecond, reach > 0 ? snapTargets(model, block.id, time) : [], reach)
   }
   // Where a block would be with its `edge` dragged `dx` px (#1142), snapped
-  // or not, and no longer than a video entry's source allows (part 2a).
+  // or not, and no longer than a video entry's source allows, nor shorter
+  // than its pauses' holds (part 2a).
   const resizeOf = (block: TrackBlock, edge: BlockEdge, dx: number, alt: boolean): ResizedBlock => {
     const perSecond = pxPerSecondRef.current
     const reach = snapping && !alt ? BLOCK_SNAP_PIXELS / perSecond : 0
     const targets = reach > 0 ? edgeSnapTargets(model, block.id, time) : []
-    return resizedBlock(block, edge, dx / perSecond, targets, reach, edgeLongest(timeline, block.id, block.kind, edge))
+    const longest = edgeLongest(timeline, block.id, block.kind, edge)
+    return resizedBlock(block, edge, dx / perSecond, targets, reach, longest, edgeShortest(timeline, block.id, block.kind))
   }
   const draggedBlock = drag === null ? undefined : blockById.get(drag.id)
   // The dragged block's retime while it is held: drawn where the drop would

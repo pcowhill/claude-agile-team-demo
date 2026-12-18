@@ -4,6 +4,7 @@ import {
   blockDropAction,
   dropMarkerTime,
   edgeLongest,
+  edgeShortest,
   edgeSnapTargets,
   entryTrimForLength,
   hasDurationEdges,
@@ -306,6 +307,36 @@ describe('dragging a video entry’s edge (#1142, part 2a)', () => {
     const next = timelineReducer(state, blockDropAction(state, { type: 'resize', edge: 'start', id: 'e1', kind: 'video', start: 0, duration: 5 })!)
     expect(next.entries[0]).toMatchObject({ inPoint: 0, outPoint: 5 })
     expect(videoLane(next).map(({ start, end }) => [start, end])).toEqual([[0, 5], [5, 9], [9, 11], [11, 17]])
+  })
+
+  it('keeps a pause’s hold however short it is dragged, so the block still ends where it was let go', () => {
+    // A pause keeps its hold when the range is cut before it (clampRemap): e1's
+    // 3 s with a 2 s pause 1 s in, and the first 0.5 s at double speed, plays 4.75 s.
+    const paused: TimelineState = {
+      ...state,
+      remaps: [
+        { id: 's1', entryId: 'e1', kind: 'speed', start: 0, end: 0.5, factor: 2 },
+        { id: 'p1', entryId: 'e1', kind: 'pause', at: 1, hold: 2 },
+      ],
+    }
+    expect(videoLane(paused)[0]).toMatchObject({ start: 0, end: 4.75 })
+    // No trim plays shorter than the hold, so the drag stops 0.1 s past it.
+    expect(edgeShortest(paused, 'e1', 'video')).toBeCloseTo(2 + MIN_EDGE_DURATION, 9)
+    expect(edgeShortest(state, 'e1', 'video')).toBe(MIN_EDGE_DURATION)
+    expect(edgeShortest(paused, 't1', 'text')).toBe(MIN_EDGE_DURATION)
+    const e1 = videoLane(paused)[0]
+    const shortest = edgeShortest(paused, 'e1', 'video')
+    expect(resizedBlock(e1, 'end', -100, [], 0, Infinity, shortest).end).toBeCloseTo(shortest, 9)
+    expect(resizedBlock(e1, 'start', 100, [], 0, Infinity, shortest).end).toBeCloseTo(shortest, 9)
+    // Read back through the reducer and the model, from either edge, on
+    // either side of the pause and inside the speed segment.
+    for (const edge of ['end', 'start'] as const) {
+      for (const length of [2.1, 2.2, 2.5, 3.5, 4, 6]) {
+        const action = blockDropAction(paused, { type: 'resize', edge, id: 'e1', kind: 'video', start: 0, duration: length })
+        const lane = videoLane(timelineReducer(paused, action!))
+        expect(lane[0].end - lane[0].start, `${edge} edge to ${length} s`).toBeCloseTo(length, 9)
+      }
+    }
   })
 })
 
