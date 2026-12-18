@@ -93,6 +93,7 @@ for (const [width, height] of [
       'Duplicate',
       'Copy settings',
       'Rename…',
+      'Properties',
       'Remove',
     ])
     await expectNoWrap(item, `${REPEAT} at ${width}px`)
