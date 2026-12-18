@@ -424,12 +424,18 @@ test('search coverage (#480): one representative query per content section finds
   for (const [query, section] of [
     ['duplicate', 'Timeline List'],
     ['crossfade', 'Editing video'],
-    ['snap', 'Visual editors'],
   ] as const) {
     await searchField(page).fill(query)
     await expect(results.getByRole('button').first().locator('.user-guide-hit-where')).toContainText(
       section,
     )
+  }
+  // `snap` has two right answers since the Timeline's Snapping (#1141,
+  // part 2), whose page comes first in the guide, so it is asserted as a
+  // hit on each page rather than as the first hit, as #482's queries are.
+  await searchField(page).fill('snap')
+  for (const where of ['Visual editors › Snapping and guides', 'Timeline › Snapping']) {
+    await expect(results.locator('.user-guide-hit-where').filter({ hasText: where }).first()).toBeVisible()
   }
 
   // The rendered evidence for the new pages: Timeline, scrolled to the top.
