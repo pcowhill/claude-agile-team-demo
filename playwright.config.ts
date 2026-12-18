@@ -1,6 +1,7 @@
 import { chromium, defineConfig, devices } from '@playwright/test'
 import { resolveChromiumExecutableFromEnvironment } from './tools/chromiumExecutable.ts'
 import { PREVIEW_BASE, PREVIEW_PORT, PREVIEW_PR, PREVIEW_URL } from './e2e/previewBuild.ts'
+import { listLayoutStorageState } from './src/test/listLayout.ts'
 
 // The dev server serves under the same base path as GitHub Pages
 // (vite.config.ts), so e2e URLs mirror production paths.
@@ -81,6 +82,11 @@ export default defineConfig({
   use: {
     baseURL: BASE_URL,
     trace: 'on-first-retry',
+    // Every spec starts with the Timeline List showing (#1143, step 1): a
+    // stored arrangement that puts it along the bottom. A spec that
+    // measures the fresh-profile default uses
+    // `test.use({ storageState: FRESH_PROFILE })`. See src/test/listLayout.ts.
+    storageState: listLayoutStorageState(BASE_URL),
   },
   projects: [
     {

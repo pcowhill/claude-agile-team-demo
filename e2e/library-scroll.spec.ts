@@ -4,6 +4,12 @@ import { chooseView } from './clipMenu'
 import { expectNoHorizontalScroll, expectWithin } from './layout'
 import { expectDefaultArrangement } from './panelDividers'
 import { sineWav } from './sineWav'
+import { FRESH_PROFILE } from '../src/test/listLayout'
+
+// This spec measures the fresh-profile default arrangement, which follows
+// the window across 700px, so it starts with nothing stored rather than
+// with the Timeline List layout every other spec starts from (#1143).
+test.use({ storageState: FRESH_PROFILE })
 
 /**
  * A bounded media library (#308): past a cap the clip list scrolls on its own

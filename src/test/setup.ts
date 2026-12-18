@@ -1,6 +1,7 @@
 import '@testing-library/jest-dom/vitest'
-import { afterEach } from 'vitest'
+import { afterEach, beforeEach } from 'vitest'
 import { cleanup } from '@testing-library/react'
+import { seedListLayout } from './listLayout'
 
 // Vitest runs without injected globals, so Testing Library's automatic
 // cleanup never registers itself — do it explicitly.
@@ -19,4 +20,12 @@ import { cleanup } from '@testing-library/react'
 afterEach(() => {
   cleanup()
   localStorage.clear()
+})
+
+// Every test starts with the Timeline List showing (#1143, step 1): a
+// stored arrangement that puts it along the bottom, as the default did
+// before #1143. A test that measures the fresh-profile default calls
+// `freshProfile()` first. See `listLayout.ts`.
+beforeEach(() => {
+  seedListLayout()
 })

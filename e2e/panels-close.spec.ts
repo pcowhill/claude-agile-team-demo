@@ -3,6 +3,12 @@ import { chooseClipAction } from './clipMenu'
 import { expectAlignedRow, expectNoHorizontalScroll, expectNoVerticalPageScroll } from './layout'
 import { LIBRARY_PREVIEW_DIVIDER, dragDivider, resetPanelLayout } from './panelDividers'
 import { expectSameBox, expectTiled, layoutBoxes, populate } from './panelFrames'
+import { FRESH_PROFILE } from '../src/test/listLayout'
+
+// This spec measures the fresh-profile default arrangement, which follows
+// the window across 700px, so it starts with nothing stored rather than
+// with the Timeline List layout every other spec starts from (#1143).
+test.use({ storageState: FRESH_PROFILE })
 
 type Page = import('@playwright/test').Page
 
