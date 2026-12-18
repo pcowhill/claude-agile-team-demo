@@ -1,0 +1,224 @@
+/* The graphical Timeline panel (#1137; ADR 0009). The section is the
+   panel's scroll container (PanelLayout.css), and the grid inside it is as
+   wide as the tracks are long. The track headers stick to the left edge and
+   the ruler to the top while the tracks scroll under them, so the headers
+   stay put however far the view scrolls sideways. */
+
+.panel.track-timeline {
+  /* Edge to edge: the headers and the ruler sit against the frame, as a
+     video editor's do. */
+  padding: 0;
+  position: relative;
+  font-size: 0.75rem;
+}
+
+/* The tab names the panel, as for every other panel (App.css). */
+.track-timeline-heading {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.tt-grid {
+  position: relative;
+  display: grid;
+  grid-template-columns: var(--tt-header) 1fr;
+  /* Compact (#1135): a 22px ruler and 22px lanes, a 20px block on each, so
+     the busy project the issue names (seven lanes) fits a 250px panel with
+     room for the tab and a horizontal scroll bar. */
+  grid-auto-rows: 22px;
+  min-height: 100%;
+}
+
+.tt-corner {
+  grid-column: 1;
+  position: sticky;
+  top: 0;
+  left: 0;
+  z-index: 3;
+  display: flex;
+  align-items: center;
+  gap: 2px;
+  padding: 0 2px;
+  background: #181818;
+  border-bottom: 1px solid #2c2c2c;
+  border-right: 1px solid #2c2c2c;
+}
+
+.tt-zoom-button {
+  flex: 0 0 auto;
+  min-width: 18px;
+  height: 18px;
+  padding: 0 3px;
+  border: 0;
+  border-radius: 3px;
+  font: inherit;
+  font-size: 0.7rem;
+  line-height: 18px;
+  color: #ddd;
+  background: #333;
+  cursor: pointer;
+}
+
+.tt-zoom-button:hover,
+.tt-zoom-button:focus-visible {
+  background: #4a4a4a;
+}
+
+.tt-zoom-button[aria-pressed='true'] {
+  background: #3d4580;
+}
+
+.tt-ruler {
+  grid-column: 2;
+  position: sticky;
+  top: 0;
+  z-index: 2;
+  overflow: hidden;
+  background: #181818;
+  border-bottom: 1px solid #2c2c2c;
+}
+
+/* A tick: a short line at its time, its label just right of it. */
+.tt-tick {
+  position: absolute;
+  bottom: 0;
+  height: 100%;
+  padding-left: 3px;
+  border-left: 1px solid #555;
+  color: #999;
+  font-size: 0.65rem;
+  line-height: 14px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+/* A chapter marker (#215) on the ruler: a small flag at its time. */
+.tt-marker {
+  position: absolute;
+  bottom: 0;
+  width: 8px;
+  height: 8px;
+  margin-left: -4px;
+  background: #e8b13a;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+}
+
+.tt-header {
+  position: sticky;
+  left: 0;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  padding: 0 6px;
+  overflow: hidden;
+  color: #bbb;
+  white-space: nowrap;
+  background: #1a1a1a;
+  border-right: 1px solid #2c2c2c;
+  border-bottom: 1px solid #262626;
+}
+
+.tt-lane {
+  grid-column: 2;
+  position: relative;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  border-bottom: 1px solid #262626;
+}
+
+/* A block: its element from start to end, in its section's colour. */
+.tt-block {
+  position: absolute;
+  top: 1px;
+  height: 19px;
+  box-sizing: border-box;
+  min-width: 1px;
+  overflow: hidden;
+  border-radius: 3px;
+  border: 1px solid rgba(0, 0, 0, 0.45);
+  background: #555;
+}
+
+.tt-block-name {
+  display: block;
+  padding: 0 4px;
+  overflow: hidden;
+  color: #fff;
+  font-size: 0.7rem;
+  line-height: 17px;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  /* Readable on any slate colour, white included. */
+  text-shadow: 0 0 2px #000, 0 0 2px #000;
+}
+
+/* The section colours the Timeline List's coverage bars use (Timeline.css,
+   #180), so an element is one colour in both panels. A slate's block is its
+   own colour, set inline, as its bar is. */
+.tt-block-video {
+  background: #4e8a3a;
+}
+
+.tt-block-image {
+  background: #a5823a;
+}
+
+.tt-block-slate {
+  background: #888;
+}
+
+.tt-block-text {
+  background: #a53a7a;
+}
+
+.tt-block-shapes {
+  background: #b0413e;
+}
+
+.tt-block-video-overlay,
+.tt-block-image-overlay {
+  background: #7a5ea5;
+}
+
+.tt-block-audio {
+  background: #3a6ea5;
+}
+
+/* A transition (#41): the overlap where two entries blend, hatched over the
+   two blocks. */
+.tt-transition {
+  position: absolute;
+  top: 1px;
+  height: 19px;
+  box-sizing: border-box;
+  border: 1px solid rgba(255, 255, 255, 0.8);
+  border-radius: 3px;
+  background: repeating-linear-gradient(
+    135deg,
+    rgba(255, 255, 255, 0.45) 0 3px,
+    rgba(0, 0, 0, 0.25) 3px 6px
+  );
+}
+
+/* Where the picture ends: anything past it plays over nothing (#180). */
+.tt-sequence-end {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: 0;
+  border-left: 1px dashed #777;
+  pointer-events: none;
+}
+
+.tt-empty {
+  grid-column: 1 / -1;
+  align-self: center;
+  margin: 0 0.75rem;
+  color: #888;
+  white-space: nowrap;
+}

@@ -23,11 +23,17 @@ import { storageName } from './storageNames'
 
 /**
  * Every panel the layout can hold, in the order View ▾ lists them. The
- * user guide (#1106) is the one a fresh layout does not hold: it opens
+ * user guide (#1106) is one a fresh layout does not hold: it opens
  * from Help ▾, F1 or a `#guide/…` link, and whether it is open is the URL
  * hash's to say (`useGuideLocation`), not the stored layout's.
+ *
+ * `tracks` is the graphical Timeline (#1137, ADR 0009), the other: it opens
+ * from View ▾, as a tab in front of the Timeline List (`HOME_STACKS`), until
+ * #1143 gives the default arrangement its new shape. Its id is not
+ * `timeline` because that id is the Timeline List's, which every stored
+ * layout already names (#1136).
  */
-export const PANEL_IDS = ['library', 'preview', 'timeline', 'guide'] as const
+export const PANEL_IDS = ['library', 'preview', 'tracks', 'timeline', 'guide'] as const
 
 export type PanelId = (typeof PANEL_IDS)[number]
 
@@ -41,6 +47,7 @@ export type PanelId = (typeof PANEL_IDS)[number]
 export const PANEL_TITLES: Readonly<Record<PanelId, string>> = {
   library: 'Media library',
   preview: 'Preview',
+  tracks: 'Timeline',
   timeline: 'Timeline List',
   guide: 'User Guide',
 }
@@ -112,6 +119,15 @@ export const NARROW_WINDOW_PX = 700
  * and a small one still leaves the editor half.
  */
 export const OUTSIDE_DEFAULT_WIDTH_PX = 384
+
+/**
+ * A panel the default arrangement does not hold that belongs with another
+ * one: opened with nothing saying where it was, it goes in as a tab in
+ * front of that panel's frame, while that panel is open. The graphical
+ * Timeline (#1137) is another view of what the Timeline List shows, and
+ * #1135 asks for the two stacked at the bottom.
+ */
+export const HOME_STACKS: Readonly<Partial<Record<PanelId, PanelId>>> = { tracks: 'timeline' }
 export const OUTSIDE_DEFAULT_MIN_SHARE = 0.2
 export const OUTSIDE_DEFAULT_MAX_SHARE = 0.5
 
@@ -471,7 +487,9 @@ export function closePanel(arrangement: PanelArrangement, id: PanelId): PanelArr
  * 3. failing both (the panels open now are arranged unlike the default),
  *    beside everything, on the side and axis the default gives it.
  * A panel the default does not hold (the user guide, #1106) has no place
- * in it, so without a place of its own it goes beside everything: to the
+ * in it. One with a home stack (`HOME_STACKS`: the graphical Timeline,
+ * #1137) goes in as a tab in front of that panel, when it is open; without
+ * one, or with that panel closed, it goes beside everything: to the
  * right, `OUTSIDE_DEFAULT_WIDTH_PX` wide when the area's width (`areaWidth`)
  * is known; on a narrow window, along the bottom at half the height, since
  * there the panels are one full-width column and a column to their right
@@ -498,13 +516,24 @@ export function openPanel(
   for (const other of PANEL_IDS) {
     if (other !== id && !open.includes(other) && pruned !== null) pruned = removePanel(pruned, other).root
   }
-  const place = (pruned === null ? null : removePanel(pruned, id).restore) ?? outsideDefaultPlace(open, narrow, areaWidth)
+  const place =
+    (pruned === null ? null : removePanel(pruned, id).restore) ??
+    homeStackPlace(arrangement.root, id) ??
+    outsideDefaultPlace(open, narrow, areaWidth)
   const placed = insertPanel(arrangement.root, id, place)
   if (placed !== undefined) return { root: placed, restore: rest }
   return {
     root: insertPanel(arrangement.root, id, { ...place, anchor: open }) ?? leaf,
     restore: rest,
   }
+}
+
+/** A tab in the frame of the panel `id` belongs with (`HOME_STACKS`), when that panel is open. */
+function homeStackPlace(root: PanelNode, id: PanelId): PanelRestore | null {
+  const home = HOME_STACKS[id]
+  const path = home === undefined ? undefined : pathToFrameOf(root, home)
+  if (path === undefined) return null
+  return { anchor: panelIdsIn(nodeAt(root, path)), direction: 'row', side: 'stack', size: 0.5 }
 }
 
 /** Where `openPanel` puts a panel the default does not hold, beside the panels `open`. */

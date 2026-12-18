@@ -58,8 +58,9 @@ describe('defaultPanelLayout (#1103)', () => {
   it('holds every panel exactly once: library and preview on top, the timeline below', () => {
     const layout = defaultPanelLayout()
     expect(panelIdsIn(layout)).toEqual(['library', 'preview', 'timeline'])
-    // Every panel but the user guide, which opens from Help ▾ (#1106).
-    expect(new Set(panelIdsIn(layout))).toEqual(new Set(PANEL_IDS.filter((id) => id !== 'guide')))
+    // Every panel but the user guide, which opens from Help ▾ (#1106), and
+    // the graphical Timeline, which opens from View ▾ (#1137).
+    expect(new Set(panelIdsIn(layout))).toEqual(new Set(PANEL_IDS.filter((id) => id !== 'guide' && id !== 'tracks')))
     expect(layout).toMatchObject({ kind: 'split', direction: 'column' })
     expect(splitAt(layout, [0])).toMatchObject({ direction: 'row' })
   })
@@ -552,6 +553,72 @@ describe('the Timeline List rename (#1136)', () => {
       restore: {},
     })
     expect(loaded === null ? false : isPanelShowing(loaded, 'timeline')).toBe(true)
+  })
+})
+
+describe('the graphical Timeline panel (#1137)', () => {
+  it('is a panel a fresh layout does not hold, listed for View ▾ as Timeline', () => {
+    expect(PANEL_IDS).toContain('tracks')
+    expect(PANEL_TITLES.tracks).toBe('Timeline')
+    expect(isPanelOpen(defaultArrangement(), 'tracks')).toBe(false)
+    expect(isPanelOpen(defaultArrangement(true), 'tracks')).toBe(false)
+  })
+
+  it('loads a layout stored before it existed, with it closed and the rest where they were', () => {
+    // As #1136's build wrote it: the Timeline List stacked in front of the
+    // preview, to the right of the library.
+    const stored =
+      '{"kind":"arrangement","root":{"kind":"split","direction":"row","sizes":[0.4,0.6],"children":' +
+      '[{"kind":"panel","id":"library"},{"kind":"stack","ids":["timeline","preview"],"active":"timeline"}]},' +
+      '"restore":{}}'
+    const loaded = loadPanelLayout(fakeStorage({ [PANEL_LAYOUT_KEY]: stored }))
+    expect(loaded?.root).toEqual({
+      kind: 'split',
+      direction: 'row',
+      sizes: [0.4, 0.6],
+      children: [
+        { kind: 'panel', id: 'library' },
+        { kind: 'stack', ids: ['timeline', 'preview'], active: 'timeline' },
+      ],
+    })
+    expect(loaded === null ? true : isPanelOpen(loaded, 'tracks')).toBe(false)
+    // And #1103's bare tree still reads, as nothing but the new panel closed.
+    const bare = JSON.stringify(defaultPanelLayout())
+    const fromBare = loadPanelLayout(fakeStorage({ [PANEL_LAYOUT_KEY]: bare }))
+    expect(fromBare?.root).toEqual(defaultPanelLayout())
+    expect(fromBare === null ? true : isPanelOpen(fromBare, 'tracks')).toBe(false)
+  })
+
+  it('opens as a tab in front of the Timeline List, wherever that is, and beside everything without it', () => {
+    const opened = openPanel(defaultArrangement(), 'tracks', false, 1280)
+    expect(opened.root).toEqual({
+      ...defaultPanelLayout(),
+      children: [
+        (defaultPanelLayout() as PanelSplit).children[0],
+        { kind: 'stack', ids: ['timeline', 'tracks'], active: 'tracks' },
+      ],
+    })
+    expect(isPanelShowing(opened, 'tracks')).toBe(true)
+    // Into the Timeline List's stack, wherever the user put it.
+    const stacked = parsePanelArrangement(
+      JSON.parse(
+        '{"kind":"arrangement","root":{"kind":"split","direction":"row","sizes":[0.4,0.6],"children":' +
+          '[{"kind":"panel","id":"library"},{"kind":"stack","ids":["timeline","preview"],"active":"preview"}]},' +
+          '"restore":{}}',
+      ),
+    ) as PanelArrangement
+    expect((openPanel(stacked, 'tracks').root as PanelSplit).children[1]).toEqual({
+      kind: 'stack',
+      ids: ['timeline', 'preview', 'tracks'],
+      active: 'tracks',
+    })
+    // With the Timeline List closed, it opens beside everything, as the guide does.
+    const withoutList = openPanel(closePanel(defaultArrangement(), 'timeline'), 'tracks', false, 1280)
+    expect(withoutList.root).toMatchObject({ kind: 'split', direction: 'row' })
+    expect(panelIdsIn(withoutList.root as PanelNode)).toEqual(['library', 'preview', 'tracks'])
+    // Closed and opened again, it goes back to the stack it was closed from.
+    const reopened = openPanel(closePanel(opened, 'tracks'), 'tracks')
+    expect(reopened.root).toEqual(opened.root)
   })
 })
 

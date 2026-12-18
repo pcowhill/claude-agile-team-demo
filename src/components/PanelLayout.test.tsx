@@ -21,6 +21,7 @@ function Counter({ id }: { id: PanelId }) {
 const panels = {
   library: <Counter id="library" />,
   preview: <Counter id="preview" />,
+  tracks: <Counter id="tracks" />,
   timeline: <Counter id="timeline" />,
   guide: <Counter id="guide" />,
 }

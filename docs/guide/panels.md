@@ -1,6 +1,6 @@
 # Panels
 
-The editor is three **panels** side by side and one above the other, like a desktop video editor's: the [Media library](media-library.md) at the top left, the [Preview](preview-and-playback.md) at the top right, and the [Timeline List](timeline.md) along the bottom. That is where they start; you can move them anywhere in the window and stack them in one area. This guide is a panel too, [the User Guide panel](#the-user-guide-panel), which opens when you ask for it. This page covers [the panels and their tabs](#the-panels-and-their-tabs), [the User Guide panel](#the-user-guide-panel), [resizing a panel](#resizing-a-panel), [moving a panel](#moving-a-panel), [stacking panels](#stacking-panels), [closing and reopening a panel](#closing-and-reopening-a-panel), [Reset panel layout](#reset-panel-layout) and [scrolling inside a panel](#scrolling-inside-a-panel).
+The editor is three **panels** side by side and one above the other, like a desktop video editor's: the [Media library](media-library.md) at the top left, the [Preview](preview-and-playback.md) at the top right, and the [Timeline List](timeline.md) along the bottom. That is where they start; you can move them anywhere in the window and stack them in one area. This guide is a panel too, [the User Guide panel](#the-user-guide-panel), which opens when you ask for it, and so is the graphical [Timeline](graphical-timeline.md), which opens from View ▾ as a tab in front of the Timeline List. This page covers [the panels and their tabs](#the-panels-and-their-tabs), [the User Guide panel](#the-user-guide-panel), [resizing a panel](#resizing-a-panel), [moving a panel](#moving-a-panel), [stacking panels](#stacking-panels), [closing and reopening a panel](#closing-and-reopening-a-panel), [Reset panel layout](#reset-panel-layout) and [scrolling inside a panel](#scrolling-inside-a-panel).
 
 ## The panels and their tabs
 
@@ -60,7 +60,7 @@ The editor is three **panels** side by side and one above the other, like a desk
 
 ## Closing and reopening a panel
 
-**Where to find it.** The **✕** on a panel's tab closes it. **View ▾** in the page header, between File ▾ and Help ▾, lists every panel — Media library, Preview, Timeline List and User Guide — with a ✓ beside each one that is open.
+**Where to find it.** The **✕** on a panel's tab closes it. **View ▾** in the page header, between File ▾ and Help ▾, lists every panel — Media library, Preview, Timeline, Timeline List and User Guide — with a ✓ beside each one that is open.
 
 **What it does.** Closing a panel takes it out of the window, and the panels beside it grow to fill its room, so the panels left still fill the window edge to edge. In View ▾, choose a panel without a ✓ to open it again, or one with a ✓ to close it, as its ✕ does — unless it is [stacked](#stacking-panels) behind another panel, when choosing it brings its tab to the front instead. A reopened panel goes back where it was closed, beside the same neighbour and at the same size, or as a tab in the stack it was closed from. If that neighbour has been closed or moved since, it goes where the panels start out instead. You can close every panel: the window then says so, and View ▾ opens one again. The panel menu (**≡**) also closes the panel showing in its area.
 

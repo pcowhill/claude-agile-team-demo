@@ -681,6 +681,8 @@ describe('closing and reopening panels (#1104)', () => {
     ).toEqual([
       ['✓Media library', 'true'],
       ['✓Preview', 'true'],
+      // The graphical Timeline (#1137): closed until View ▾ opens it.
+      ['Timeline', 'false'],
       ['✓Timeline List', 'true'],
       // The user guide (#1106): a panel, closed until Help ▾ opens it.
       ['User Guide', 'false'],

@@ -236,27 +236,27 @@ const SHAPE_RULES: { pattern: RegExp; replacement: string; why: string }[] = [
     why: "a section heading's fold names its own section",
   },
   {
-    pattern: /^(?:Media library|Preview|Timeline List) panel menu$/,
+    pattern: /^(?:Media library|Preview|Timeline List|Timeline) panel menu$/,
     replacement: '≡ (panel menu)',
     why: "a panel's menu trigger is the ≡ glyph; its accessible name says which panel's (#1105)",
   },
   {
-    pattern: /^Move (?:Media library|Preview|Timeline List) next to .+$/,
+    pattern: /^Move (?:Media library|Preview|Timeline List|Timeline) next to .+$/,
     replacement: 'Move … next to …',
     why: 'the panel menu names the panel it moves and the panel it moves it beside (#1105)',
   },
   {
-    pattern: /^(Left of|Right of|Above|Below|Stack with) (?:Media library|Preview|Timeline List)(?:, (?:Media library|Preview|Timeline List))*$/,
+    pattern: /^(Left of|Right of|Above|Below|Stack with) (?:Media library|Preview|Timeline List|Timeline)(?:, (?:Media library|Preview|Timeline List|Timeline))*$/,
     replacement: '$1 …',
     why: 'a place in the panel menu names the panel, or the stacked panels, it is beside (#1105)',
   },
   {
-    pattern: /^Move (?:Media library|Preview|Timeline List) tab (left|right)$/,
+    pattern: /^Move (?:Media library|Preview|Timeline List|Timeline) tab (left|right)$/,
     replacement: 'Move … tab $1',
     why: "a stacked panel's menu names the panel whose tab it moves along the row (#1127)",
   },
   {
-    pattern: /^Close (?:Media library|Preview|Timeline List)$/,
+    pattern: /^Close (?:Media library|Preview|Timeline List|Timeline)$/,
     replacement: 'Close (panel menu)',
     why: "the panel menu's Close names the panel it closes (#1105); a tab's ✕ says \"Close … panel\" and is mapped below",
   },
@@ -565,7 +565,8 @@ const ALIASES: { from: string; to: string; why: string }[] = [
     why: "a panel tab's close is the ✕ glyph with no words; its accessible name says which panel (#1104)",
   },
   { from: 'Close Preview panel', to: '✕ (close a panel)', why: "as above, the Preview panel's tab" },
-  { from: 'Close Timeline List panel', to: '✕ (close a panel)', why: "as above, the Timeline panel's tab" },
+  { from: 'Close Timeline List panel', to: '✕ (close a panel)', why: "as above, the Timeline List panel's tab" },
+  { from: 'Close Timeline panel', to: '✕ (close a panel)', why: "as above, the graphical Timeline panel's tab (#1137)" },
   {
     from: 'Add a shape to',
     to: '+ Add shape',
@@ -850,6 +851,17 @@ test('every control in the app has a Feature Index entry (#485)', async ({ page 
   await record('a stacked panel menu (≡)', panelMenu)
   await page.keyboard.press('Escape')
   await expect(panelMenu).toHaveCount(0)
+  await page.getByRole('button', { name: 'View', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Reset panel layout', exact: true }).click()
+  await expect(page.locator('.panel-frame[data-panels="timeline"]')).toHaveCount(1)
+  // The graphical Timeline (#1137), which View ▾ opens as a tab in front of
+  // the Timeline List: its zoom controls, its tab and its ≡ menu.
+  await page.getByRole('button', { name: 'View', exact: true }).click()
+  await page.getByRole('menuitemcheckbox', { name: 'Timeline', exact: true }).click()
+  const tracks = page.getByRole('region', { name: 'Timeline', exact: true })
+  await expect(tracks).toBeVisible()
+  await record('the Timeline panel', tracks)
+  await record('the panel tabs, with the Timeline open', page.getByRole('main'))
   await page.getByRole('button', { name: 'View', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Reset panel layout', exact: true }).click()
   await expect(page.locator('.panel-frame[data-panels="timeline"]')).toHaveCount(1)

@@ -5,6 +5,7 @@ import { PreviewPlayer } from './components/PreviewPlayer'
 import { ProjectControls } from './components/ProjectControls'
 import { ShortcutHelpDialog } from './components/ShortcutHelpDialog'
 import { Timeline } from './components/Timeline'
+import { TrackTimeline } from './components/TrackTimeline'
 import { openAutosaveStore } from './lib/autosave'
 import type { AutosaveStore } from './lib/autosave'
 import { extractAudioClip } from './lib/extractAudio'
@@ -878,6 +879,9 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
             onOpenGuide={openGuide}
           />
               ),
+              // The graphical Timeline (#1137): a view of the same timeline
+              // the Timeline List edits.
+              tracks: <TrackTimeline timeline={timeline} />,
               timeline: (
           <Timeline
             timeline={timeline}
