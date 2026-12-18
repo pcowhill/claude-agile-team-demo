@@ -2,6 +2,8 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
+import { openClipMenu } from './clipMenu'
+import { sineWav } from './sineWav'
 import { ADD_SLATE, ADD_TEXT, chooseFromAddMenu } from './timelineMenu'
 
 /**
@@ -437,6 +439,115 @@ test.describe("dragging a block's edge on the Timeline (#1142)", () => {
     await dragAt(page, box, box.x + 2, -(box.x + 2 - 10))
     await expect.poll(async () => Number(await inField.inputValue())).toBe(0)
     expect(span((await second.getAttribute('aria-label'))!)).toEqual(secondWas)
+  })
+  test("an audio track's and an overlay's left edge moves the start and In together and keeps the end; the right edge moves Out; one Undo each (#1142, part 2b)", async ({
+    page,
+  }, testInfo) => {
+    await setUp(page)
+    // An 8 s tone as an audio track playing 2–8 from 3 s, so its left edge
+    // has room both ways, and the clip as an overlay.
+    // The Timeline is stacked in front of the Media library: show the library
+    // to add them, then the Timeline again.
+    const TONE = 'tone.wav'
+    await page.getByRole('tab', { name: 'Media library', exact: true }).click()
+    await page.getByTestId('clip-file-input').setInputFiles([{ name: TONE, mimeType: 'audio/wav', buffer: sineWav(8) }])
+    await page.getByRole('button', { name: `Add ${TONE} to timeline` }).click()
+    const menu = await openClipMenu(page, CLIP)
+    await menu.getByRole('menuitem', { name: 'Add as overlay', exact: true }).click()
+    await page.getByRole('tab', { name: 'Timeline', exact: true }).click()
+    await expect(timeline(page).locator('.tt-block-audio')).toHaveCount(1)
+    await expect(timeline(page).locator('.tt-block-video-overlay')).toHaveCount(1)
+    const field = (what: string, of: string) => list(page).getByRole('spinbutton', { name: `${what} of ${of} at position 1 in seconds` })
+    const track = `audio track ${TONE}`
+    const overlay = `overlay ${CLIP}`
+    for (const [what, value] of [['Trim in point', '2'], ['Start time', '3']] as const) {
+      await field(what, track).fill(value)
+      await field(what, track).blur()
+      await expect(field(what, track)).toHaveValue(value)
+    }
+    await timeline(page).getByRole('button', { name: 'Snap' }).click()
+    const { pxPerSecond } = await read(page)
+    const audio = timeline(page).locator('.tt-block-audio')
+    const label = async (block: typeof audio) => span((await block.getAttribute('aria-label'))!)
+    const values = async (of: string) =>
+      Promise.all(['Start time', 'Trim in point', 'Trim out point'].map(async (what) => Number(await field(what, of).inputValue())))
+    const audioWas = await label(audio)
+    expect(audioWas).toEqual({ start: 3, end: 9 })
+    expect(await values(track)).toEqual([3, 2, 8])
+
+    // The left edge 1 s to the right: the start and In both move 1 s, and
+    // the end stays where it was.
+    let box = (await audio.boundingBox())!
+    expect(await audio.locator('.tt-edge-start').evaluate((edge) => getComputedStyle(edge).cursor)).toBe('ew-resize')
+    await dragAt(page, box, box.x + 2, 1 * pxPerSecond, async () => {
+      const readout = timeline(page).getByTestId('tt-edge-readout')
+      await expect(readout).toHaveText(/^In [\d.]+s · Starts [\d.]+s · [\d.]+s long$/)
+      // Mid-drag, the block's right edge has not moved.
+      const held = (await audio.boundingBox())!
+      expect(Math.abs(held.x + held.width - (box.x + box.width)), 'the end stays put, mid-drag').toBeLessThanOrEqual(1)
+      expect(Math.abs(held.x - (box.x + pxPerSecond)), 'the start moved 1 s, mid-drag').toBeLessThanOrEqual(1)
+      await timeline(page).screenshot({ path: testInfo.outputPath('timeline-track-in-readout.png') })
+    })
+    await expect.poll(async () => (await label(audio)).start).not.toBe(3)
+    const moved = await label(audio)
+    expect(moved.end, 'the track kept its end').toBe(audioWas.end)
+    const shift = moved.start - audioWas.start
+    expect(Math.abs(shift - 1), `the start moved ${shift} s, 1 s within 1 px`).toBeLessThanOrEqual(1 / pxPerSecond)
+    // The Timeline List shows the start and In moved together, and Out kept.
+    await expect.poll(async () => (await values(track))[1]).not.toBe(2)
+    const [start, inPoint, outPoint] = await values(track)
+    expect(Math.abs(start - moved.start), 'Starts at shows the new start').toBeLessThanOrEqual(0.01)
+    expect(Math.abs(inPoint - 2 - shift), 'In moved by as much as the start').toBeLessThanOrEqual(0.01)
+    expect(outPoint).toBe(8)
+
+    // One Undo puts both back.
+    await undo(page).click()
+    await expect.poll(async () => values(track)).toEqual([3, 2, 8])
+    expect(await label(audio)).toEqual(audioWas)
+
+    // Dragged far to the left, inside the viewport: In stops at 0, so the
+    // track starts 2 s earlier, at 1 s, and still ends at 9 s.
+    box = (await audio.boundingBox())!
+    await dragAt(page, box, box.x + 2, -(box.x + 2 - 10))
+    await expect.poll(async () => values(track)).toEqual([1, 0, 8])
+    expect(await label(audio)).toEqual({ start: 1, end: 9 })
+    await undo(page).click()
+    await expect.poll(async () => values(track)).toEqual([3, 2, 8])
+
+    // The right edge 1 s to the left: Out moves 1 s, the start and In stay.
+    box = (await audio.boundingBox())!
+    await dragAt(page, box, box.x + box.width - 2, -1 * pxPerSecond, async () => {
+      await expect(timeline(page).getByTestId('tt-edge-readout')).toHaveText(/^Out [\d.]+s · [\d.]+s long$/)
+    })
+    await expect.poll(async () => (await values(track))[2]).not.toBe(8)
+    const [startAfter, inAfter, outAfter] = await values(track)
+    expect([startAfter, inAfter]).toEqual([3, 2])
+    expect(Math.abs(outAfter - 7), `Out ${outAfter}, 7 within 1 px`).toBeLessThanOrEqual(1 / pxPerSecond + 0.01)
+    // Dragged far right: Out stops at the source's end, 8 s.
+    box = (await audio.boundingBox())!
+    await dragAt(page, box, box.x + box.width - 2, 200)
+    await expect.poll(async () => (await values(track))[2]).toBe(8)
+
+    // The overlay plays the whole clip from 0. Its left edge 1 s to the
+    // right moves its start and In by 1 s and keeps its end.
+    const pip = timeline(page).locator('.tt-block-video-overlay')
+    const pipWas = await label(pip)
+    const pipValues = await values(overlay)
+    expect(pipValues[0]).toBe(0)
+    expect(pipValues[1]).toBe(0)
+    box = (await pip.boundingBox())!
+    await dragAt(page, box, box.x + 2, 1 * pxPerSecond)
+    await expect.poll(async () => (await values(overlay))[1]).not.toBe(0)
+    const [pipStart, pipIn, pipOut] = await values(overlay)
+    expect(Math.abs(pipStart - 1), 'the overlay starts 1 s later, within 1 px').toBeLessThanOrEqual(1 / pxPerSecond + 0.01)
+    expect(Math.abs(pipIn - pipStart), 'its In moved as far').toBeLessThanOrEqual(0.01)
+    expect(pipOut).toBe(pipValues[2])
+    expect((await label(pip)).end, 'the overlay kept its end').toBe(pipWas.end)
+    // Dragged back far to the left: In stops at 0, where it started.
+    box = (await pip.boundingBox())!
+    await dragAt(page, box, box.x + 2, -(box.x + 2 - 10))
+    await expect.poll(async () => values(overlay)).toEqual(pipValues)
+    expect(await label(pip)).toEqual(pipWas)
   })
 })
 

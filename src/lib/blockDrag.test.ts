@@ -6,14 +6,12 @@ import {
   edgeLongest,
   edgeShortest,
   edgeSnapTargets,
-  entryTrimForLength,
-  hasDurationEdges,
-  hasEdges,
   isSequenceBlock,
   MIN_EDGE_DURATION,
   reorderIndex,
   resizedBlock,
   retimedStart,
+  sourceTrimForLength,
   snappedStart,
   snapTargets,
 } from './blockDrag'
@@ -147,11 +145,6 @@ describe('dragging a block’s edge (#1142, part 1)', () => {
   const text = { kind: 'text', start: 1, end: 4 } as const
   const still = { kind: 'image', start: 3, end: 7 } as const
 
-  it('gives edges to the kinds with a duration, and leaves the kinds that trim a source to part 2', () => {
-    expect(['image', 'slate', 'text', 'shapes', 'image-overlay'].every((kind) => hasDurationEdges(kind as TrackBlock['kind']))).toBe(true)
-    expect(['video', 'video-overlay', 'audio'].some((kind) => hasDurationEdges(kind as TrackBlock['kind']))).toBe(false)
-  })
-
   it('the end edge moves the end and keeps the start; the start edge moves the start and keeps the end', () => {
     expect(resizedBlock(text, 'end', 1.5, [], 0)).toEqual({ start: 1, end: 5.5, duration: 4.5, snappedTo: null })
     expect(resizedBlock(text, 'end', -1, [], 0)).toEqual({ start: 1, end: 3, duration: 2, snappedTo: null })
@@ -223,10 +216,11 @@ describe('dragging a block’s edge (#1142, part 1)', () => {
     expect(resized.texts![0]).toEqual({ ...state.texts![0], offset: 0.5, duration: 3.5 })
   })
 
-  it('a drop on a video overlay or an audio track (part 2b), or on an element that is gone, asks for nothing', () => {
+  it('a drop on an element that is gone, or that is not of the kind dropped, asks for nothing', () => {
     for (const kind of ['video-overlay', 'audio'] as const) {
       expect(blockDropAction(state, { type: 'resize', edge: 'end', id: 'e1', kind, start: 0, duration: 1 })).toBeNull()
     }
+    expect(blockDropAction(state, { type: 'resize', edge: 'end', id: 'o2', kind: 'video-overlay', start: 0, duration: 1 })).toBeNull()
     expect(blockDropAction(state, { type: 'resize', edge: 'end', id: 'gone', kind: 'text', start: 0, duration: 1 })).toBeNull()
     expect(blockDropAction(state, { type: 'resize', edge: 'end', id: 'gone', kind: 'image', start: 0, duration: 1 })).toBeNull()
     expect(blockDropAction(state, { type: 'resize', edge: 'end', id: 'o1', kind: 'image-overlay', start: 0, duration: 1 })).toBeNull()
@@ -240,12 +234,6 @@ describe('dragging a video entry’s edge (#1142, part 2a)', () => {
   const withSpeed = (factor: number): TimelineState => ({
     ...state,
     remaps: [{ id: 'r1', entryId: 'e1', kind: 'speed', start: 0, end: 2, factor }],
-  })
-
-  it('a video entry has edges; an overlay and an audio track have none yet', () => {
-    expect(hasEdges('video')).toBe(true)
-    expect(['image', 'slate', 'text', 'shapes', 'image-overlay'].every((kind) => hasEdges(kind as TrackBlock['kind']))).toBe(true)
-    expect(['video-overlay', 'audio'].some((kind) => hasEdges(kind as TrackBlock['kind']))).toBe(false)
   })
 
   it('is bounded by its source: Out no later than the source’s end, In no earlier than 0', () => {
@@ -266,16 +254,16 @@ describe('dragging a video entry’s edge (#1142, part 2a)', () => {
   })
 
   it('the end edge moves Out and keeps In; the start edge moves In and keeps Out', () => {
-    expect(entryTrimForLength(state, 'e1', 'end', 2)).toEqual({ inPoint: 2, outPoint: 4 })
-    expect(entryTrimForLength(state, 'e1', 'end', 4.5)).toEqual({ inPoint: 2, outPoint: 6.5 })
-    expect(entryTrimForLength(state, 'e1', 'start', 2)).toEqual({ inPoint: 3, outPoint: 5 })
-    expect(entryTrimForLength(state, 'e1', 'start', 4.5)).toEqual({ inPoint: 0.5, outPoint: 5 })
+    expect(sourceTrimForLength(state, 'e1', 'video', 'end', 2)).toEqual({ inPoint: 2, outPoint: 4 })
+    expect(sourceTrimForLength(state, 'e1', 'video', 'end', 4.5)).toEqual({ inPoint: 2, outPoint: 6.5 })
+    expect(sourceTrimForLength(state, 'e1', 'video', 'start', 2)).toEqual({ inPoint: 3, outPoint: 5 })
+    expect(sourceTrimForLength(state, 'e1', 'video', 'start', 4.5)).toEqual({ inPoint: 0.5, outPoint: 5 })
     // Never past the source, whatever length is asked for.
-    expect(entryTrimForLength(state, 'e1', 'end', 50)).toEqual({ inPoint: 2, outPoint: 10 })
-    expect(entryTrimForLength(state, 'e1', 'start', 50)).toEqual({ inPoint: 0, outPoint: 5 })
+    expect(sourceTrimForLength(state, 'e1', 'video', 'end', 50)).toEqual({ inPoint: 2, outPoint: 10 })
+    expect(sourceTrimForLength(state, 'e1', 'video', 'start', 50)).toEqual({ inPoint: 0, outPoint: 5 })
     // Not a video entry: nothing.
-    expect(entryTrimForLength(state, 'e2', 'end', 2)).toBeNull()
-    expect(entryTrimForLength(state, 'gone', 'end', 2)).toBeNull()
+    expect(sourceTrimForLength(state, 'e2', 'video', 'end', 2)).toBeNull()
+    expect(sourceTrimForLength(state, 'gone', 'video', 'end', 2)).toBeNull()
   })
 
   it('maps the output length through its speed segments, so the drawn length is the length it plays', () => {
@@ -283,11 +271,11 @@ describe('dragging a video entry’s edge (#1142, part 2a)', () => {
     const fast = withSpeed(2)
     expect(videoLane(fast)[0]).toMatchObject({ start: 0, end: 2 })
     // 1.5 s of output is 1 s at double speed, then 0.5 s at normal: 2.5 s of source.
-    expect(entryTrimForLength(fast, 'e1', 'end', 1.5)).toEqual({ inPoint: 2, outPoint: 4.5 })
+    expect(sourceTrimForLength(fast, 'e1', 'video', 'end', 1.5)).toEqual({ inPoint: 2, outPoint: 4.5 })
     // 0.5 s of output lies inside the segment: 1 s of source.
-    expect(entryTrimForLength(fast, 'e1', 'end', 0.5)).toEqual({ inPoint: 2, outPoint: 3 })
+    expect(sourceTrimForLength(fast, 'e1', 'video', 'end', 0.5)).toEqual({ inPoint: 2, outPoint: 3 })
     // Longer than now: what is added plays at normal speed, past the segment.
-    expect(entryTrimForLength(fast, 'e1', 'end', 3)).toEqual({ inPoint: 2, outPoint: 6 })
+    expect(sourceTrimForLength(fast, 'e1', 'video', 'end', 3)).toEqual({ inPoint: 2, outPoint: 6 })
     // Read back through the reducer and the model: the block is as long as was dragged.
     for (const [edge, length] of [['end', 1.5], ['end', 0.5], ['end', 3], ['start', 1.5], ['start', 3]] as const) {
       const action = blockDropAction(fast, { type: 'resize', edge, id: 'e1', kind: 'video', start: 0, duration: length })
@@ -337,6 +325,116 @@ describe('dragging a video entry’s edge (#1142, part 2a)', () => {
         expect(lane[0].end - lane[0].start, `${edge} edge to ${length} s`).toBeCloseTo(length, 9)
       }
     }
+  })
+})
+
+describe('dragging a video overlay’s or an audio track’s edge (#1142, part 2b)', () => {
+  // o1 plays 1–4 of a 10 s clip from 6 s, so 6–9. a1 plays 0–8 of a 20 s clip from 0.
+  const overlayBlock = () => trackModel(state).tracks.find((track) => track.kind === 'overlays')!.lanes.flat().find((block) => block.id === 'o1')!
+  const audioBlock = (from: TimelineState = state) => trackModel(from).tracks.find((track) => track.kind === 'audio')!.lanes[0][0]
+  const after = (from: TimelineState, drop: Parameters<typeof blockDropAction>[1]) => timelineReducer(from, blockDropAction(from, drop)!)
+
+  it('is bounded by its source: Out no later than the source’s end, In no earlier than 0', () => {
+    expect(edgeLongest(state, 'o1', 'video-overlay', 'end')).toBe(9)
+    expect(edgeLongest(state, 'o1', 'video-overlay', 'start')).toBe(4)
+    expect(edgeLongest(state, 'a1', 'audio', 'end')).toBe(20)
+    expect(edgeLongest(state, 'a1', 'audio', 'start')).toBe(8)
+    // An image overlay has no source to run out of.
+    expect(edgeLongest(state, 'o2', 'image-overlay', 'start')).toBe(Infinity)
+    // resizedBlock holds the bound from the start edge too: o1's In can go back 1 s, to a start of 5.
+    const o1 = overlayBlock()
+    expect(o1).toMatchObject({ start: 6, end: 9 })
+    expect(resizedBlock(o1, 'start', -100, [], 0, edgeLongest(state, 'o1', 'video-overlay', 'start'))).toEqual({ start: 5, end: 9, duration: 4, snappedTo: null })
+    expect(resizedBlock(o1, 'end', 100, [], 0, edgeLongest(state, 'o1', 'video-overlay', 'end'))).toEqual({ start: 6, end: 15, duration: 9, snappedTo: null })
+    // A start bound past 0 still stops at 0: a track at 1 s with In 5 goes back to 0, not to -4.
+    expect(resizedBlock({ kind: 'audio', start: 1, end: 4 }, 'start', -100, [], 0, 8)).toEqual({ start: 0, end: 4, duration: 4, snappedTo: null })
+  })
+
+  it('the end edge moves Out and keeps the start and In; the start edge moves the start and In and keeps the end', () => {
+    // The end edge, 1 s shorter: Out 4 → 3.
+    let next = after(state, { type: 'resize', edge: 'end', id: 'o1', kind: 'video-overlay', start: 6, duration: 2 })
+    expect(next.videoOverlays![0]).toMatchObject({ offset: 6, inPoint: 1, outPoint: 3 })
+    // The start edge, 0.5 s later: the start and In move together, and the end stays at 9.
+    next = after(state, { type: 'resize', edge: 'start', id: 'o1', kind: 'video-overlay', start: 6.5, duration: 2.5 })
+    expect(next.videoOverlays![0]).toMatchObject({ offset: 6.5, inPoint: 1.5, outPoint: 4 })
+    expect(trackModel(next).tracks.find((track) => track.kind === 'overlays')!.lanes.flat().find((block) => block.id === 'o1')).toMatchObject({ start: 6.5, end: 9 })
+    // Nothing else of the overlay changes.
+    const { offset: _o, inPoint: _i, outPoint: _p, ...rest } = next.videoOverlays![0]
+    const { offset: _o2, inPoint: _i2, outPoint: _p2, ...restBefore } = state.videoOverlays![0]
+    expect(rest).toEqual(restBefore)
+    // An audio track: the end edge moves Out; the start edge, 2 s later, moves the start and In together, in one action.
+    next = after(state, { type: 'resize', edge: 'end', id: 'a1', kind: 'audio', start: 0, duration: 10 })
+    expect(next.audioTracks![0]).toMatchObject({ offset: 0, inPoint: 0, outPoint: 10 })
+    expect(blockDropAction(state, { type: 'resize', edge: 'start', id: 'a1', kind: 'audio', start: 2, duration: 6 })).toEqual({
+      type: 'audio-track-trimmed',
+      id: 'a1',
+      offset: 2,
+      inPoint: 2,
+      outPoint: 8,
+    })
+    next = after(state, { type: 'resize', edge: 'start', id: 'a1', kind: 'audio', start: 2, duration: 6 })
+    expect(next.audioTracks![0]).toMatchObject({ offset: 2, inPoint: 2, outPoint: 8 })
+    expect(audioBlock(next)).toMatchObject({ start: 2, end: 8 })
+    // Back again from there: the start edge 1 s earlier brings back 1 s of the clip.
+    const back = after(next, { type: 'resize', edge: 'start', id: 'a1', kind: 'audio', start: 1, duration: 7 })
+    expect(back.audioTracks![0]).toMatchObject({ offset: 1, inPoint: 1, outPoint: 8 })
+  })
+
+  it('maps the length through an overlay’s speed segments and pauses, so the block ends where it was let go', () => {
+    // o1's 3 s with its first 1 s at double speed and a 1 s pause at 2 s plays 3.5 s.
+    const remapped: TimelineState = {
+      ...state,
+      videoOverlays: [
+        {
+          ...state.videoOverlays![0],
+          remaps: [
+            { id: 's1', kind: 'speed', start: 0, end: 1, factor: 2 },
+            { id: 'p1', kind: 'pause', at: 2, hold: 1 },
+          ],
+        },
+        state.videoOverlays![1],
+      ],
+    }
+    const block = () => trackModel(remapped).tracks.find((track) => track.kind === 'overlays')!.lanes.flat().find((each) => each.id === 'o1')!
+    expect(block()).toMatchObject({ start: 6, end: 9.5 })
+    expect(edgeShortest(remapped, 'o1', 'video-overlay')).toBeCloseTo(1 + MIN_EDGE_DURATION, 9)
+    expect(edgeShortest(state, 'o1', 'video-overlay')).toBe(MIN_EDGE_DURATION)
+    expect(edgeShortest(state, 'a1', 'audio')).toBe(MIN_EDGE_DURATION)
+    for (const edge of ['end', 'start'] as const) {
+      // Up to 4.5 s, the longest the start edge allows (In at 0).
+      for (const length of [1.1, 1.3, 2, 3, 4.5]) {
+        const start = edge === 'end' ? 6 : 9.5 - length
+        const next = after(remapped, { type: 'resize', edge, id: 'o1', kind: 'video-overlay', start, duration: length })
+        const moved = trackModel(next).tracks.find((track) => track.kind === 'overlays')!.lanes.flat().find((each) => each.id === 'o1')!
+        expect(moved.end - moved.start, `${edge} edge to ${length} s`).toBeCloseTo(length, 9)
+        // The start edge keeps the end; the end edge keeps the start.
+        expect(edge === 'end' ? moved.start : moved.end, `${edge} edge to ${length} s`).toBeCloseTo(edge === 'end' ? 6 : 9.5, 9)
+      }
+    }
+  })
+
+  it('one Undo restores an audio track’s start and trim together', () => {
+    // The reducer half: one action carries all three, and without `offset` the start is kept.
+    const trimmed = timelineReducer(state, { type: 'audio-track-trimmed', id: 'a1', inPoint: 1, outPoint: 5 })
+    expect(trimmed.audioTracks![0]).toMatchObject({ offset: 0, inPoint: 1, outPoint: 5 })
+    const both = timelineReducer(state, { type: 'audio-track-trimmed', id: 'a1', offset: 3, inPoint: 1, outPoint: 5 })
+    expect(both.audioTracks![0]).toMatchObject({ offset: 3, inPoint: 1, outPoint: 5 })
+    // The offset clamps at 0, a change of the start alone is a change, and a non-finite one is refused.
+    expect(timelineReducer(state, { type: 'audio-track-trimmed', id: 'a1', offset: -2, inPoint: 1, outPoint: 5 }).audioTracks![0].offset).toBe(0)
+    expect(timelineReducer(state, { type: 'audio-track-trimmed', id: 'a1', offset: 1, inPoint: 0, outPoint: 8 }).audioTracks![0].offset).toBe(1)
+    expect(timelineReducer(state, { type: 'audio-track-trimmed', id: 'a1', offset: Number.NaN, inPoint: 1, outPoint: 5 })).toBe(state)
+    expect(timelineReducer(state, { type: 'audio-track-trimmed', id: 'a1', offset: 0, inPoint: 0, outPoint: 8 })).toBe(state)
+  })
+
+  it('the readout’s source times: an end edge’s Out, a start edge’s In', () => {
+    expect(sourceTrimForLength(state, 'o1', 'video-overlay', 'end', 2)).toEqual({ inPoint: 1, outPoint: 3 })
+    expect(sourceTrimForLength(state, 'o1', 'video-overlay', 'start', 2)).toEqual({ inPoint: 2, outPoint: 4 })
+    expect(sourceTrimForLength(state, 'a1', 'audio', 'end', 30)).toEqual({ inPoint: 0, outPoint: 20 })
+    expect(sourceTrimForLength(state, 'a1', 'audio', 'start', 3)).toEqual({ inPoint: 5, outPoint: 8 })
+    // Not a clip of that kind: nothing.
+    expect(sourceTrimForLength(state, 'o2', 'video-overlay', 'end', 2)).toBeNull()
+    expect(sourceTrimForLength(state, 't1', 'text', 'end', 2)).toBeNull()
+    expect(sourceTrimForLength(state, 'a1', 'video', 'end', 2)).toBeNull()
   })
 })
 

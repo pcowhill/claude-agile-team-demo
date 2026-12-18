@@ -7,8 +7,7 @@ import {
   edgeLongest,
   edgeShortest,
   edgeSnapTargets,
-  entryTrimForLength,
-  hasEdges,
+  sourceTrimForLength,
   isSequenceBlock,
   reorderIndex,
   resizedBlock,
@@ -539,8 +538,8 @@ export function TrackTimeline({
     return snappedStart(block, dx / perSecond, reach > 0 ? snapTargets(model, block.id, time) : [], reach)
   }
   // Where a block would be with its `edge` dragged `dx` px (#1142), snapped
-  // or not, and no longer than a video entry's source allows, nor shorter
-  // than its pauses' holds (part 2a).
+  // or not, and no longer than a clip's source allows, nor shorter than its
+  // pauses' holds (part 2).
   const resizeOf = (block: TrackBlock, edge: BlockEdge, dx: number, alt: boolean): ResizedBlock => {
     const perSecond = pxPerSecondRef.current
     const reach = snapping && !alt ? BLOCK_SNAP_PIXELS / perSecond : 0
@@ -584,15 +583,19 @@ export function TrackTimeline({
     return new Set(video.slice(at + 1).map((block) => block.id))
   }, [model, draggedBlock, ripple])
   // What the readout beside a dragged edge says (#1142): the new length,
-  // and the new start too when the start is what moves. For a video entry
-  // (part 2a), the In or the Out the edge moves, in the source's time.
+  // and the new start too when the start is what moves. For a clip with a
+  // source (part 2), the In or the Out the edge moves, in the source's time,
+  // and an overlay's or a track's start with its In.
   const edgeReadout = (block: TrackBlock, resized: ResizedBlock, edge: BlockEdge) => {
     const length = `${Number(resized.duration.toFixed(2))}s long`
-    if (block.kind === 'video') {
-      const trim = entryTrimForLength(timeline, block.id, edge, resized.duration)
-      if (trim !== null) return edge === 'start' ? `In ${blockTime(trim.inPoint, format)} · ${length}` : `Out ${blockTime(trim.outPoint, format)} · ${length}`
+    const starts = `Starts ${blockTime(resized.start, format)}`
+    const trim = sourceTrimForLength(timeline, block.id, block.kind, edge, resized.duration)
+    if (trim !== null) {
+      if (edge === 'end') return `Out ${blockTime(trim.outPoint, format)} · ${length}`
+      const moved = `In ${blockTime(trim.inPoint, format)}`
+      return isSequenceBlock(block.kind) ? `${moved} · ${length}` : `${moved} · ${starts} · ${length}`
     }
-    return edge === 'start' && !isSequenceBlock(block.kind) ? `Starts ${blockTime(resized.start, format)} · ${length}` : length
+    return edge === 'start' && !isSequenceBlock(block.kind) ? `${starts} · ${length}` : length
   }
 
   const blockLabel = (block: TrackBlock) =>
@@ -656,7 +659,7 @@ export function TrackTimeline({
                         {block.name}
                       </span>
                       {/* The grab areas at each edge (#1142): drag one to change the length. */}
-                      {onMoveBlock !== undefined && hasEdges(block.kind) && (
+                      {onMoveBlock !== undefined && (
                         <>
                           <span className="tt-edge tt-edge-start" data-edge="start" aria-hidden="true" />
                           <span className="tt-edge tt-edge-end" data-edge="end" aria-hidden="true" />

@@ -1007,7 +1007,13 @@ export type TimelineAction =
   | { type: 'audio-track-added'; track: AudioTrack }
   | { type: 'audio-track-removed'; id: string }
   | { type: 'audio-track-retimed'; id: string; offset: number }
-  | { type: 'audio-track-trimmed'; id: string; inPoint: number; outPoint: number }
+  /**
+   * A track's In and Out, and with `offset` its start too, as one action so
+   * one undo restores all three: a Timeline block's start edge (#1142, part
+   * 2b) moves the start and In together. The offset is clamped at 0, as
+   * `audio-track-retimed` clamps it. Without `offset`, the start is kept.
+   */
+  | { type: 'audio-track-trimmed'; id: string; inPoint: number; outPoint: number; offset?: number }
   /**
    * End with video (#1040): the track's Out set so it ends where the
    * sequence does, and its Fade out raised to at least
@@ -3845,14 +3851,16 @@ function reduceTimelineCollections(
       const index = audioTracks.findIndex((track) => track.id === action.id)
       if (index === -1) return state
       if (!Number.isFinite(action.inPoint) || !Number.isFinite(action.outPoint)) return state
+      if (action.offset !== undefined && !Number.isFinite(action.offset)) return state
       const track = audioTracks[index]
       const inPoint = clamp(action.inPoint, 0, track.duration)
       const outPoint = clamp(action.outPoint, 0, track.duration)
+      const offset = action.offset === undefined ? track.offset : Math.max(0, action.offset)
       // An empty or inverted range would make the track unplayable — reject it.
       if (inPoint >= outPoint) return state
-      if (inPoint === track.inPoint && outPoint === track.outPoint) return state
+      if (inPoint === track.inPoint && outPoint === track.outPoint && offset === track.offset) return state
       const tracks = [...audioTracks]
-      tracks[index] = { ...track, inPoint, outPoint }
+      tracks[index] = { ...track, offset, inPoint, outPoint }
       return withEffects({ ...effectListsOf(state), audioTracks: tracks })
     }
     case 'audio-track-ended-with-video': {

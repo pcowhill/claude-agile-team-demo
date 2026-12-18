@@ -403,11 +403,15 @@ describe('snapping a dragged block on the graphical Timeline (#1141, part 2)', (
 
 describe("dragging a block's edge on the graphical Timeline (#1142)", () => {
   // A 10 s clip, a 4 s still and a 10 s clip (0–10, 10–14, 14–24), a text
-  // overlay at 2–8 and a 12 s audio track. At 0.5 px per second, 1 px of
-  // drag is 2 s. Snap is turned off first, so the arithmetic is the drag's.
+  // overlay at 2–8, a video overlay playing 2–6 of a 10 s clip at 10–14,
+  // and a 12 s audio track. At 0.5 px per second, 1 px of drag is 2 s. Snap
+  // is turned off first, so the arithmetic is the drag's.
   const project: TimelineState = {
     entries: [entry('a', 10), { ...entry('pic', 4), name: 'pic.png', kind: 'image' }, entry('b', 10)],
     texts: [{ ...DEFAULT_TEXT, id: 't', content: 'Title', offset: 2, duration: 6 }],
+    videoOverlays: [
+      { id: 'v', clipId: 'clip-v', name: 'pip.webm', url: 'blob:v', duration: 10, inPoint: 2, outPoint: 6, offset: 10, x: 0.6, y: 0.6, width: 0.3, height: 0.3 },
+    ],
     audioTracks: [
       { id: 'm', clipId: 'clip-m', name: 'music.wav', url: 'blob:m', duration: 30, offset: 0, inPoint: 0, outPoint: 12 },
     ],
@@ -422,13 +426,12 @@ describe("dragging a block's edge on the graphical Timeline (#1142)", () => {
     return { onMoveBlock }
   }
 
-  it('the kinds with a duration and a video entry have a grab area at each edge; an audio track has none yet', () => {
+  it('every kind of block has a grab area at each edge, an overlay and an audio track included (#1142, part 2b)', () => {
     setUp()
-    for (const name of [/^Title/, /^pic\.png/, /^a\.webm/]) {
+    for (const name of [/^Title/, /^pic\.png/, /^a\.webm/, /^pip\.webm/, /^music\.wav/]) {
       expect(edge(block(name), 'start')).not.toBeNull()
       expect(edge(block(name), 'end')).not.toBeNull()
     }
-    expect(block(/^music\.wav/).querySelector('.tt-edge')).toBeNull()
   })
 
   it('no grab areas without onMoveBlock', () => {
@@ -535,6 +538,49 @@ describe("dragging a block's edge on the graphical Timeline (#1142)", () => {
     fireEvent.pointerMove(a, { pointerId: 1, clientX: 104 })
     fireEvent.pointerUp(a, { pointerId: 1, clientX: 104 })
     expect(onMoveBlock).toHaveBeenLastCalledWith({ type: 'resize', id: 'a', kind: 'video', edge: 'start', start: 0, duration: 2 })
+  })
+
+  it("an audio track's end edge moves its Out; its start edge moves its start and In together, and keeps its end (#1142, part 2b)", () => {
+    const { onMoveBlock } = setUp()
+    const music = block(/^music\.wav/)
+    fireEvent.pointerDown(edge(music, 'end'), { pointerId: 1, button: 0, clientX: 100 })
+    // +4 px is +8 s: Out 12 → 20.
+    fireEvent.pointerMove(music, { pointerId: 1, clientX: 104 })
+    expect(music.style.width).toBe('10px')
+    expect(readout()?.textContent).toBe('Out 20s · 20s long')
+    // Past the source's end (30 s): it stops there.
+    fireEvent.pointerMove(music, { pointerId: 1, clientX: 140 })
+    expect(readout()?.textContent).toBe('Out 30s · 30s long')
+    fireEvent.pointerMove(music, { pointerId: 1, clientX: 104 })
+    fireEvent.pointerUp(music, { pointerId: 1, clientX: 104 })
+    expect(onMoveBlock).toHaveBeenLastCalledWith({ type: 'resize', id: 'm', kind: 'audio', edge: 'end', start: 0, duration: 20 })
+
+    fireEvent.pointerDown(edge(music, 'start'), { pointerId: 2, button: 0, clientX: 100 })
+    // +4 px is +8 s: the start and In both move to 8, and the end stays at 12.
+    fireEvent.pointerMove(music, { pointerId: 2, clientX: 104 })
+    expect(music.style.left).toBe('4px')
+    expect(music.style.width).toBe('2px')
+    expect(readout()?.textContent).toBe('In 8s · Starts 8s · 4s long')
+    fireEvent.pointerUp(music, { pointerId: 2, clientX: 104 })
+    expect(onMoveBlock).toHaveBeenLastCalledWith({ type: 'resize', id: 'm', kind: 'audio', edge: 'start', start: 8, duration: 4 })
+  })
+
+  it("a video overlay's start edge stops where its In reaches the source's start (#1142, part 2b)", () => {
+    const { onMoveBlock } = setUp()
+    const pip = block(/^pip\.webm/)
+    fireEvent.pointerDown(edge(pip, 'start'), { pointerId: 1, button: 0, clientX: 100 })
+    // −10 px is −20 s, but In can only go back 2 s (2 → 0): the start stops at 8.
+    fireEvent.pointerMove(pip, { pointerId: 1, clientX: 90 })
+    expect(pip.style.left).toBe('4px')
+    expect(pip.style.width).toBe('3px')
+    expect(readout()?.textContent).toBe('In 0s · Starts 8s · 6s long')
+    fireEvent.pointerUp(pip, { pointerId: 1, clientX: 90 })
+    expect(onMoveBlock).toHaveBeenLastCalledWith({ type: 'resize', id: 'v', kind: 'video-overlay', edge: 'start', start: 8, duration: 6 })
+    // The end edge: −4 px is −8 s, past In, so it stops 0.1 s after In.
+    fireEvent.pointerDown(edge(pip, 'end'), { pointerId: 2, button: 0, clientX: 100 })
+    fireEvent.pointerMove(pip, { pointerId: 2, clientX: 96 })
+    expect(readout()?.textContent).toBe('Out 2.1s · 0.1s long')
+    fireEvent.keyDown(window, { key: 'Escape' })
   })
 
   it('Escape mid-drag cancels an edge drag with nothing asked for', () => {
