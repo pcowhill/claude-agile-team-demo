@@ -70,6 +70,13 @@ export const PANEL_DIVIDER_SCOPE = 'On a focused panel divider'
  */
 export const PANEL_TAB_SCOPE = 'On a focused panel tab'
 
+/**
+ * The two timeline views' own key (#1139): Escape, with the focus in the
+ * graphical Timeline or the Timeline List, clears the selection they share.
+ * A field, a menu or a dialog inside them keeps its own Escape.
+ */
+export const TIMELINE_SELECTION_SCOPE = 'In the Timeline or the Timeline List'
+
 export const shortcutsFor = (stepSeconds: number, largeStepSeconds: number): readonly Shortcut[] => [
   { keys: ['Space'], does: 'Play / pause the preview' },
   { keys: ['← / →'], does: `Step the playhead ${stepSeconds} s back / forward` },
@@ -143,6 +150,7 @@ export const shortcutsFor = (stepSeconds: number, largeStepSeconds: number): rea
   },
   { keys: ['← / →'], does: 'Show the previous / next panel stacked in the same area', scope: PANEL_TAB_SCOPE },
   { keys: ['Home / End'], does: 'Show the first / last panel stacked in the same area', scope: PANEL_TAB_SCOPE },
+  { keys: ['Esc'], does: 'Clear the selection', scope: TIMELINE_SELECTION_SCOPE },
 ]
 
 /**

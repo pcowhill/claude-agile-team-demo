@@ -1,6 +1,6 @@
 # Timeline
 
-The project on tracks, as a desktop video editor draws it: the sequence's clips end to end along one row, and the text, shapes, overlays and audio on rows above and below it. This page covers [the tracks](#the-tracks), [the blocks](#the-blocks), [the ruler](#the-ruler), [the playhead](#the-playhead) and [zooming and scrolling](#zooming-and-scrolling). It shows the same timeline the [Timeline List](timeline.md) edits, so an edit there shows here at once. It shares the Preview's playhead, and you can move it from the ruler. Editing still happens in the Timeline List: selecting and dragging blocks come to this panel in later versions.
+The project on tracks, as a desktop video editor draws it: the sequence's clips end to end along one row, and the text, shapes, overlays and audio on rows above and below it. This page covers [the tracks](#the-tracks), [the blocks](#the-blocks), [selecting](#selecting), [the ruler](#the-ruler), [the playhead](#the-playhead) and [zooming and scrolling](#zooming-and-scrolling). It shows the same timeline the [Timeline List](timeline.md) edits, so an edit there shows here at once. It shares the Preview's playhead, and you can move it from the ruler, and it shares one selection with the Timeline List. Editing still happens in the Timeline List: dragging blocks comes to this panel in later versions.
 
 ## The tracks
 
@@ -20,7 +20,17 @@ The project on tracks, as a desktop video editor draws it: the sequence's clips 
 
 **Details.** A block is as long as the element plays, so a trim, a speed change or a still's duration changes its length. A transition shows as a striped box where the two clips it blends overlap: the clip after it starts that much earlier. A text overlay's block shows its first line. Pointing at a block shows its name, what it is, and when it starts and ends, in the format [Time fields](settings.md#time-fields) chooses.
 
-**Related.** [A row](timeline.md#a-row) · [Transitions](editing-video.md#transitions-crossfade-slides-wipes-pushes-fades-irises-and-cross-zoom)
+**Related.** [Selecting](#selecting) · [A row](timeline.md#a-row) · [Transitions](editing-video.md#transitions-crossfade-slides-wipes-pushes-fades-irises-and-cross-zoom)
+
+## Selecting
+
+**Where to find it.** Click a block.
+
+**What it does.** Selects that element: its block gets a white ring, and its row in the [Timeline List](timeline.md#selecting-an-element) is highlighted too, since the two panels share one selection. Selecting a row in the Timeline List rings its block here in the same way.
+
+**Details.** One element is selected at a time; clicking another block moves the selection to it. Clicking empty space on a track clears the selection, and so does **Esc** while the focus is in this panel. Clicking the ruler, a track's name or a transition leaves the selection alone. Removing the selected element clears the selection. Selecting is not an edit: it is not saved with the project, and **Undo** skips it, undoing your last edit instead. In this version selecting only marks the element; dragging blocks comes in later versions.
+
+**Related.** [Selecting an element](timeline.md#selecting-an-element) · [The blocks](#the-blocks)
 
 ## The ruler
 

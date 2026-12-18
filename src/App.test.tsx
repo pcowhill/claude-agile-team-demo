@@ -4,6 +4,7 @@ import userEvent from '@testing-library/user-event'
 import App from './App'
 import { deserializeProject } from './lib/projectFile'
 import type { SaveDestination, SavePort } from './lib/saveProject'
+import { chooseClipAction } from './test/clipMenu'
 import { chooseFromFileMenu } from './test/fileMenu'
 import { openPicture } from './test/pictureDisclosure'
 import {
@@ -636,6 +637,160 @@ describe('a placeholder row while a file imports (#798)', () => {
     await probe.resolve('c.webm')
     expect(importingList()).toBeNull()
     expect(clipNames()).toEqual(['a.webm', 'c.webm'])
+  })
+})
+
+describe('one selection shared by the Timeline and the Timeline List (#1139)', () => {
+  const probeMedia = (file: File) =>
+    Promise.resolve({ duration: 5, url: `blob:probe/${file.name}`, kind: 'video' as const })
+
+  /** Two entries of one clip, and the graphical Timeline opened beside the list. */
+  async function twoEntries(user: ReturnType<typeof userEvent.setup>) {
+    render(<App probeMedia={probeMedia} />)
+    await user.upload(screen.getByTestId('clip-file-input'), new File(['x'], 'clip.webm', { type: 'video/webm' }))
+    const add = await screen.findByRole('button', { name: 'Add clip.webm to timeline' })
+    await user.click(add)
+    await user.click(add)
+    await user.click(screen.getByRole('button', { name: 'View' }))
+    await user.click(screen.getByRole('menuitemcheckbox', { name: 'Timeline' }))
+  }
+
+  // The Timeline opens as a tab in front of the Timeline List (#1137), so
+  // one of the two is behind the other, mounted and hidden. A click goes to
+  // the one in front, as a user's would; what each view shows is read
+  // from both, the hidden one included.
+  const show = (panel: 'Timeline' | 'Timeline List') =>
+    userEvent.click(screen.getByRole('tab', { name: panel }))
+  /** The Sequence list's own rows, not the lists nested in them. */
+  const rows = () => {
+    const list = screen.getByRole('list', { name: 'Sequence', hidden: true })
+    return Array.from(list.children) as HTMLElement[]
+  }
+  const rowName = (index: number) => rows()[index].querySelector<HTMLElement>('.timeline-name')!
+  const blocks = () =>
+    within(screen.getByRole('region', { name: 'Timeline', hidden: true }))
+      .getAllByRole('listitem', { hidden: true })
+      .filter((item) => item.classList.contains('tt-block'))
+  const selectedRows = () => rows().filter((row) => row.getAttribute('aria-current') === 'true')
+  const selectedBlocks = () => blocks().filter((block) => block.getAttribute('aria-current') === 'true')
+
+  it("a click on a row's main line selects it in both views, and its controls keep their own clicks", async () => {
+    const user = userEvent.setup()
+    await twoEntries(user)
+    const [first, second] = blocks()
+    expect(selectedRows()).toEqual([])
+
+    await show('Timeline List')
+    await user.click(rowName(1))
+    expect(selectedRows()).toEqual([rows()[1]])
+    expect(selectedBlocks()).toEqual([second])
+    expect(rows()[1]).toHaveClass('timeline-row-selected')
+
+    // A control on the main line does what it did, and selects nothing:
+    // ↓ on the first row moves it, the selection stays on what was second.
+    await user.click(screen.getByRole('button', { name: 'Move clip.webm at position 1 down' }))
+    expect(selectedBlocks()).toEqual([second])
+    expect(selectedRows()).toEqual([rows()[0]])
+
+    // A click on a block selects its element in both views.
+    await show('Timeline')
+    await user.click(first)
+    expect(selectedBlocks()).toEqual([first])
+    expect(first).toHaveClass('tt-block-selected')
+    expect(selectedRows()).toEqual([rows()[1]])
+  })
+
+  it('Undo after a selection change undoes the last edit, and leaves the selection alone', async () => {
+    const user = userEvent.setup()
+    await twoEntries(user)
+    const [first, second] = blocks()
+    await show('Timeline List')
+    await user.click(rowName(0))
+    // The last edit: the first entry moves down.
+    await user.click(screen.getByRole('button', { name: 'Move clip.webm at position 1 down' }))
+    expect(blocks()).toEqual([second, first])
+    // The selection changes, then Undo.
+    await user.click(rowName(0))
+    expect(selectedBlocks()).toEqual([second])
+    await user.click(screen.getByRole('button', { name: /^Undo/ }))
+    // The move is undone, and the selection is still the one made after it.
+    expect(blocks()).toEqual([first, second])
+    expect(selectedBlocks()).toEqual([second])
+    // And one more Undo takes back the second add, not a selection.
+    await user.click(screen.getByRole('button', { name: /^Undo/ }))
+    expect(rows()).toHaveLength(1)
+    expect(selectedRows()).toEqual([])
+  })
+
+  it("opening a row's visual editor selects its element, and closing it leaves the selection", async () => {
+    const user = userEvent.setup()
+    await twoEntries(user)
+    await show('Timeline List')
+    await chooseClipAction('clip.webm', 'Add as overlay')
+    await user.click(rowName(0))
+    const overlayRow = () => screen.getByRole('list', { name: 'Overlay layers', hidden: true }).children[0]
+    expect(overlayRow()).not.toHaveAttribute('aria-current')
+    const adjust = screen.getByRole('button', { name: 'Adjust the placement of overlay clip.webm at position 1 visually' })
+    await user.click(adjust)
+    expect(overlayRow()).toHaveAttribute('aria-current', 'true')
+    expect(selectedRows()).toEqual([])
+    const overlayBlock = blocks().find((block) => block.classList.contains('tt-block-video-overlay'))!
+    expect(selectedBlocks()).toEqual([overlayBlock])
+    // Select something else, then close the editor with its own toggle:
+    // closing is not a selection.
+    await user.click(rowName(1))
+    await user.click(adjust)
+    expect(selectedRows()).toEqual([rows()[1]])
+  })
+
+  it('Escape in either view, a click on empty track space, and removing the element each clear it', async () => {
+    const user = userEvent.setup()
+    await twoEntries(user)
+    const timeline = screen.getByRole('region', { name: 'Timeline' })
+
+    // Escape with the focus in the Timeline.
+    await user.click(blocks()[1])
+    expect(selectedRows()).toEqual([rows()[1]])
+    within(timeline).getByRole('slider', { name: 'Playhead' }).focus()
+    await user.keyboard('{Escape}')
+    expect(selectedRows()).toEqual([])
+    expect(selectedBlocks()).toEqual([])
+
+    // A click on empty track space: the video lane, past the last block.
+    await user.click(blocks()[0])
+    expect(selectedBlocks()).toEqual([blocks()[0]])
+    await user.click(within(timeline).getByRole('list', { name: 'Video track' }))
+    expect(selectedRows()).toEqual([])
+    expect(selectedBlocks()).toEqual([])
+
+    // Escape with the focus in the list.
+    await show('Timeline List')
+    await user.click(rowName(0))
+    expect(selectedBlocks()).toHaveLength(1)
+    screen.getByRole('button', { name: 'Move clip.webm at position 1 down' }).focus()
+    await user.keyboard('{Escape}')
+    expect(selectedBlocks()).toEqual([])
+    expect(selectedRows()).toEqual([])
+
+    // Escape in a field is the field's: renaming cancels, the selection stays.
+    await user.click(rowName(0))
+    await user.dblClick(rowName(0))
+    expect(screen.getByRole('textbox', { name: 'New name for clip.webm at position 1' })).toHaveFocus()
+    await user.keyboard('{Escape}')
+    expect(screen.queryByRole('textbox', { name: 'New name for clip.webm at position 1' })).toBeNull()
+    expect(selectedRows()).toEqual([rows()[0]])
+
+    // Removing the selected element clears the selection, and undoing the
+    // removal brings the element back unselected.
+    await user.click(rowName(1))
+    await user.click(screen.getByRole('button', { name: 'Remove clip.webm at position 2 from timeline' }))
+    await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }))
+    expect(rows()).toHaveLength(1)
+    expect(selectedRows()).toEqual([])
+    await user.click(screen.getByRole('button', { name: /^Undo/ }))
+    expect(rows()).toHaveLength(2)
+    expect(selectedRows()).toEqual([])
+    expect(selectedBlocks()).toEqual([])
   })
 })
 

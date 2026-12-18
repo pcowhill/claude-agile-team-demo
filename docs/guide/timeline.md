@@ -1,6 +1,6 @@
 # Timeline List
 
-The arrangement: what plays, when, and how. This page is the map of the panel — its [five sections](#the-five-sections), the [header controls](#the-header), the [anatomy of a row](#a-row), the [⋯ menu](#the-menu) with [Duplicate](#duplicate), [Copy settings and Paste settings](#copy-settings-and-paste-settings), [Paste settings to all…](#paste-settings-to-all) and [Rename…](#rename), the [Picture ▸](#picture) group, the [+ Effect ▾](#effect) menu, and [collapsing and folding](#collapsing-rows-and-folding-sections). What the controls inside a row do to the picture is on [Editing video](editing-video.md); dragging instead of typing is on [Visual editors](visual-editors.md). The words — element, entry, track, overlay — are defined in [Concepts](concepts.md#the-five-sections-of-the-timeline).
+The arrangement: what plays, when, and how. This page is the map of the panel — its [five sections](#the-five-sections), the [header controls](#the-header), the [anatomy of a row](#a-row), [selecting an element](#selecting-an-element), the [⋯ menu](#the-menu) with [Duplicate](#duplicate), [Copy settings and Paste settings](#copy-settings-and-paste-settings), [Paste settings to all…](#paste-settings-to-all) and [Rename…](#rename), the [Picture ▸](#picture) group, the [+ Effect ▾](#effect) menu, and [collapsing and folding](#collapsing-rows-and-folding-sections). What the controls inside a row do to the picture is on [Editing video](editing-video.md); dragging instead of typing is on [Visual editors](visual-editors.md). The words — element, entry, track, overlay — are defined in [Concepts](concepts.md#the-five-sections-of-the-timeline).
 
 ## The five sections
 
@@ -53,7 +53,17 @@ The **thumbnail** on a video entry or video overlay is the first frame of its tr
 
 **Expanded**, a row shows its groups: the timing fields (In and Out for a clip, with **Trim…**, **Cut…** and **Split…** beside them on a video sequence entry, video overlay or audio track; *Shows at* and *Shows for* on an image overlay, a text overlay or a shape group; *Shows for* on a still or slate; *Starts at* on an audio track or video overlay), the audio fields where the element has sound (Volume, Mute, Fade in and out), the [Picture ▸](#picture) disclosure on a video or image, on a sequence entry the transitions, and on a sequence entry or overlay the [+ Effect ▾](#effect) menu. The number fields commit on Enter or when you leave them, and each carries a slider — see [The slider beside each number](editing-video.md#the-slider-beside-each-number). Each number field shows its unit inside the box, right after the number — **s** for seconds, **%** for percent, **px** for pixels, **×** for a speed or a zoom's scale — and a field that holds a plain number, such as a volume (0 to {{MAX_VOLUME}}) or a centre (fractions from 0 to 1), shows none. An overlay's placement, its **Rect** and a Move's destination, is in percent of the frame. With [Time fields](settings.md#time-fields) set to minutes and seconds, a seconds field shows `1:23.500` instead, with no **s**.
 
-**Related.** [Trimming](editing-video.md#trimming) · [Collapsing rows and folding sections](#collapsing-rows-and-folding-sections)
+**Related.** [Trimming](editing-video.md#trimming) · [Selecting an element](#selecting-an-element) · [Collapsing rows and folding sections](#collapsing-rows-and-folding-sections)
+
+## Selecting an element
+
+**Where to find it.** Click a row's main line, or its coverage bar, anywhere but on a control.
+
+**What it does.** Selects that element. Its row is outlined and tinted, and its block in the graphical [Timeline](graphical-timeline.md#selecting) is ringed, since the two panels share one selection. Selecting a block there highlights the row here, and scrolls the list to it when the list is showing.
+
+**Details.** The controls on the main line do what they always did and select nothing: **▾**, **↑**, **↓**, **✕** and **⋯**, and double-clicking the name still renames it. Opening a row's [visual editor](visual-editors.md) with **Adjust visually…** or **Draw shapes…** selects the row too. One element is selected at a time. **Esc** while the focus is in the list clears the selection, except in a field, a menu or a dialog, which keep their own Escape. Removing the selected element clears it. Selecting is not an edit: it is not saved with the project, and **Undo** skips it, undoing your last edit instead.
+
+**Related.** [Selecting in the Timeline](graphical-timeline.md#selecting) · [A row](#a-row)
 
 ## The ⋯ menu
 

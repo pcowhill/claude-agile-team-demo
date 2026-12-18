@@ -1,6 +1,8 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import type { KeyboardEvent, PointerEvent, ReactNode } from 'react'
+import type { KeyboardEvent, MouseEvent, PointerEvent, ReactNode } from 'react'
 import type { PlayheadStore } from '../lib/playheadStore'
+import { selectionOfBlock } from '../lib/selection'
+import type { Selection } from '../lib/selection'
 import type { TimelineState } from '../lib/timeline'
 import { totalDuration } from '../lib/timeline'
 import { LARGE_STEP_SECONDS, STEP_SECONDS } from '../lib/transport'
@@ -18,7 +20,7 @@ import {
   timeAtX,
   trackModel,
 } from '../lib/trackLayout'
-import type { TrackBlock } from '../lib/trackLayout'
+import type { BlockKind, TrackBlock } from '../lib/trackLayout'
 import { useTimeFormat } from './timeFormatContext'
 import './TrackTimeline.css'
 
@@ -31,13 +33,18 @@ import './TrackTimeline.css'
  * another.
  *
  * This step is a view. It reads the same `TimelineState` the Timeline List
- * edits, so an edit there shows here at once. Selection and editing by
- * dragging are later steps (#1139 onwards).
+ * edits, so an edit there shows here at once. Editing by dragging is a
+ * later step (#1141 onwards).
  *
  * The playhead (#1138) is the Preview's: the line across the tracks is
  * drawn at the time the Preview publishes (`playhead`), and the ruler
  * scrubs by asking the Preview to seek (`onSeek`). The Preview stays the
  * one owner of playback.
+ *
+ * The selection (#1139) is the app's, shared with the Timeline List and the
+ * visual editors: a click on a block selects its element (`onSelect`), and
+ * the selected element's block is highlighted (`selection`). A click on
+ * empty track space, or Escape while the focus is in the panel, clears it.
  *
  * Plain DOM, positioned in px from one number, `pxPerSecond`: blocks are
  * elements with accessible names, so specs and screen readers find them as
@@ -58,6 +65,10 @@ interface TrackTimelineProps {
   /** The ruler's ← / → step, and with Shift its larger step: the transport's own, from Settings (#203). */
   stepSeconds?: number
   largeStepSeconds?: number
+  /** The app's selection (#1139), highlighted on its block. */
+  selection?: Selection | null
+  /** Selects an element, or clears the selection with null (#1139). */
+  onSelect?: (selection: Selection | null) => void
 }
 
 const subscribeNowhere = () => () => {}
@@ -68,6 +79,8 @@ export function TrackTimeline({
   onSeek,
   stepSeconds = STEP_SECONDS,
   largeStepSeconds = LARGE_STEP_SECONDS,
+  selection = null,
+  onSelect,
 }: TrackTimelineProps) {
   const format = useTimeFormat()
   const model = useMemo(() => trackModel(timeline), [timeline])
@@ -222,6 +235,40 @@ export function TrackTimeline({
     onSeek(Math.min(Math.max(to, 0), total))
   }
 
+  // The selection (#1139). One handler on the grid: a click on a block
+  // selects its element, a click on empty track space (a lane between
+  // blocks, or below the tracks) clears the selection, and a click on the
+  // ruler, the corner, a track header or a transition leaves it alone.
+  const blockKinds = useMemo(() => {
+    const kinds = new Map<string, BlockKind>()
+    for (const track of model.tracks) for (const lane of track.lanes) for (const block of lane) kinds.set(block.id, block.kind)
+    return kinds
+  }, [model])
+  const handleGridClick = (event: MouseEvent<HTMLDivElement>) => {
+    if (onSelect === undefined || !(event.target instanceof Element)) return
+    const block = event.target.closest<HTMLElement>('.tt-block')
+    if (block !== null) {
+      const id = block.dataset.id
+      const kind = id === undefined ? undefined : blockKinds.get(id)
+      if (id !== undefined && kind !== undefined) onSelect(selectionOfBlock(kind, id))
+      return
+    }
+    if (event.target.closest('.tt-ruler, .tt-corner, .tt-header, .tt-transition') !== null) return
+    onSelect(null)
+  }
+  // Escape with the focus anywhere in the panel clears the selection, as a
+  // click on empty track space does. A key something inside already
+  // handled is left alone. One Escape does one thing: one that clears the
+  // selection stops here, so it does not also leave a library clip's
+  // preview (#403), whose Escape listens on the window.
+  const handleSectionKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== 'Escape' || event.defaultPrevented || selection === null || onSelect === undefined) return
+    event.preventDefault()
+    event.stopPropagation()
+    onSelect(null)
+  }
+  const selectedId = selection?.id ?? null
+
   const blockLabel = (block: TrackBlock) =>
     `${block.name}, ${BLOCK_KIND_LABELS[block.kind]}, ${blockTime(block.start, format)} to ${blockTime(block.end, format)}`
 
@@ -244,7 +291,8 @@ export function TrackTimeline({
               {lane.map((block) => (
                 <li
                   key={block.id}
-                  className={`tt-block tt-block-${block.kind}`}
+                  className={`tt-block tt-block-${block.kind}${block.id === selectedId ? ' tt-block-selected' : ''}`}
+                  aria-current={block.id === selectedId ? 'true' : undefined}
                   aria-label={blockLabel(block)}
                   title={blockLabel(block)}
                   data-id={block.id}
@@ -275,7 +323,7 @@ export function TrackTimeline({
       )),
     // `x` and `blockLabel` are derived from these each render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [model, pxPerSecond, format],
+    [model, pxPerSecond, format, selectedId],
   )
 
   const empty = model.tracks.every((track) => track.lanes.every((lane) => lane.length === 0))
@@ -286,9 +334,10 @@ export function TrackTimeline({
       className="panel track-timeline"
       aria-label="Timeline"
       style={{ ['--tt-header' as string]: `${HEADER_PX}px` }}
+      onKeyDown={handleSectionKeyDown}
     >
       <h2 className="track-timeline-heading">Timeline</h2>
-      <div className="tt-grid" style={{ width: HEADER_PX + contentWidth }}>
+      <div className="tt-grid" style={{ width: HEADER_PX + contentWidth }} onClick={handleGridClick}>
         <div className="tt-corner" role="toolbar" aria-label="Timeline zoom">
           <button
             type="button"

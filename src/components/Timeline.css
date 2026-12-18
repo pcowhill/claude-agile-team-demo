@@ -877,6 +877,21 @@
   gap: 0.3rem;
 }
 
+/* The selected element's row (#1139): the app's one selection, shared with
+   the graphical Timeline, which rings the same element's block. A ring
+   drawn with the border and a shadow, so selecting never moves a row, and
+   a tint so it reads at a glance in a long list. After every row kind's own
+   rule, which it overrides. */
+.timeline-entry.timeline-row-selected,
+.audio-track.timeline-row-selected,
+.video-overlay.timeline-row-selected,
+.shape-group.timeline-row-selected,
+.text-overlay.timeline-row-selected {
+  border-color: #c9d4ff;
+  box-shadow: 0 0 0 1px #c9d4ff;
+  background: #262b3d;
+}
+
 .video-overlay-bar {
   background: #7a5ea5;
 }

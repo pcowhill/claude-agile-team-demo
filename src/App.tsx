@@ -8,6 +8,8 @@ import { Timeline } from './components/Timeline'
 import { TrackTimeline } from './components/TrackTimeline'
 import { openAutosaveStore } from './lib/autosave'
 import { createPlayheadStore } from './lib/playheadStore'
+import { selectionExists } from './lib/selection'
+import type { Selection } from './lib/selection'
 import type { AutosaveStore } from './lib/autosave'
 import { extractAudioClip } from './lib/extractAudio'
 import { FREEZE_STILL_DURATION, freezeFrameClip } from './lib/freezeFrame'
@@ -608,6 +610,17 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
   // Timeline's ruler scrubs through it, and the Preview stays the one owner
   // of playback. Null while the Preview panel is closed.
   const seekPreviewRef = useRef<((time: number) => void) | null>(null)
+  // The one selection (#1139), shared by the graphical Timeline, the
+  // Timeline List and the visual editors. Session state: not in the
+  // project, not in the autosave, not an undo step, so Undo after a
+  // selection still undoes the last edit. An element that leaves the
+  // timeline (removed, undone away, another project opened) takes the
+  // selection with it: `selected` is null at once, and the state follows.
+  const [selection, setSelection] = useState<Selection | null>(null)
+  const selected = selection !== null && selectionExists(timeline, selection) ? selection : null
+  useEffect(() => {
+    if (selection !== null && selected === null) setSelection(null)
+  }, [selection, selected])
   // Pauses whatever the preview is playing (#722), filled in by the preview.
   // The Trim window calls it on opening, so the sequence's sound does not
   // play on behind the modal, under its own Play trim.
@@ -902,6 +915,8 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
             }}
             stepSeconds={settings.stepSeconds}
             largeStepSeconds={settings.largeStepSeconds}
+            selection={selected}
+            onSelect={setSelection}
           />
               ),
               timeline: (
@@ -917,6 +932,8 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
               dispatchTimeline({ type: 'element-duplicated', kind, id, newId: crypto.randomUUID() })
             }
             onRenameElement={(id, name) => dispatchTimeline({ type: 'element-renamed', id, name })}
+            selection={selected}
+            onSelect={setSelection}
             visualEditors={settings.visualEditors}
             onSetCanvasPreset={(preset) => dispatchTimeline({ type: 'canvas-preset-set', preset })}
             onPasteSettings={(kind, id, settings) =>

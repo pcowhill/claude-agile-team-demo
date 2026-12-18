@@ -234,6 +234,14 @@
   white-space: nowrap;
 }
 
+/* The selected element (#1139): a white ring inside the block's edge, so
+   it reads on every block colour and never widens the block. The Timeline
+   List rings the same element's row (Timeline.css). */
+.tt-block-selected {
+  border-color: #fff;
+  box-shadow: inset 0 0 0 1px #fff;
+}
+
 /* The playhead (#1138): a line across every track at the Preview's time,
    over the blocks and under the track headers, and its head on the ruler.
    Neither takes the pointer, so a press on the ruler is the ruler's. */

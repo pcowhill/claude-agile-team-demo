@@ -1,5 +1,6 @@
 import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
-import type { CSSProperties, KeyboardEvent, ReactNode } from 'react'
+import type { CSSProperties, KeyboardEvent, MouseEvent, ReactNode } from 'react'
+import type { Selection } from '../lib/selection'
 import type {
   AudioTrack,
   ColorAdjustments,
@@ -246,6 +247,18 @@ interface TimelineProps {
    * predate it keep compiling; without it no rename control is offered.
    */
   onRenameElement?: (id: string, name: string) => void
+  /**
+   * The app's one selection (#1139), shared with the graphical Timeline and
+   * the visual editors: its element's row is highlighted, and scrolled into
+   * view when the selection comes from elsewhere.
+   */
+  selection?: Selection | null
+  /**
+   * Selects an element, or clears the selection with null (#1139): a click
+   * on a row's main line, opening one of its visual editors, or Escape.
+   * Without it, rows are not selectable.
+   */
+  onSelect?: (selection: Selection | null) => void
   /**
    * Offers the visual editors (#413): an Adjust visually… toggle beside the
    * fields it stands in for, opening that editor under the row. One flag
@@ -3121,6 +3134,14 @@ function renderedSectionsOf(timeline: TimelineState): ReadonlySet<TimelineSectio
   return rendered
 }
 
+/** A row's main line (#1139): its coverage strip and the line with its name. */
+const ROW_MAIN_LINE =
+  '.timeline-entry-main, .audio-track-main, .video-overlay-main, .shape-group-main, .text-overlay-main, .audio-track-strip'
+/** What on a row's main line keeps its own click, so it does not select the row (#1139). */
+const ROW_CONTROLS = 'button, input, select, textarea, a[href], label, [role="menu"], [role="menuitem"], [role="dialog"]'
+/** Where an Escape belongs to something else, so it does not clear the selection (#1139). */
+const ESCAPE_OWNERS = 'input, select, textarea, [role="menu"], [role="menuitem"], [role="dialog"], [role="listbox"]'
+
 export function Timeline({
   timeline,
   canUndo,
@@ -3131,6 +3152,8 @@ export function Timeline({
   onMoveEntry,
   onDuplicate,
   onRenameElement,
+  selection = null,
+  onSelect,
   visualEditors = false,
   onSetCanvasPreset,
   onPasteSettings,
@@ -3395,6 +3418,61 @@ export function Timeline({
     })
   }, [timeline])
   /** The row's collapse/expand toggle (#299): first item of its main line. */
+  // The selection (#1139). A row is selected by a click on its main line
+  // (the coverage strip and the line with its name) that lands on no
+  // control, so ▾, the name's double-click rename, ↑ ↓ ✕ and ⋯ do what
+  // they did. Opening one of the row's visual editors (Adjust visually…,
+  // Draw shapes…) selects it too: that is editing the element on a picture
+  // of the Preview's frame.
+  const timelineRootRef = useRef<HTMLElement>(null)
+  const selectedId = selection?.id ?? null
+  // The id this list selected itself, so the effect below scrolls only for
+  // a selection made elsewhere: the row clicked here is already in view.
+  const selectedHere = useRef<string | null>(null)
+  const rowClass = (base: string, id: string) =>
+    selectedId === id ? `${base} timeline-row-selected` : base
+  const selectRow = (kind: SettingsElementKind, id: string) => (event: MouseEvent<HTMLLIElement>) => {
+    if (onSelect === undefined || !(event.target instanceof Element)) return
+    const row = event.currentTarget
+    const adjust = event.target.closest('.timeline-adjust-button')
+    if (adjust !== null) {
+      // Opening, not closing: the toggle still reads its state before the click.
+      if (row.contains(adjust) && adjust.getAttribute('aria-expanded') !== 'true') {
+        selectedHere.current = id
+        onSelect({ kind, id })
+      }
+      return
+    }
+    const main = event.target.closest(ROW_MAIN_LINE)
+    if (main === null || main.parentElement !== row) return
+    if (event.target.closest(ROW_CONTROLS) !== null) return
+    selectedHere.current = id
+    onSelect({ kind, id })
+  }
+  // Escape with the focus in the list clears the selection, unless it was
+  // meant for something inside: a field, a menu or a dialog has its own
+  // Escape, and a key already handled is left alone. One Escape does one
+  // thing: one that clears the selection stops here, so it does not also
+  // leave a library clip's preview (#403), whose Escape listens on the
+  // window.
+  const handleTimelineKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key !== 'Escape' || event.defaultPrevented || selection === null || onSelect === undefined) return
+    if (event.target instanceof Element && event.target.closest(ESCAPE_OWNERS) !== null) return
+    event.preventDefault()
+    event.stopPropagation()
+    onSelect(null)
+  }
+  useEffect(() => {
+    if (selectedId === null) return
+    const own = selectedHere.current === selectedId
+    selectedHere.current = null
+    if (own) return
+    const rows = timelineRootRef.current?.querySelectorAll<HTMLElement>('[data-selection-id]') ?? []
+    const row = Array.from(rows).find((each) => each.dataset.selectionId === selectedId)
+    // `?.` for jsdom, which has no scrollIntoView.
+    row?.scrollIntoView?.({ block: 'nearest' })
+  }, [selectedId])
+
   const collapseToggle = (id: string, position: string) => (
     <button
       type="button"
@@ -3845,7 +3923,7 @@ export function Timeline({
   }
 
   return (
-    <section className="panel panel-wide" aria-label="Timeline List">
+    <section className="panel panel-wide" aria-label="Timeline List" ref={timelineRootRef} onKeyDown={handleTimelineKeyDown}>
       <div className="timeline-header">
         <h2>Timeline List</h2>
         {/* Undo/redo (#189) act on the whole edit history, so they live on
@@ -4074,7 +4152,13 @@ export function Timeline({
               action: () => onRemoveEntry(entry.id),
             }
             return (
-              <li key={entry.id} className="timeline-entry">
+              <li
+                key={entry.id}
+                className={rowClass('timeline-entry', entry.id)}
+                data-selection-id={entry.id}
+                aria-current={selectedId === entry.id ? 'true' : undefined}
+                onClick={selectRow('entry', entry.id)}
+              >
                 {/* Coverage at a glance (#180), like the audio lane's strip:
                     the entry's output interval against the sequence span.
                     Adjacent bars overlap exactly where transitions do. Kind
@@ -4762,7 +4846,13 @@ export function Timeline({
               }
               const trimmedLength = effectiveDuration(track)
               return (
-                <li key={track.id} className="audio-track">
+                <li
+                  key={track.id}
+                  className={rowClass('audio-track', track.id)}
+                  data-selection-id={track.id}
+                  aria-current={selectedId === track.id ? 'true' : undefined}
+                  onClick={selectRow('audio-track', track.id)}
+                >
                   {/* Position/size at a glance; the numeric fields below are
                       the precise, accessible controls. */}
                   <div className="audio-track-strip" aria-hidden="true">
@@ -5117,7 +5207,13 @@ export function Timeline({
               const setImage = (change: Partial<ImageOverlayPlacement>) =>
                 onUpdateVideoOverlay(overlay.id, { ...imageOverlayPlacementOf(overlay), ...change })
               return (
-                <li key={overlay.id} className="video-overlay">
+                <li
+                  key={overlay.id}
+                  className={rowClass('video-overlay', overlay.id)}
+                  data-selection-id={overlay.id}
+                  aria-current={selectedId === overlay.id ? 'true' : undefined}
+                  onClick={selectRow('video-overlay', overlay.id)}
+                >
                   {/* Position/size at a glance, like the audio lane's strip;
                       the numeric fields below are the precise controls. */}
                   <div className="audio-track-strip" aria-hidden="true">
@@ -5842,7 +5938,13 @@ export function Timeline({
                   ],
                 })
               return (
-                <li key={group.id} className="shape-group">
+                <li
+                  key={group.id}
+                  className={rowClass('shape-group', group.id)}
+                  data-selection-id={group.id}
+                  aria-current={selectedId === group.id ? 'true' : undefined}
+                  onClick={selectRow('shape-group', group.id)}
+                >
                   <div className="audio-track-strip" aria-hidden="true">
                     <div
                       className="audio-track-bar shape-group-bar"
@@ -6029,7 +6131,13 @@ export function Timeline({
               const set = (change: Partial<TextOverlaySpec>) =>
                 onUpdateText(text.id, { ...textSpecOf(text), ...change })
               return (
-                <li key={text.id} className="text-overlay">
+                <li
+                  key={text.id}
+                  className={rowClass('text-overlay', text.id)}
+                  data-selection-id={text.id}
+                  aria-current={selectedId === text.id ? 'true' : undefined}
+                  onClick={selectRow('text', text.id)}
+                >
                   {/* Coverage at a glance (#180): the overlay's window
                       against the sequence span, like every other lane. */}
                   <div className="audio-track-strip" aria-hidden="true">

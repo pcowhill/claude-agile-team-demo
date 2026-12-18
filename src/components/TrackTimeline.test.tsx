@@ -31,6 +31,51 @@ const timeline: TimelineState = { entries: [entry('a', 10), entry('b', 10)] }
 const ruler = () => screen.getByRole('slider', { name: 'Playhead' })
 const lineLeft = () => Number.parseFloat(screen.getByTestId('tt-playhead').style.left)
 
+describe('the graphical Timeline selection (#1139)', () => {
+  const withAudio: TimelineState = {
+    ...timeline,
+    audioTracks: [
+      { id: 'm', clipId: 'clip-m', name: 'music.wav', url: 'blob:m', duration: 30, offset: 0, inPoint: 0, outPoint: 12 },
+    ],
+  }
+  const block = (name: RegExp) => screen.getByRole('listitem', { name })
+
+  it("a click on a block selects its element, and the selection's block is ringed", () => {
+    const onSelect = vi.fn()
+    const { rerender } = render(<TrackTimeline timeline={withAudio} onSelect={onSelect} />)
+    fireEvent.click(block(/^b\.webm/))
+    expect(onSelect).toHaveBeenLastCalledWith({ kind: 'entry', id: 'b' })
+    // A click on the block's name is a click on the block.
+    fireEvent.click(block(/^music\.wav/).querySelector('.tt-block-name')!)
+    expect(onSelect).toHaveBeenLastCalledWith({ kind: 'audio-track', id: 'm' })
+    rerender(<TrackTimeline timeline={withAudio} onSelect={onSelect} selection={{ kind: 'audio-track', id: 'm' }} />)
+    expect(block(/^music\.wav/)).toHaveAttribute('aria-current', 'true')
+    expect(block(/^music\.wav/)).toHaveClass('tt-block-selected')
+    expect(block(/^b\.webm/)).not.toHaveAttribute('aria-current')
+  })
+
+  it('empty track space clears it; the ruler, the zoom buttons and the track headers leave it alone', () => {
+    const onSelect = vi.fn()
+    render(<TrackTimeline timeline={withAudio} onSelect={onSelect} selection={{ kind: 'entry', id: 'a' }} />)
+    fireEvent.click(ruler())
+    fireEvent.click(screen.getByRole('button', { name: 'Zoom in' }))
+    fireEvent.click(screen.getByText('Video', { selector: '.tt-header' }))
+    expect(onSelect).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('list', { name: 'Text track' }))
+    expect(onSelect).toHaveBeenLastCalledWith(null)
+  })
+
+  it('Escape in the panel clears it, and does nothing with nothing selected', () => {
+    const onSelect = vi.fn()
+    const { rerender } = render(<TrackTimeline timeline={withAudio} onSelect={onSelect} />)
+    fireEvent.keyDown(ruler(), { key: 'Escape' })
+    expect(onSelect).not.toHaveBeenCalled()
+    rerender(<TrackTimeline timeline={withAudio} onSelect={onSelect} selection={{ kind: 'entry', id: 'a' }} />)
+    fireEvent.keyDown(screen.getByRole('button', { name: 'Fit' }), { key: 'Escape' })
+    expect(onSelect).toHaveBeenLastCalledWith(null)
+  })
+})
+
 describe('the graphical Timeline playhead (#1138)', () => {
   it("draws the line at the Preview's time and follows it, clamped to the sequence", () => {
     const playhead = createPlayheadStore()
