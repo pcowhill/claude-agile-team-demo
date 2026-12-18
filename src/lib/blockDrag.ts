@@ -147,19 +147,137 @@ export function snappedStart(
   return best ?? { start: retimedStart(block.start, delta), snappedTo: null }
 }
 
+/**
+ * Dragging a block's edge (#1142, part 1 of 2). Part 1 covers the elements
+ * whose length is one number, a duration: a still, a slate, an image
+ * overlay, a text overlay and a shape group. A clip with a source (a video
+ * entry, a video overlay, an audio track) trims In and Out instead, which
+ * is part 2.
+ */
+export type BlockEdge = 'start' | 'end'
+
+/** The block kinds whose edges part 1 drags: those with a duration. */
+const DURATION_KINDS: ReadonlySet<BlockKind> = new Set<BlockKind>(['image', 'slate', 'text', 'shapes', 'image-overlay'])
+
+export function hasDurationEdges(kind: BlockKind): boolean {
+  return DURATION_KINDS.has(kind)
+}
+
+/**
+ * The shortest a dragged edge leaves an element, in seconds: the minimum
+ * the Timeline List's and the Inspector's *Shows for* fields take, so a
+ * drag never makes a length those fields would refuse.
+ */
+export const MIN_EDGE_DURATION = 0.1
+
+/** A block's extent after an edge drag, and the target its edge snapped to, if any. */
+export interface ResizedBlock {
+  start: number
+  end: number
+  /**
+   * `end - start`, kept to the millisecond when the edge did not snap, so
+   * float noise does not store a length like 0.09999999999999964 s.
+   */
+  duration: number
+  /** The time the dragged edge (or, on the Video track, the moving end) landed on, or null when it did not snap. */
+  snappedTo: number | null
+}
+
+const toMillisecond = (seconds: number) => Math.round(seconds * 1000) / 1000
+
+/**
+ * Where a block's edges are after its `edge` is dragged `delta` seconds
+ * (#1142, part 1).
+ *
+ * - **Text, shapes or an image overlay.** The start edge moves the start
+ *   and keeps the end. The end edge moves the end and keeps the start.
+ * - **A still or a slate** sits in the gapless sequence, so it keeps its
+ *   start, and only its length changes. Dragging the end edge right
+ *   lengthens it. Dragging the start edge left lengthens it. Either way,
+ *   the entries after it ripple when it is dropped. The moving end is what
+ *   snaps.
+ *
+ * The length is never under MIN_EDGE_DURATION, and the start never goes
+ * before 0. When the moving edge comes within `reach` seconds of a target,
+ * it lands exactly on that target, unrounded, unless that would break one
+ * of those bounds. Otherwise the new times are rounded to the millisecond,
+ * as `retimedStart` rounds a retimed start. A `reach` of 0 turns snapping
+ * off.
+ */
+export function resizedBlock(
+  block: Pick<TrackBlock, 'kind' | 'start' | 'end'>,
+  edge: BlockEdge,
+  delta: number,
+  targets: readonly number[],
+  reach: number,
+): ResizedBlock {
+  const { start, end } = block
+  const sequence = isSequenceBlock(block.kind)
+  // The time the moving edge is dragged to, and its bounds.
+  const movesStart = edge === 'start' && !sequence
+  const dragged = movesStart ? start + delta : sequence && edge === 'start' ? end - delta : end + delta
+  const lowest = movesStart ? 0 : start + MIN_EDGE_DURATION
+  const highest = movesStart ? end - MIN_EDGE_DURATION : Infinity
+  const place = (time: number, snappedTo: number | null): ResizedBlock => {
+    const [from, to] = movesStart ? [time, end] : [start, time]
+    return { start: from, end: to, duration: snappedTo === null ? toMillisecond(to - from) : to - from, snappedTo }
+  }
+  let best: ResizedBlock | null = null
+  // Widened by a float's worth, so a target exactly `reach` away snaps.
+  let bestDistance = reach > 0 ? reach + 1e-9 : -1
+  for (const target of targets) {
+    const distance = Math.abs(target - dragged)
+    // Strictly nearer, so on a tie the earlier target wins.
+    if (target >= lowest - 1e-9 && target <= highest + 1e-9 && distance < bestDistance) {
+      best = place(target, target)
+      bestDistance = distance
+    }
+  }
+  if (best !== null) return best
+  return place(Math.min(Math.max(toMillisecond(dragged), toMillisecond(lowest)), toMillisecond(highest)), null)
+}
+
+/**
+ * The times a dragged edge snaps to: `snapTargets`'s, less the ones that
+ * move with the drag. Dragging a sequence block's edge ripples every entry
+ * after it and the sequence's end, so their edges are left out.
+ */
+export function edgeSnapTargets(model: TrackModel, id: string, playhead: number): number[] {
+  const video = model.tracks.find((track) => track.kind === 'video')?.lanes[0] ?? []
+  const at = video.findIndex((block) => block.id === id)
+  if (at === -1) return snapTargets(model, id, playhead)
+  const rippled = new Set(video.slice(at + 1).map((block) => block.id))
+  const times = new Set<number>([0, playhead])
+  for (const track of model.tracks) {
+    for (const lane of track.lanes) {
+      for (const block of lane) {
+        if (block.id === id || rippled.has(block.id)) continue
+        times.add(block.start)
+        times.add(block.end)
+      }
+    }
+  }
+  for (const marker of model.markers) times.add(marker.time)
+  return [...times].filter((time) => Number.isFinite(time) && time >= 0).sort((a, b) => a - b)
+}
+
 /** What a finished drag asks for: a sequence entry moved to an index, or another element given a new start. */
 export type BlockDrop =
   | { type: 'reorder'; id: string; to: number }
   | { type: 'retime'; id: string; kind: BlockKind; start: number }
+  /** An edge dragged (#1142, part 1): the element's new start and duration. */
+  | { type: 'resize'; id: string; kind: BlockKind; start: number; duration: number }
 
 /**
  * The one reducer action a drop dispatches: `entry-moved` for a reorder,
  * and for a retime the action the Timeline List's own start field uses for
  * that kind, with only the start changed. Null when the element is gone, or
- * when the kind is a sequence kind, which is never retimed.
+ * when the kind is a sequence kind, which is never retimed. An edge drag
+ * (#1142) asks for the action the element's *Shows for* field uses.
  */
 export function blockDropAction(state: TimelineState, drop: BlockDrop): TimelineAction | null {
   if (drop.type === 'reorder') return { type: 'entry-moved', id: drop.id, to: drop.to }
+  if (drop.type === 'resize') return resizeAction(state, drop)
   const offset = drop.start
   switch (drop.kind) {
     case 'audio':
@@ -191,6 +309,44 @@ export function blockDropAction(state: TimelineState, drop: BlockDrop): Timeline
     case 'video':
     case 'image':
     case 'slate':
+      return null
+  }
+}
+
+/**
+ * The one action an edge drag dispatches (#1142, part 1): the start and
+ * duration through the action the element's own fields use, and for a
+ * still or a slate `still-duration-set`, whose entries after it then
+ * ripple. Null for a kind whose edges trim a source (part 2), and for an
+ * element that is gone.
+ */
+function resizeAction(state: TimelineState, drop: Extract<BlockDrop, { type: 'resize' }>): TimelineAction | null {
+  const { start: offset, duration } = drop
+  switch (drop.kind) {
+    case 'image':
+    case 'slate':
+      return state.entries.some((entry) => entry.id === drop.id) ? { type: 'still-duration-set', id: drop.id, duration } : null
+    case 'text': {
+      const text = textsOf(state).find((each) => each.id === drop.id)
+      if (text === undefined) return null
+      const { id, ...spec } = text
+      return { type: 'text-updated', id, text: { ...spec, offset, duration } }
+    }
+    case 'shapes': {
+      const group = shapeGroupsOf(state).find((each) => each.id === drop.id)
+      if (group === undefined) return null
+      const { id, ...spec } = group
+      return { type: 'shape-group-updated', id, group: { ...spec, offset, duration } }
+    }
+    case 'image-overlay': {
+      const overlay = videoOverlaysOf(state).find((each) => each.id === drop.id)
+      if (overlay === undefined || !isImageOverlay(overlay)) return null
+      const { x, y, width, height } = overlay
+      return { type: 'video-overlay-updated', id: overlay.id, placement: { offset, duration, x, y, width, height } }
+    }
+    case 'video':
+    case 'video-overlay':
+    case 'audio':
       return null
   }
 }

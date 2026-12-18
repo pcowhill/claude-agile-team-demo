@@ -3,8 +3,12 @@ import {
   BLOCK_SNAP_PIXELS,
   blockDropAction,
   dropMarkerTime,
+  edgeSnapTargets,
+  hasDurationEdges,
   isSequenceBlock,
+  MIN_EDGE_DURATION,
   reorderIndex,
+  resizedBlock,
   retimedStart,
   snappedStart,
   snapTargets,
@@ -132,6 +136,96 @@ describe('dragging blocks on the graphical Timeline (#1141, part 1)', () => {
     expect(retimedStart(2, -1.5)).toBe(0.5)
     expect(retimedStart(2, -5)).toBe(0)
     expect(retimedStart(2, 0.0347826)).toBe(2.035)
+  })
+})
+
+describe('dragging a block’s edge (#1142, part 1)', () => {
+  const text = { kind: 'text', start: 1, end: 4 } as const
+  const still = { kind: 'image', start: 3, end: 7 } as const
+
+  it('gives edges to the kinds with a duration, and leaves the kinds that trim a source to part 2', () => {
+    expect(['image', 'slate', 'text', 'shapes', 'image-overlay'].every((kind) => hasDurationEdges(kind as TrackBlock['kind']))).toBe(true)
+    expect(['video', 'video-overlay', 'audio'].some((kind) => hasDurationEdges(kind as TrackBlock['kind']))).toBe(false)
+  })
+
+  it('the end edge moves the end and keeps the start; the start edge moves the start and keeps the end', () => {
+    expect(resizedBlock(text, 'end', 1.5, [], 0)).toEqual({ start: 1, end: 5.5, duration: 4.5, snappedTo: null })
+    expect(resizedBlock(text, 'end', -1, [], 0)).toEqual({ start: 1, end: 3, duration: 2, snappedTo: null })
+    expect(resizedBlock(text, 'start', 0.5, [], 0)).toEqual({ start: 1.5, end: 4, duration: 2.5, snappedTo: null })
+    expect(resizedBlock(text, 'start', -0.75, [], 0)).toEqual({ start: 0.25, end: 4, duration: 3.75, snappedTo: null })
+    // Kept to the millisecond, as a retimed start is.
+    expect(resizedBlock(text, 'end', 0.0347826, [], 0).end).toBe(4.035)
+  })
+
+  it('a still or a slate keeps its start: its end edge right, or its start edge left, lengthens it', () => {
+    expect(resizedBlock(still, 'end', 2, [], 0)).toEqual({ start: 3, end: 9, duration: 6, snappedTo: null })
+    expect(resizedBlock(still, 'end', -1, [], 0)).toEqual({ start: 3, end: 6, duration: 3, snappedTo: null })
+    expect(resizedBlock(still, 'start', -2, [], 0)).toEqual({ start: 3, end: 9, duration: 6, snappedTo: null })
+    expect(resizedBlock(still, 'start', 1, [], 0)).toEqual({ start: 3, end: 6, duration: 3, snappedTo: null })
+    expect(resizedBlock({ ...still, kind: 'slate' }, 'end', 0.5, [], 0)).toEqual({ start: 3, end: 7.5, duration: 4.5, snappedTo: null })
+  })
+
+  it(`never leaves less than ${MIN_EDGE_DURATION} s, nor a start before 0, however far it is dragged`, () => {
+    expect(MIN_EDGE_DURATION).toBe(0.1)
+    expect(resizedBlock(text, 'end', -100, [], 0)).toEqual({ start: 1, end: 1.1, duration: 0.1, snappedTo: null })
+    expect(resizedBlock(text, 'start', 100, [], 0)).toEqual({ start: 3.9, end: 4, duration: 0.1, snappedTo: null })
+    expect(resizedBlock(text, 'start', -100, [], 0)).toEqual({ start: 0, end: 4, duration: 4, snappedTo: null })
+    expect(resizedBlock(still, 'end', -100, [], 0)).toEqual({ start: 3, end: 3.1, duration: 0.1, snappedTo: null })
+    expect(resizedBlock(still, 'start', 100, [], 0)).toEqual({ start: 3, end: 3.1, duration: 0.1, snappedTo: null })
+    // A target out of bounds is not snapped to: the bound holds.
+    expect(resizedBlock(text, 'end', -2.95, [1.02], 0.2)).toEqual({ start: 1, end: 1.1, duration: 0.1, snappedTo: null })
+  })
+
+  it('the moving edge snaps exactly to the nearest target within reach, and not past it', () => {
+    expect(resizedBlock(text, 'end', 1.1, [5.0347826], 0.1)).toEqual({ start: 1, end: 5.0347826, duration: 4.0347826, snappedTo: 5.0347826 })
+    expect(resizedBlock(text, 'end', 1.1, [5.25], 0.1)).toEqual({ start: 1, end: 5.1, duration: 4.1, snappedTo: null })
+    expect(resizedBlock(text, 'start', -0.85, [0, 0.2], 0.25)).toEqual({ start: 0.2, end: 4, duration: 3.8, snappedTo: 0.2 })
+    // On a tie the earlier target wins.
+    expect(resizedBlock(text, 'end', 1, [4.9, 5.1], 0.1).snappedTo).toBe(4.9)
+    // A still's moving end snaps, whichever edge is held.
+    expect(resizedBlock(still, 'start', -1.95, [9], 0.1)).toEqual({ start: 3, end: 9, duration: 6, snappedTo: 9 })
+  })
+
+  it('a still’s edge does not snap to the entries after it, which ripple with it, nor to the sequence end', () => {
+    // Sequence only: clips of 3 and 2 s around a 4 s still (0–3, 3–7, 7–9), and a marker at 8.
+    const sequence = trackModel({
+      entries: [state.entries[0], state.entries[1], state.entries[2]],
+      markers: [{ id: 'm1', time: 8, name: 'Chapter' }],
+    })
+    // The still's own edges and the slate after it (7, 9) are left out;
+    // e1's end (3), 0, the playhead and the marker stay.
+    expect(edgeSnapTargets(sequence, 'e2', 5.5)).toEqual([0, 3, 5.5, 8])
+    // The slate, last, has nothing after it: e2's end (7) is its start, and stays.
+    expect(edgeSnapTargets(sequence, 'e3', 5.5)).toEqual([0, 3, 5.5, 7, 8])
+    // An element off the Video track gets everything snapTargets gives it.
+    expect(edgeSnapTargets(trackModel(state), 't1', 0)).toEqual(snapTargets(trackModel(state), 't1', 0))
+  })
+
+  it('a drop is one action: the start and duration through the element’s own action, a still’s through still-duration-set', () => {
+    expect(blockAfter({ type: 'resize', id: 't1', kind: 'text', start: 0.5, duration: 3.5 })).toMatchObject({ start: 0.5, end: 4 })
+    expect(blockAfter({ type: 'resize', id: 'g1', kind: 'shapes', start: 0, duration: 2 })).toMatchObject({ start: 0, end: 2 })
+    expect(blockAfter({ type: 'resize', id: 'o2', kind: 'image-overlay', start: 2, duration: 1.5 })).toMatchObject({ start: 2, end: 3.5 })
+    expect(blockDropAction(state, { type: 'resize', id: 'e2', kind: 'image', start: 3, duration: 6 })).toEqual({
+      type: 'still-duration-set',
+      id: 'e2',
+      duration: 6,
+    })
+    // The still grows by 2 s and the entries after it ripple: still gapless.
+    const next = timelineReducer(state, blockDropAction(state, { type: 'resize', id: 'e2', kind: 'image', start: 3, duration: 6 })!)
+    expect(videoLane(next).map(({ start, end }) => [start, end])).toEqual([[0, 3], [3, 9], [9, 11], [11, 17]])
+    expect(blockAfter({ type: 'resize', id: 'e3', kind: 'slate', start: 7, duration: 0.5 })).toMatchObject({ start: 7, end: 7.5 })
+    // Only the start and duration change.
+    const resized = timelineReducer(state, blockDropAction(state, { type: 'resize', id: 't1', kind: 'text', start: 0.5, duration: 3.5 })!)
+    expect(resized.texts![0]).toEqual({ ...state.texts![0], offset: 0.5, duration: 3.5 })
+  })
+
+  it('a drop on a kind that trims a source, or on an element that is gone, asks for nothing', () => {
+    for (const kind of ['video', 'video-overlay', 'audio'] as const) {
+      expect(blockDropAction(state, { type: 'resize', id: 'e1', kind, start: 0, duration: 1 })).toBeNull()
+    }
+    expect(blockDropAction(state, { type: 'resize', id: 'gone', kind: 'text', start: 0, duration: 1 })).toBeNull()
+    expect(blockDropAction(state, { type: 'resize', id: 'gone', kind: 'image', start: 0, duration: 1 })).toBeNull()
+    expect(blockDropAction(state, { type: 'resize', id: 'o1', kind: 'image-overlay', start: 0, duration: 1 })).toBeNull()
   })
 })
 

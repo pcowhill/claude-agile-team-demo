@@ -1,6 +1,6 @@
 # Timeline
 
-The project on tracks, as a desktop video editor draws it: the sequence's clips end to end along one row, and the text, shapes, overlays and audio on rows above and below it. This page covers [the tracks](#the-tracks), [the blocks](#the-blocks), [selecting](#selecting), [dragging blocks](#dragging-blocks), [snapping](#snapping), [the ruler](#the-ruler), [the playhead](#the-playhead) and [zooming and scrolling](#zooming-and-scrolling). It shows the same timeline the [Timeline List](timeline.md) edits, so an edit in either shows in the other at once. It shares the Preview's playhead, and you can move it from the ruler, and it shares one selection with the Timeline List. Dragging a block reorders the video or changes when an element starts; the Timeline List still has every other edit.
+The project on tracks, as a desktop video editor draws it: the sequence's clips end to end along one row, and the text, shapes, overlays and audio on rows above and below it. This page covers [the tracks](#the-tracks), [the blocks](#the-blocks), [selecting](#selecting), [dragging blocks](#dragging-blocks), [dragging edges](#dragging-edges), [snapping](#snapping), [the ruler](#the-ruler), [the playhead](#the-playhead) and [zooming and scrolling](#zooming-and-scrolling). It shows the same timeline the [Timeline List](timeline.md) edits, so an edit in either shows in the other at once. It shares the Preview's playhead, and you can move it from the ruler, and it shares one selection with the Timeline List. Dragging a block reorders the video or changes when an element starts, and dragging its edge changes how long a still, a slate, an image overlay, a text overlay or a shape group lasts; the Timeline List still has every other edit.
 
 ## The tracks
 
@@ -38,7 +38,7 @@ From the keyboard, each lane of a track is one stop for **Tab**. Tabbing into a 
 
 ## Dragging blocks
 
-**Where to find it.** Press on a block and move it left or right.
+**Where to find it.** Press on a block, away from its edges, and move it left or right.
 
 **What it does.** A block on the **Video** track changes the order of the video. Drag it along the track, and a yellow bar shows where it will go. Let go and it moves there: the other clips close up around it, so the video still plays without gaps, as moving a row with **↑** and **↓** in the [Timeline List](timeline.md#a-row) keeps it. A block on any other track changes when its element starts. Drag it to the right to start later and to the left to start earlier, and let go where you want it. It keeps its length, and goes no earlier than the start of the video.
 
@@ -48,13 +48,25 @@ From the keyboard, each lane of a track is one stop for **Tab**. Tabbing into a 
 
 **Shortcuts.** Esc while dragging (cancel the drag) · Alt held while dragging (place without snapping).
 
+## Dragging edges
+
+**Where to find it.** The left or right edge of a still, a slate, an image overlay, a text overlay or a shape group. Over an edge, the pointer becomes a two-way arrow. Press there and drag left or right.
+
+**What it does.** Changes how long the element lasts. On the Text, Shapes and Overlays tracks, the right edge moves where the element ends, and its start stays put. The left edge moves where it starts, and its end stays put. On the Video track, a still or a slate keeps its place in the video, and either edge changes its length. Drag the right edge to the right, or the left edge to the left, to make it longer. While you drag, the clips after it move along with it. Let go, and they stay there, so the video still plays without gaps. While you drag, a dark label inside the block gives its new length, and also its new start when you are moving the start.
+
+**Details.** This is the same edit as the element's *Shows for* field in the [Timeline List](timeline.md) or the [Inspector](inspector.md), with *Starts at* or *Shows at* as well when the start moves. Those fields show the result as soon as you let go. No element can be dragged shorter than 0.1 s, the shortest the *Shows for* fields take, and no start goes before the start of the video. The dragged edge [snaps](#snapping) as a dragged block does. **Esc** while you are still holding the edge cancels the drag, and nothing changes. Each drag is one edit, which one **[Undo](undo-redo.md)** takes back. The drag selects the element. A video clip, a video overlay and an audio track have no edges to drag yet: they change length by their In and Out, in the Timeline List, the Inspector or the [Trim window](editing-video.md#the-trim-window). An edge is about 6 px wide, or a third of a very narrow block, so there is always a middle left to drag the whole block by.
+
+**Related.** [Dragging blocks](#dragging-blocks) · [Snapping](#snapping) · [Undo and redo](undo-redo.md)
+
+**Shortcuts.** Esc while dragging (cancel the drag) · Alt held while dragging (place without snapping).
+
 ## Snapping
 
-**Where to find it.** While you drag a block on any track but the Video track. **Snap**, at the top left of the panel beside **Fit**, turns it on and off.
+**Where to find it.** While you drag a block on any track but the Video track, or [drag an edge](#dragging-edges) on any track. **Snap**, at the top left of the panel beside **Fit**, turns it on and off.
 
-**What it does.** Lines the block up as you drag it. When its start or its end comes near the edge of another block on any track, the playhead, a chapter marker, or the start or end of the video, the block jumps there. A thin yellow line across the tracks shows the time it has snapped to. Let go, and it starts exactly there: a block snapped to the playhead starts at the playhead's time.
+**What it does.** Lines the block up as you drag it. When its start or its end comes near the edge of another block on any track, the playhead, a chapter marker, or the start or end of the video, the block jumps there. A thin yellow line across the tracks shows the time it has snapped to. Let go, and it starts exactly there: a block snapped to the playhead starts at the playhead's time. A dragged edge snaps the same way, by itself: the edge lands on the time, and the other edge stays put. On the Video track, the end that moves is what snaps. It does not snap to the clips after it, since those move with it.
 
-**Details.** Near means within {{SNAP_PIXELS}} px on screen, the same reach as the [seek bar's snapping](preview-and-playback.md#snapping-on-release), so it feels the same at every zoom. When two times are in reach, the block goes to the nearer one. Hold **Alt** while dragging to place the block freely, the same bypass the seek bar and the [visual editors' guides](visual-editors.md#snapping-and-guides) use; pressing or letting go of Alt mid-drag takes effect at once. **Snap** is on when the Timeline opens and is lit while it is on. Like the zoom, it is not saved. A block on the Video track does not snap: it lands between two others, [by its middle](#dragging-blocks).
+**Details.** Near means within {{SNAP_PIXELS}} px on screen, the same reach as the [seek bar's snapping](preview-and-playback.md#snapping-on-release), so it feels the same at every zoom. When two times are in reach, the block goes to the nearer one. Hold **Alt** while dragging to place the block freely, the same bypass the seek bar and the [visual editors' guides](visual-editors.md#snapping-and-guides) use; pressing or letting go of Alt mid-drag takes effect at once. **Snap** is on when the Timeline opens and is lit while it is on. Like the zoom, it is not saved. A block on the Video track does not snap when you drag the whole block: it lands between two others, [by its middle](#dragging-blocks).
 
 **Related.** [Dragging blocks](#dragging-blocks) · [Snapping on release](preview-and-playback.md#snapping-on-release) · [Chapter markers](preview-and-playback.md#chapter-markers)
 

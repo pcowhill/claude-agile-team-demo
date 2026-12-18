@@ -228,6 +228,114 @@ test.describe('snapping a dragged block on the Timeline (#1141, part 2)', () => 
   })
 })
 
+test.describe("dragging a block's edge on the Timeline (#1142, part 1)", () => {
+  /** Drags from `x` to `x + dx` on the row of `box`, calling `during` before the release. */
+  async function dragAt(page: Page, box: { y: number; height: number }, x: number, dx: number, during?: () => Promise<void>) {
+    const y = box.y + box.height / 2
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + dx, y, { steps: 10 })
+    await during?.()
+    await page.mouse.up()
+  }
+
+  test("a still's right edge changes its Shows for, the clips after it move with it, and one Undo puts it back", async ({ page }, testInfo) => {
+    await setUp(page)
+    // Off, so the edge lands where it is let go rather than on a neighbour's edge.
+    await timeline(page).getByRole('button', { name: 'Snap' }).click()
+    const before = await read(page)
+    const { pxPerSecond } = before
+    const stillBlock = videoLane(page).locator('.tt-block-image')
+    const showsFor = list(page).getByRole('spinbutton', { name: `Duration of ${STILL} at position 3 in seconds` })
+    const shown = Number(await showsFor.inputValue())
+    const was = span((await stillBlock.getAttribute('aria-label'))!)
+    expect(was.end - was.start).toBeCloseTo(shown, 3)
+
+    // The grab area: a resize cursor, at the block's right edge.
+    const box = (await stillBlock.boundingBox())!
+    const endEdge = stillBlock.locator('.tt-edge-end')
+    expect(await endEdge.evaluate((edge) => getComputedStyle(edge).cursor)).toBe('ew-resize')
+    const grab = await endEdge.boundingBox()
+    expect(Math.abs(grab!.x + grab!.width - (box.x + box.width)), 'the grab area ends at the block’s right edge').toBeLessThanOrEqual(1)
+
+    await dragAt(page, box, box.x + box.width - 2, 1.5 * pxPerSecond, async () => {
+      // Mid-drag: the readout gives the new length beside the edge, and the slate after it has moved.
+      const readout = timeline(page).getByTestId('tt-edge-readout')
+      await expect(readout).toBeVisible()
+      await expect(readout).toHaveText(/s long$/)
+      const mid = await read(page)
+      expect(mid.blocks[3].left - before.blocks[3].left, 'the slate moved with the edge, mid-drag').toBeGreaterThan(pxPerSecond)
+      await expect(timeline(page).getByTestId('tt-drop-marker'), 'an edge drag is not a reorder').toHaveCount(0)
+      await timeline(page).screenshot({ path: testInfo.outputPath('timeline-edge-readout.png') })
+    })
+
+    // Its Shows for grew by 1.5 s, within the time of 1 px.
+    await expect.poll(async () => Number(await showsFor.inputValue())).not.toBe(shown)
+    const grown = Number(await showsFor.inputValue())
+    expect(Math.abs(grown - (shown + 1.5)), `${grown} s is ${shown} s + 1.5 s, within 1 px`).toBeLessThanOrEqual(1 / pxPerSecond)
+    // The slate after it moved later by the same, and the sequence is still
+    // gapless. Times, from the blocks' names: Fit re-scales the view once the
+    // sequence is longer, so px before and after the drop do not compare.
+    const after = await read(page)
+    expectTouching(after.blocks, 'after the still grew')
+    const slateBefore = span(before.blocks[3].label)
+    const slateAfter = span(after.blocks[3].label)
+    expect(Math.abs(slateAfter.start - slateBefore.start - (grown - shown)), 'the slate moved by the still’s change').toBeLessThanOrEqual(0.001)
+    expect(span(after.blocks[2].label).start, 'the still kept its start').toBe(was.start)
+    await expect(timeline(page).getByTestId('tt-edge-readout')).toHaveCount(0)
+
+    // One Undo puts it back.
+    await undo(page).click()
+    await expect.poll(async () => Number(await showsFor.inputValue())).toBe(shown)
+    expect((await read(page)).blocks.map((block) => block.label)).toEqual(before.blocks.map((block) => block.label))
+  })
+
+  test("a text overlay's left edge moves its start and keeps its end; no edge drag goes under 0.1 s; Escape changes nothing", async ({
+    page,
+  }) => {
+    await setUp(page)
+    await timeline(page).getByRole('button', { name: 'Snap' }).click()
+    const { pxPerSecond } = await read(page)
+    const textBlock = timeline(page).locator('.tt-block-text')
+    const startField = list(page).getByRole('spinbutton', { name: 'Start time of text overlay at position 1 in seconds' })
+    const was = span((await textBlock.getAttribute('aria-label'))!)
+    const label = async () => span((await textBlock.getAttribute('aria-label'))!)
+
+    // The left edge 1 s to the right: it starts 1 s later and ends where it did.
+    let box = (await textBlock.boundingBox())!
+    await dragAt(page, box, box.x + 2, 1 * pxPerSecond)
+    await expect.poll(async () => (await label()).start).not.toBe(was.start)
+    const moved = await label()
+    expect(Math.abs(moved.start - (was.start + 1)), 'the start moved 1 s, within 1 px').toBeLessThanOrEqual(1 / pxPerSecond)
+    expect(moved.end).toBe(was.end)
+    await expect.poll(async () => Number(await startField.inputValue())).toBeCloseTo(moved.start, 2)
+
+    // Escape mid-drag: nothing changes, and no Undo step is added.
+    box = (await textBlock.boundingBox())!
+    await dragAt(page, box, box.x + box.width - 2, 120, async () => {
+      await expect(textBlock).toHaveClass(/tt-block-resizing/)
+      await page.keyboard.press('Escape')
+      await expect(textBlock).not.toHaveClass(/tt-block-resizing/)
+    })
+    expect(await label()).toEqual(moved)
+
+    // The right edge dragged far past the left: it stops at 0.1 s long.
+    box = (await textBlock.boundingBox())!
+    await dragAt(page, box, box.x + box.width - 2, -box.width - 200)
+    await expect.poll(async () => (await label()).end).not.toBe(was.end)
+    const shortest = await label()
+    expect(shortest.start).toBe(moved.start)
+    expect(shortest.end - shortest.start).toBeCloseTo(0.1, 3)
+
+    // One Undo takes back the shortening, and the next the left-edge drag:
+    // the Escaped drag added no step.
+    await undo(page).click()
+    await expect.poll(label).toEqual(moved)
+    await undo(page).click()
+    await expect.poll(label).toEqual(was)
+  })
+})
+
 test.describe('dragging blocks on the Timeline (#1141, part 1)', () => {
   test('dragging the first sequence block past the third puts it third, with a drop marker on the way; one Undo puts it back', async ({
     page,

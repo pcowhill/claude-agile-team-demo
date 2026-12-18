@@ -1254,7 +1254,7 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
             onSelect={setSelection}
             onOpenProperties={openProperties}
             onMoveBlock={(drop) => {
-              // A dropped drag (#1141): one action, so one Undo step.
+              // A dropped drag (#1141) or edge (#1142): one action, so one Undo step.
               const action = blockDropAction(timeline, drop)
               if (action !== null) dispatchTimeline(action)
             }}

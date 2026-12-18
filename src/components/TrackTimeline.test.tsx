@@ -1,6 +1,7 @@
 import { act, createEvent, fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { createPlayheadStore } from '../lib/playheadStore'
+import { DEFAULT_TEXT } from '../lib/textOverlay'
 import type { TimelineEntry, TimelineState } from '../lib/timeline'
 import { TrackTimeline } from './TrackTimeline'
 
@@ -397,6 +398,127 @@ describe('snapping a dragged block on the graphical Timeline (#1141, part 2)', (
     fireEvent.pointerMove(a, { pointerId: 1, clientX: 106 })
     expect(a.style.transform).toBe('translateX(6px)')
     expect(snapLine()).toBeNull()
+  })
+})
+
+describe("dragging a block's edge on the graphical Timeline (#1142, part 1)", () => {
+  // A 10 s clip, a 4 s still and a 10 s clip (0–10, 10–14, 14–24), a text
+  // overlay at 2–8 and a 12 s audio track. At 0.5 px per second, 1 px of
+  // drag is 2 s. Snap is turned off first, so the arithmetic is the drag's.
+  const project: TimelineState = {
+    entries: [entry('a', 10), { ...entry('pic', 4), name: 'pic.png', kind: 'image' }, entry('b', 10)],
+    texts: [{ ...DEFAULT_TEXT, id: 't', content: 'Title', offset: 2, duration: 6 }],
+    audioTracks: [
+      { id: 'm', clipId: 'clip-m', name: 'music.wav', url: 'blob:m', duration: 30, offset: 0, inPoint: 0, outPoint: 12 },
+    ],
+  }
+  const block = (name: RegExp) => screen.getByRole('listitem', { name })
+  const edge = (of: HTMLElement, which: 'start' | 'end') => of.querySelector<HTMLElement>(`.tt-edge-${which}`)!
+  const readout = () => document.querySelector<HTMLElement>('.tt-edge-readout')
+  const setUp = (withMove = true) => {
+    const onMoveBlock = vi.fn()
+    render(<TrackTimeline timeline={project} onMoveBlock={withMove ? onMoveBlock : undefined} />)
+    if (withMove) fireEvent.click(screen.getByRole('button', { name: 'Snap' }))
+    return { onMoveBlock }
+  }
+
+  it('the kinds with a duration have a grab area at each edge; a clip with a source has none yet, nor does a view that cannot edit', () => {
+    setUp()
+    for (const name of [/^Title/, /^pic\.png/]) {
+      expect(edge(block(name), 'start')).not.toBeNull()
+      expect(edge(block(name), 'end')).not.toBeNull()
+    }
+    expect(block(/^a\.webm/).querySelector('.tt-edge')).toBeNull()
+    expect(block(/^music\.wav/).querySelector('.tt-edge')).toBeNull()
+  })
+
+  it('no grab areas without onMoveBlock', () => {
+    setUp(false)
+    expect(document.querySelector('.tt-edge')).toBeNull()
+  })
+
+  it("a text overlay's end edge changes its length and keeps its start; its start edge keeps its end", () => {
+    const { onMoveBlock } = setUp()
+    const title = block(/^Title/)
+    fireEvent.pointerDown(edge(title, 'end'), { pointerId: 1, button: 0, clientX: 100 })
+    fireEvent.pointerMove(title, { pointerId: 1, clientX: 105 })
+    // 5 px is 10 s: 2–18, drawn 1–9 px, with the length beside the edge.
+    expect(title).toHaveClass('tt-block-resizing')
+    expect(title.style.left).toBe('1px')
+    expect(title.style.width).toBe('8px')
+    expect(readout()?.textContent).toBe('16s long')
+    expect(readout()?.style.left).toBe('9px')
+    fireEvent.pointerUp(title, { pointerId: 1, clientX: 105 })
+    expect(onMoveBlock).toHaveBeenLastCalledWith({ type: 'resize', id: 't', kind: 'text', start: 2, duration: 16 })
+    expect(readout()).toBeNull()
+
+    fireEvent.pointerDown(edge(title, 'start'), { pointerId: 2, button: 0, clientX: 100 })
+    fireEvent.pointerMove(title, { pointerId: 2, clientX: 96 })
+    // −4 px is −8 s, but the start stops at 0: 0–8.
+    expect(title.style.left).toBe('0px')
+    expect(title.style.width).toBe('4px')
+    expect(readout()?.textContent).toBe('Starts 0s · 8s long')
+    fireEvent.pointerUp(title, { pointerId: 2, clientX: 96 })
+    expect(onMoveBlock).toHaveBeenLastCalledWith({ type: 'resize', id: 't', kind: 'text', start: 0, duration: 8 })
+  })
+
+  it("a still's end edge lengthens it, and the clips after it are drawn moved, as the drop ripples them", () => {
+    const { onMoveBlock } = setUp()
+    const pic = block(/^pic\.png/)
+    const b = block(/^b\.webm/)
+    fireEvent.pointerDown(edge(pic, 'end'), { pointerId: 1, button: 0, clientX: 100 })
+    fireEvent.pointerMove(pic, { pointerId: 1, clientX: 104 })
+    // 4 px is 8 s: 10–22, so b moves 8 s (4 px) later.
+    expect(pic.style.left).toBe('5px')
+    expect(pic.style.width).toBe('6px')
+    expect(b.style.transform).toBe('translateX(4px)')
+    expect(block(/^a\.webm/).style.transform).toBe('')
+    expect(readout()?.textContent).toBe('12s long')
+    // An edge drag is not a reorder: no drop marker.
+    expect(document.querySelector('.tt-drop-marker')).toBeNull()
+    fireEvent.pointerUp(pic, { pointerId: 1, clientX: 104 })
+    expect(onMoveBlock).toHaveBeenLastCalledWith({ type: 'resize', id: 'pic', kind: 'image', start: 10, duration: 12 })
+    expect(b.style.transform).toBe('')
+  })
+
+  it("a still's start edge, dragged left, lengthens it too; it cannot go under the shortest length", () => {
+    const { onMoveBlock } = setUp()
+    const pic = block(/^pic\.png/)
+    fireEvent.pointerDown(edge(pic, 'start'), { pointerId: 1, button: 0, clientX: 100 })
+    // −4 px is −8 s: 12 s long, drawn from its own start.
+    fireEvent.pointerMove(pic, { pointerId: 1, clientX: 96 })
+    expect(pic.style.left).toBe('5px')
+    expect(pic.style.width).toBe('6px')
+    fireEvent.pointerMove(pic, { pointerId: 1, clientX: 140 })
+    expect(readout()?.textContent).toBe('0.1s long')
+    fireEvent.pointerUp(pic, { pointerId: 1, clientX: 140 })
+    expect(onMoveBlock).toHaveBeenLastCalledWith({ type: 'resize', id: 'pic', kind: 'image', start: 10, duration: 0.1 })
+  })
+
+  it('Escape mid-drag cancels an edge drag with nothing asked for', () => {
+    const { onMoveBlock } = setUp()
+    const title = block(/^Title/)
+    fireEvent.pointerDown(edge(title, 'end'), { pointerId: 1, button: 0, clientX: 100 })
+    fireEvent.pointerMove(title, { pointerId: 1, clientX: 105 })
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(title).not.toHaveClass('tt-block-resizing')
+    expect(title.style.width).toBe('3px')
+    expect(readout()).toBeNull()
+    fireEvent.pointerUp(title, { pointerId: 1, clientX: 105 })
+    expect(onMoveBlock).not.toHaveBeenCalled()
+  })
+
+  it('with Snap on, the dragged edge snaps to another block’s edge and shows the snap line', () => {
+    const onMoveBlock = vi.fn()
+    render(<TrackTimeline timeline={project} onMoveBlock={onMoveBlock} />)
+    const title = block(/^Title/)
+    // The end (8 s) dragged 4 px (8 s) to 16 s. The reach is 16 s at this
+    // zoom; the nearest target is the still's end and b's start, 14 s.
+    fireEvent.pointerDown(edge(title, 'end'), { pointerId: 1, button: 0, clientX: 100 })
+    fireEvent.pointerMove(title, { pointerId: 1, clientX: 104 })
+    expect(document.querySelector<HTMLElement>('.tt-snap-line')?.style.left).toBe(`${HEADER_PX + 14 * PX_PER_SECOND}px`)
+    fireEvent.pointerUp(title, { pointerId: 1, clientX: 104 })
+    expect(onMoveBlock).toHaveBeenLastCalledWith({ type: 'resize', id: 't', kind: 'text', start: 2, duration: 12 })
   })
 })
 

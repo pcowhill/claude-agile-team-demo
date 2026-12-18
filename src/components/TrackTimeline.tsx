@@ -4,12 +4,15 @@ import {
   BLOCK_SNAP_PIXELS,
   DRAG_THRESHOLD_PX,
   dropMarkerTime,
+  edgeSnapTargets,
+  hasDurationEdges,
   isSequenceBlock,
   reorderIndex,
+  resizedBlock,
   snappedStart,
   snapTargets,
 } from '../lib/blockDrag'
-import type { BlockDrop, SnappedStart } from '../lib/blockDrag'
+import type { BlockDrop, BlockEdge, ResizedBlock, SnappedStart } from '../lib/blockDrag'
 import type { PlayheadStore } from '../lib/playheadStore'
 import { selectionOfBlock } from '../lib/selection'
 import type { Selection } from '../lib/selection'
@@ -87,7 +90,11 @@ interface TrackTimelineProps {
   onSelect?: (selection: Selection | null) => void
   /** Opens the Inspector on an element (#1140): a double-click on its block. */
   onOpenProperties?: (selection: Selection) => void
-  /** A dropped drag (#1141): a sequence entry moved to an index, or another element given a new start. */
+  /**
+   * A dropped drag (#1141): a sequence entry moved to an index, or another
+   * element given a new start. Or a dropped edge (#1142): an element given
+   * a new start and duration.
+   */
   onMoveBlock?: (drop: BlockDrop) => void
 }
 
@@ -98,6 +105,8 @@ interface BlockPress {
   pointerId: number
   startX: number
   element: HTMLElement
+  /** The edge pressed, for an edge drag (#1142), or null for the block itself. */
+  edge: BlockEdge | null
 }
 
 /**
@@ -109,6 +118,8 @@ interface BlockDrag {
   kind: BlockKind
   dx: number
   alt: boolean
+  /** The edge being dragged (#1142), or null when the whole block is. */
+  edge: BlockEdge | null
 }
 
 const subscribeNowhere = () => () => {}
@@ -420,7 +431,16 @@ export function TrackTimeline({
     const kind = id === undefined ? undefined : blockKinds.get(id)
     dragEnded.current = false
     if (block === null || id === undefined || kind === undefined) return
-    press.current = { id, kind, pointerId: event.pointerId, startX: event.clientX, element: block }
+    // A press on an edge's grab area drags that edge (#1142).
+    const edge = event.target.closest<HTMLElement>('.tt-edge')?.dataset.edge
+    press.current = {
+      id,
+      kind,
+      pointerId: event.pointerId,
+      startX: event.clientX,
+      element: block,
+      edge: edge === 'start' || edge === 'end' ? edge : null,
+    }
   }
   const handleGridPointerMove = (event: PointerEvent<HTMLDivElement>) => {
     const pressed = press.current
@@ -432,7 +452,7 @@ export function TrackTimeline({
       dragEnded.current = true
       onSelect?.(selectionOfBlock(pressed.kind, pressed.id))
     }
-    updateDrag({ id: pressed.id, kind: pressed.kind, dx, alt: event.altKey })
+    updateDrag({ id: pressed.id, kind: pressed.kind, dx, alt: event.altKey, edge: pressed.edge })
   }
   const handleGridPointerUp = (event: PointerEvent<HTMLDivElement>) => {
     const pressed = press.current
@@ -441,6 +461,15 @@ export function TrackTimeline({
     cancelDrag()
     if (current === null || onMoveBlock === undefined) return
     const delta = current.dx / pxPerSecondRef.current
+    if (current.edge !== null) {
+      const block = blockById.get(current.id)
+      if (block === undefined) return
+      const { start, end, duration } = resizeOf(block, current.edge, current.dx, event.altKey)
+      if (start !== block.start || end !== block.end) {
+        onMoveBlock({ type: 'resize', id: current.id, kind: current.kind, start, duration })
+      }
+      return
+    }
     if (isSequenceBlock(current.kind)) {
       const lane = model.tracks.find((track) => track.kind === 'video')?.lanes[0] ?? []
       const to = reorderIndex(lane, current.id, delta)
@@ -506,20 +535,52 @@ export function TrackTimeline({
     const reach = snapping && !alt ? BLOCK_SNAP_PIXELS / perSecond : 0
     return snappedStart(block, dx / perSecond, reach > 0 ? snapTargets(model, block.id, time) : [], reach)
   }
+  // Where a block would be with its `edge` dragged `dx` px (#1142), snapped or not.
+  const resizeOf = (block: TrackBlock, edge: BlockEdge, dx: number, alt: boolean): ResizedBlock => {
+    const perSecond = pxPerSecondRef.current
+    const reach = snapping && !alt ? BLOCK_SNAP_PIXELS / perSecond : 0
+    return resizedBlock(block, edge, dx / perSecond, reach > 0 ? edgeSnapTargets(model, block.id, time) : [], reach)
+  }
   const draggedBlock = drag === null ? undefined : blockById.get(drag.id)
   // The dragged block's retime while it is held: drawn where the drop would
   // put it, with a line at the time it snapped to. Null for a sequence
-  // block, which reorders instead.
+  // block, which reorders instead, and for an edge drag.
   const retime =
-    drag === null || draggedBlock === undefined || isSequenceBlock(draggedBlock.kind)
+    drag === null || drag.edge !== null || draggedBlock === undefined || isSequenceBlock(draggedBlock.kind)
       ? null
       : retimeOf(draggedBlock, drag.dx, drag.alt)
+  // The dragged block's extent during an edge drag (#1142): drawn where the
+  // drop would put its edges, with the entries after a still or a slate
+  // moved by its change, as the drop will ripple them.
+  const resize =
+    drag === null || drag.edge === null || draggedBlock === undefined
+      ? null
+      : resizeOf(draggedBlock, drag.edge, drag.dx, drag.alt)
+  const ripple =
+    resize === null || draggedBlock === undefined || !isSequenceBlock(draggedBlock.kind) ? 0 : resize.end - draggedBlock.end
+  const snappedTo = retime?.snappedTo ?? resize?.snappedTo ?? null
 
   const laneTabStop = (laneKey: string, lane: readonly TrackBlock[]) => {
     const remembered = laneFocus[laneKey]
     if (remembered !== undefined && lane.some((block) => block.id === remembered)) return remembered
     if (selectedId !== null && lane.some((block) => block.id === selectedId)) return selectedId
     return lane[0]?.id
+  }
+
+  // Ids of the sequence entries after a still or slate whose edge is being
+  // dragged (#1142): drawn moved by its change in length, as the drop
+  // ripples them.
+  const rippled = useMemo(() => {
+    if (ripple === 0 || draggedBlock === undefined) return new Set<string>()
+    const video = model.tracks.find((track) => track.kind === 'video')?.lanes[0] ?? []
+    const at = video.findIndex((block) => block.id === draggedBlock.id)
+    return new Set(video.slice(at + 1).map((block) => block.id))
+  }, [model, draggedBlock, ripple])
+  // What the readout beside a dragged edge says (#1142): the new length,
+  // and the new start too when the start is what moves.
+  const edgeReadout = (block: TrackBlock, resized: ResizedBlock, edge: BlockEdge) => {
+    const length = `${Number(resized.duration.toFixed(2))}s long`
+    return edge === 'start' && !isSequenceBlock(block.kind) ? `Starts ${blockTime(resized.start, format)} · ${length}` : length
   }
 
   const blockLabel = (block: TrackBlock) =>
@@ -538,13 +599,13 @@ export function TrackTimeline({
             // How far the dragged block is drawn from its place, in px: a
             // retimed block stops at the sequence's start, as its drop will.
             const shift =
-              drag === null || dragged === undefined
+              drag === null || dragged === undefined || resize !== null
                 ? 0
                 : retime === null
                   ? drag.dx
                   : x(retime.start) - x(dragged.start)
             const markerTime =
-              drag === null || dragged === undefined || !isSequenceBlock(dragged.kind)
+              drag === null || dragged === undefined || resize !== null || !isSequenceBlock(dragged.kind)
                 ? null
                 : dropMarkerTime(lane, dragged.id, reorderIndex(lane, dragged.id, drag.dx / pxPerSecond))
             return (
@@ -558,27 +619,40 @@ export function TrackTimeline({
                     : `${TRACK_TITLES[track.kind]} track, lane ${laneIndex + 1}`
                 }
               >
-                {lane.map((block) => (
-                  <li
-                    key={block.id}
-                    className={`tt-block tt-block-${block.kind}${block.id === selectedId ? ' tt-block-selected' : ''}${block === dragged ? ' tt-block-dragging' : ''}`}
-                    aria-current={block.id === selectedId ? 'true' : undefined}
-                    aria-label={blockLabel(block)}
-                    title={blockLabel(block)}
-                    data-id={block.id}
-                    tabIndex={block.id === tabStop ? 0 : -1}
-                    style={{
-                      left: x(block.start),
-                      width: Math.max(x(block.end) - x(block.start), 0),
-                      ...(block.color === undefined ? {} : { background: block.color }),
-                      ...(block === dragged ? { transform: `translateX(${shift}px)` } : {}),
-                    }}
-                  >
-                    <span className="tt-block-name" aria-hidden="true">
-                      {block.name}
-                    </span>
-                  </li>
-                ))}
+                {lane.map((block) => {
+                  // During an edge drag (#1142) the block is drawn at its new
+                  // extent; a rippled entry after a still is drawn moved.
+                  const extent = block === dragged && resize !== null ? resize : block
+                  const moved = block === dragged ? shift : rippled.has(block.id) ? x(ripple) : 0
+                  return (
+                    <li
+                      key={block.id}
+                      className={`tt-block tt-block-${block.kind}${block.id === selectedId ? ' tt-block-selected' : ''}${block === dragged ? ' tt-block-dragging' : ''}${block === dragged && resize !== null ? ' tt-block-resizing' : ''}`}
+                      aria-current={block.id === selectedId ? 'true' : undefined}
+                      aria-label={blockLabel(block)}
+                      title={blockLabel(block)}
+                      data-id={block.id}
+                      tabIndex={block.id === tabStop ? 0 : -1}
+                      style={{
+                        left: x(extent.start),
+                        width: Math.max(x(extent.end) - x(extent.start), 0),
+                        ...(block.color === undefined ? {} : { background: block.color }),
+                        ...(moved !== 0 || block === dragged ? { transform: `translateX(${moved}px)` } : {}),
+                      }}
+                    >
+                      <span className="tt-block-name" aria-hidden="true">
+                        {block.name}
+                      </span>
+                      {/* The grab areas at each edge (#1142): drag one to change the length. */}
+                      {onMoveBlock !== undefined && hasDurationEdges(block.kind) && (
+                        <>
+                          <span className="tt-edge tt-edge-start" data-edge="start" aria-hidden="true" />
+                          <span className="tt-edge tt-edge-end" data-edge="end" aria-hidden="true" />
+                        </>
+                      )}
+                    </li>
+                  )
+                })}
                 {track.kind === 'video' &&
                   model.transitions.map((transition) => (
                     <li
@@ -586,12 +660,29 @@ export function TrackTimeline({
                       className="tt-transition"
                       aria-label={`${transition.type} transition, ${blockTime(transition.start, format)} to ${blockTime(transition.end, format)}`}
                       title={`${transition.type} transition`}
-                      style={{ left: x(transition.start), width: Math.max(x(transition.end) - x(transition.start), 0) }}
+                      style={{
+                        left: x(transition.start),
+                        width: Math.max(x(transition.end) - x(transition.start), 0),
+                        ...(rippled.has(transition.afterId) ? { transform: `translateX(${x(ripple)}px)` } : {}),
+                      }}
                     />
                   ))}
                 {/* Where a dragged sequence block would land (#1141). */}
                 {markerTime !== null && (
                   <li className="tt-drop-marker" data-testid="tt-drop-marker" aria-hidden="true" style={{ left: x(markerTime) }} />
+                )}
+                {/* The new length beside a dragged edge (#1142), inside the block's new extent. */}
+                {dragged !== undefined && resize !== null && drag !== null && drag.edge !== null && (
+                  <li
+                    className={`tt-edge-readout tt-edge-readout-${drag.edge === 'start' && !isSequenceBlock(dragged.kind) ? 'start' : 'end'}`}
+                    data-testid="tt-edge-readout"
+                    aria-hidden="true"
+                    style={{
+                      left: x(drag.edge === 'start' && !isSequenceBlock(dragged.kind) ? resize.start : resize.end),
+                    }}
+                  >
+                    {edgeReadout(dragged, resize, drag.edge)}
+                  </li>
                 )}
               </ol>
             )
@@ -600,7 +691,7 @@ export function TrackTimeline({
       )),
     // `x`, `blockLabel` and `laneTabStop` are derived from these each render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [model, pxPerSecond, format, selectedId, laneFocus, drag, retime?.start],
+    [model, pxPerSecond, format, selectedId, laneFocus, drag, retime?.start, resize?.start, resize?.end, rippled],
   )
 
   const empty = model.tracks.every((track) => track.lanes.every((lane) => lane.length === 0))
@@ -723,13 +814,8 @@ export function TrackTimeline({
         {/* The playhead (#1138): the Preview's time, across every track. */}
         <div className="tt-playhead" data-testid="tt-playhead" aria-hidden="true" style={{ left: HEADER_PX + x(time) }} />
         {/* The time a held block has snapped to (#1141, part 2), across every track. */}
-        {retime !== null && retime.snappedTo !== null && (
-          <div
-            className="tt-snap-line"
-            data-testid="tt-snap-line"
-            aria-hidden="true"
-            style={{ left: HEADER_PX + x(retime.snappedTo) }}
-          />
+        {snappedTo !== null && (
+          <div className="tt-snap-line" data-testid="tt-snap-line" aria-hidden="true" style={{ left: HEADER_PX + x(snappedTo) }} />
         )}
       </div>
     </section>

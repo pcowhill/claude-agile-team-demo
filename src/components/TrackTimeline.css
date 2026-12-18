@@ -268,6 +268,58 @@
   box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
 }
 
+/* The grab areas at a block's edges (#1142): drag one to change the
+   element's length. 6px, or a third of a narrow block, so the middle of
+   any block is still there to drag the whole block by. */
+.tt-edge {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  width: min(6px, 33%);
+  cursor: ew-resize;
+}
+
+.tt-edge-start {
+  left: 0;
+}
+
+.tt-edge-end {
+  right: 0;
+}
+
+.tt-block-resizing,
+.tt-block-resizing .tt-edge {
+  cursor: ew-resize;
+}
+
+/* The new length beside a dragged edge (#1142): inside the block's new
+   extent, against the edge that moves, over whatever lies beneath. */
+.tt-edge-readout {
+  position: absolute;
+  top: 1px;
+  z-index: 5;
+  height: 19px;
+  box-sizing: border-box;
+  padding: 0 5px;
+  border-radius: 3px;
+  background: rgba(0, 0, 0, 0.85);
+  color: #fff;
+  font-size: 0.7rem;
+  font-variant-numeric: tabular-nums;
+  line-height: 19px;
+  white-space: nowrap;
+  pointer-events: none;
+}
+
+.tt-edge-readout-start {
+  margin-left: 4px;
+}
+
+.tt-edge-readout-end {
+  margin-left: -4px;
+  transform: translateX(-100%);
+}
+
 /* Where a dragged sequence block would land: a bright bar on the boundary
    between the two blocks it would go between, taller than the lane so it
    reads over both. */
