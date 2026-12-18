@@ -8,16 +8,19 @@ import {
   PANEL_STEP_PX,
   PANEL_TITLES,
   canDock,
+  canDockAtEdge,
   canInsertTab,
   dockPanel,
+  dockPanelAtEdge,
   dockZoneAt,
   insertTab,
   moveTab,
   panelIdsIn,
   resizeSplit,
   showStackedPanel,
+  windowEdgeShare,
 } from '../lib/panelLayout'
-import type { DockZone, PanelId, PanelNode, SplitPath } from '../lib/panelLayout'
+import type { DockZone, PanelId, PanelNode, SplitPath, WindowEdge } from '../lib/panelLayout'
 import { Menu } from './Menu'
 import type { MenuItem } from './Menu'
 import './PanelLayout.css'
@@ -61,6 +64,14 @@ const ZONE_WORDS: Record<Exclude<DockZone, 'center'>, string> = {
   right: 'Right of',
   top: 'Above',
   bottom: 'Below',
+}
+
+/** The ≡ menu's words for each outer edge of the area (#1165). */
+const EDGE_WORDS: Readonly<Record<WindowEdge, string>> = {
+  left: 'Left',
+  right: 'Right',
+  top: 'Top',
+  bottom: 'Bottom',
 }
 
 interface PanelLayoutProps {
@@ -384,6 +395,30 @@ export function PanelLayout({ layout, onChange, onClosePanel, panels }: PanelLay
             kind: 'action',
             label: zone === 'center' ? `Stack with ${name}` : `${ZONE_WORDS[zone]} ${name}`,
             onSelect: dock(frame, zone),
+          }),
+        ),
+      })
+    }
+    // Along a whole outer edge of the area (#1165): beside everything,
+    // rather than beside one frame. Left out when no edge would change
+    // anything (one panel open); an edge it already spans alone is greyed.
+    const edges: WindowEdge[] = ['left', 'right', 'top', 'bottom']
+    if (edges.some((edge) => canDockAtEdge(layout, active, edge))) {
+      const toEdge = (edge: WindowEdge) => () => {
+        const share = windowEdgeShare(edge, rootRef.current?.getBoundingClientRect().width)
+        const next = dockPanelAtEdge(layout, active, edge, share)
+        if (next !== layout) onChange(next)
+      }
+      items.push({
+        kind: 'submenu',
+        label: `Move ${title} to an edge of the window`,
+        testId: 'panel-move-window-edge',
+        items: edges.map(
+          (edge): MenuItem => ({
+            kind: 'action',
+            label: `${EDGE_WORDS[edge]} edge of the window`,
+            disabled: !canDockAtEdge(layout, active, edge),
+            onSelect: toEdge(edge),
           }),
         ),
       })

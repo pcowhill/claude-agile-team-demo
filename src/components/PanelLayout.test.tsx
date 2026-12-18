@@ -115,6 +115,7 @@ describe('PanelLayout (#1103)', () => {
     expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent?.replace('▸', ''))).toEqual([
       'Move Timeline List next to Media library',
       'Move Timeline List next to Preview',
+      'Move Timeline List to an edge of the window',
       'Close Timeline List',
     ])
     await user.keyboard('{ArrowRight}')
@@ -185,6 +186,46 @@ describe('PanelLayout (#1103)', () => {
     screen.getByRole('button', { name: 'Preview panel menu' }).focus()
     await user.keyboard('{Enter}')
     expect(screen.queryByRole('menuitem', { name: /tab (left|right)/ })).toBeNull()
+  })
+
+  it('the ≡ panel menu moves the panel showing to an outer edge of the window, and greys the edge it already spans alone (#1165)', async () => {
+    const user = userEvent.setup()
+    const layouts: PanelNode[] = []
+    // The customer's case (#1163): the preview over the Timeline List on the right.
+    const initial = dockPanel(defaultPanelLayout(false), 'timeline', ['preview'], 'bottom')
+    render(<Controlled initial={initial} onLayout={(next) => layouts.push(next)} />)
+    screen.getByRole('button', { name: 'Media library panel menu' }).focus()
+    await user.keyboard('{Enter}')
+    await user.click(screen.getByRole('menuitem', { name: 'Move Media library to an edge of the window' }))
+    const submenu = screen.getByRole('menu', { name: 'Move Media library to an edge of the window' })
+    const items = within(submenu).getAllByRole('menuitem')
+    expect(items.map((item) => item.textContent)).toEqual([
+      'Left edge of the window',
+      'Right edge of the window',
+      'Top edge of the window',
+      'Bottom edge of the window',
+    ])
+    // The library already runs down the whole left edge alone.
+    expect(items.map((item) => item.getAttribute('aria-disabled') === 'true')).toEqual([true, false, false, false])
+    await user.click(within(submenu).getByRole('menuitem', { name: 'Right edge of the window' }))
+    // jsdom has no layout, so the area's width is 0 and the share is a third.
+    expect(layouts.at(-1)).toMatchObject({
+      kind: 'split',
+      direction: 'row',
+      children: [
+        { kind: 'split', direction: 'column', children: [{ id: 'preview' }, { id: 'timeline' }] },
+        { kind: 'panel', id: 'library' },
+      ],
+    })
+    expect((layouts.at(-1) as { sizes: number[] }).sizes[1]).toBeCloseTo(1 / 3, 12)
+  })
+
+  it('offers no edge move with one panel open (#1165)', async () => {
+    const user = userEvent.setup()
+    render(<Controlled initial={{ kind: 'panel', id: 'preview' }} />)
+    screen.getByRole('button', { name: 'Preview panel menu' }).focus()
+    await user.keyboard('{Enter}')
+    expect(screen.queryByRole('menuitem', { name: /to an edge of the window/ })).toBeNull()
   })
 
   it("unmounts a closed panel and keeps the others' state; with none open, shows the way back (#1104)", () => {

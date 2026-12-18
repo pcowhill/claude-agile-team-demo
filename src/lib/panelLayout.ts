@@ -646,6 +646,85 @@ export function dockPanel(root: PanelNode, id: PanelId, target: readonly PanelId
   })
 }
 
+/** An outer edge of the whole panel area (#1165). */
+export type WindowEdge = 'left' | 'right' | 'top' | 'bottom'
+
+/**
+ * A panel moved to the top or bottom edge (#1165) takes this share of the
+ * area's height: half, as `openPanel` gives a panel opened along the
+ * bottom of a narrow window. One moved to the left or right edge is
+ * `OUTSIDE_DEFAULT_WIDTH_PX` wide (`windowEdgeShare`).
+ */
+export const WINDOW_EDGE_HEIGHT_SHARE = 0.5
+
+/**
+ * The share of the area a panel moved to `edge` takes (#1165). Left or
+ * right, the width the user guide opens at beside everything (#1106):
+ * `OUTSIDE_DEFAULT_WIDTH_PX`, kept between the same shares `openPanel`
+ * keeps it to, or a third when the area's width is not known. Top or
+ * bottom, `WINDOW_EDGE_HEIGHT_SHARE`.
+ */
+export function windowEdgeShare(edge: WindowEdge, areaWidth?: number): number {
+  if (edge === 'top' || edge === 'bottom') return WINDOW_EDGE_HEIGHT_SHARE
+  return outsideDefaultPlace([], false, areaWidth).size
+}
+
+/**
+ * Whether moving `id` to the outer `edge` (#1165) would change anything.
+ * It would not when `id` is not open, when it is the only panel open, or
+ * when it already runs along that whole edge alone: the first (left, top)
+ * or last (right, bottom) child of a root split along that edge's axis.
+ */
+export function canDockAtEdge(root: PanelNode, id: PanelId, edge: WindowEdge): boolean {
+  if (!panelIdsIn(root).includes(id)) return false
+  if (root.kind === 'panel') return false
+  if (root.kind === 'stack') return true
+  const direction = edge === 'left' || edge === 'right' ? 'row' : 'column'
+  if (root.direction !== direction) return true
+  const end = edge === 'left' || edge === 'top' ? root.children[0] : root.children[root.children.length - 1]
+  return !(end.kind === 'panel' && end.id === id)
+}
+
+/**
+ * The tree with panel `id` along one outer edge of the whole area (#1165),
+ * the customer's #1163: "above everything, below everything, to the right
+ * of everything, or to the left of everything". `dockPanel` docks against
+ * one frame, so a panel docked beside one of two panels in a column only
+ * ever shares that one panel's height. This spans the whole edge.
+ *
+ * The panel leaves wherever it was first, exactly as `dockPanel` has it
+ * leave. What is left is then wrapped in a split along the edge's axis,
+ * with the panel on that side, taking `share` of the area. When what is
+ * left is already a split along that axis, the panel joins it as its
+ * first or last child instead, so no split is nested, and the others give
+ * up the share in proportion. The same tree when nothing would change
+ * (`canDockAtEdge`).
+ */
+export function dockPanelAtEdge(root: PanelNode, id: PanelId, edge: WindowEdge, share: number): PanelNode {
+  if (!canDockAtEdge(root, id, edge)) return root
+  const removed = removePanel(root, id).root
+  if (removed === null) return root
+  const direction = edge === 'left' || edge === 'right' ? 'row' : 'column'
+  const first = edge === 'left' || edge === 'top'
+  // Kept off the extremes, as a restored place is, so both sides keep room.
+  const size = Math.min(Math.max(Number.isFinite(share) ? share : 0.5, 0.1), 0.9)
+  const leaf: PanelLeaf = { kind: 'panel', id }
+  if (removed.kind === 'split' && removed.direction === direction) {
+    const sizes = removed.sizes.map((each) => each * (1 - size))
+    return {
+      ...removed,
+      children: first ? [leaf, ...removed.children] : [...removed.children, leaf],
+      sizes: first ? [size, ...sizes] : [...sizes, size],
+    }
+  }
+  return {
+    kind: 'split',
+    direction,
+    children: first ? [leaf, removed] : [removed, leaf],
+    sizes: first ? [size, 1 - size] : [1 - size, size],
+  }
+}
+
 /**
  * Whether dropping `id`'s tab into the tab row of the frame holding
  * `target`, at gap `index` (0 before the first tab, `target.length` after

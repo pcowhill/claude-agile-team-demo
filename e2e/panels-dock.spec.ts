@@ -54,6 +54,86 @@ async function setUp(page: Page) {
   await expectTiled(page, 'the default', ['library', 'preview', 'timeline'])
 }
 
+test.describe('moving a panel to an outer edge of the window (#1165)', () => {
+  test("the customer's case, from the keyboard: two panels one above the other on the right, then the Media library to the right edge", async ({
+    page,
+  }, testInfo) => {
+    await setUp(page)
+    // The customer's case (#1163): the Timeline List below the Preview, so
+    // the right side is two panels in a column. ≡ › Move … next to Preview › Below.
+    await page.getByRole('button', { name: 'Timeline List panel menu' }).focus()
+    await page.keyboard.press('Enter')
+    const timelineMenu = page.getByRole('menu', { name: 'Timeline List panel menu' })
+    await expect(timelineMenu).toBeVisible()
+    await page.keyboard.press('ArrowDown') // Move Timeline List next to Preview
+    await expect(timelineMenu.getByRole('menuitem', { name: 'Move Timeline List next to Preview' })).toBeFocused()
+    await page.keyboard.press('ArrowRight')
+    await expect(page.getByRole('menuitem', { name: 'Left of Preview' })).toBeFocused()
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowDown') // Below Preview
+    await expect(page.getByRole('menuitem', { name: 'Below Preview' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await expectTiled(page, 'the customer’s case', ['library', 'preview', 'timeline'])
+    let { area, frames } = await layoutBoxes(page)
+    expect(Math.abs(frames.timeline!.x - frames.preview!.x), 'the Timeline List is under the Preview').toBeLessThanOrEqual(1)
+
+    // ≡ › Move Media library to an edge of the window › Right edge of the
+    // window, by keyboard alone.
+    await page.getByRole('button', { name: 'Media library panel menu' }).focus()
+    await page.keyboard.press('Enter')
+    const menu = page.getByRole('menu', { name: 'Media library panel menu' })
+    await expect(menu).toBeVisible()
+    // Past Move … next to Preview and Move … next to Timeline List.
+    await page.keyboard.press('ArrowDown')
+    await page.keyboard.press('ArrowDown')
+    await expect(menu.getByRole('menuitem', { name: 'Move Media library to an edge of the window' })).toBeFocused()
+    await page.keyboard.press('ArrowRight')
+    const submenu = page.getByRole('menu', { name: 'Move Media library to an edge of the window' })
+    await expect(submenu).toBeVisible()
+    // The library already spans the left edge alone: that one is greyed.
+    await expect(submenu.getByRole('menuitem', { name: 'Left edge of the window' })).toHaveAttribute('aria-disabled', 'true')
+    // The arrows skip a disabled item, so the submenu opens on the first one
+    // that would move the library.
+    const right = submenu.getByRole('menuitem', { name: 'Right edge of the window' })
+    await expect(right).toBeFocused()
+    await page.screenshot({ path: testInfo.outputPath('panel-menu-window-edge.png') })
+    // The submenu lies inside the window, so no item is cut off.
+    const sub = (await submenu.boundingBox())!
+    const viewport = page.viewportSize()!
+    expect(sub.x, 'the submenu inside the window, left').toBeGreaterThanOrEqual(0)
+    expect(sub.x + sub.width, 'the submenu inside the window, right').toBeLessThanOrEqual(viewport.width)
+    expect(sub.y + sub.height, 'the submenu inside the window, bottom').toBeLessThanOrEqual(viewport.height)
+    await page.keyboard.press('Enter')
+    await expect(submenu).toHaveCount(0)
+
+    // The library runs down the whole right edge: its frame's top, bottom and
+    // right are the area's, within 1 px. The two it passed are still one
+    // above the other, to its left.
+    await expectTiled(page, 'the library on the right edge', ['preview', 'timeline', 'library'])
+    ;({ area, frames } = await layoutBoxes(page))
+    const library = frames.library!
+    expect(Math.abs(library.y - area.y), 'the library’s top is the area’s').toBeLessThanOrEqual(1)
+    expect(Math.abs(library.y + library.height - (area.y + area.height)), 'the library’s bottom is the area’s').toBeLessThanOrEqual(1)
+    expect(Math.abs(library.x + library.width - (area.x + area.width)), 'the library’s right is the area’s').toBeLessThanOrEqual(1)
+    expect(frames.preview!.y + frames.preview!.height, 'the Preview is above the Timeline List').toBeLessThanOrEqual(frames.timeline!.y + 1)
+    expect(Math.abs(frames.preview!.x - frames.timeline!.x), 'the two are still one above the other').toBeLessThanOrEqual(1)
+    expect(frames.preview!.x + frames.preview!.width, 'the Preview is left of the library').toBeLessThanOrEqual(library.x + 1)
+    expect(frames.timeline!.x + frames.timeline!.width, 'the Timeline List is left of the library').toBeLessThanOrEqual(library.x + 1)
+    // About the guide's width beside everything (#1106): 384 px of a 1280 px window.
+    expect(Math.abs(library.width - 384), `the library is about 384 px wide, not ${library.width}`).toBeLessThanOrEqual(8)
+    await expectNoHorizontalScroll(page)
+    await expectNoVerticalPageScroll(page)
+
+    // It is remembered: a reload keeps it.
+    await page.reload()
+    await expectTiled(page, 'after a reload', ['preview', 'timeline', 'library'])
+    ;({ area, frames } = await layoutBoxes(page))
+    expect(Math.abs(frames.library!.x + frames.library!.width - (area.x + area.width))).toBeLessThanOrEqual(1)
+    expect(Math.abs(frames.library!.height - area.height)).toBeLessThanOrEqual(1)
+  })
+})
+
 test.describe('docking and stacking panels (#1105)', () => {
   test("dragging the Timeline tab onto the Media library's right edge docks it there, and shows the zone mid-drag", async ({
     page,

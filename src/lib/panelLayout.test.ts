@@ -1,11 +1,13 @@
 import { describe, expect, it } from 'vitest'
 import {
   canDock,
+  canDockAtEdge,
   canInsertTab,
   closePanel,
   defaultArrangement,
   defaultPanelLayout,
   dockPanel,
+  dockPanelAtEdge,
   dockZoneAt,
   insertTab,
   isPanelOpen,
@@ -25,8 +27,10 @@ import {
   savePanelLayout,
   showPanel,
   splitAt,
+  WINDOW_EDGE_HEIGHT_SHARE,
+  windowEdgeShare,
 } from './panelLayout'
-import type { PanelArrangement, PanelLayoutStorage, PanelNode, PanelSplit } from './panelLayout'
+import type { PanelArrangement, PanelId, PanelLayoutStorage, PanelNode, PanelSplit } from './panelLayout'
 
 function fakeStorage(initial: Record<string, string> = {}): PanelLayoutStorage & {
   values: Map<string, string>
@@ -643,6 +647,156 @@ describe('the Inspector panel (#1140)', () => {
     expect(narrow.root).toMatchObject({ kind: 'split', direction: 'column' })
     expect(panelIdsIn(narrow.root!)).toEqual(['library', 'preview', 'timeline', 'inspector'])
     expect(openPanel(closePanel(wide, 'inspector'), 'inspector').root).toEqual(wide.root)
+  })
+})
+
+describe('moving a panel to an outer edge of the window (#1165)', () => {
+  const leaf = (id: PanelId): PanelNode => ({ kind: 'panel', id })
+  // The customer's case (#1163): the library on the left, and on the right
+  // two panels one above the other, the preview over the Timeline List.
+  const customerCase: PanelNode = {
+    kind: 'split',
+    direction: 'row',
+    children: [leaf('library'), { kind: 'split', direction: 'column', children: [leaf('preview'), leaf('timeline')], sizes: [0.6, 0.4] }],
+    sizes: [0.3, 0.7],
+  }
+
+  it('the customer’s case: the panel moved to the right edge is the root split’s last child, alone, at full height', () => {
+    // The Timeline List, from the bottom right, to the right edge: it
+    // leaves the column, and the preview it shared that column with spans
+    // the right-hand side alone, to its left.
+    const moved = dockPanelAtEdge(customerCase, 'timeline', 'right', 0.25)
+    expectSameTree(moved, {
+      kind: 'split',
+      direction: 'row',
+      children: [leaf('library'), leaf('preview'), leaf('timeline')],
+      sizes: [0.3 * 0.75, 0.7 * 0.75, 0.25],
+    })
+    // The library, from the left, to the right edge: what is left is the
+    // column, which the library now sits beside at full height.
+    expectSameTree(dockPanelAtEdge(customerCase, 'library', 'right', 0.25), {
+      kind: 'split',
+      direction: 'row',
+      children: [{ kind: 'split', direction: 'column', children: [leaf('preview'), leaf('timeline')], sizes: [0.6, 0.4] }, leaf('library')],
+      sizes: [0.75, 0.25],
+    })
+  })
+
+  it('puts the panel along each edge: wrapping what is left, or joining it when it already runs along that axis', () => {
+    const layout = defaultPanelLayout() // column[row[library, preview], timeline]
+    const [libraryShare, previewShare] = (splitAt(layout, [0]) as PanelSplit).sizes
+    const rest = { kind: 'split', direction: 'row', children: [leaf('library'), leaf('preview')], sizes: [libraryShare, previewShare] } as PanelNode
+    // Left and right: once the timeline leaves, what is left is the row of
+    // library and preview, so the timeline joins that row at its end.
+    expectSameTree(dockPanelAtEdge(layout, 'timeline', 'left', 0.3), {
+      kind: 'split',
+      direction: 'row',
+      children: [leaf('timeline'), leaf('library'), leaf('preview')],
+      sizes: [0.3, libraryShare * 0.7, previewShare * 0.7],
+    })
+    expectSameTree(dockPanelAtEdge(layout, 'timeline', 'right', 0.3), {
+      kind: 'split',
+      direction: 'row',
+      children: [leaf('library'), leaf('preview'), leaf('timeline')],
+      sizes: [libraryShare * 0.7, previewShare * 0.7, 0.3],
+    })
+    // The preview to the left: what is left is a column, so a new row wraps it.
+    expectSameTree(dockPanelAtEdge(layout, 'preview', 'left', 0.3), {
+      kind: 'split',
+      direction: 'row',
+      children: [leaf('preview'), { kind: 'split', direction: 'column', children: [leaf('library'), leaf('timeline')], sizes: (layout as PanelSplit).sizes }],
+      sizes: [0.3, 0.7],
+    })
+    // Top: the timeline leaves the bottom, and the row is all that is left,
+    // so the panel and the row make a new column.
+    expectSameTree(dockPanelAtEdge(layout, 'timeline', 'top', 0.5), {
+      kind: 'split',
+      direction: 'column',
+      children: [leaf('timeline'), rest],
+      sizes: [0.5, 0.5],
+    })
+    // Bottom, for the library: the root is already a column, so the
+    // library joins it as its last child, and nothing nests.
+    const bottom = dockPanelAtEdge(layout, 'library', 'bottom', 0.5)
+    const [topShare, timelineShare] = (layout as PanelSplit).sizes
+    expectSameTree(bottom, {
+      kind: 'split',
+      direction: 'column',
+      children: [leaf('preview'), leaf('timeline'), leaf('library')],
+      sizes: [topShare * 0.5, timelineShare * 0.5, 0.5],
+    })
+  })
+
+  it('joins a root split along the same axis as its first or last child, rather than nesting another', () => {
+    const row: PanelNode = { kind: 'split', direction: 'row', children: [leaf('library'), leaf('preview'), leaf('timeline')], sizes: [0.2, 0.5, 0.3] }
+    const moved = dockPanelAtEdge(row, 'timeline', 'left', 0.4) as PanelSplit
+    expect(moved.direction).toBe('row')
+    expect(moved.children.map((child) => (child.kind === 'panel' ? child.id : child.kind))).toEqual(['timeline', 'library', 'preview'])
+    // The others share what is left in proportion: 0.2 : 0.5 as before.
+    expect(moved.sizes[0]).toBeCloseTo(0.4, 12)
+    expect(moved.sizes[1] / moved.sizes[2]).toBeCloseTo(0.2 / 0.5, 12)
+    expect(moved.sizes.reduce((sum, share) => sum + share, 0)).toBeCloseTo(1, 12)
+  })
+
+  it('takes a panel out of a stack to the edge, and leaves the stack’s other tab in place', () => {
+    const stacked: PanelNode = {
+      kind: 'split',
+      direction: 'row',
+      children: [leaf('library'), { kind: 'stack', ids: ['preview', 'timeline'], active: 'timeline' }],
+      sizes: [0.4, 0.6],
+    }
+    expectSameTree(dockPanelAtEdge(stacked, 'timeline', 'right', 0.25), {
+      kind: 'split',
+      direction: 'row',
+      children: [leaf('library'), leaf('preview'), leaf('timeline')],
+      sizes: [0.3, 0.45, 0.25],
+    })
+  })
+
+  it('gives the same tree when nothing would change', () => {
+    const row: PanelNode = { kind: 'split', direction: 'row', children: [leaf('library'), leaf('preview')], sizes: [0.4, 0.6] }
+    // Already along that whole edge, alone.
+    expect(canDockAtEdge(row, 'preview', 'right')).toBe(false)
+    expect(dockPanelAtEdge(row, 'preview', 'right', 0.3)).toBe(row)
+    expect(canDockAtEdge(row, 'library', 'left')).toBe(false)
+    expect(dockPanelAtEdge(row, 'library', 'left', 0.3)).toBe(row)
+    // The only panel open, and a panel that is not open.
+    const alone = leaf('preview')
+    for (const edge of ['left', 'right', 'top', 'bottom'] as const) {
+      expect(dockPanelAtEdge(alone, 'preview', edge, 0.3)).toBe(alone)
+      expect(dockPanelAtEdge(row, 'timeline', edge, 0.3)).toBe(row)
+    }
+    // But the other edges of that row, and the stack's tabs, do change.
+    expect(canDockAtEdge(row, 'preview', 'left')).toBe(true)
+    expect(canDockAtEdge(row, 'preview', 'top')).toBe(true)
+    expect(canDockAtEdge({ kind: 'stack', ids: ['library', 'preview'], active: 'library' }, 'preview', 'right')).toBe(true)
+    // In a stack at the right end of the row is not alone there.
+    const stackedEnd: PanelNode = { ...row, children: [leaf('library'), { kind: 'stack', ids: ['preview', 'timeline'], active: 'preview' }] }
+    expect(canDockAtEdge(stackedEnd, 'preview', 'right')).toBe(true)
+  })
+
+  it('every move keeps each open panel exactly once, and parses back', () => {
+    const layouts: PanelNode[] = [defaultPanelLayout(), defaultPanelLayout(true), customerCase]
+    for (const layout of layouts) {
+      for (const id of panelIdsIn(layout)) {
+        for (const edge of ['left', 'right', 'top', 'bottom'] as const) {
+          const moved = dockPanelAtEdge(layout, id, edge, windowEdgeShare(edge, 1280))
+          expect([...panelIdsIn(moved)].sort()).toEqual([...panelIdsIn(layout)].sort())
+          expectSameTree(parsePanelArrangement({ kind: 'arrangement', root: moved, restore: {} })?.root ?? null, moved)
+        }
+      }
+    }
+  })
+
+  it('a left or right edge is as wide as the guide opens beside everything; a top or bottom edge is half the height', () => {
+    expect(windowEdgeShare('right', 1280)).toBeCloseTo(OUTSIDE_DEFAULT_WIDTH_PX / 1280, 12)
+    expect(windowEdgeShare('left', 1280)).toBeCloseTo(OUTSIDE_DEFAULT_WIDTH_PX / 1280, 12)
+    // Kept to openPanel's bounds on a small or a huge area, and a third when unknown.
+    expect(windowEdgeShare('right', 500)).toBe(0.5)
+    expect(windowEdgeShare('right', 4000)).toBe(0.2)
+    expect(windowEdgeShare('left')).toBeCloseTo(1 / 3, 12)
+    expect(windowEdgeShare('top', 1280)).toBe(WINDOW_EDGE_HEIGHT_SHARE)
+    expect(windowEdgeShare('bottom')).toBe(0.5)
   })
 })
 

@@ -26,7 +26,7 @@ import { sineWav } from './sineWav'
  *   Save, Export Project…
  * - the panel tabs and their ✕ (#1104), recorded from the editor's area;
  *   the Timeline's ≡ panel menu and its first Move … next to … submenu
- *   (#1105)
+ *   (#1105), and its Move … to an edge of the window submenu (#1165)
  * - the media library: its own controls, Record ▾, View ▾, and a row's ⋯
  * - the preview: the transport, Frame ▾, and — since #536 — a chapter
  *   marker: the preview while its name field is open, the badge under the
@@ -249,6 +249,11 @@ const SHAPE_RULES: { pattern: RegExp; replacement: string; why: string }[] = [
     pattern: /^(Left of|Right of|Above|Below|Stack with) (?:Media library|Preview|Timeline List|Timeline)(?:, (?:Media library|Preview|Timeline List|Timeline))*$/,
     replacement: '$1 …',
     why: 'a place in the panel menu names the panel, or the stacked panels, it is beside (#1105)',
+  },
+  {
+    pattern: /^Move (?:Media library|Preview|Timeline List|Timeline) to an edge of the window$/,
+    replacement: 'Move … to an edge of the window',
+    why: 'the panel menu names the panel it moves to an outer edge of the area (#1165)',
   },
   {
     pattern: /^Move (?:Media library|Preview|Timeline List|Timeline) tab (left|right)$/,
@@ -839,6 +844,14 @@ test('every control in the app has a Feature Index entry (#485)', async ({ page 
   const placeMenu = page.getByRole('menu', { name: 'Move Timeline List next to Preview' })
   await expect(placeMenu).toBeVisible()
   await record("a panel menu's Move … next to …", placeMenu)
+  await page.keyboard.press('Escape')
+  await expect(panelMenu).toHaveCount(0)
+  // Its Move … to an edge of the window submenu (#1165).
+  await page.getByRole('button', { name: 'Timeline List panel menu', exact: true }).click()
+  await panelMenu.getByRole('menuitem', { name: 'Move Timeline List to an edge of the window' }).click()
+  const edgeMenu = page.getByRole('menu', { name: 'Move Timeline List to an edge of the window' })
+  await expect(edgeMenu).toBeVisible()
+  await record("a panel menu's Move … to an edge of the window", edgeMenu)
   await page.keyboard.press('Escape')
   await expect(panelMenu).toHaveCount(0)
   // A stacked panel's menu adds Move … tab left / right (#1127): stack the
