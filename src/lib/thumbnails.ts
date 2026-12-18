@@ -1,3 +1,5 @@
+import { armPresentedFrame } from './presentedFrame'
+
 /**
  * Clip thumbnails (#193): one still per video clip, captured from the first
  * frame of the entry's trimmed range so clips are recognizable at a glance.
@@ -119,7 +121,14 @@ export async function captureVideoThumbnail(url: string, atTime: number): Promis
           // loadeddata leaves the first frame current; only a real trim
           // needs a seek (seeking to the current 0 fires no 'seeked').
           if (atTime > 0.001) {
-            video.addEventListener('seeked', draw, { once: true })
+            // 'seeked' can fire before the sought frame is presented, and a
+            // draw then gets the frame loadeddata left current, the 0 s one
+            // (#1015, #276's shape): the re-trimmed thumbnail kept the old
+            // in-point's picture in 7 of 480 seeks under load, and 0 of 480
+            // with this wait. Armed before the seek, as #276 requires; it is
+            // bounded, and immediate without requestVideoFrameCallback.
+            const presented = armPresentedFrame(video, atTime)
+            video.addEventListener('seeked', () => void presented().then(draw), { once: true })
             video.currentTime = atTime
           } else {
             draw()
