@@ -315,9 +315,10 @@
   margin-left: 4px;
 }
 
+/* Its right end 4px before the moving end, and never before the lane's
+   start: the transform is set inline, as it needs the edge's x. */
 .tt-edge-readout-end {
-  margin-left: -4px;
-  transform: translateX(-100%);
+  transform: translateX(calc(-100% - 4px));
 }
 
 /* Where a dragged sequence block would land: a bright bar on the boundary

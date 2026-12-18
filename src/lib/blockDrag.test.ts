@@ -3,8 +3,11 @@ import {
   BLOCK_SNAP_PIXELS,
   blockDropAction,
   dropMarkerTime,
+  edgeLongest,
   edgeSnapTargets,
+  entryTrimForLength,
   hasDurationEdges,
+  hasEdges,
   isSequenceBlock,
   MIN_EDGE_DURATION,
   reorderIndex,
@@ -202,30 +205,107 @@ describe('dragging a block’s edge (#1142, part 1)', () => {
   })
 
   it('a drop is one action: the start and duration through the element’s own action, a still’s through still-duration-set', () => {
-    expect(blockAfter({ type: 'resize', id: 't1', kind: 'text', start: 0.5, duration: 3.5 })).toMatchObject({ start: 0.5, end: 4 })
-    expect(blockAfter({ type: 'resize', id: 'g1', kind: 'shapes', start: 0, duration: 2 })).toMatchObject({ start: 0, end: 2 })
-    expect(blockAfter({ type: 'resize', id: 'o2', kind: 'image-overlay', start: 2, duration: 1.5 })).toMatchObject({ start: 2, end: 3.5 })
-    expect(blockDropAction(state, { type: 'resize', id: 'e2', kind: 'image', start: 3, duration: 6 })).toEqual({
+    expect(blockAfter({ type: 'resize', edge: 'end', id: 't1', kind: 'text', start: 0.5, duration: 3.5 })).toMatchObject({ start: 0.5, end: 4 })
+    expect(blockAfter({ type: 'resize', edge: 'end', id: 'g1', kind: 'shapes', start: 0, duration: 2 })).toMatchObject({ start: 0, end: 2 })
+    expect(blockAfter({ type: 'resize', edge: 'end', id: 'o2', kind: 'image-overlay', start: 2, duration: 1.5 })).toMatchObject({ start: 2, end: 3.5 })
+    expect(blockDropAction(state, { type: 'resize', edge: 'end', id: 'e2', kind: 'image', start: 3, duration: 6 })).toEqual({
       type: 'still-duration-set',
       id: 'e2',
       duration: 6,
     })
     // The still grows by 2 s and the entries after it ripple: still gapless.
-    const next = timelineReducer(state, blockDropAction(state, { type: 'resize', id: 'e2', kind: 'image', start: 3, duration: 6 })!)
+    const next = timelineReducer(state, blockDropAction(state, { type: 'resize', edge: 'end', id: 'e2', kind: 'image', start: 3, duration: 6 })!)
     expect(videoLane(next).map(({ start, end }) => [start, end])).toEqual([[0, 3], [3, 9], [9, 11], [11, 17]])
-    expect(blockAfter({ type: 'resize', id: 'e3', kind: 'slate', start: 7, duration: 0.5 })).toMatchObject({ start: 7, end: 7.5 })
+    expect(blockAfter({ type: 'resize', edge: 'end', id: 'e3', kind: 'slate', start: 7, duration: 0.5 })).toMatchObject({ start: 7, end: 7.5 })
     // Only the start and duration change.
-    const resized = timelineReducer(state, blockDropAction(state, { type: 'resize', id: 't1', kind: 'text', start: 0.5, duration: 3.5 })!)
+    const resized = timelineReducer(state, blockDropAction(state, { type: 'resize', edge: 'end', id: 't1', kind: 'text', start: 0.5, duration: 3.5 })!)
     expect(resized.texts![0]).toEqual({ ...state.texts![0], offset: 0.5, duration: 3.5 })
   })
 
-  it('a drop on a kind that trims a source, or on an element that is gone, asks for nothing', () => {
-    for (const kind of ['video', 'video-overlay', 'audio'] as const) {
-      expect(blockDropAction(state, { type: 'resize', id: 'e1', kind, start: 0, duration: 1 })).toBeNull()
+  it('a drop on a video overlay or an audio track (part 2b), or on an element that is gone, asks for nothing', () => {
+    for (const kind of ['video-overlay', 'audio'] as const) {
+      expect(blockDropAction(state, { type: 'resize', edge: 'end', id: 'e1', kind, start: 0, duration: 1 })).toBeNull()
     }
-    expect(blockDropAction(state, { type: 'resize', id: 'gone', kind: 'text', start: 0, duration: 1 })).toBeNull()
-    expect(blockDropAction(state, { type: 'resize', id: 'gone', kind: 'image', start: 0, duration: 1 })).toBeNull()
-    expect(blockDropAction(state, { type: 'resize', id: 'o1', kind: 'image-overlay', start: 0, duration: 1 })).toBeNull()
+    expect(blockDropAction(state, { type: 'resize', edge: 'end', id: 'gone', kind: 'text', start: 0, duration: 1 })).toBeNull()
+    expect(blockDropAction(state, { type: 'resize', edge: 'end', id: 'gone', kind: 'image', start: 0, duration: 1 })).toBeNull()
+    expect(blockDropAction(state, { type: 'resize', edge: 'end', id: 'o1', kind: 'image-overlay', start: 0, duration: 1 })).toBeNull()
+    expect(blockDropAction(state, { type: 'resize', edge: 'end', id: 'gone', kind: 'video', start: 0, duration: 1 })).toBeNull()
+    expect(blockDropAction(state, { type: 'resize', edge: 'end', id: 'e2', kind: 'video', start: 0, duration: 1 })).toBeNull()
+  })
+})
+
+describe('dragging a video entry’s edge (#1142, part 2a)', () => {
+  // e1 plays 2–5 of a 10 s source (3 s), and e4 plays 0–6 of another (6 s).
+  const withSpeed = (factor: number): TimelineState => ({
+    ...state,
+    remaps: [{ id: 'r1', entryId: 'e1', kind: 'speed', start: 0, end: 2, factor }],
+  })
+
+  it('a video entry has edges; an overlay and an audio track have none yet', () => {
+    expect(hasEdges('video')).toBe(true)
+    expect(['image', 'slate', 'text', 'shapes', 'image-overlay'].every((kind) => hasEdges(kind as TrackBlock['kind']))).toBe(true)
+    expect(['video-overlay', 'audio'].some((kind) => hasEdges(kind as TrackBlock['kind']))).toBe(false)
+  })
+
+  it('is bounded by its source: Out no later than the source’s end, In no earlier than 0', () => {
+    // e1's Out can go to 10, so 8 s; its In back to 0, so 5 s.
+    expect(edgeLongest(state, 'e1', 'video', 'end')).toBe(8)
+    expect(edgeLongest(state, 'e1', 'video', 'start')).toBe(5)
+    // As output seconds: the first 2 s at double speed play in 1 s.
+    expect(edgeLongest(withSpeed(2), 'e1', 'video', 'end')).toBe(7)
+    expect(edgeLongest(withSpeed(2), 'e1', 'video', 'start')).toBe(4)
+    // Every other kind has no source to run out of.
+    expect(edgeLongest(state, 'e2', 'image', 'end')).toBe(Infinity)
+    expect(edgeLongest(state, 't1', 'text', 'end')).toBe(Infinity)
+    // And resizedBlock holds the bound, from either edge.
+    const e1 = videoLane(state)[0]
+    expect(resizedBlock(e1, 'end', 100, [], 0, edgeLongest(state, 'e1', 'video', 'end'))).toEqual({ start: 0, end: 8, duration: 8, snappedTo: null })
+    expect(resizedBlock(e1, 'start', -100, [], 0, edgeLongest(state, 'e1', 'video', 'start'))).toEqual({ start: 0, end: 5, duration: 5, snappedTo: null })
+    expect(resizedBlock(e1, 'end', -100, [], 0, 8)).toEqual({ start: 0, end: 0.1, duration: 0.1, snappedTo: null })
+  })
+
+  it('the end edge moves Out and keeps In; the start edge moves In and keeps Out', () => {
+    expect(entryTrimForLength(state, 'e1', 'end', 2)).toEqual({ inPoint: 2, outPoint: 4 })
+    expect(entryTrimForLength(state, 'e1', 'end', 4.5)).toEqual({ inPoint: 2, outPoint: 6.5 })
+    expect(entryTrimForLength(state, 'e1', 'start', 2)).toEqual({ inPoint: 3, outPoint: 5 })
+    expect(entryTrimForLength(state, 'e1', 'start', 4.5)).toEqual({ inPoint: 0.5, outPoint: 5 })
+    // Never past the source, whatever length is asked for.
+    expect(entryTrimForLength(state, 'e1', 'end', 50)).toEqual({ inPoint: 2, outPoint: 10 })
+    expect(entryTrimForLength(state, 'e1', 'start', 50)).toEqual({ inPoint: 0, outPoint: 5 })
+    // Not a video entry: nothing.
+    expect(entryTrimForLength(state, 'e2', 'end', 2)).toBeNull()
+    expect(entryTrimForLength(state, 'gone', 'end', 2)).toBeNull()
+  })
+
+  it('maps the output length through its speed segments, so the drawn length is the length it plays', () => {
+    // Trimmed 3 s, the first 2 at double speed: 1 + 1 = 2 s of output.
+    const fast = withSpeed(2)
+    expect(videoLane(fast)[0]).toMatchObject({ start: 0, end: 2 })
+    // 1.5 s of output is 1 s at double speed, then 0.5 s at normal: 2.5 s of source.
+    expect(entryTrimForLength(fast, 'e1', 'end', 1.5)).toEqual({ inPoint: 2, outPoint: 4.5 })
+    // 0.5 s of output lies inside the segment: 1 s of source.
+    expect(entryTrimForLength(fast, 'e1', 'end', 0.5)).toEqual({ inPoint: 2, outPoint: 3 })
+    // Longer than now: what is added plays at normal speed, past the segment.
+    expect(entryTrimForLength(fast, 'e1', 'end', 3)).toEqual({ inPoint: 2, outPoint: 6 })
+    // Read back through the reducer and the model: the block is as long as was dragged.
+    for (const [edge, length] of [['end', 1.5], ['end', 0.5], ['end', 3], ['start', 1.5], ['start', 3]] as const) {
+      const action = blockDropAction(fast, { type: 'resize', edge, id: 'e1', kind: 'video', start: 0, duration: length })
+      expect(action).toMatchObject({ type: 'entry-trimmed', id: 'e1' })
+      const lane = videoLane(timelineReducer(fast, action!))
+      expect(lane[0].end - lane[0].start, `${edge} edge to ${length} s`).toBeCloseTo(length, 9)
+    }
+  })
+
+  it('a drop is one entry-trimmed, and the entries after it ripple: still gapless', () => {
+    expect(blockDropAction(state, { type: 'resize', edge: 'end', id: 'e1', kind: 'video', start: 0, duration: 2 })).toEqual({
+      type: 'entry-trimmed',
+      id: 'e1',
+      inPoint: 2,
+      outPoint: 4,
+    })
+    const next = timelineReducer(state, blockDropAction(state, { type: 'resize', edge: 'start', id: 'e1', kind: 'video', start: 0, duration: 5 })!)
+    expect(next.entries[0]).toMatchObject({ inPoint: 0, outPoint: 5 })
+    expect(videoLane(next).map(({ start, end }) => [start, end])).toEqual([[0, 5], [5, 9], [9, 11], [11, 17]])
   })
 })
 

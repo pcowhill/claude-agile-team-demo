@@ -228,7 +228,7 @@ test.describe('snapping a dragged block on the Timeline (#1141, part 2)', () => 
   })
 })
 
-test.describe("dragging a block's edge on the Timeline (#1142, part 1)", () => {
+test.describe("dragging a block's edge on the Timeline (#1142)", () => {
   /** Drags from `x` to `x + dx` on the row of `box`, calling `during` before the release. */
   async function dragAt(page: Page, box: { y: number; height: number }, x: number, dx: number, during?: () => Promise<void>) {
     const y = box.y + box.height / 2
@@ -343,6 +343,100 @@ test.describe("dragging a block's edge on the Timeline (#1142, part 1)", () => {
     await expect.poll(label).toEqual(moved)
     await undo(page).click()
     await expect.poll(label).toEqual(was)
+  })
+
+  test("a video clip's right edge moves its Out and the clips after it close up; its left edge moves its In; neither passes the source (#1142, part 2a)", async ({
+    page,
+  }, testInfo) => {
+    await setUp(page)
+    await timeline(page).getByRole('button', { name: 'Snap' }).click()
+    const before = await read(page)
+    const { pxPerSecond } = before
+    const clip = videoLane(page).locator('.tt-block-video').first()
+    const outField = list(page).getByRole('spinbutton', { name: `Trim out point of ${CLIP} at position 1 in seconds` })
+    const inField = list(page).getByRole('spinbutton', { name: `Trim in point of ${CLIP} at position 2 in seconds` })
+    const outWas = Number(await outField.inputValue())
+    const was = span(before.blocks[0].label)
+
+    // The grab area: a resize cursor, at the clip's right edge.
+    let box = (await clip.boundingBox())!
+    const endEdge = clip.locator('.tt-edge-end')
+    expect(await endEdge.evaluate((edge) => getComputedStyle(edge).cursor)).toBe('ew-resize')
+    const grab = (await endEdge.boundingBox())!
+    expect(Math.abs(grab.x + grab.width - (box.x + box.width)), 'the grab area ends at the clip’s right edge').toBeLessThanOrEqual(1)
+
+    // The right edge 1 s to the left.
+    await dragAt(page, box, box.x + box.width - 2, -1 * pxPerSecond, async () => {
+      const readout = timeline(page).getByTestId('tt-edge-readout')
+      await expect(readout).toBeVisible()
+      await expect(readout).toHaveText(/^Out [\d.]+s · [\d.]+s long$/)
+      // Mid-drag, the next clip has moved left by the same 1 s, and still touches it.
+      const mid = await read(page)
+      expect(Math.abs(mid.blocks[1].left - (before.blocks[1].left - pxPerSecond)), 'the next clip moved 1 s left, mid-drag').toBeLessThanOrEqual(1)
+      expectTouching(mid.blocks, 'mid-drag')
+      // The readout is wider than this 5 s clip at Fit, so it starts where the
+      // lane starts (time 0) rather than over the track names, and still
+      // reaches the moving edge.
+      const label = (await readout.boundingBox())!
+      expect(label.x, 'the readout does not run into the track names').toBeGreaterThanOrEqual(mid.blocks[0].left - 1)
+      expect(label.x + label.width, 'the readout reaches the moving edge').toBeGreaterThanOrEqual(mid.blocks[0].right - 1)
+      await expect(timeline(page).getByTestId('tt-drop-marker'), 'an edge drag is not a reorder').toHaveCount(0)
+      await timeline(page).screenshot({ path: testInfo.outputPath('timeline-clip-out-readout.png') })
+    })
+
+    // Out is 1 s less, within the time of 1 px, and the Timeline List's Out field shows it.
+    await expect.poll(async () => span((await clip.getAttribute('aria-label'))!).end).not.toBe(was.end)
+    const after = await read(page)
+    const clipAfter = span(after.blocks[0].label)
+    expect(clipAfter.start, 'the clip kept its start').toBe(was.start)
+    const cut = was.end - clipAfter.end
+    expect(Math.abs(cut - 1), `cut ${cut} s, 1 s within 1 px`).toBeLessThanOrEqual(1 / pxPerSecond)
+    await expect.poll(async () => Number(await outField.inputValue())).not.toBe(outWas)
+    expect(Math.abs(Number(await outField.inputValue()) - (outWas - cut)), 'the Out field shows the new Out').toBeLessThanOrEqual(0.01)
+    // The clips after it closed up by the same, from the blocks' names: Fit
+    // re-scales the view once the sequence is shorter, so px do not compare.
+    expectTouching(after.blocks, 'after the Out moved')
+    for (let index = 1; index < after.blocks.length; index += 1) {
+      const moved = span(before.blocks[index].label).start - span(after.blocks[index].label).start
+      expect(Math.abs(moved - cut), `block ${index + 1} moved left by the cut`).toBeLessThanOrEqual(0.001)
+    }
+
+    // One Undo puts it back.
+    await undo(page).click()
+    await expect.poll(async () => Number(await outField.inputValue())).toBe(outWas)
+    expect((await read(page)).blocks.map((block) => block.label)).toEqual(before.blocks.map((block) => block.label))
+
+    // The right edge dragged far to the right: the clip already plays to its
+    // source's end, so it is drawn no longer, and the drop changes nothing.
+    box = (await clip.boundingBox())!
+    await dragAt(page, box, box.x + box.width - 2, 200, async () => {
+      await expect(clip).toHaveClass(/tt-block-resizing/)
+      await expect(timeline(page).getByTestId('tt-edge-readout')).toHaveText(/^Out [\d.]+s · [\d.]+s long$/)
+      const held = (await clip.boundingBox())!
+      expect(Math.abs(held.x + held.width - (box.x + box.width)), 'drawn no longer than its source').toBeLessThanOrEqual(1)
+    })
+    await expect(clip).not.toHaveClass(/tt-block-resizing/)
+    expect(Number(await outField.inputValue())).toBe(outWas)
+    expect((await read(page)).blocks.map((block) => block.label)).toEqual(before.blocks.map((block) => block.label))
+
+    // The second clip's left edge 1 s to the right: In moves 1 s, and the
+    // clip keeps its place, as a ripple edit does.
+    const second = videoLane(page).locator('.tt-block-video').nth(1)
+    const secondWas = span((await second.getAttribute('aria-label'))!)
+    box = (await second.boundingBox())!
+    await dragAt(page, box, box.x + 2, 1 * pxPerSecond)
+    await expect.poll(async () => Number(await inField.inputValue())).not.toBe(0)
+    const secondAfter = span((await second.getAttribute('aria-label'))!)
+    expect(secondAfter.start).toBe(secondWas.start)
+    const trimmed = secondWas.end - secondAfter.end
+    expect(Math.abs(trimmed - 1), `trimmed ${trimmed} s, 1 s within 1 px`).toBeLessThanOrEqual(1 / pxPerSecond)
+    expect(Math.abs(Number(await inField.inputValue()) - trimmed), 'the In field shows the new In').toBeLessThanOrEqual(0.01)
+
+    // Dragged back far to the left, inside the viewport: In stops at 0.
+    box = (await second.boundingBox())!
+    await dragAt(page, box, box.x + 2, -(box.x + 2 - 10))
+    await expect.poll(async () => Number(await inField.inputValue())).toBe(0)
+    expect(span((await second.getAttribute('aria-label'))!)).toEqual(secondWas)
   })
 })
 
