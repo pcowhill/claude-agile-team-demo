@@ -93,6 +93,20 @@ session has already answered it on its thread. A session comment that lost
 its footer would show up as a false hit, which costs a look, never a missed
 answer.
 
+**Check again before a wait** (#1178, item B). A session can be about to
+wait: for CI on a PR it is reviewing, for a dispatched run (#779), or for
+a local run it expects to take more than a few minutes. Before it starts
+waiting, it runs the commands above with `SINCE` set to its previous
+check, or to its own start if it has not checked yet. It answers what they
+find as priority 2 says: a reply, a proposal, derived issues or a
+`customer-question`. Then it goes back to the wait. It does not break off
+work in progress to check; the check goes where the session would
+otherwise sit idle. The time of each check is the next check's `SINCE`.
+This is how the customer's input gets answered within minutes while a
+session is busy (#1176), instead of a hook that interrupts a session at
+any moment, which #1178 recommended against unless A and B together do not
+bring the first answer down to minutes.
+
 ## Work-in-progress limit
 
 **At most three open implementation PRs at a time, and a session may author at
