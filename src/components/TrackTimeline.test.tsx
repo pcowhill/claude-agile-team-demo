@@ -1,8 +1,12 @@
 import { act, createEvent, fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
+import { blockDropAction } from '../lib/blockDrag'
+import type { BlockDrop } from '../lib/blockDrag'
 import { createPlayheadStore } from '../lib/playheadStore'
 import { DEFAULT_TEXT } from '../lib/textOverlay'
+import { timelineReducer } from '../lib/timeline'
 import type { TimelineEntry, TimelineState } from '../lib/timeline'
+import { trackModel } from '../lib/trackLayout'
 import { TrackTimeline } from './TrackTimeline'
 
 /**
@@ -607,6 +611,91 @@ describe("dragging a block's edge on the graphical Timeline (#1142)", () => {
     expect(document.querySelector<HTMLElement>('.tt-snap-line')?.style.left).toBe(`${HEADER_PX + 14 * PX_PER_SECOND}px`)
     fireEvent.pointerUp(title, { pointerId: 1, clientX: 104 })
     expect(onMoveBlock).toHaveBeenLastCalledWith({ type: 'resize', id: 't', kind: 'text', edge: 'end', start: 2, duration: 12 })
+  })
+})
+
+describe('an edge drag that clamps a transition draws the sequence where the drop puts it (#1174)', () => {
+  // A 10 s clip, the dragged 4 s block, and a 10 s clip (0–10, 10–14,
+  // 14–24 before any transition), with a 3 s crossfade on one of the
+  // dragged block's boundaries. The block is dragged 3 s shorter, to 1 s,
+  // which is shorter than the crossfade, so the drop clamps it. At 0.5 px
+  // per second, 1.5 px of drag is 3 s. Snap is turned off first.
+  const still = (): TimelineEntry => ({ ...entry('mid', 4), name: 'mid.png', kind: 'image' })
+  // A clip playing 2–6 of a 20 s source, so either edge has room to move.
+  const clip = (): TimelineEntry => ({ ...entry('mid', 20), inPoint: 2, outPoint: 6 })
+  const projectWith = (middle: TimelineEntry, side: 'before' | 'after'): TimelineState => ({
+    entries: [entry('a', 10), middle, entry('b', 10)],
+    transitions: [
+      side === 'before'
+        ? { beforeId: 'a', afterId: 'mid', type: 'crossfade', duration: 3 }
+        : { beforeId: 'mid', afterId: 'b', type: 'crossfade', duration: 3 },
+    ],
+  })
+  const px = (value: string) => (value === '' ? 0 : Number.parseFloat(value))
+  const translated = (element: HTMLElement) => {
+    const match = /^translateX\((.+)px\)$/.exec(element.style.transform)
+    return match === null ? 0 : Number(match[1])
+  }
+  /** Each drawn block's and transition's extent in seconds, from its style. */
+  const drawn = () => {
+    const extent = (element: HTMLElement) => {
+      const start = (px(element.style.left) + translated(element)) / PX_PER_SECOND
+      return { start, end: start + px(element.style.width) / PX_PER_SECOND }
+    }
+    const lane = screen.getByRole('list', { name: 'Video track' })
+    return {
+      blocks: Array.from(lane.querySelectorAll<HTMLElement>('.tt-block'), (block) => ({ id: block.dataset.id, ...extent(block) })),
+      transitions: Array.from(lane.querySelectorAll<HTMLElement>('.tt-transition'), extent),
+    }
+  }
+  const expectExtents = (actual: { start: number; end: number }[], expected: { start: number; end: number }[], what: string) => {
+    expect(actual.length, what).toBe(expected.length)
+    actual.forEach((each, index) => {
+      expect(Math.abs(each.start - expected[index].start), `${what} ${index}: start ${each.start} vs ${expected[index].start}`).toBeLessThan(1e-6)
+      expect(Math.abs(each.end - expected[index].end), `${what} ${index}: end ${each.end} vs ${expected[index].end}`).toBeLessThan(1e-6)
+    })
+  }
+
+  // A still's or a clip's start edge shortens it dragged right, as its
+  // end edge does dragged left: either way the block keeps its start.
+  const cases = [
+    { block: 'a still', make: still, which: 'end', side: 'after', dx: -1.5 },
+    { block: 'a still', make: still, which: 'start', side: 'after', dx: 1.5 },
+    { block: 'a still', make: still, which: 'end', side: 'before', dx: -1.5 },
+    { block: 'a still', make: still, which: 'start', side: 'before', dx: 1.5 },
+    { block: 'a video clip', make: clip, which: 'end', side: 'after', dx: -1.5 },
+    { block: 'a video clip', make: clip, which: 'start', side: 'after', dx: 1.5 },
+    { block: 'a video clip', make: clip, which: 'end', side: 'before', dx: -1.5 },
+    { block: 'a video clip', make: clip, which: 'start', side: 'before', dx: 1.5 },
+  ] as const
+
+  it.each(cases)('$block, its $which edge, with the crossfade $side it', ({ make, which, side, dx }) => {
+    const project = projectWith(make(), side)
+    const onMoveBlock = vi.fn()
+    render(<TrackTimeline timeline={project} onMoveBlock={onMoveBlock} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Snap' }))
+    const mid = document.querySelector<HTMLElement>('.tt-block[data-id="mid"]')!
+    fireEvent.pointerDown(mid.querySelector<HTMLElement>(`.tt-edge-${which}`)!, { pointerId: 1, button: 0, clientX: 100 })
+    // Past the drag threshold first, then back to 3 s shorter.
+    fireEvent.pointerMove(mid, { pointerId: 1, clientX: 100 + Math.sign(dx) * 5 })
+    fireEvent.pointerMove(mid, { pointerId: 1, clientX: 100 + dx })
+    const during = drawn()
+    fireEvent.pointerUp(mid, { pointerId: 1, clientX: 100 + dx })
+
+    // What the drop asked for, applied as App applies it.
+    const drop = onMoveBlock.mock.lastCall![0] as BlockDrop
+    expect(drop).toMatchObject({ type: 'resize', id: 'mid', duration: 1 })
+    const action = blockDropAction(project, drop)
+    expect(action).not.toBeNull()
+    const after = trackModel(timelineReducer(project, action!))
+    const video = after.tracks.find((track) => track.kind === 'video')!.lanes[0]
+    // The drop clamps the crossfade to the block's 1 s: otherwise this
+    // case proves nothing.
+    expect(after.transitions).toHaveLength(1)
+    expect(after.transitions[0].end - after.transitions[0].start).toBeCloseTo(1, 6)
+    expect(during.blocks.map((block) => block.id)).toEqual(video.map((block) => block.id))
+    expectExtents(during.blocks, video, 'block')
+    expectExtents(during.transitions, after.transitions, 'transition')
   })
 })
 

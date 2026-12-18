@@ -1,7 +1,8 @@
 import { remappedDuration, sourceTimeAtOutput } from './remap'
 import type { RemapSpec } from './remap'
-import { audioTracksOf, isStillEntry, remapsForEntry, shapeGroupsOf, textsOf, videoOverlaysOf } from './timeline'
+import { audioTracksOf, isStillEntry, remapsForEntry, shapeGroupsOf, textsOf, timelineReducer, videoOverlaysOf } from './timeline'
 import type { TimelineAction, TimelineState } from './timeline'
+import { trackModel } from './trackLayout'
 import type { BlockKind, TrackBlock, TrackModel } from './trackLayout'
 import { SNAP_PIXELS } from './transport'
 import { isImageOverlay, overlayPlacementOf } from './videoOverlay'
@@ -365,6 +366,46 @@ function resizeAction(state: TimelineState, drop: Extract<BlockDrop, { type: 're
       const trim = sourceTrimForLength(state, drop.id, 'audio', drop.edge, duration)
       return trim === null ? null : { type: 'audio-track-trimmed', id: drop.id, offset, ...trim }
     }
+  }
+}
+
+/** A block's or a transition's place on the Video track, in seconds. */
+export interface SequenceExtent {
+  start: number
+  end: number
+}
+
+/** Where a resize drop leaves the Video track: each sequence block's extent by id, each transition's by `transitionKey`. */
+export interface SequenceAfterDrop {
+  blocks: Map<string, SequenceExtent>
+  transitions: Map<string, SequenceExtent>
+}
+
+/** The key `SequenceAfterDrop.transitions` files a transition under: the ids of the blocks it joins. */
+export const transitionKey = (transition: { beforeId: string; afterId: string }) =>
+  `${transition.beforeId}-${transition.afterId}`
+
+/**
+ * Where an edge drag of a still, a slate or a video clip will leave the
+ * Video track (#1174), read from the model of the state the drop produces.
+ * The drop re-clamps the transitions beside the block (`withEffects`), so
+ * a block dragged shorter than a transition beside it moves the blocks
+ * after it, or its own start, by more than its change in length. Reading
+ * the result rather than predicting it is exact by construction. Null for
+ * a kind outside the sequence, or a drop that asks for nothing.
+ */
+export function sequenceAfterResize(
+  state: TimelineState,
+  drop: Extract<BlockDrop, { type: 'resize' }>,
+): SequenceAfterDrop | null {
+  if (!isSequenceBlock(drop.kind)) return null
+  const action = blockDropAction(state, drop)
+  if (action === null) return null
+  const model = trackModel(timelineReducer(state, action))
+  const video = model.tracks.find((track) => track.kind === 'video')?.lanes[0] ?? []
+  return {
+    blocks: new Map(video.map((block) => [block.id, { start: block.start, end: block.end }])),
+    transitions: new Map(model.transitions.map((transition) => [transitionKey(transition), { start: transition.start, end: transition.end }])),
   }
 }
 

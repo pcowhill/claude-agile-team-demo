@@ -11,8 +11,10 @@ import {
   isSequenceBlock,
   reorderIndex,
   resizedBlock,
+  sequenceAfterResize,
   snappedStart,
   snapTargets,
+  transitionKey,
 } from '../lib/blockDrag'
 import type { BlockDrop, BlockEdge, ResizedBlock, SnappedStart } from '../lib/blockDrag'
 import type { PlayheadStore } from '../lib/playheadStore'
@@ -125,6 +127,15 @@ interface BlockDrag {
 }
 
 const subscribeNowhere = () => () => {}
+
+/**
+ * How near, in seconds, the drop's place for a block must be to where the
+ * ripple draws it for the ripple's drawing to stand (#1174): well under a
+ * millisecond, so float noise between the two sums never moves a block.
+ */
+const SAME_TIME = 1e-6
+const sameExtent = (a: { start: number; end: number }, b: { start: number; end: number }) =>
+  Math.abs(a.start - b.start) <= SAME_TIME && Math.abs(a.end - b.end) <= SAME_TIME
 
 export function TrackTimeline({
   timeline,
@@ -565,6 +576,31 @@ export function TrackTimeline({
   const ripple =
     resize === null || draggedBlock === undefined || !isSequenceBlock(draggedBlock.kind) ? 0 : resize.end - draggedBlock.end
   const snappedTo = retime?.snappedTo ?? resize?.snappedTo ?? null
+  // Where the drop will leave the Video track, during a sequence block's
+  // edge drag (#1174). The ripple above is right until a transition beside
+  // the block is clamped, because the block is dragged shorter than it:
+  // then the drop moves the blocks after it, or its own start, by more. So
+  // the drag reads the state the drop produces, once per change of the
+  // drag's result.
+  const droppedId = draggedBlock !== undefined && isSequenceBlock(draggedBlock.kind) ? draggedBlock.id : undefined
+  const droppedKind = draggedBlock?.kind
+  const droppedEdge = drag?.edge ?? null
+  const droppedStart = resize?.start
+  const droppedDuration = resize?.duration
+  const dropped = useMemo(
+    () =>
+      droppedId === undefined || droppedKind === undefined || droppedEdge === null || droppedStart === undefined || droppedDuration === undefined
+        ? null
+        : sequenceAfterResize(timeline, {
+            type: 'resize',
+            id: droppedId,
+            kind: droppedKind,
+            edge: droppedEdge,
+            start: droppedStart,
+            duration: droppedDuration,
+          }),
+    [timeline, droppedId, droppedKind, droppedEdge, droppedStart, droppedDuration],
+  )
 
   const laneTabStop = (laneKey: string, lane: readonly TrackBlock[]) => {
     const remembered = laneFocus[laneKey]
@@ -596,6 +632,14 @@ export function TrackTimeline({
       return isSequenceBlock(block.kind) ? `${moved} · ${length}` : `${moved} · ${starts} · ${length}`
     }
     return edge === 'start' && !isSequenceBlock(block.kind) ? `${starts} · ${length}` : length
+  }
+
+  // Where a sequence block's dragged end is drawn, and its readout with it:
+  // where the drop puts it, which differs from the drag's own end only when
+  // the drop clamps a transition before the block (#1174).
+  const readoutEnd = (block: TrackBlock, resized: ResizedBlock) => {
+    const after = dropped?.blocks.get(block.id)
+    return after === undefined || Math.abs(after.end - resized.end) <= SAME_TIME ? resized.end : after.end
   }
 
   const blockLabel = (block: TrackBlock) =>
@@ -637,8 +681,16 @@ export function TrackTimeline({
                 {lane.map((block) => {
                   // During an edge drag (#1142) the block is drawn at its new
                   // extent; a rippled entry after a still is drawn moved.
-                  const extent = block === dragged && resize !== null ? resize : block
-                  const moved = block === dragged ? shift : rippled.has(block.id) ? x(ripple) : 0
+                  let extent: { start: number; end: number } = block === dragged && resize !== null ? resize : block
+                  let moved = block === dragged ? shift : rippled.has(block.id) ? x(ripple) : 0
+                  // Unless the drop puts it elsewhere, because it clamps a
+                  // transition (#1174): then it is drawn where the drop puts it.
+                  const after = dropped?.blocks.get(block.id)
+                  const by = rippled.has(block.id) ? ripple : 0
+                  if (after !== undefined && !sameExtent({ start: extent.start + by, end: extent.end + by }, after)) {
+                    extent = { start: block.start, end: block.start + (after.end - after.start) }
+                    moved = x(after.start - block.start)
+                  }
                   return (
                     <li
                       key={block.id}
@@ -669,19 +721,34 @@ export function TrackTimeline({
                   )
                 })}
                 {track.kind === 'video' &&
-                  model.transitions.map((transition) => (
-                    <li
-                      key={`${transition.beforeId}-${transition.afterId}`}
-                      className="tt-transition"
-                      aria-label={`${transition.type} transition, ${blockTime(transition.start, format)} to ${blockTime(transition.end, format)}`}
-                      title={`${transition.type} transition`}
-                      style={{
-                        left: x(transition.start),
-                        width: Math.max(x(transition.end) - x(transition.start), 0),
-                        ...(rippled.has(transition.afterId) ? { transform: `translateX(${x(ripple)}px)` } : {}),
-                      }}
-                    />
-                  ))}
+                  model.transitions.map((transition) => {
+                    // Moved with the blocks after a dragged edge, and drawn
+                    // where the drop puts it when the drop clamps it (#1174):
+                    // one the drop removes is drawn empty.
+                    let { end } = transition
+                    let moved = rippled.has(transition.afterId) ? ripple : 0
+                    if (dropped !== null) {
+                      const ripples = { start: transition.start + moved, end: transition.end + moved }
+                      const after = dropped.transitions.get(transitionKey(transition)) ?? { start: ripples.start, end: ripples.start }
+                      if (!sameExtent(ripples, after)) {
+                        end = transition.start + (after.end - after.start)
+                        moved = after.start - transition.start
+                      }
+                    }
+                    return (
+                      <li
+                        key={transitionKey(transition)}
+                        className="tt-transition"
+                        aria-label={`${transition.type} transition, ${blockTime(transition.start, format)} to ${blockTime(transition.end, format)}`}
+                        title={`${transition.type} transition`}
+                        style={{
+                          left: x(transition.start),
+                          width: Math.max(x(end) - x(transition.start), 0),
+                          ...(moved !== 0 ? { transform: `translateX(${x(moved)}px)` } : {}),
+                        }}
+                      />
+                    )
+                  })}
                 {/* Where a dragged sequence block would land (#1141). */}
                 {markerTime !== null && (
                   <li className="tt-drop-marker" data-testid="tt-drop-marker" aria-hidden="true" style={{ left: x(markerTime) }} />
@@ -696,7 +763,7 @@ export function TrackTimeline({
                       drag.edge === 'start' && !isSequenceBlock(dragged.kind)
                         ? { left: x(resize.start) }
                         : {
-                            left: x(resize.end),
+                            left: x(readoutEnd(dragged, resize)),
                             // Against the edge, inside the block, but never
                             // past the lane's start into the track names: a
                             // label wider than what lies before the edge
@@ -715,7 +782,7 @@ export function TrackTimeline({
       )),
     // `x`, `blockLabel` and `laneTabStop` are derived from these each render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [model, pxPerSecond, format, selectedId, laneFocus, drag, retime?.start, resize?.start, resize?.end, rippled],
+    [model, pxPerSecond, format, selectedId, laneFocus, drag, retime?.start, resize?.start, resize?.end, rippled, dropped],
   )
 
   const empty = model.tracks.every((track) => track.lanes.every((lane) => lane.length === 0))

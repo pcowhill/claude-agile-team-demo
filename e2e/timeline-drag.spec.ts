@@ -549,6 +549,51 @@ test.describe("dragging a block's edge on the Timeline (#1142)", () => {
     await expect.poll(async () => values(overlay)).toEqual(pipValues)
     expect(await label(pip)).toEqual(pipWas)
   })
+
+  test('a still dragged shorter than the crossfade after it: mid-drag, the slate after it is drawn where the release puts it (#1174)', async ({
+    page,
+  }) => {
+    await setUp(page)
+    await timeline(page).getByRole('button', { name: 'Snap' }).click()
+    // A 2 s crossfade between the still (position 3) and the slate (4).
+    const boundary = 'between position 3 and 4'
+    await list(page).getByRole('button', { name: `Add transition ${boundary}` }).click()
+    const crossfade = list(page).getByRole('spinbutton', { name: `Transition duration ${boundary} in seconds` })
+    await crossfade.fill('2')
+    await crossfade.blur()
+    await expect(crossfade).toHaveValue('2')
+    await expect(videoLane(page).locator('.tt-transition')).toHaveCount(1)
+    const stillBlock = videoLane(page).locator('.tt-block-image')
+    const was = span((await stillBlock.getAttribute('aria-label'))!)
+    expect(was.end - was.start, 'the still is longer than the crossfade').toBeGreaterThan(2.5)
+
+    // Its start edge dragged right, which shortens a still and keeps its
+    // start, to about 0.5 s long: shorter than the crossfade, so the release
+    // clamps the crossfade to the still's length and the slate starts later
+    // than the change in length alone would put it. (Its end edge lies
+    // under the crossfade's block.)
+    const before = await read(page)
+    const box = (await stillBlock.boundingBox())!
+    let mid: Read | undefined
+    await dragAt(page, box, box.x + 2, (was.end - was.start - 0.5) * before.pxPerSecond, async () => {
+      await expect(timeline(page).getByTestId('tt-edge-readout')).toBeVisible()
+      mid = await read(page)
+    })
+    await expect.poll(async () => span((await stillBlock.getAttribute('aria-label'))!).end).not.toBe(was.end)
+    const still = span((await stillBlock.getAttribute('aria-label'))!)
+    expect(still.end - still.start, 'the still is shorter than the crossfade was').toBeLessThan(1)
+    // The slate's start after the release, from its name, placed on the
+    // mid-drag ruler: the view may re-fit once the sequence is shorter.
+    const slate = span((await read(page)).blocks[3].label)
+    // The crossfade was clamped to the whole still, so the slate starts
+    // where the still starts.
+    expect(slate.start, 'the crossfade was clamped').toBeCloseTo(still.start, 2)
+    const releasedLeft = mid!.zeroX + slate.start * mid!.pxPerSecond
+    expect(
+      Math.abs(mid!.blocks[3].left - releasedLeft),
+      `the slate drawn at ${mid!.blocks[3].left} px mid-drag, and at ${releasedLeft} px after the release`,
+    ).toBeLessThanOrEqual(1)
+  })
 })
 
 test.describe('dragging blocks on the Timeline (#1141, part 1)', () => {
