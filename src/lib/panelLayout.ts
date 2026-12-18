@@ -726,6 +726,49 @@ export function dockPanelAtEdge(root: PanelNode, id: PanelId, edge: WindowEdge, 
 }
 
 /**
+ * How near an outer edge of the panel area, in px, a dragged tab moves its
+ * panel along that whole edge (#1165): a band this wide inside each edge.
+ * Narrow, so it takes as little as it can from the frames and tab rows
+ * under it, which keep their own drops (#1105, #1127) everywhere else: the
+ * top band takes the upper part of the top frames' tab rows, and leaves
+ * the lower part, where the tabs' middles are, to the tab drops.
+ */
+export const WINDOW_EDGE_BAND_PX = 12
+
+/** A box in page px, as `getBoundingClientRect` gives it. */
+export interface AreaBox {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+/**
+ * The outer edge of `area` whose band (`band` px inside it) holds the point
+ * (`x`, `y`), or null when the point is in no band or outside the area
+ * (#1165). In a corner, where two bands cross, the nearer edge wins, and on
+ * a tie the first of left, right, top and bottom.
+ */
+export function windowEdgeAt(x: number, y: number, area: AreaBox, band = WINDOW_EDGE_BAND_PX): WindowEdge | null {
+  if (x < area.left || x >= area.right || y < area.top || y >= area.bottom) return null
+  const distances: [WindowEdge, number][] = [
+    ['left', x - area.left],
+    ['right', area.right - x],
+    ['top', y - area.top],
+    ['bottom', area.bottom - y],
+  ]
+  let best: WindowEdge | null = null
+  let nearest = band
+  for (const [edge, distance] of distances) {
+    if (distance < nearest) {
+      best = edge
+      nearest = distance
+    }
+  }
+  return best
+}
+
+/**
  * Whether dropping `id`'s tab into the tab row of the frame holding
  * `target`, at gap `index` (0 before the first tab, `target.length` after
  * the last), would change anything (#1127). It would not on a lone panel's

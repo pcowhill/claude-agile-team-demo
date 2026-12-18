@@ -7,6 +7,8 @@
    frame (`.panel-host > .panel` below), never the page. */
 
 .panel-layout {
+  /* The containing block for the outer edges' drop zone (#1165). */
+  position: relative;
   flex: 1;
   min-width: 0;
   min-height: 0;
@@ -296,6 +298,30 @@
 
 .panel-drop-zone-center {
   inset: 0;
+}
+
+/* Along a whole outer edge of the area (#1165): drawn over the whole
+   area, not one frame, at the depth the panel would take there, the full
+   length of that edge. Its own inset per edge, so the depth set inline is
+   the only size. */
+.panel-drop-zone-window {
+  z-index: 7;
+}
+
+.panel-drop-zone-window-left {
+  inset: 0 auto 0 0;
+}
+
+.panel-drop-zone-window-right {
+  inset: 0 0 0 auto;
+}
+
+.panel-drop-zone-window-top {
+  inset: 0 0 auto 0;
+}
+
+.panel-drop-zone-window-bottom {
+  inset: auto 0 0 0;
 }
 
 /* Where a tab dragged over a tab row would go (#1127): a thin bar on the

@@ -292,7 +292,7 @@ This list is checked against the running editor in CI: a control the app shows a
 - **Move … next to …** — the panel menu (**≡**), once for each other panel; opens the places beside that panel the panel showing can move to: Left of, Right of, Above, Below and Stack with. [Panels › Moving a panel](panels.md#moving-a-panel)
 - **Move … tab left** — the panel menu (**≡**) of a [stack](panels.md#stacking-panels); moves the tab of the panel showing one place to the left along the area's row of tabs. Greyed out when it is already first. [Panels › Stacking panels](panels.md#stacking-panels)
 - **Move … tab right** — the panel menu (**≡**) of a stack; moves the tab of the panel showing one place to the right. Greyed out when it is already last. [Panels › Stacking panels](panels.md#stacking-panels)
-- **Move … to an edge of the window** — the panel menu (**≡**), named for the panel showing; opens the four outer edges of the window the panel can move to, at full height or full width. An edge it already runs along alone is greyed out. [Panels › Moving a panel to an edge of the window](panels.md#moving-a-panel-to-an-edge-of-the-window)
+- **Move … to an edge of the window** — the panel menu (**≡**), named for the panel showing; opens the four outer edges of the window the panel can move to, at full height or full width. An edge it already runs along alone is greyed out. Dragging the panel's tab to the very edge of the panels does the same, lighting that whole edge first. [Panels › Moving a panel to an edge of the window](panels.md#moving-a-panel-to-an-edge-of-the-window)
 - **MP4** — the export dialog's Format group, and File ▾ › Export ▸. [Export › Formats and what decides them](export.md#formats-and-what-decides-them)
 - **Mute** — an expanded video entry or video overlay; an audio track has none. [Audio › Volume and mute](audio.md#volume-and-mute)
 
@@ -322,7 +322,7 @@ This list is checked against the running editor in CI: a control the app shows a
 
 ## P
 
-- **Panel tab** — the top of each panel; names the panel, and its **✕** closes it. Click it to show its panel in a stack; drag it to move or stack the panel. [Panels › The panels and their tabs](panels.md#the-panels-and-their-tabs) · [Panels › Moving a panel](panels.md#moving-a-panel) · [Panels › Stacking panels](panels.md#stacking-panels)
+- **Panel tab** — the top of each panel; names the panel, and its **✕** closes it. Click it to show its panel in a stack; drag it to move or stack the panel, or to the very edge of the panels to put the panel along that whole edge. [Panels › The panels and their tabs](panels.md#the-panels-and-their-tabs) · [Panels › Moving a panel](panels.md#moving-a-panel) · [Panels › Moving a panel to an edge of the window](panels.md#moving-a-panel-to-an-edge-of-the-window) · [Panels › Stacking panels](panels.md#stacking-panels)
 - **Paste settings to all…** — a timeline row's ⋯ menu, once settings are copied; pastes them onto every row you check, as one undo step. [Timeline List › Paste settings to all…](timeline.md#paste-settings-to-all)
 - **Pause** — + Effect ▾ on a sequence entry or video overlay; holds a frame for a while. [Editing video › Speed segments and pauses](editing-video.md#speed-segments-and-pauses)
 - **Pause hold** — a pause on an expanded video entry or video overlay; how long the frozen frame holds, in output seconds. [Editing video › Speed segments and pauses](editing-video.md#speed-segments-and-pauses)

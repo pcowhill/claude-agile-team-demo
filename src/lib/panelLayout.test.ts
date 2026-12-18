@@ -27,7 +27,9 @@ import {
   savePanelLayout,
   showPanel,
   splitAt,
+  WINDOW_EDGE_BAND_PX,
   WINDOW_EDGE_HEIGHT_SHARE,
+  windowEdgeAt,
   windowEdgeShare,
 } from './panelLayout'
 import type { PanelArrangement, PanelId, PanelLayoutStorage, PanelNode, PanelSplit } from './panelLayout'
@@ -797,6 +799,35 @@ describe('moving a panel to an outer edge of the window (#1165)', () => {
     expect(windowEdgeShare('left')).toBeCloseTo(1 / 3, 12)
     expect(windowEdgeShare('top', 1280)).toBe(WINDOW_EDGE_HEIGHT_SHARE)
     expect(windowEdgeShare('bottom')).toBe(0.5)
+  })
+
+  it('a dragged tab is over an outer edge within WINDOW_EDGE_BAND_PX of it, the nearer edge in a corner (part 2)', () => {
+    const area = { left: 100, top: 50, right: 1100, bottom: 650 }
+    const band = WINDOW_EDGE_BAND_PX
+    // Inside each band, just in from the edge, and just short of the band's inner side.
+    expect(windowEdgeAt(100, 300, area)).toBe('left')
+    expect(windowEdgeAt(100 + band - 0.5, 300, area)).toBe('left')
+    expect(windowEdgeAt(1099.5, 300, area)).toBe('right')
+    expect(windowEdgeAt(1100 - band + 0.5, 300, area)).toBe('right')
+    expect(windowEdgeAt(600, 50, area)).toBe('top')
+    expect(windowEdgeAt(600, 649, area)).toBe('bottom')
+    // At the band's inner side and beyond, no edge: the frame under the point is the target.
+    expect(windowEdgeAt(100 + band, 300, area)).toBeNull()
+    expect(windowEdgeAt(1100 - band, 300, area)).toBeNull()
+    expect(windowEdgeAt(600, 50 + band, area)).toBeNull()
+    expect(windowEdgeAt(600, 300, area)).toBeNull()
+    // Outside the area, nothing.
+    expect(windowEdgeAt(99, 300, area)).toBeNull()
+    expect(windowEdgeAt(1100, 300, area)).toBeNull()
+    expect(windowEdgeAt(600, 650, area)).toBeNull()
+    // In a corner the nearer edge wins, and on a tie the first of left, right, top, bottom.
+    expect(windowEdgeAt(102, 55, area)).toBe('left')
+    expect(windowEdgeAt(105, 52, area)).toBe('top')
+    expect(windowEdgeAt(1095, 648, area)).toBe('bottom')
+    expect(windowEdgeAt(103, 53, area)).toBe('left')
+    // A band of another width.
+    expect(windowEdgeAt(130, 300, area, 40)).toBe('left')
+    expect(windowEdgeAt(130, 300, area)).toBeNull()
   })
 })
 

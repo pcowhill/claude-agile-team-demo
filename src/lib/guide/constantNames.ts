@@ -110,6 +110,8 @@ export const GUIDE_CONSTANT_NAMES = [
   'NARROW_WINDOW_PX',
   /** The width the User Guide panel first opens at beside the others, in px (#1106). */
   'GUIDE_PANEL_WIDTH_PX',
+  /** How near an outer edge of the panels a dragged tab moves its panel along that edge, in px (#1165). */
+  'WINDOW_EDGE_BAND_PX',
   /** Match levels' default target, labelled as Settings shows it, e.g. "−20 dB" (#691). */
   'MATCH_TARGET_DEFAULT',
   /** Match levels' targets, in order, e.g. "−30 dB, …, −16 dB" (#691). */

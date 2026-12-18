@@ -18,6 +18,7 @@ import {
   panelIdsIn,
   resizeSplit,
   showStackedPanel,
+  windowEdgeAt,
   windowEdgeShare,
 } from '../lib/panelLayout'
 import type { DockZone, PanelId, PanelNode, SplitPath, WindowEdge } from '../lib/panelLayout'
@@ -46,14 +47,20 @@ interface TabDrag {
 /**
  * The drop the pointer is over: the frame's panels, and either a zone of
  * its body (#1105) or a gap in its tab row (#1127). A gap carries where the
- * insertion marker goes, in px from the frame's top-left corner.
+ * insertion marker goes, in px from the frame's top-left corner. Or, in the
+ * band along an outer edge of the whole area (#1165), that edge, and the
+ * share of the area the panel would take there.
  */
 type DropTarget =
   | { kind: 'zone'; frame: PanelId[]; zone: DockZone }
   | { kind: 'tab'; frame: PanelId[]; index: number; x: number; top: number; height: number }
+  | { kind: 'edge'; edge: WindowEdge; share: number }
 
 function sameTarget(a: DropTarget | null, b: DropTarget | null): boolean {
   if (a === null || b === null) return a === b
+  if (a.kind === 'edge' || b.kind === 'edge') {
+    return a.kind === 'edge' && b.kind === 'edge' && a.edge === b.edge && a.share === b.share
+  }
   if (a.kind !== b.kind || a.frame.join(' ') !== b.frame.join(' ')) return false
   if (a.kind === 'zone' && b.kind === 'zone') return a.zone === b.zone
   return a.kind === 'tab' && b.kind === 'tab' && a.index === b.index && a.x === b.x && a.top === b.top && a.height === b.height
@@ -118,6 +125,14 @@ interface PanelLayoutProps {
  * (`insertTab`) — reordering its own stack, or joining another frame's
  * tabs. Below the row, in the frame's body, the zones above apply as
  * before. The ≡ menu's Move tab left / right is the keyboard route.
+ *
+ * The outer edges of the whole area are drop targets too (#1165): in a
+ * band `WINDOW_EDGE_BAND_PX` wide inside each one, the edge wins over the
+ * frame under the pointer, the lit zone runs the whole length of that
+ * edge, as deep as the panel would be there, and releasing there moves the
+ * panel along it, beside everything (`dockPanelAtEdge`). An edge the panel
+ * already spans alone is no target, and the frame under the pointer is.
+ * The keyboard route is the ≡ menu's *Move … to an edge of the window*.
  */
 export function PanelLayout({ layout, onChange, onClosePanel, panels }: PanelLayoutProps) {
   const [resizing, setResizing] = useState<'row' | 'column' | null>(null)
@@ -248,9 +263,17 @@ export function PanelLayout({ layout, onChange, onClosePanel, panels }: PanelLay
 
   /**
    * The frame under a page point, and the gap of its tab row (#1127) or the
-   * zone of its body (#1105) there, when a drop would change anything.
+   * zone of its body (#1105) there, when a drop would change anything. In
+   * the band along an outer edge of the area (#1165), that edge instead,
+   * when moving the panel there would change anything; when it would not,
+   * the frame under the point is the target as before.
    */
   function dropTargetAt(id: PanelId, x: number, y: number): DropTarget | null {
+    const area = rootRef.current?.getBoundingClientRect()
+    const edge = area === undefined ? null : windowEdgeAt(x, y, area)
+    if (area !== undefined && edge !== null && layout !== null && canDockAtEdge(layout, id, edge)) {
+      return { kind: 'edge', edge, share: windowEdgeShare(edge, area.width) }
+    }
     const frames = rootRef.current?.querySelectorAll<HTMLElement>('.panel-frame') ?? []
     for (const element of frames) {
       const box = element.getBoundingClientRect()
@@ -324,9 +347,11 @@ export function PanelLayout({ layout, onChange, onClosePanel, panels }: PanelLay
     const target = dropTargetAt(drag.id, event.clientX, event.clientY)
     if (target === null) return
     const next =
-      target.kind === 'tab'
-        ? insertTab(layout, drag.id, target.frame, target.index)
-        : dockPanel(layout, drag.id, target.frame, target.zone)
+      target.kind === 'edge'
+        ? dockPanelAtEdge(layout, drag.id, target.edge, target.share)
+        : target.kind === 'tab'
+          ? insertTab(layout, drag.id, target.frame, target.index)
+          : dockPanel(layout, drag.id, target.frame, target.zone)
     if (next !== layout) onChange(next)
   }
 
@@ -434,7 +459,8 @@ export function PanelLayout({ layout, onChange, onClosePanel, panels }: PanelLay
     const key = ids.join('-')
     const tabId = (id: PanelId) => `${idBase}-tab-${id}`
     const bodyId = `${idBase}-body-${key}`
-    const target = dropTarget !== null && dropTarget.frame.join(' ') === ids.join(' ') ? dropTarget : null
+    const target =
+      dropTarget !== null && dropTarget.kind !== 'edge' && dropTarget.frame.join(' ') === ids.join(' ') ? dropTarget : null
     const marker = target?.kind === 'tab' ? target : null
     const zone = target?.kind === 'zone' ? target : null
     const activeTitle = PANEL_TITLES[active]
@@ -605,6 +631,17 @@ export function PanelLayout({ layout, onChange, onClosePanel, panels }: PanelLay
         </p>
       ) : (
         renderNode(layout, [])
+      )}
+      {/* Along a whole outer edge (#1165): the part of the area the panel
+          would take there, lit over every frame it would push aside. */}
+      {dropTarget?.kind === 'edge' && (
+        <div
+          className={`panel-drop-zone panel-drop-zone-window panel-drop-zone-window-${dropTarget.edge}`}
+          data-testid="panel-edge-zone"
+          data-edge={dropTarget.edge}
+          aria-hidden="true"
+          style={{ [dropTarget.edge === 'left' || dropTarget.edge === 'right' ? 'width' : 'height']: `${dropTarget.share * 100}%` }}
+        />
       )}
       {/* Only the open panels: a closed one unmounts (#1104). */}
       {open.map((id) => (

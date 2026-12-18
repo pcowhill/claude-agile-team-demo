@@ -132,6 +132,80 @@ test.describe('moving a panel to an outer edge of the window (#1165)', () => {
     expect(Math.abs(frames.library!.x + frames.library!.width - (area.x + area.width))).toBeLessThanOrEqual(1)
     expect(Math.abs(frames.library!.height - area.height)).toBeLessThanOrEqual(1)
   })
+
+  test("the customer's case, with a pointer: a tab dragged into the right edge's band lights the whole edge, and the release puts the panel there (part 2)", async ({
+    page,
+  }, testInfo) => {
+    await setUp(page)
+    // The customer's case (#1163), made with a drag this time: the Timeline
+    // List onto the bottom of the Preview, so the right side is two panels
+    // in a column.
+    await dragTabOnto(page, 'Timeline List', 'preview', 'bottom')
+    await expectTiled(page, 'the customer’s case', ['library', 'preview', 'timeline'])
+    let { frames } = await layoutBoxes(page)
+    expect(Math.abs(frames.timeline!.x - frames.preview!.x), 'the Timeline List is under the Preview').toBeLessThanOrEqual(1)
+    const area = (await page.getByTestId('panel-layout').boundingBox())!
+
+    // The band is narrow enough to leave the top frames' tabs to the tab-row
+    // drops (#1127): a tab's middle lies below the top band (12 px).
+    const libraryTab = (await tab(page, 'Media library').boundingBox())!
+    expect(libraryTab.y + libraryTab.height / 2 - area.y, 'a top tab’s middle is below the top band').toBeGreaterThanOrEqual(12)
+
+    // The Media library's tab into the right edge's band, halfway down,
+    // 6 px in from the edge. That point is over the Preview's frame, whose
+    // own right zone would split only the Preview: the band wins.
+    const edge = page.getByTestId('panel-edge-zone')
+    await dragTab(page, 'Media library', { x: area.x + area.width - 6, y: area.y + area.height / 2 }, async () => {
+      await expect(edge).toHaveAttribute('data-edge', 'right')
+      await expect(page.getByTestId('panel-drop-zone'), 'no frame’s own zone is lit as well').toHaveCount(0)
+      // The lit zone spans the area's whole height at its right edge, 1 px,
+      // as deep as the library will be there: about 384 px of 1280 (#1106).
+      const lit = (await edge.boundingBox())!
+      expect(Math.abs(lit.y - area.y), 'the lit zone’s top is the area’s').toBeLessThanOrEqual(1)
+      expect(Math.abs(lit.y + lit.height - (area.y + area.height)), 'the lit zone’s bottom is the area’s').toBeLessThanOrEqual(1)
+      expect(Math.abs(lit.x + lit.width - (area.x + area.width)), 'the lit zone’s right is the area’s').toBeLessThanOrEqual(1)
+      expect(Math.abs(lit.width - 384), `the lit zone is about 384 px wide, not ${lit.width}`).toBeLessThanOrEqual(8)
+      await page.screenshot({ path: testInfo.outputPath('panel-window-edge-drag.png') })
+    })
+    await expect(edge).toHaveCount(0)
+
+    // The library runs down the whole right edge: its frame's top, bottom
+    // and right are the area's, 1 px. The two it passed are still one above
+    // the other, to its left.
+    await expectTiled(page, 'the library on the right edge', ['preview', 'timeline', 'library'])
+    ;({ frames } = await layoutBoxes(page))
+    const library = frames.library!
+    expect(Math.abs(library.y - area.y), 'the library’s top is the area’s').toBeLessThanOrEqual(1)
+    expect(Math.abs(library.y + library.height - (area.y + area.height)), 'the library’s bottom is the area’s').toBeLessThanOrEqual(1)
+    expect(Math.abs(library.x + library.width - (area.x + area.width)), 'the library’s right is the area’s').toBeLessThanOrEqual(1)
+    expect(frames.preview!.y + frames.preview!.height, 'the Preview is above the Timeline List').toBeLessThanOrEqual(frames.timeline!.y + 1)
+    expect(Math.abs(frames.preview!.x - frames.timeline!.x), 'the two are still one above the other').toBeLessThanOrEqual(1)
+    expect(frames.timeline!.x + frames.timeline!.width, 'the Timeline List is left of the library').toBeLessThanOrEqual(library.x + 1)
+
+    // The library already spans the right edge alone, so that band is no
+    // target for it any more: dragged there again, nothing is lit, and the
+    // release changes nothing.
+    await dragTab(page, 'Media library', { x: area.x + area.width - 6, y: area.y + area.height / 2 }, async () => {
+      await expect(edge).toHaveCount(0)
+    })
+    await expectTiled(page, 'after a drag that changes nothing', ['preview', 'timeline', 'library'])
+    expectSameBox((await layoutBoxes(page)).frames.library, library, 1, 'the library')
+
+    // Escape mid-drag over the left edge's band changes nothing either.
+    await dragTab(page, 'Preview', { x: area.x + 4, y: area.y + area.height / 2 }, async () => {
+      await expect(edge).toHaveAttribute('data-edge', 'left')
+      await page.keyboard.press('Escape')
+      await expect(edge).toHaveCount(0)
+    })
+    await expectTiled(page, 'after Escape', ['preview', 'timeline', 'library'])
+    expectSameBox((await layoutBoxes(page)).frames.library, library, 1, 'the library')
+    await expectNoHorizontalScroll(page)
+    await expectNoVerticalPageScroll(page)
+
+    // It is remembered: a reload keeps it.
+    await page.reload()
+    await expectTiled(page, 'after a reload', ['preview', 'timeline', 'library'])
+  })
 })
 
 test.describe('docking and stacking panels (#1105)', () => {
