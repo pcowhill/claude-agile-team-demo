@@ -1,6 +1,7 @@
 import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties, KeyboardEvent, MouseEvent, ReactNode } from 'react'
 import type { Selection } from '../lib/selection'
+import { textName } from '../lib/trackLayout'
 import type {
   AudioTrack,
   ColorAdjustments,
@@ -3980,9 +3981,9 @@ export function Timeline({
         : []
     // Properties (#1140): the explicit request to see the element in the
     // Inspector, opening it if it is closed. With the identity items, since
-    // it is about the element as a whole. Only where the Inspector shows the
-    // kind, which in #1140's first part is a sequence entry.
-    if (onOpenProperties !== undefined && kind === 'entry') {
+    // it is about the element as a whole. Every kind has it: the Inspector
+    // shows all five.
+    if (onOpenProperties !== undefined) {
       identity.push({
         kind: 'action',
         label: 'Properties',
@@ -4593,7 +4594,7 @@ export function Timeline({
     const trimmedLength = effectiveDuration(track)
     return (
                     <>
-                  <div className="audio-track-controls">
+                  {inspectorGroup('audio-track', 'Timing', <div className="audio-track-controls">
                     <span>Starts at</span>
                     <SecondsField
                       label={`Start time of ${position} in seconds`}
@@ -4723,8 +4724,8 @@ export function Timeline({
                     <span className="timeline-entry-effective">
                       plays {summaryTime(trimmedLength)} of {summaryTime(track.duration)}
                     </span>
-                  </div>
-                  <div className="audio-track-gain">
+                  </div>)}
+                  {inspectorGroup('audio-track', 'Audio', <div className="audio-track-gain">
                     <span>Volume</span>
                     <SecondsField
                       label={`Volume of ${position} (0 to ${MAX_VOLUME})`}
@@ -4787,7 +4788,8 @@ export function Timeline({
                         />
                       </>
                     )}
-                  </div>
+                  </div>)}
+                  {inspectorGroup('audio-track', 'Effects', <>
                   {/* Volume changes (#1025), after the gain row, in the zoom
                       rows' idiom: numbered in time order, the order the
                       normalized track stores them in. Times are seconds into
@@ -4830,6 +4832,7 @@ export function Timeline({
                         </div>
                       )
                     })()}
+                  </>)}
                     </>
     )
   }
@@ -4854,9 +4857,148 @@ export function Timeline({
       onUpdateVideoOverlay(overlay.id, { ...overlayPlacementOf(overlay), ...change })
     const setImage = (change: Partial<ImageOverlayPlacement>) =>
       onUpdateVideoOverlay(overlay.id, { ...imageOverlayPlacementOf(overlay), ...change })
+    // The placement fields and the audio fields share one line in a row.
+    // The Inspector puts each in its own group (#1140), so they are
+    // drawn once here and placed by the variant below.
+    const placementFields = (
+      <>
+                    <span>Rect</span>
+                    <LabelledField text="left">
+                      <SecondsField
+                        label={`Left edge of ${position} (percent of frame width)`}
+                        value={toPercent(overlay.x)}
+                        max={100}
+                        step={1}
+                        onCommit={(percent) => {
+                          const x = percent / 100
+                          return isImage ? setImage({ x }) : set({ x })
+                        }}
+                        unit="%"
+                      />
+                    </LabelledField>
+                    <LabelledField text="top">
+                      <SecondsField
+                        label={`Top edge of ${position} (percent of frame height)`}
+                        value={toPercent(overlay.y)}
+                        max={100}
+                        step={1}
+                        onCommit={(percent) => {
+                          const y = percent / 100
+                          return isImage ? setImage({ y }) : set({ y })
+                        }}
+                        unit="%"
+                      />
+                    </LabelledField>
+                    <LabelledField text="width">
+                      <SecondsField
+                        label={`Width of ${position} (percent of frame width)`}
+                        value={toPercent(overlay.width)}
+                        min={MIN_OVERLAY_SIZE * 100}
+                        max={100}
+                        step={1}
+                        onCommit={(percent) => {
+                          const width = percent / 100
+                          return isImage ? setImage({ width }) : set({ width })
+                        }}
+                        unit="%"
+                      />
+                    </LabelledField>
+                    <LabelledField text="height">
+                      <SecondsField
+                        label={`Height of ${position} (percent of frame height)`}
+                        value={toPercent(overlay.height)}
+                        min={MIN_OVERLAY_SIZE * 100}
+                        max={100}
+                        step={1}
+                        onCommit={(percent) => {
+                          const height = percent / 100
+                          return isImage ? setImage({ height }) : set({ height })
+                        }}
+                        unit="%"
+                      />
+                    </LabelledField>
+                    {visualEditors && (
+                      // The visual editor (#422): a toggle, so the same
+                      // button closes what it opened — the zoom's rule
+                      // (#413). It sits with the placement fields it edits
+                      // rather than at the row's end, which the audio group
+                      // owns.
+                      <button
+                        type="button"
+                        className="timeline-adjust-button"
+                        aria-label={`Adjust the placement of ${position} visually`}
+                        aria-expanded={editingOverlay}
+                        title="Drag the overlay's rectangle on a still of the frame"
+                        onClick={() => setEditingOverlayId(editingOverlay ? null : overlay.id)}
+                      >
+                        Adjust visually…
+                      </button>
+                    )}
+      </>
+    )
+    // A still overlay is soundless (#294/#220): the audio controls are
+    // absent, not disabled.
+    const audioFields = !isImage && (
+                      <>
+                        <span>Volume</span>
+                        <SecondsField
+                          label={`Volume of ${position} (0 to ${MAX_VOLUME})`}
+                          value={overlay.volume ?? 1}
+                          max={MAX_VOLUME}
+                          mark={1}
+                          step={0.05}
+                          slider
+                          onCommit={(volume) => set({ volume })}
+                        />
+                        <label className="timeline-mute">
+                          <input
+                            type="checkbox"
+                            aria-label={`Mute ${position}`}
+                            checked={overlay.muted ?? false}
+                            onChange={(event) => set({ muted: event.target.checked })}
+                          />
+                          Mute
+                        </label>
+                        {/* Audio fades (#220), in the audio-track fade-fields
+                            idiom (#104), over the overlay's window — its
+                            remapped length (#700), as an entry's fades span
+                            its output duration. */}
+                        <LabelledField text="Fade in">
+                          <SecondsField
+                            label={`Audio fade-in of ${position} in seconds`}
+                            value={overlay.fadeIn ?? 0}
+                            max={outputLength}
+                            slider
+                            onCommit={(fadeIn) => set({ fadeIn })}
+                            unit="s"
+                          />
+                        </LabelledField>
+                        <LabelledField text="out">
+                          <SecondsField
+                            label={`Audio fade-out of ${position} in seconds`}
+                            value={overlay.fadeOut ?? 0}
+                            max={outputLength}
+                            slider
+                            onCommit={(fadeOut) => set({ fadeOut })}
+                            unit="s"
+                          />
+                        </LabelledField>
+                      </>
+    )
+    const placementEditor = visualEditors && editingOverlay && (
+                    <OverlayEditor
+                      timeline={timeline}
+                      overlay={overlay}
+                      position={position}
+                      onUpdate={(rect) => (isImage ? setImage(rect) : set(rect))}
+                      // A Move's destination (#835): the Move fields' own callback.
+                      onUpdateMove={(id, move) => onUpdateVideoOverlayMove?.(overlay.id, id, move)}
+                      onClose={() => setEditingOverlayId(null)}
+                    />
+    )
     return (
                     <>
-                  <div className="video-overlay-controls">
+                  {inspectorGroup('video-overlay', 'Timing', <div className="video-overlay-controls">
                     {/* A still shows for a length you set, as a text or a
                         shape group does; a video plays its trim from where
                         it starts, as an audio track does (#950). */}
@@ -5010,140 +5152,24 @@ export function Timeline({
                         </span>
                       </>
                     )}
-                  </div>
-                  <div className="video-overlay-controls">
-                    <span>Rect</span>
-                    <LabelledField text="left">
-                      <SecondsField
-                        label={`Left edge of ${position} (percent of frame width)`}
-                        value={toPercent(overlay.x)}
-                        max={100}
-                        step={1}
-                        onCommit={(percent) => {
-                          const x = percent / 100
-                          return isImage ? setImage({ x }) : set({ x })
-                        }}
-                        unit="%"
-                      />
-                    </LabelledField>
-                    <LabelledField text="top">
-                      <SecondsField
-                        label={`Top edge of ${position} (percent of frame height)`}
-                        value={toPercent(overlay.y)}
-                        max={100}
-                        step={1}
-                        onCommit={(percent) => {
-                          const y = percent / 100
-                          return isImage ? setImage({ y }) : set({ y })
-                        }}
-                        unit="%"
-                      />
-                    </LabelledField>
-                    <LabelledField text="width">
-                      <SecondsField
-                        label={`Width of ${position} (percent of frame width)`}
-                        value={toPercent(overlay.width)}
-                        min={MIN_OVERLAY_SIZE * 100}
-                        max={100}
-                        step={1}
-                        onCommit={(percent) => {
-                          const width = percent / 100
-                          return isImage ? setImage({ width }) : set({ width })
-                        }}
-                        unit="%"
-                      />
-                    </LabelledField>
-                    <LabelledField text="height">
-                      <SecondsField
-                        label={`Height of ${position} (percent of frame height)`}
-                        value={toPercent(overlay.height)}
-                        min={MIN_OVERLAY_SIZE * 100}
-                        max={100}
-                        step={1}
-                        onCommit={(percent) => {
-                          const height = percent / 100
-                          return isImage ? setImage({ height }) : set({ height })
-                        }}
-                        unit="%"
-                      />
-                    </LabelledField>
-                    {visualEditors && (
-                      // The visual editor (#422): a toggle, so the same
-                      // button closes what it opened — the zoom's rule
-                      // (#413). It sits with the placement fields it edits
-                      // rather than at the row's end, which the audio group
-                      // owns.
-                      <button
-                        type="button"
-                        className="timeline-adjust-button"
-                        aria-label={`Adjust the placement of ${position} visually`}
-                        aria-expanded={editingOverlay}
-                        title="Drag the overlay's rectangle on a still of the frame"
-                        onClick={() => setEditingOverlayId(editingOverlay ? null : overlay.id)}
-                      >
-                        Adjust visually…
-                      </button>
-                    )}
-                    {/* A still overlay is soundless (#294/#220): the audio
-                        controls are absent, not disabled. */}
-                    {!isImage && (
-                      <>
-                        <span>Volume</span>
-                        <SecondsField
-                          label={`Volume of ${position} (0 to ${MAX_VOLUME})`}
-                          value={overlay.volume ?? 1}
-                          max={MAX_VOLUME}
-                          mark={1}
-                          step={0.05}
-                          slider
-                          onCommit={(volume) => set({ volume })}
-                        />
-                        <label className="timeline-mute">
-                          <input
-                            type="checkbox"
-                            aria-label={`Mute ${position}`}
-                            checked={overlay.muted ?? false}
-                            onChange={(event) => set({ muted: event.target.checked })}
-                          />
-                          Mute
-                        </label>
-                        {/* Audio fades (#220), in the audio-track fade-fields
-                            idiom (#104), over the overlay's window — its
-                            remapped length (#700), as an entry's fades span
-                            its output duration. */}
-                        <LabelledField text="Fade in">
-                          <SecondsField
-                            label={`Audio fade-in of ${position} in seconds`}
-                            value={overlay.fadeIn ?? 0}
-                            max={outputLength}
-                            slider
-                            onCommit={(fadeIn) => set({ fadeIn })}
-                            unit="s"
-                          />
-                        </LabelledField>
-                        <LabelledField text="out">
-                          <SecondsField
-                            label={`Audio fade-out of ${position} in seconds`}
-                            value={overlay.fadeOut ?? 0}
-                            max={outputLength}
-                            slider
-                            onCommit={(fadeOut) => set({ fadeOut })}
-                            unit="s"
-                          />
-                        </LabelledField>
-                      </>
-                    )}
-                  </div>
-                  {visualEditors && editingOverlay && (
-                    <OverlayEditor
-                      timeline={timeline}
-                      overlay={overlay}
-                      position={position}
-                      onUpdate={(rect) => (isImage ? setImage(rect) : set(rect))}
-                      // A Move's destination (#835): the Move fields' own callback.
-                      onUpdateMove={(id, move) => onUpdateVideoOverlayMove?.(overlay.id, id, move)}
-                      onClose={() => setEditingOverlayId(null)}
-                    />
+                  </div>)}
+                  {variant === 'inspector' ? (
+                    <>
+                      {inspectorGroup('video-overlay', 'Placement', <>
+                        <div className="video-overlay-controls">{placementFields}</div>
+                        {placementEditor}
+                      </>)}
+                      {audioFields !== false &&
+                        inspectorGroup('video-overlay', 'Audio', <div className="video-overlay-controls">{audioFields}</div>)}
+                    </>
+                  ) : (
+                    <>
+                      <div className="video-overlay-controls">
+                        {placementFields}
+                        {audioFields}
+                      </div>
+                      {placementEditor}
+                    </>
                   )}
                   {/* The overlay's picture treatments (#420), under the same
                       disclosure a sequence entry gets — the same three
@@ -5258,6 +5284,7 @@ export function Timeline({
                       ),
                     },
                   ], 'video-overlay')}
+                  {inspectorGroup('video-overlay', 'Effects', <>
                   {/* The overlay's zooms (#699), in the entry's zoom-row
                       idiom: numbered in window order, the order the
                       normalized overlay stores them in. Their centre is a
@@ -5469,6 +5496,7 @@ export function Timeline({
                       </div>
                     )
                   })()}
+                  </>)}
                     </>
     )
   }
@@ -5507,7 +5535,7 @@ export function Timeline({
       })
     return (
                     <>
-                      <div className="text-overlay-controls">
+                      {inspectorGroup('shape-group', 'Timing', <div className="text-overlay-controls">
                         <LabelledField text="Shows at">
                           <SecondsField
                             label={`Start time of ${position} in seconds`}
@@ -5583,7 +5611,8 @@ export function Timeline({
                             unit="s"
                           />
                         </LabelledField>
-                      </div>
+                      </div>)}
+                      {inspectorGroup('shape-group', 'Shapes', <>
                       <ol className="shape-list" aria-label={`Shapes in ${position}`}>
                         {group.shapes.map((shape, shapeIndex) => (
                           <ShapeFields
@@ -5644,6 +5673,7 @@ export function Timeline({
                           onClose={() => setEditingShapeGroupId(null)}
                         />
                       )}
+                      </>)}
                     </>
     )
   }
@@ -5657,9 +5687,11 @@ export function Timeline({
     const editingText = editingTextId === text.id
     const set = (change: Partial<TextOverlaySpec>) =>
       onUpdateText(text.id, { ...textSpecOf(text), ...change })
-    return (
-                    <>
-                  <div className="text-overlay-controls">
+    // One line of a row holds the timing, the centre and the fades. The
+    // Inspector puts the centre in a group of its own (#1140), so the
+    // three are drawn once here and placed by the variant below.
+    const timingFields = (
+      <>
                     <LabelledField text="Shows at">
                       <SecondsField
                         label={`Start time of ${position} in seconds`}
@@ -5679,6 +5711,10 @@ export function Timeline({
                         unit="s"
                       />
                     </LabelledField>
+      </>
+    )
+    const centreFields = (
+      <>
                     <span>centre</span>
                     <LabelledField text="x">
                       <SecondsField
@@ -5713,6 +5749,10 @@ export function Timeline({
                         Adjust visually…
                       </button>
                     )}
+      </>
+    )
+    const fadeFields = (
+      <>
                     <LabelledField text="Fade in">
                       <SecondsField
                         label={`Fade-in of ${position} in seconds`}
@@ -5731,8 +5771,38 @@ export function Timeline({
                         unit="s"
                       />
                     </LabelledField>
-                  </div>
-                  <div className="text-overlay-controls">
+      </>
+    )
+    const placementEditor = visualEditors && editingText && (
+                    <TextEditor
+                      timeline={timeline}
+                      text={text}
+                      position={position}
+                      onUpdate={(placement) => set(placement)}
+                      onClose={() => setEditingTextId(null)}
+                    />
+    )
+    return (
+                    <>
+                  {variant === 'inspector' ? (
+                    <>
+                      {inspectorGroup('text', 'Timing', <div className="text-overlay-controls">
+                        {timingFields}
+                        {fadeFields}
+                      </div>)}
+                      {inspectorGroup('text', 'Placement', <>
+                        <div className="text-overlay-controls">{centreFields}</div>
+                        {placementEditor}
+                      </>)}
+                    </>
+                  ) : (
+                    <div className="text-overlay-controls">
+                      {timingFields}
+                      {centreFields}
+                      {fadeFields}
+                    </div>
+                  )}
+                  {inspectorGroup('text', 'Style', <div className="text-overlay-controls">
                     <FontSelect
                       label={`Font of ${position}`}
                       value={text.font}
@@ -5771,16 +5841,8 @@ export function Timeline({
                       />
                       Italic
                     </label>
-                  </div>
-                  {visualEditors && editingText && (
-                    <TextEditor
-                      timeline={timeline}
-                      text={text}
-                      position={position}
-                      onUpdate={(placement) => set(placement)}
-                      onClose={() => setEditingTextId(null)}
-                    />
-                  )}
+                  </div>)}
+                  {variant !== 'inspector' && placementEditor}
                     </>
     )
   }
@@ -5803,29 +5865,58 @@ export function Timeline({
   // The Inspector (#1140): the selected element's settings, headed by its
   // name and kind, in the groups `inspectorGroup` draws. Keyed by the
   // element, so a field part-typed for one element is not carried to the
-  // next. This part shows sequence entries; the other kinds follow in
-  // #1140's next part, and until then say where their settings are.
+  // next. Each kind's settings are its row's body, with the accessible
+  // names its row gives them (`position`).
   if (variant === 'inspector') {
-    const inspectedIndex =
-      selection?.kind === 'entry' ? entries.findIndex((entry) => entry.id === selection.id) : -1
-    const inspected = inspectedIndex === -1 ? undefined : entries[inspectedIndex]
+    const inspected = ((): { id: string; name: string; kind: string; body: ReactNode } | null => {
+      if (selection === null) return null
+      const { kind, id } = selection
+      if (kind === 'entry') {
+        const index = entries.findIndex((entry) => entry.id === id)
+        if (index === -1) return null
+        const entry = entries[index]
+        const body = entryBody(entry, index, `${entry.name} at position ${index + 1}`)
+        return { id, name: entry.name, kind: inspectedKindLabel(entry), body }
+      }
+      if (kind === 'audio-track') {
+        const index = audioTracks.findIndex((track) => track.id === id)
+        if (index === -1) return null
+        const track = audioTracks[index]
+        const body = audioTrackBody(track, `audio track ${track.name} at position ${index + 1}`)
+        return { id, name: track.name, kind: 'Audio track', body }
+      }
+      if (kind === 'video-overlay') {
+        const index = videoOverlays.findIndex((overlay) => overlay.id === id)
+        if (index === -1) return null
+        const overlay = videoOverlays[index]
+        const body = overlayBody(overlay, `overlay ${overlay.name} at position ${index + 1}`)
+        return { id, name: overlay.name, kind: isImageOverlay(overlay) ? 'Image overlay' : 'Video overlay', body }
+      }
+      if (kind === 'shape-group') {
+        const index = shapeGroups.findIndex((group) => group.id === id)
+        if (index === -1) return null
+        const group = shapeGroups[index]
+        const body = shapeGroupBody(group, `shape group at position ${index + 1}`)
+        return { id, name: shapeGroupName(group), kind: 'Shape group', body }
+      }
+      const index = texts.findIndex((text) => text.id === id)
+      if (index === -1) return null
+      const text = texts[index]
+      const body = textBody(text, `text overlay at position ${index + 1}`)
+      return { id, name: textName(text.content), kind: 'Text overlay', body }
+    })()
     return (
       <section className="panel inspector" aria-label="Inspector">
         <h2 className="inspector-title">Inspector</h2>
-        {selection === null ? (
+        {inspected === null ? (
           <p className="placeholder">Select an element in the Timeline or the Timeline List to see its settings.</p>
-        ) : inspected === undefined ? (
-          <p className="placeholder">
-            The Inspector shows sequence clips, stills and color slates so far. This element&apos;s settings are
-            in its row in the Timeline List.
-          </p>
         ) : (
           <div className="inspector-element" key={inspected.id}>
             <h3 className="inspector-heading">
               <span className="inspector-name">{inspected.name}</span>
-              <span className="inspector-kind">{inspectedKindLabel(inspected)}</span>
+              <span className="inspector-kind">{inspected.kind}</span>
             </h3>
-            {entryBody(inspected, inspectedIndex, `${inspected.name} at position ${inspectedIndex + 1}`)}
+            {inspected.body}
           </div>
         )}
         {entryCutConfirmation}

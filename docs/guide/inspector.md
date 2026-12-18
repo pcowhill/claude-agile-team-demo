@@ -4,7 +4,7 @@ The selected element's settings, in a panel of their own. Select an element in t
 
 ## Opening the Inspector
 
-**Where to find it.** **View ▾** › **Inspector**. Double-click a block in the [Timeline](graphical-timeline.md#selecting). Or open a sequence row's **⋯** menu in the Timeline List and choose **Properties**.
+**Where to find it.** **View ▾** › **Inspector**. Double-click a block in the [Timeline](graphical-timeline.md#selecting). Or open a row's **⋯** menu in the Timeline List and choose **Properties**.
 
 **What it does.** Opens the Inspector panel, or brings its tab to the front if it is stacked behind another panel. Double-clicking a block or choosing **Properties** also selects that element, so the Inspector opens on it.
 
@@ -16,9 +16,9 @@ The selected element's settings, in a panel of their own. Select an element in t
 
 **Where to find it.** The Inspector panel.
 
-**What it does.** Shows the selected element's name and what kind of element it is, such as *Video clip*, *Still* or *Color slate*, followed by its settings. With nothing selected, it says **Select an element in the Timeline or the Timeline List to see its settings.**
+**What it does.** Shows the selected element's name and what kind of element it is (*Video clip*, *Still*, *Color slate*, *Audio track*, *Video overlay*, *Image overlay*, *Text overlay* or *Shape group*), followed by its settings. With nothing selected, it says **Select an element in the Timeline or the Timeline List to see its settings.**
 
-**Details.** In this version the Inspector shows sequence elements: video clips, stills and color slates. For an audio track, an overlay, a text overlay or a shape group, it says that element's settings are in its row in the [Timeline List](timeline.md#a-row). Those come to the Inspector in a later version. An edit in the Inspector is an ordinary edit: [Undo](undo-redo.md) takes it back, and the Preview shows it at once. Controls that a [plugin](plugins.md) adds appear or disappear in the Inspector exactly as they do in the Timeline List row. With the Visual effects plugin turned off, for example, a picture effect's row reads *(unavailable)* in both places.
+**Details.** Every kind of element on the timeline shows in the Inspector. A text overlay's name is the first line of its text, as its block in the Timeline shows it. An edit in the Inspector is an ordinary edit: [Undo](undo-redo.md) takes it back, and the Preview shows it at once. Controls that a [plugin](plugins.md) adds appear or disappear in the Inspector exactly as they do in the Timeline List row. With the Visual effects plugin turned off, for example, a picture effect's row reads *(unavailable)* in both places.
 
 **Related.** [A row](timeline.md#a-row) · [Undo and redo](undo-redo.md)
 
@@ -26,7 +26,9 @@ The selected element's settings, in a panel of their own. Select an element in t
 
 **Where to find it.** The Inspector, under the element's name.
 
-**What it does.** Arranges the element's settings in groups, each with a **▾** / **▸** to open or close it. A sequence element has these groups:
+**What it does.** Arranges the element's settings in groups, each with a **▾** / **▸** to open or close it. Which groups an element has depends on its kind.
+
+A **sequence element** (a video clip, still or color slate):
 
 - **Timing**: In and Out, with **Trim…**, **Cut…** and **Split…**, on a video clip; *Shows for* on a still or slate, and a slate's color.
 - **Audio**: Volume, Mute and the fades, on a video clip.
@@ -34,6 +36,31 @@ The selected element's settings, in a panel of their own. Select an element in t
 - **Effects**: the element's zooms, speed segments, pauses, picture effects and volume changes, and the [+ Effect ▾](timeline.md#effect) menu to add one.
 - **Transition**: the transition into the next element, on every element but the last.
 
-**Details.** Every group starts open except **Picture**, which starts closed, as it does in a row. The Inspector remembers which groups you opened or closed for each kind of element until you reload the page. If you close **Audio** for one video clip, it is closed for the next one you select, and it is still closed if you close the Inspector and open it again. Opening or closing a group is not an edit, and the project does not save it.
+An **audio track**:
 
-**Related.** [Picture ▸](timeline.md#picture) · [+ Effect ▾](timeline.md#effect) · [Transitions](editing-video.md#transitions-crossfade-slides-wipes-pushes-fades-irises-and-cross-zoom)
+- **Timing**: *Starts at*, In and Out, with **Trim…**, **Cut…** and **Split…**.
+- **Audio**: Volume, the fades and [Duck others](audio.md#duck-others).
+- **Effects**: its [volume changes](audio.md#volume-change), and **+ Effect ▾** to add one.
+
+A **video or image overlay**:
+
+- **Timing**: when it starts, and its In and Out on a video overlay or how long it shows on an image overlay.
+- **Placement**: its **Rect** fields, and **Adjust visually…**.
+- **Audio**: Volume, Mute and the fades, on a video overlay.
+- **Picture**: the overlay's Picture ▸ treatments, which add its [shape mask](editing-video.md#shape-mask), [border](editing-video.md#overlay-border) and [shadow](editing-video.md#overlay-shadow).
+- **Effects**: its zooms, [Moves](editing-video.md#overlay-move), speed segments, pauses, picture effects and volume changes, and **+ Effect ▾**.
+
+A **text overlay**:
+
+- **Timing**: *Shows at*, *Shows for* and the fades.
+- **Placement**: its centre, and **Adjust visually…**.
+- **Style**: the font, size, colour, bold and italic, as [The properties](text-and-subtitles.md#the-properties) describes them.
+
+A **shape group**:
+
+- **Timing**: *Shows at*, *Shows for*, its entrance and its fade-out, as [A group's timing and fades](shapes-and-annotations.md#a-group-s-timing-and-fades) describes them.
+- **Shapes**: [the shapes in the group](shapes-and-annotations.md#the-shapes-in-a-group), **+ Add shape ▾** and **Draw shapes…**.
+
+**Details.** Every group starts open except **Picture**, which starts closed, as it does in a row. In a Timeline List row, an overlay's Rect fields and its audio share one line, and so do a text overlay's timing and centre. The Inspector gives each its own group, but the fields are the same. The Inspector remembers which groups you opened or closed for each kind of element until you reload the page. Video clips, stills and slates count as one kind here, and so do video and image overlays. If you close **Audio** for one video clip, it is closed for the next one you select, and it is still closed if you close the Inspector and open it again. Opening or closing a group is not an edit, and the project does not save it.
+
+**Related.** [Picture ▸](timeline.md#picture) · [+ Effect ▾](timeline.md#effect) · [Transitions](editing-video.md#transitions-crossfade-slides-wipes-pushes-fades-irises-and-cross-zoom) · [Audio tracks](audio.md#audio-tracks) · [Text and subtitles](text-and-subtitles.md) · [Shapes and annotations](shapes-and-annotations.md)

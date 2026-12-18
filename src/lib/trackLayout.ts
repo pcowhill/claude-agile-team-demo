@@ -138,7 +138,7 @@ export function assignLanes(blocks: readonly TrackBlock[]): TrackBlock[][] {
 }
 
 /** The first line of a text overlay's content: what its Timeline List row shows. */
-function textName(content: string): string {
+export function textName(content: string): string {
   const first = content.split('\n')[0].trim()
   return first === '' ? 'Text' : first
 }

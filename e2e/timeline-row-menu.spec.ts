@@ -190,7 +190,7 @@ test("every row's ⋯ repeats its ↑ ↓ ✕, and the longer menus stay usable 
       position: 'Color slate at position 2',
       lane: 'Sequence',
       // The middle entry can move both ways, so neither move is disabled.
-      // Properties (#1140) opens the Inspector, on sequence entries so far.
+      // Properties (#1140) opens the Inspector, on every kind of row.
       items: ['Move up', 'Move down', 'Duplicate', 'Rename…', 'Properties', 'Remove'],
     },
     {
@@ -207,18 +207,19 @@ test("every row's ⋯ repeats its ↑ ↓ ✕, and the longer menus stay usable 
         'Duplicate',
         'Copy settings',
         'Rename…',
+        'Properties',
         'Remove',
       ],
     },
     {
       position: 'overlay logo.png at position 1',
       lane: 'Overlay layers',
-      items: ['Duplicate', 'Copy settings', 'Rename…', 'Remove'],
+      items: ['Duplicate', 'Copy settings', 'Rename…', 'Properties', 'Remove'],
     },
     {
       position: 'text overlay at position 1',
       lane: 'Text overlays',
-      items: ['Duplicate', 'Copy settings', 'Remove'],
+      items: ['Duplicate', 'Copy settings', 'Properties', 'Remove'],
     },
   ]
 

@@ -79,7 +79,7 @@ The **thumbnail** on a video entry or video overlay is the first frame of its tr
 - **Repeat to end of video** (audio tracks) plays a track shorter than the video again, back to back, until the video ends ([Repeat to end of video](audio.md#repeat-to-end-of-video)). It is greyed when there is nothing to fill.
 - **Duplicate**, **Copy settings**, **Paste settings** and **Paste settings to all…** (the two pastes are shown while something is copied). Copy and the pastes appear only on rows that hold a group the clipboard can carry.
 - **Rename…** on sequence entries, slates, audio tracks, overlays and shape groups.
-- **Properties** on sequence entries (video clips, stills and slates) selects the element and opens the [Inspector](inspector.md#opening-the-inspector) on it, or brings the Inspector's tab to the front.
+- **Properties** on every row selects the element and opens the [Inspector](inspector.md#opening-the-inspector) on it, or brings the Inspector's tab to the front.
 - **Remove** on every row: it asks the same confirmation as the row's **✕**, and removes the element the same way.
 
 A move or a removal from the menu is one undo step, as it is from the button.

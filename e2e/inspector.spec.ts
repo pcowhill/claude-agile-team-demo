@@ -2,16 +2,18 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
+import { chooseClipAction } from './clipMenu'
 import { chooseFromFileMenu } from './fileMenu'
 import { confirmDisableIfAsked } from './pluginConfirm'
 import { chooseEffect, chooseRowAction } from './timelineRowMenu'
-import { ADD_SLATE, chooseFromAddMenu } from './timelineMenu'
+import { ADD_SHAPES, ADD_SLATE, ADD_TEXT, chooseFromAddMenu } from './timelineMenu'
+import { sineWav } from './sineWav'
 
 /**
- * The Inspector panel (#1140, step 5 of the customer's #1135), part 1:
- * the panel, its opening routes, and a sequence entry's settings in
- * collapsible groups. The controls are the Timeline List row's own, so an
- * edit in either is the same edit.
+ * The Inspector panel (#1140, step 5 of the customer's #1135): the panel,
+ * its opening routes, and each kind of element's settings in collapsible
+ * groups. The controls are the Timeline List row's own, so an edit in
+ * either is the same edit.
  *
  * Populated as the layout rules ask (#549): two video clips, a still and a
  * color slate on the sequence.
@@ -80,6 +82,51 @@ async function selectRow(page: Page, index: number) {
     .nth(index)
     .locator(':scope > .timeline-entry-main .timeline-name')
     .click()
+}
+
+/** The other four kinds (#1140, part 2), one of each, on a clip in the sequence. */
+const AUDIO = 'audio track tone.wav at position 1'
+const OVERLAY = `overlay ${CLIP} at position 1`
+const TEXT = 'text overlay at position 1'
+const SHAPES = 'shape group at position 1'
+
+async function setUpOtherKinds(page: Page, viewport = { width: 1280, height: 900 }) {
+  await page.setViewportSize(viewport)
+  await page.goto('./')
+  await page.getByTestId('clip-file-input').setInputFiles([
+    { name: CLIP, mimeType: 'video/webm', buffer: await readFile(join('e2e', 'fixtures', CLIP)) },
+    { name: 'tone.wav', mimeType: 'audio/wav', buffer: sineWav(4) },
+  ])
+  await page.getByRole('button', { name: `Add ${CLIP} to timeline` }).click()
+  await page.getByRole('button', { name: 'Add tone.wav to timeline' }).click()
+  await chooseClipAction(page, CLIP, 'Add as overlay')
+  await chooseFromAddMenu(page, ADD_TEXT)
+  await chooseFromAddMenu(page, ADD_SHAPES)
+  for (const position of [AUDIO, OVERLAY, TEXT, SHAPES]) {
+    await expect(list(page).getByRole('button', { name: `More actions for ${position}` })).toBeVisible()
+  }
+}
+
+/**
+ * The Inspector fits its panel's width: no horizontal scroll, and every
+ * group and every control in one inside the panel's left and right edges.
+ */
+async function expectInspectorFits(page: Page, label: string) {
+  const section = inspector(page)
+  const { scrollWidth, clientWidth } = await section.evaluate((element) => ({
+    scrollWidth: element.scrollWidth,
+    clientWidth: element.clientWidth,
+  }))
+  // 1 px for a sub-pixel content edge, as `expectNoHorizontalScroll` allows.
+  expect(scrollWidth, `${label}: the Inspector scrolls sideways`).toBeLessThanOrEqual(clientWidth + 1)
+  const outside = await section.evaluate((element) => {
+    const box = element.getBoundingClientRect()
+    return Array.from(element.querySelectorAll('.inspector-group, .inspector-group input, .inspector-group button, .inspector-group select'))
+      .map((each) => ({ each, rect: each.getBoundingClientRect() }))
+      .filter(({ rect }) => rect.width > 0 && (rect.left < box.left - 0.5 || rect.right > box.right + 0.5))
+      .map(({ each, rect }) => `${each.getAttribute('aria-label') ?? each.className} ${rect.left}–${rect.right}`)
+  })
+  expect(outside, `${label}: outside the panel`).toEqual([])
 }
 
 test.describe('the Inspector (#1140)', () => {
@@ -218,6 +265,68 @@ test.describe('the Inspector (#1140)', () => {
     await expect.poll(() => rowInInspector.innerText()).toBe(await rowInList.innerText())
   })
 
+  test("an audio track, an overlay, a text overlay and a shape group each show their groups, opened by Properties and by a double-click", async ({
+    page,
+  }, testInfo) => {
+    await setUpOtherKinds(page)
+    const kinds: { position: string; heading: string | RegExp; groups: string[] }[] = [
+      { position: AUDIO, heading: 'tone.wavAudio track', groups: ['Timing open', 'Audio open', 'Effects open'] },
+      {
+        position: OVERLAY,
+        heading: `${CLIP}Video overlay`,
+        groups: ['Timing open', 'Placement open', 'Audio open', 'Picture closed', 'Effects open'],
+      },
+      { position: TEXT, heading: /Text overlay$/, groups: ['Timing open', 'Placement open', 'Style open'] },
+      { position: SHAPES, heading: /Shape group$/, groups: ['Timing open', 'Shapes open'] },
+    ]
+    for (const { position, heading, groups } of kinds) {
+      // Properties in the row's ⋯ opens it on that row, from closed.
+      await chooseRowAction(page, position, 'Properties')
+      await expect(inspector(page), position).toBeVisible()
+      await expect(inspector(page).locator('.inspector-heading'), position).toHaveText(heading)
+      expect(await groupsOf(page), position).toEqual(groups)
+      if (position === OVERLAY) {
+        await groupToggle(page, 'Picture').click()
+        await expect(inspector(page).getByRole('group', { name: 'Picture', exact: true })).toContainText('brightness')
+        await page.screenshot({ path: testInfo.outputPath('inspector-video-overlay.png') })
+      }
+      await page.getByRole('button', { name: 'Close Inspector panel' }).click()
+      await expect(inspector(page)).toHaveCount(0)
+    }
+
+    // An edit in the Inspector is the row's: the audio track's Volume.
+    await chooseRowAction(page, AUDIO, 'Properties')
+    const volume = new RegExp(`^Volume of ${AUDIO.replace('.', '\\.')} `)
+    const inInspector = inspector(page).getByRole('spinbutton', { name: volume })
+    const inList = list(page).getByRole('spinbutton', { name: volume })
+    await inInspector.fill('0.25')
+    await inInspector.press('Enter')
+    await expect(inList).toHaveValue('0.25')
+    await page.getByRole('button', { name: 'Undo last timeline edit' }).click()
+    await expect(inList).toHaveValue('1')
+    await expect(inInspector).toHaveValue('1')
+
+    // A double-click on the text overlay's block shows it.
+    await page.getByRole('button', { name: 'Close Inspector panel' }).click()
+    await viewPanel(page, 'Timeline')
+    await timeline(page).locator('.tt-block-text').dblclick()
+    await expect(inspector(page)).toBeVisible()
+    await expect(inspector(page).locator('.inspector-heading')).toHaveText(/Text overlay$/)
+  })
+
+  test("at 360 px the other four kinds' groups fit, with no horizontal scroll", async ({ page }, testInfo) => {
+    await setUpOtherKinds(page, { width: 360, height: 800 })
+    await viewPanel(page, 'Inspector')
+    for (const position of [AUDIO, OVERLAY, TEXT, SHAPES]) {
+      await chooseRowAction(page, position, 'Properties')
+      await expect(inspector(page).locator('.inspector-element')).toBeVisible()
+      // Picture opened on the overlay, so its widest group is measured too.
+      if (position === OVERLAY) await groupToggle(page, 'Picture').click()
+      await expectInspectorFits(page, `${position} at 360 px`)
+      if (position === OVERLAY) await page.screenshot({ path: testInfo.outputPath('inspector-overlay-360.png') })
+    }
+  })
+
   test("at 360 px of panel width a video clip's groups fit, with no horizontal scroll", async ({ page }, testInfo) => {
     // A narrow window stacks the panels at full width, so the Inspector is
     // the window's width: 360 px.
@@ -227,25 +336,9 @@ test.describe('the Inspector (#1140)', () => {
     await selectRow(page, 0)
     await expect(inspector(page).locator('.inspector-heading')).toHaveText(`${CLIP}Video clip`)
     await groupToggle(page, 'Picture').click()
-    const section = inspector(page)
-    const { width, scrollWidth, clientWidth } = await section.evaluate((element) => ({
-      width: element.getBoundingClientRect().width,
-      scrollWidth: element.scrollWidth,
-      clientWidth: element.clientWidth,
-    }))
+    const width = await inspector(page).evaluate((element) => element.getBoundingClientRect().width)
     expect(Math.round(width), 'the Inspector is 360 px wide').toBe(360)
-    // No horizontal scroll inside the panel. 1 px for a sub-pixel content
-    // edge, as `expectNoHorizontalScroll` allows.
-    expect(scrollWidth, 'the Inspector scrolls sideways').toBeLessThanOrEqual(clientWidth + 1)
-    // Every group, and every control in it, lies inside the panel's width.
-    const outside = await section.evaluate((element) => {
-      const box = element.getBoundingClientRect()
-      return Array.from(element.querySelectorAll('.inspector-group, .inspector-group input, .inspector-group button, .inspector-group select'))
-        .map((each) => ({ each, rect: each.getBoundingClientRect() }))
-        .filter(({ rect }) => rect.width > 0 && (rect.left < box.left - 0.5 || rect.right > box.right + 0.5))
-        .map(({ each, rect }) => `${each.getAttribute('aria-label') ?? each.className} ${rect.left}–${rect.right}`)
-    })
-    expect(outside, `outside the panel's ${width}px`).toEqual([])
+    await expectInspectorFits(page, 'a video clip at 360 px')
     await page.screenshot({ path: testInfo.outputPath('inspector-360.png'), fullPage: false })
   })
 })

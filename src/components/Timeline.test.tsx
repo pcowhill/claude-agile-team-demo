@@ -3501,15 +3501,23 @@ describe("a timeline row's ⋯ menu and + Effect ▾ (#419)", () => {
       DUPLICATE,
       COPY_SETTINGS,
       RENAME,
+      PROPERTIES,
       REMOVE,
     ])
     await closeRowMenu('audio track m.mp3 at position 1')
-    expect(await rowMenuItems('overlay a.mp4 at position 1')).toEqual([DUPLICATE, COPY_SETTINGS, RENAME, REMOVE])
+    expect(await rowMenuItems('overlay a.mp4 at position 1')).toEqual([
+      DUPLICATE,
+      COPY_SETTINGS,
+      RENAME,
+      PROPERTIES,
+      REMOVE,
+    ])
     await closeRowMenu('overlay a.mp4 at position 1')
     // A text overlay's row shows its content rather than a name: no Rename.
     expect(await rowMenuItems('text overlay at position 1')).toEqual([
       DUPLICATE,
       COPY_SETTINGS,
+      PROPERTIES,
       REMOVE,
     ])
     await closeRowMenu('text overlay at position 1')
