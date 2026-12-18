@@ -437,6 +437,25 @@
   height: 1.375rem;
 }
 
+/* The transport's icons are centred by the button's box, not by a font
+   (#1195, from the customer's #1194). Play, Pause and the jump buttons
+   draw an SVG (TransportIcon.tsx), and so does Loop: their old characters
+   came from a fallback symbol font whose metrics put the ink low on the
+   customer's machine (↻ sat 1px high in CI's Chromium). The flex box
+   centres the icon as a box, so no font metric places it. The text glyphs
+   ⇥ and ⇤ come from the text font and are centred by the same rule. The source preview's transport
+   (.source-preview-controls) shares the class, so it is covered too. */
+.preview-controls > button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.transport-icon {
+  display: block;
+  flex: none;
+}
+
 /* Frame ▾ joins them (#793, from the customer's #787). #713 left it out as
    not a direct child, and it stood 21px against 22px, 2px low, because
    Menu's inline-block wrapper keeps the line's strut under its trigger; a

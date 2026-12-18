@@ -148,6 +148,7 @@ import type { MenuItem } from './Menu'
 import { ShortcutHelpDialog } from './ShortcutHelpDialog'
 import { ConfirmDialog } from './ConfirmDialog'
 import { SourcePreview } from './SourcePreview'
+import { TransportIcon } from './TransportIcon'
 import { boostOf, previewBoostRoute, setMediaGain, wakePreviewAudio } from '../lib/mediaGain'
 import './PreviewPlayer.css'
 
@@ -4108,7 +4109,7 @@ export function PreviewPlayer({
               aria-label={playing ? 'Pause preview' : 'Play preview'}
               onClick={playing ? pause : play}
             >
-              {playing ? '⏸' : '▶'}
+              <TransportIcon kind={playing ? 'pause' : 'play'} />
             </button>
             {/* Jump to cuts (#391): the playhead lands exactly on the
                 adjacent boundary — entry cuts, both edges of a transition
@@ -4126,7 +4127,7 @@ export function PreviewPlayer({
                 seek(previousBoundary(navigationBoundaries(timeline), Math.min(sequenceTime, total)))
               }
             >
-              ⏮
+              <TransportIcon kind="previous" />
             </button>
             <button
               type="button"
@@ -4137,7 +4138,7 @@ export function PreviewPlayer({
                 seek(nextBoundary(navigationBoundaries(timeline), Math.min(sequenceTime, total)))
               }
             >
-              ⏭
+              <TransportIcon kind="next" />
             </button>
             {/* Export-range marks (#385): each button records the playhead's
                 position as the range's start or end; the export modal offers
@@ -4181,7 +4182,7 @@ export function PreviewPlayer({
               title="Loop playback: repeat the marked range, or the whole sequence when no range is marked"
               onClick={() => setLoop((on) => !on)}
             >
-              ↻
+              <TransportIcon kind="loop" />
             </button>
             {/* Review speed (#522, the approved #515): how fast the preview
                 plays, for finding a moment in a long take without watching

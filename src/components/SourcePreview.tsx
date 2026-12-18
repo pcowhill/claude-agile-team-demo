@@ -10,6 +10,7 @@ import {
   transportActionForKey,
 } from '../lib/transport'
 import { AudioWaveform } from './AudioWaveform'
+import { TransportIcon } from './TransportIcon'
 import './SourcePreview.css'
 
 /** Badge text per kind — the library's wording (#101, #120, #137). */
@@ -321,7 +322,7 @@ export function SourcePreview({
             aria-label={playing ? 'Pause source' : 'Play source'}
             onClick={playing ? pause : play}
           >
-            {playing ? '⏸' : '▶'}
+            <TransportIcon kind={playing ? 'pause' : 'play'} />
           </button>
           <input
             type="range"
