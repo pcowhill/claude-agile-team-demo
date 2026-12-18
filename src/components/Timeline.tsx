@@ -4584,509 +4584,14 @@ export function Timeline({
                   </>
   )
 
-  // Cut…'s ripple confirmation (#827), which a row's or the Inspector's
-  // Cut window asks through.
-  const entryCutConfirmation = pendingEntryCut !== null && (
-    <ConfirmDialog
-      title="Cut out this part?"
-      body={pendingEntryCut.summary}
-      confirmLabel="Cut out"
-      onCancel={() => setPendingEntryCut(null)}
-      onConfirm={() => {
-        setPendingEntryCut(null)
-        onCutRange?.(pendingEntryCut.from, pendingEntryCut.to)
-      }}
-    />
-  )
-
-  // The Inspector (#1140): the selected element's settings, headed by its
-  // name and kind, in the groups `inspectorGroup` draws. Keyed by the
-  // element, so a field part-typed for one element is not carried to the
-  // next. This part shows sequence entries; the other kinds follow in
-  // #1140's next part, and until then say where their settings are.
-  if (variant === 'inspector') {
-    const inspectedIndex =
-      selection?.kind === 'entry' ? entries.findIndex((entry) => entry.id === selection.id) : -1
-    const inspected = inspectedIndex === -1 ? undefined : entries[inspectedIndex]
+  /**
+   * An audio track's settings (#1140): the body of its row in the list once
+   * expanded, and what the Inspector shows for it, as `entryBody` is for
+   * a sequence entry. Moved here verbatim from the row.
+   */
+  const audioTrackBody = (track: AudioTrack, position: string) => {
+    const trimmedLength = effectiveDuration(track)
     return (
-      <section className="panel inspector" aria-label="Inspector">
-        <h2 className="inspector-title">Inspector</h2>
-        {selection === null ? (
-          <p className="placeholder">Select an element in the Timeline or the Timeline List to see its settings.</p>
-        ) : inspected === undefined ? (
-          <p className="placeholder">
-            The Inspector shows sequence clips, stills and color slates so far. This element&apos;s settings are
-            in its row in the Timeline List.
-          </p>
-        ) : (
-          <div className="inspector-element" key={inspected.id}>
-            <h3 className="inspector-heading">
-              <span className="inspector-name">{inspected.name}</span>
-              <span className="inspector-kind">{inspectedKindLabel(inspected)}</span>
-            </h3>
-            {entryBody(inspected, inspectedIndex, `${inspected.name} at position ${inspectedIndex + 1}`)}
-          </div>
-        )}
-        {entryCutConfirmation}
-      </section>
-    )
-  }
-
-  return (
-    <section
-      className="panel panel-wide"
-      aria-label="Timeline List"
-      ref={timelineRootRef}
-      // Focusable by a click, not by Tab (#1139): a click on a row's name or
-      // its coverage bar selects the row, and leaves the focus here rather
-      // than on the page, so the Escape that follows reaches
-      // handleTimelineKeyDown and clears the selection.
-      tabIndex={-1}
-      onKeyDown={handleTimelineKeyDown}
-    >
-      <div className="timeline-header">
-        <h2>Timeline List</h2>
-        {/* Undo/redo (#189) act on the whole edit history, so they live on
-            the timeline itself rather than any one item. The keyboard
-            shortcuts (Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y) are wired
-            app-wide; the title advertises them. */}
-        <button
-          type="button"
-          aria-label="Undo last timeline edit"
-          title="Undo (Ctrl+Z)"
-          disabled={!canUndo}
-          onClick={onUndo}
-        >
-          ↺ Undo
-        </button>
-        <button
-          type="button"
-          aria-label="Redo timeline edit"
-          title="Redo (Ctrl+Shift+Z)"
-          disabled={!canRedo}
-          onClick={onRedo}
-        >
-          ↻ Redo
-        </button>
-        {/* Collapse/expand every element on the timeline at once (#299) and,
-            since #300, fold/unfold every section with it; the per-row and
-            per-section toggles sit on the rows and the section headings. */}
-        {/* The pair stays a pair (#418 asks for "one compact pair"): the
-            header is `justify-content: space-between`, so two bare glyph
-            buttons were spread to opposite ends of it — measured 119px
-            apart at 1280, reading as two unrelated controls rather than one
-            collapse/expand control. Grouping them is what #416 did for the
-            library row's actions, for the same reason. */}
-        <div className="timeline-fold-group">
-          <button
-            type="button"
-            className="timeline-fold-all"
-            aria-label="Collapse all timeline elements"
-            title="Collapse all timeline elements"
-            onClick={() => {
-              setCollapsed(new Set(allElementIds()))
-              // Only the sections on the timeline now — like the element
-              // set above, which names existing ids only. Folding a section
-              // that is not rendered yet would outlive this click: the
-              // pruning effect keeps a fold whose section is rendered by the
-              // time the timeline next changes, so the lane that change
-              // creates would arrive folded and hide the element the user
-              // just added.
-              setFolded(new Set(renderedSectionsOf(timeline)))
-            }}
-          >
-            ▲
-          </button>
-          <button
-            type="button"
-            className="timeline-fold-all"
-            aria-label="Expand all timeline elements"
-            title="Expand all timeline elements"
-            onClick={() => {
-              setCollapsed(new Set<string>())
-              setFolded(new Set<TimelineSection>())
-            }}
-          >
-            ▼
-          </button>
-        </div>
-        {/* Add ▾ (#418, from the approved redesign #401 option T1 / feedback
-            #395): the three things that can join the timeline without any
-            imported media, behind one labelled menu. Each item calls exactly
-            what its button called — a slate needs no media (#143), a text
-            overlay is anchored to sequence time rather than to a clip
-            (#139), and subtitles are sequence-anchored text overlays (#249),
-            which is why all three were here rather than in the library. The
-            third still opens the same hidden input below. */}
-        <Menu label="Add" menuLabel="Add menu" className="timeline-add-menu" items={addItems} />
-        {openContribution !== undefined && onPlaceElements !== undefined && (
-          <openContribution.Dialog
-            frame={frameSize}
-            shapeGroups={shapeGroups}
-            onPlace={(elements) => {
-              setOpenContribution(null)
-              onPlaceElements(elements)
-            }}
-            onClose={() => setOpenContribution(null)}
-          />
-        )}
-        {/* Match levels (#691): in the header rather than the Audio
-            heading the issue suggested, because that heading exists only
-            while the project has an audio track, and the action covers
-            video entries and overlays too. */}
-        {onMatchLevels !== undefined && (
-          <button
-            type="button"
-            className="timeline-match-levels"
-            title="Match levels: measure the sound of every video clip, video overlay and audio track, in every section, and set each one's Volume toward the target in Settings. One Undo restores them all."
-            disabled={matching}
-            onClick={matchLevels}
-          >
-            {matching ? 'Matching…' : 'Match levels'}
-          </button>
-        )}
-        <input
-          ref={subtitleInputRef}
-          type="file"
-          accept=".srt"
-          hidden
-          data-testid="subtitle-file-input"
-          onChange={(event) => {
-            const file = event.target.files?.[0]
-            if (file !== undefined) {
-              onImportSubtitles(file)
-              // The import opens the style disclosure (#418): the cues that
-              // just arrived are the reason to look at their style, and the
-              // disclosure is not rendered at all until they exist. The
-              // rule is the simpler of the two the issue allows — every
-              // import opens it, rather than only the first, or only when
-              // the user has not closed it before. That needs no memory of
-              // what the user did earlier, and re-opening after an import
-              // the user asked for is not a surprise; a "they closed it
-              // deliberately" flag could be added if it turns out to be.
-              // A failed import leaves no cues, so the disclosure stays
-              // unrendered and this open state is simply not visible.
-              setSubtitleStyleOpen(true)
-            }
-            // Allow re-importing the same file (e.g. after fixing it).
-            event.target.value = ''
-          }}
-        />
-        <span className="timeline-total">
-          Total: <span data-testid="timeline-total">{formatDuration(totalDuration(timeline))}</span>
-        </span>
-        {/* The canvas aspect (#273) describes this sequence, so #415 moved
-            it here from the page header, unchanged: same label, same Auto
-            semantics, same reducer action. */}
-        {onSetCanvasPreset !== undefined && (
-          <label className="project-canvas-preset">
-            Canvas
-            <select
-              aria-label="Canvas aspect"
-              // Auto is the absent preset (#273), so the empty option value is
-              // what maps to it — never an 'auto' identifier.
-              value={timeline.canvasPreset ?? ''}
-              onChange={(event) =>
-                onSetCanvasPreset(
-                  event.target.value === '' ? undefined : (event.target.value as CanvasPreset),
-                )
-              }
-            >
-              <option value="">Auto (match sources)</option>
-              {CANVAS_PRESETS.map((preset) => (
-                <option key={preset.id} value={preset.id}>
-                  {preset.label}
-                </option>
-              ))}
-            </select>
-          </label>
-        )}
-      </div>
-      {matchReport !== null && (
-        <p className="timeline-match-report" role="status" aria-label="Match levels report">
-          <span>{matchReport}</span>
-          <button
-            type="button"
-            className="timeline-match-report-dismiss"
-            aria-label="Dismiss the Match levels report"
-            onClick={() => setMatchReport(null)}
-          >
-            ✕
-          </button>
-        </p>
-      )}
-
-      {/* The default subtitle style (#250) lives beside the import it
-          governs — all imported subtitles restyle at once. Since #418 it is
-          a collapsed disclosure rather than an always-visible row: eight
-          controls that most sessions never touch cost the header's whole
-          second line, which is what feedback #395 was about. It renders
-          only where it can do something — with no text overlays there is
-          nothing to restyle — so the "editable before the first import"
-          part of #250 is what this trades away, deliberately: an import
-          opens the disclosure, and every cue it brings in takes the default
-          style anyway, so adjusting it immediately after is the same edit
-          one keystroke later. */}
-      {texts.length > 0 && (
-        <div className="timeline-subtitle-style">
-          <button
-            type="button"
-            className="timeline-disclosure"
-            aria-expanded={subtitleStyleOpen}
-            onClick={() => setSubtitleStyleOpen((open) => !open)}
-          >
-            {/* The marker is decorative: `aria-expanded` above is the state
-                assistive tech reads, so a screen reader is not told "right
-                pointing triangle". */}
-            <span aria-hidden="true">{subtitleStyleOpen ? '▾' : '▸'}</span> Subtitle style
-          </button>
-          {subtitleStyleOpen && (
-            <SubtitleStyleControls style={subtitleStyle} onCommit={onSetSubtitleStyle} />
-          )}
-        </div>
-      )}
-
-      {entries.length === 0 ? (
-        <p className="placeholder">
-          The sequence is empty. Add clips from the media library to start building your edit.
-        </p>
-      ) : (
-        <div className="sequence-lane">
-          {/* The main section gets a subtitle like every other lane (#299):
-              video clips, images, and color slates are the sequence. */}
-          {sectionHeading(
-            'sequence',
-            'Sequence',
-            'sequence-lane-heading',
-            entries.map((entry) => entry.id),
-          )}
-        {!isFolded('sequence') && (
-        <ol className="timeline-list" aria-label="Sequence">
-          {entries.map((entry, index) => {
-            const position = `${entry.name} at position ${index + 1}`
-            // One confirmation for the ✕ and the ⋯'s Remove (#622).
-            const entryRemoval: PendingRemoval = {
-              name: position,
-              consequence:
-                'Transitions at its boundaries and any zooms or time remapping on it are removed with it.',
-              action: () => onRemoveEntry(entry.id),
-            }
-            return (
-              <li
-                key={entry.id}
-                className={rowClass('timeline-entry', entry.id)}
-                data-selection-id={entry.id}
-                aria-current={selectedId === entry.id ? 'true' : undefined}
-                onClick={selectRow('entry', entry.id)}
-              >
-                {/* Coverage at a glance (#180), like the audio lane's strip:
-                    the entry's output interval against the sequence span.
-                    Adjacent bars overlap exactly where transitions do. Kind
-                    colors follow the media library's badges; a slate's bar
-                    is its own color — the strip doubles as a swatch. */}
-                <div className="audio-track-strip" aria-hidden="true">
-                  <div
-                    className={`audio-track-bar ${
-                      isSlateEntry(entry)
-                        ? 'timeline-entry-bar-slate'
-                        : isStillEntry(entry)
-                          ? 'timeline-entry-bar-image'
-                          : 'timeline-entry-bar-video'
-                    }`}
-                    data-testid={`timeline-entry-bar-${index}`}
-                    style={{
-                      ...laneBar(entryStarts[index], entryOutputDuration(entry, remaps)),
-                      ...(isSlateEntry(entry) ? { background: entry.color } : {}),
-                    }}
-                  >
-                    {/* The clip's audio amplitude (#230), exactly the audio
-                        lane's waveform (#191) — the decoder reads the audio
-                        track out of the video container, and a soundless or
-                        undecodable clip renders the plain bar. Stills and
-                        slates have no audio to draw. */}
-                    {!isStillEntry(entry) && (
-                      <AudioWaveform
-                        url={entry.url}
-                        duration={entry.duration}
-                        inPoint={entry.inPoint}
-                        outPoint={entry.outPoint}
-                        data-testid={`timeline-entry-waveform-${index}`}
-                      />
-                    )}
-                  </div>
-                </div>
-                <div className="timeline-entry-main">
-                  {collapseToggle(entry.id, position)}
-                  {/* A recognizable still per row (#193): videos get a
-                      captured frame of their trimmed range, images show
-                      themselves scaled, and a slate's color is its identity —
-                      a swatch, no capture. All decorative; the name stays
-                      the accessible identification. */}
-                  {isSlateEntry(entry) ? (
-                    <span
-                      className="clip-thumbnail clip-thumbnail-swatch"
-                      style={{ background: entry.color }}
-                      aria-hidden="true"
-                      data-testid={`timeline-entry-thumbnail-${index}`}
-                    />
-                  ) : isStillEntry(entry) ? (
-                    <img
-                      className="clip-thumbnail"
-                      src={entry.url}
-                      alt=""
-                      aria-hidden="true"
-                      data-testid={`timeline-entry-thumbnail-${index}`}
-                    />
-                  ) : (
-                    <ClipThumbnail
-                      url={entry.url}
-                      inPoint={entry.inPoint}
-                      data-testid={`timeline-entry-thumbnail-${index}`}
-                    />
-                  )}
-                  {nameCell(entry.id, entry.name, position)}
-                  <span className="clip-duration">{formatDuration(effectiveDuration(entry))}</span>
-                  {/* One cluster, not loose buttons (#416's lesson): the
-                      row's remaining actions stay together at its right
-                      edge whatever the name's width. */}
-                  <span className="timeline-row-actions">
-                    <button
-                      type="button"
-                      aria-label={`Move ${position} up`}
-                      disabled={index === 0}
-                      onClick={() => onMoveEntry(entry.id, 'up')}
-                    >
-                      ↑
-                    </button>
-                    <button
-                      type="button"
-                      aria-label={`Move ${position} down`}
-                      disabled={index === entries.length - 1}
-                      onClick={() => onMoveEntry(entry.id, 'down')}
-                    >
-                      ↓
-                    </button>
-                    {rowActionsMenu('entry', entry, position, {
-                      removal: entryRemoval,
-                      move: {
-                        canMoveUp: index > 0,
-                        canMoveDown: index < entries.length - 1,
-                        onMove: (direction) => onMoveEntry(entry.id, direction),
-                      },
-                    })}
-                    <button
-                      type="button"
-                      aria-label={`Remove ${position} from timeline`}
-                      onClick={() => setPendingRemoval(entryRemoval)}
-                    >
-                      ✕
-                    </button>
-                  </span>
-                </div>
-                {!isCollapsed(entry.id) && entryBody(entry, index, position)}
-              </li>
-            )
-          })}
-        </ol>
-        )}
-        </div>
-      )}
-
-      {audioTracks.length > 0 && (
-        <div className="audio-lane">
-          {sectionHeading('audio', 'Audio', 'audio-lane-heading', audioTracks.map((track) => track.id))}
-          {!isFolded('audio') && (
-          <ol className="audio-track-list" aria-label="Audio tracks">
-            {audioTracks.map((track, index) => {
-              const position = `audio track ${track.name} at position ${index + 1}`
-              const trackRemoval: PendingRemoval = {
-                name: position,
-                consequence: 'The clip itself stays in the media library.',
-                action: () => onRemoveAudioTrack(track.id),
-              }
-              const trimmedLength = effectiveDuration(track)
-              return (
-                <li
-                  key={track.id}
-                  className={rowClass('audio-track', track.id)}
-                  data-selection-id={track.id}
-                  aria-current={selectedId === track.id ? 'true' : undefined}
-                  onClick={selectRow('audio-track', track.id)}
-                >
-                  {/* Position/size at a glance; the numeric fields below are
-                      the precise, accessible controls. */}
-                  <div className="audio-track-strip" aria-hidden="true">
-                    <div
-                      className="audio-track-bar"
-                      data-testid={`audio-track-bar-${index}`}
-                      style={laneBar(track.offset, trimmedLength)}
-                    >
-                      <AudioWaveform
-                        url={track.url}
-                        duration={track.duration}
-                        inPoint={track.inPoint}
-                        outPoint={track.outPoint}
-                        data-testid={`audio-track-waveform-${index}`}
-                      />
-                    </div>
-                  </div>
-                  <div className="audio-track-main">
-                    {collapseToggle(track.id, position)}
-                    {nameCell(track.id, track.name, position)}
-                    <span className="clip-duration">{formatDuration(trimmedLength)}</span>
-                    <span className="timeline-row-actions">
-                      {rowActionsMenu('audio-track', track, position, {
-                        removal: trackRemoval,
-                        // End with video (#1040), Fit photos to this track
-                        // (#1055) and Repeat to end of video (#1079): each
-                        // greyed wherever the reducer would do nothing, by
-                        // the same rule it reads.
-                        timing: [
-                          ...(onEndAudioTrackWithVideo === undefined
-                            ? []
-                            : [
-                                {
-                                  kind: 'action',
-                                  label: 'End with video',
-                                  title: 'Trim this track to end where the video ends, with a fade-out',
-                                  disabled: endWithVideoOutPoint(timeline, track.id) === null,
-                                  onSelect: () => onEndAudioTrackWithVideo(track.id),
-                                } satisfies MenuItem,
-                              ]),
-                          ...(onFitPhotosToAudioTrack === undefined
-                            ? []
-                            : [
-                                {
-                                  kind: 'action',
-                                  label: 'Fit photos to this track',
-                                  title: 'Give every photo the same length, so the video ends where this track ends',
-                                  disabled: fitPhotosShare(timeline, track.id) === null,
-                                  onSelect: () => onFitPhotosToAudioTrack(track.id),
-                                } satisfies MenuItem,
-                              ]),
-                          ...(onRepeatAudioTrackToEnd === undefined
-                            ? []
-                            : [
-                                {
-                                  kind: 'action',
-                                  label: 'Repeat to end of video',
-                                  title: 'Play this track again, back to back, until the video ends',
-                                  disabled: repeatToEndPlan(timeline, track.id) === null,
-                                  onSelect: () => onRepeatAudioTrackToEnd(track.id),
-                                } satisfies MenuItem,
-                              ]),
-                        ],
-                      })}
-                      <button
-                        type="button"
-                        aria-label={`Remove ${position} from timeline`}
-                        onClick={() => setPendingRemoval(trackRemoval)}
-                      >
-                        ✕
-                      </button>
-                    </span>
-                  </div>
-                  {!isCollapsed(track.id) && (
                     <>
                   <div className="audio-track-controls">
                     <span>Starts at</span>
@@ -5326,110 +4831,30 @@ export function Timeline({
                       )
                     })()}
                     </>
-                  )}
-                </li>
-              )
-            })}
-          </ol>
-          )}
-        </div>
-      )}
+    )
+  }
 
-      {videoOverlays.length > 0 && (
-        <div className="overlay-lane">
-          {sectionHeading(
-            'overlays',
-            'Overlays',
-            'overlay-lane-heading',
-            videoOverlays.map((overlay) => overlay.id),
-          )}
-          {!isFolded('overlays') && (
-          <ol className="video-overlay-list" aria-label="Overlay layers">
-            {videoOverlays.map((overlay, index) => {
-              const position = `overlay ${overlay.name} at position ${index + 1}`
-              const overlayRemoval: PendingRemoval = {
-                name: position,
-                consequence: 'The clip itself stays in the media library.',
-                action: () => onRemoveVideoOverlay(overlay.id),
-              }
-              const trimmedLength = effectiveDuration(overlay)
-              // What the overlay occupies on screen: its trim, through its
-              // speed segments and pauses (#700) — the bar and the length
-              // shown, as an entry's remapped length is.
-              const outputLength = overlayOutputDuration(overlay)
-              // A still overlay (#294) has no source to trim and no audio:
-              // its window is offset + duration, and the audio controls are
-              // absent rather than disabled — there is nothing to control.
-              const isImage = isImageOverlay(overlay)
-              const editingOverlay = editingOverlayId === overlay.id
-              const set = (change: Partial<VideoOverlayPlacement>) =>
-                onUpdateVideoOverlay(overlay.id, { ...overlayPlacementOf(overlay), ...change })
-              const setImage = (change: Partial<ImageOverlayPlacement>) =>
-                onUpdateVideoOverlay(overlay.id, { ...imageOverlayPlacementOf(overlay), ...change })
-              return (
-                <li
-                  key={overlay.id}
-                  className={rowClass('video-overlay', overlay.id)}
-                  data-selection-id={overlay.id}
-                  aria-current={selectedId === overlay.id ? 'true' : undefined}
-                  onClick={selectRow('video-overlay', overlay.id)}
-                >
-                  {/* Position/size at a glance, like the audio lane's strip;
-                      the numeric fields below are the precise controls. */}
-                  <div className="audio-track-strip" aria-hidden="true">
-                    <div
-                      className="audio-track-bar video-overlay-bar"
-                      data-testid={`video-overlay-bar-${index}`}
-                      style={laneBar(overlay.offset, outputLength)}
-                    >
-                      {/* A video overlay shows the same audio amplitude
-                          visual as the sequence entries (#230); a still
-                          overlay (#294) is soundless, so it shows none. */}
-                      {!isImage && (
-                        <AudioWaveform
-                          url={overlay.url}
-                          duration={overlay.duration}
-                          inPoint={overlay.inPoint}
-                          outPoint={overlay.outPoint}
-                          data-testid={`video-overlay-waveform-${index}`}
-                        />
-                      )}
-                    </div>
-                  </div>
-                  <div className="video-overlay-main">
-                    {collapseToggle(overlay.id, position)}
-                    {/* A video overlay gets the captured first frame of its
-                        trim (#193); a still overlay shows the image itself,
-                        exactly as a still sequence entry's row does (#140). */}
-                    {isImage ? (
-                      <img
-                        className="clip-thumbnail"
-                        src={overlay.url}
-                        alt=""
-                        aria-hidden="true"
-                        data-testid={`video-overlay-thumbnail-${index}`}
-                      />
-                    ) : (
-                      <ClipThumbnail
-                        url={overlay.url}
-                        inPoint={overlay.inPoint}
-                        data-testid={`video-overlay-thumbnail-${index}`}
-                      />
-                    )}
-                    {nameCell(overlay.id, overlay.name, position)}
-                    <span className="clip-duration">{formatDuration(outputLength)}</span>
-                    <span className="timeline-row-actions">
-                      {rowActionsMenu('video-overlay', overlay, position, { removal: overlayRemoval })}
-                      <button
-                        type="button"
-                        aria-label={`Remove ${position} from timeline`}
-                        onClick={() => setPendingRemoval(overlayRemoval)}
-                      >
-                        ✕
-                      </button>
-                    </span>
-                  </div>
-                  {!isCollapsed(overlay.id) && (
+  /**
+   * A video or image overlay's settings (#1140): the body of its row in the list once
+   * expanded, and what the Inspector shows for it, as `entryBody` is for
+   * a sequence entry. Moved here verbatim from the row.
+   */
+  const overlayBody = (overlay: VideoOverlay, position: string) => {
+    const trimmedLength = effectiveDuration(overlay)
+    // What the overlay occupies on screen: its trim, through its
+    // speed segments and pauses (#700) — the bar and the length
+    // shown, as an entry's remapped length is.
+    const outputLength = overlayOutputDuration(overlay)
+    // A still overlay (#294) has no source to trim and no audio:
+    // its window is offset + duration, and the audio controls are
+    // absent rather than disabled — there is nothing to control.
+    const isImage = isImageOverlay(overlay)
+    const editingOverlay = editingOverlayId === overlay.id
+    const set = (change: Partial<VideoOverlayPlacement>) =>
+      onUpdateVideoOverlay(overlay.id, { ...overlayPlacementOf(overlay), ...change })
+    const setImage = (change: Partial<ImageOverlayPlacement>) =>
+      onUpdateVideoOverlay(overlay.id, { ...imageOverlayPlacementOf(overlay), ...change })
+    return (
                     <>
                   <div className="video-overlay-controls">
                     {/* A still shows for a length you set, as a text or a
@@ -6045,88 +5470,42 @@ export function Timeline({
                     )
                   })()}
                     </>
-                  )}
-                </li>
-              )
-            })}
-          </ol>
-          )}
-        </div>
-      )}
+    )
+  }
 
-      {shapeGroups.length > 0 && (
-        <div className="shape-lane">
-          {sectionHeading(
-            'shapes',
-            'Shapes',
-            'shape-lane-heading',
-            shapeGroups.map((group) => group.id),
-          )}
-          {!isFolded('shapes') && (
-          <ol className="shape-group-list" aria-label="Shape groups">
-            {shapeGroups.map((group, index) => {
-              const position = `shape group at position ${index + 1}`
-              const removal: PendingRemoval = {
-                name: position,
-                consequence: `Its ${group.shapes.length === 1 ? 'shape is' : `${group.shapes.length} shapes are`} discarded.`,
-                action: () => onRemoveShapeGroup?.(group.id),
-              }
-              const set = (change: Partial<ShapeGroupSpec>) =>
-                onUpdateShapeGroup?.(group.id, { ...shapeGroupSpecOf(group), ...change })
-              const setShape = (shapeIndex: number, change: ShapeChange) =>
-                set({
-                  shapes: group.shapes.map((shape, i) => {
-                    if (i !== shapeIndex) return shape
-                    // The row offers only the shape's own kind's fields;
-                    // solid is stored as no key (#688).
-                    const { lineStyle, ...rest } = change
-                    const next = { ...shape, ...rest } as Shape
-                    return lineStyle === undefined ? next : withLineStyle(next, lineStyle)
-                  }),
-                })
-              // A new shape takes the style of the group's last shape — the
-              // fields' form of #681 §2's "the last shape you drew or edited".
-              // A badge (#689) takes the next number and the last badge's
-              // look instead, and is passed over by the other kinds.
-              const addShape = (kind: ShapeKind) =>
-                set({
-                  shapes: [
-                    ...group.shapes,
-                    kind === 'badge'
-                      ? newBadge(crypto.randomUUID(), group.shapes)
-                      : defaultShape(crypto.randomUUID(), kind, styleForNextShape(group.shapes)),
-                  ],
-                })
-              return (
-                <li
-                  key={group.id}
-                  className={rowClass('shape-group', group.id)}
-                  data-selection-id={group.id}
-                  aria-current={selectedId === group.id ? 'true' : undefined}
-                  onClick={selectRow('shape-group', group.id)}
-                >
-                  <div className="audio-track-strip" aria-hidden="true">
-                    <div
-                      className="audio-track-bar shape-group-bar"
-                      data-testid={`shape-group-bar-${index}`}
-                      style={laneBar(group.offset, group.duration)}
-                    />
-                  </div>
-                  <div className="shape-group-main">
-                    {collapseToggle(group.id, position)}
-                    {nameCell(group.id, shapeGroupName(group), position, true)}
-                    <span className="timeline-row-actions">
-                      {rowActionsMenu('shape-group', group, position, { removal })}
-                      <button
-                        type="button"
-                        aria-label={`Remove ${position} from timeline`}
-                        onClick={() => setPendingRemoval(removal)}
-                      >
-                        ✕
-                      </button>
-                    </span>
-                  </div>
-                  {!isCollapsed(group.id) && (
+  /**
+   * A shape group's settings (#1140): the body of its row in the list once
+   * expanded, and what the Inspector shows for it, as `entryBody` is for
+   * a sequence entry. Moved here verbatim from the row.
+   */
+  const shapeGroupBody = (group: ShapeGroup, position: string) => {
+    const set = (change: Partial<ShapeGroupSpec>) =>
+      onUpdateShapeGroup?.(group.id, { ...shapeGroupSpecOf(group), ...change })
+    const setShape = (shapeIndex: number, change: ShapeChange) =>
+      set({
+        shapes: group.shapes.map((shape, i) => {
+          if (i !== shapeIndex) return shape
+          // The row offers only the shape's own kind's fields;
+          // solid is stored as no key (#688).
+          const { lineStyle, ...rest } = change
+          const next = { ...shape, ...rest } as Shape
+          return lineStyle === undefined ? next : withLineStyle(next, lineStyle)
+        }),
+      })
+    // A new shape takes the style of the group's last shape — the
+    // fields' form of #681 §2's "the last shape you drew or edited".
+    // A badge (#689) takes the next number and the last badge's
+    // look instead, and is passed over by the other kinds.
+    const addShape = (kind: ShapeKind) =>
+      set({
+        shapes: [
+          ...group.shapes,
+          kind === 'badge'
+            ? newBadge(crypto.randomUUID(), group.shapes)
+            : defaultShape(crypto.randomUUID(), kind, styleForNextShape(group.shapes)),
+        ],
+      })
+    return (
                     <>
                       <div className="text-overlay-controls">
                         <LabelledField text="Shows at">
@@ -6266,77 +5645,19 @@ export function Timeline({
                         />
                       )}
                     </>
-                  )}
-                </li>
-              )
-            })}
-          </ol>
-          )}
-        </div>
-      )}
+    )
+  }
 
-      {texts.length > 0 && (
-        <div className="text-lane">
-          {sectionHeading('text', 'Text', 'text-lane-heading', texts.map((text) => text.id))}
-          {!isFolded('text') && (
-          <ol className="text-overlay-list" aria-label="Text overlays">
-            {texts.map((text, index) => {
-              const position = `text overlay at position ${index + 1}`
-              const textRemoval: PendingRemoval = {
-                name: position,
-                consequence: 'Its text content is discarded.',
-                action: () => onRemoveText(text.id),
-              }
-              const editingText = editingTextId === text.id
-              const set = (change: Partial<TextOverlaySpec>) =>
-                onUpdateText(text.id, { ...textSpecOf(text), ...change })
-              return (
-                <li
-                  key={text.id}
-                  className={rowClass('text-overlay', text.id)}
-                  data-selection-id={text.id}
-                  aria-current={selectedId === text.id ? 'true' : undefined}
-                  onClick={selectRow('text', text.id)}
-                >
-                  {/* Coverage at a glance (#180): the overlay's window
-                      against the sequence span, like every other lane. */}
-                  <div className="audio-track-strip" aria-hidden="true">
-                    <div
-                      className="audio-track-bar text-overlay-bar"
-                      data-testid={`text-overlay-bar-${index}`}
-                      style={laneBar(text.offset, text.duration)}
-                    />
-                  </div>
-                  <div className="text-overlay-main">
-                    {collapseToggle(text.id, position)}
-                    {isCollapsed(text.id) ? (
-                      /* Collapsed (#299): the content on one line, read-only
-                         until expanded — the editor is a control block. */
-                      <span className="text-overlay-summary" title={text.content}>
-                        {text.content}
-                      </span>
-                    ) : (
-                      <TextContentField
-                        label={`Content of ${position}`}
-                        value={text.content}
-                        onCommit={(content) => set({ content })}
-                      />
-                    )}
-                    {/* No Rename: this row shows the overlay's content
-                        rather than a name, and carried no ✎ before #419
-                        either. */}
-                    <span className="timeline-row-actions">
-                      {rowActionsMenu('text', text, position, { renamable: false, removal: textRemoval })}
-                      <button
-                        type="button"
-                        aria-label={`Remove ${position} from timeline`}
-                        onClick={() => setPendingRemoval(textRemoval)}
-                      >
-                        ✕
-                      </button>
-                    </span>
-                  </div>
-                  {!isCollapsed(text.id) && (
+  /**
+   * A text overlay's settings (#1140): the body of its row in the list once
+   * expanded, and what the Inspector shows for it, as `entryBody` is for
+   * a sequence entry. Moved here verbatim from the row.
+   */
+  const textBody = (text: TextOverlay, position: string) => {
+    const editingText = editingTextId === text.id
+    const set = (change: Partial<TextOverlaySpec>) =>
+      onUpdateText(text.id, { ...textSpecOf(text), ...change })
+    return (
                     <>
                   <div className="text-overlay-controls">
                     <LabelledField text="Shows at">
@@ -6461,7 +5782,733 @@ export function Timeline({
                     />
                   )}
                     </>
+    )
+  }
+
+  // Cut…'s ripple confirmation (#827), which a row's or the Inspector's
+  // Cut window asks through.
+  const entryCutConfirmation = pendingEntryCut !== null && (
+    <ConfirmDialog
+      title="Cut out this part?"
+      body={pendingEntryCut.summary}
+      confirmLabel="Cut out"
+      onCancel={() => setPendingEntryCut(null)}
+      onConfirm={() => {
+        setPendingEntryCut(null)
+        onCutRange?.(pendingEntryCut.from, pendingEntryCut.to)
+      }}
+    />
+  )
+
+  // The Inspector (#1140): the selected element's settings, headed by its
+  // name and kind, in the groups `inspectorGroup` draws. Keyed by the
+  // element, so a field part-typed for one element is not carried to the
+  // next. This part shows sequence entries; the other kinds follow in
+  // #1140's next part, and until then say where their settings are.
+  if (variant === 'inspector') {
+    const inspectedIndex =
+      selection?.kind === 'entry' ? entries.findIndex((entry) => entry.id === selection.id) : -1
+    const inspected = inspectedIndex === -1 ? undefined : entries[inspectedIndex]
+    return (
+      <section className="panel inspector" aria-label="Inspector">
+        <h2 className="inspector-title">Inspector</h2>
+        {selection === null ? (
+          <p className="placeholder">Select an element in the Timeline or the Timeline List to see its settings.</p>
+        ) : inspected === undefined ? (
+          <p className="placeholder">
+            The Inspector shows sequence clips, stills and color slates so far. This element&apos;s settings are
+            in its row in the Timeline List.
+          </p>
+        ) : (
+          <div className="inspector-element" key={inspected.id}>
+            <h3 className="inspector-heading">
+              <span className="inspector-name">{inspected.name}</span>
+              <span className="inspector-kind">{inspectedKindLabel(inspected)}</span>
+            </h3>
+            {entryBody(inspected, inspectedIndex, `${inspected.name} at position ${inspectedIndex + 1}`)}
+          </div>
+        )}
+        {entryCutConfirmation}
+      </section>
+    )
+  }
+
+  return (
+    <section
+      className="panel panel-wide"
+      aria-label="Timeline List"
+      ref={timelineRootRef}
+      // Focusable by a click, not by Tab (#1139): a click on a row's name or
+      // its coverage bar selects the row, and leaves the focus here rather
+      // than on the page, so the Escape that follows reaches
+      // handleTimelineKeyDown and clears the selection.
+      tabIndex={-1}
+      onKeyDown={handleTimelineKeyDown}
+    >
+      <div className="timeline-header">
+        <h2>Timeline List</h2>
+        {/* Undo/redo (#189) act on the whole edit history, so they live on
+            the timeline itself rather than any one item. The keyboard
+            shortcuts (Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y) are wired
+            app-wide; the title advertises them. */}
+        <button
+          type="button"
+          aria-label="Undo last timeline edit"
+          title="Undo (Ctrl+Z)"
+          disabled={!canUndo}
+          onClick={onUndo}
+        >
+          ↺ Undo
+        </button>
+        <button
+          type="button"
+          aria-label="Redo timeline edit"
+          title="Redo (Ctrl+Shift+Z)"
+          disabled={!canRedo}
+          onClick={onRedo}
+        >
+          ↻ Redo
+        </button>
+        {/* Collapse/expand every element on the timeline at once (#299) and,
+            since #300, fold/unfold every section with it; the per-row and
+            per-section toggles sit on the rows and the section headings. */}
+        {/* The pair stays a pair (#418 asks for "one compact pair"): the
+            header is `justify-content: space-between`, so two bare glyph
+            buttons were spread to opposite ends of it — measured 119px
+            apart at 1280, reading as two unrelated controls rather than one
+            collapse/expand control. Grouping them is what #416 did for the
+            library row's actions, for the same reason. */}
+        <div className="timeline-fold-group">
+          <button
+            type="button"
+            className="timeline-fold-all"
+            aria-label="Collapse all timeline elements"
+            title="Collapse all timeline elements"
+            onClick={() => {
+              setCollapsed(new Set(allElementIds()))
+              // Only the sections on the timeline now — like the element
+              // set above, which names existing ids only. Folding a section
+              // that is not rendered yet would outlive this click: the
+              // pruning effect keeps a fold whose section is rendered by the
+              // time the timeline next changes, so the lane that change
+              // creates would arrive folded and hide the element the user
+              // just added.
+              setFolded(new Set(renderedSectionsOf(timeline)))
+            }}
+          >
+            ▲
+          </button>
+          <button
+            type="button"
+            className="timeline-fold-all"
+            aria-label="Expand all timeline elements"
+            title="Expand all timeline elements"
+            onClick={() => {
+              setCollapsed(new Set<string>())
+              setFolded(new Set<TimelineSection>())
+            }}
+          >
+            ▼
+          </button>
+        </div>
+        {/* Add ▾ (#418, from the approved redesign #401 option T1 / feedback
+            #395): the three things that can join the timeline without any
+            imported media, behind one labelled menu. Each item calls exactly
+            what its button called — a slate needs no media (#143), a text
+            overlay is anchored to sequence time rather than to a clip
+            (#139), and subtitles are sequence-anchored text overlays (#249),
+            which is why all three were here rather than in the library. The
+            third still opens the same hidden input below. */}
+        <Menu label="Add" menuLabel="Add menu" className="timeline-add-menu" items={addItems} />
+        {openContribution !== undefined && onPlaceElements !== undefined && (
+          <openContribution.Dialog
+            frame={frameSize}
+            shapeGroups={shapeGroups}
+            onPlace={(elements) => {
+              setOpenContribution(null)
+              onPlaceElements(elements)
+            }}
+            onClose={() => setOpenContribution(null)}
+          />
+        )}
+        {/* Match levels (#691): in the header rather than the Audio
+            heading the issue suggested, because that heading exists only
+            while the project has an audio track, and the action covers
+            video entries and overlays too. */}
+        {onMatchLevels !== undefined && (
+          <button
+            type="button"
+            className="timeline-match-levels"
+            title="Match levels: measure the sound of every video clip, video overlay and audio track, in every section, and set each one's Volume toward the target in Settings. One Undo restores them all."
+            disabled={matching}
+            onClick={matchLevels}
+          >
+            {matching ? 'Matching…' : 'Match levels'}
+          </button>
+        )}
+        <input
+          ref={subtitleInputRef}
+          type="file"
+          accept=".srt"
+          hidden
+          data-testid="subtitle-file-input"
+          onChange={(event) => {
+            const file = event.target.files?.[0]
+            if (file !== undefined) {
+              onImportSubtitles(file)
+              // The import opens the style disclosure (#418): the cues that
+              // just arrived are the reason to look at their style, and the
+              // disclosure is not rendered at all until they exist. The
+              // rule is the simpler of the two the issue allows — every
+              // import opens it, rather than only the first, or only when
+              // the user has not closed it before. That needs no memory of
+              // what the user did earlier, and re-opening after an import
+              // the user asked for is not a surprise; a "they closed it
+              // deliberately" flag could be added if it turns out to be.
+              // A failed import leaves no cues, so the disclosure stays
+              // unrendered and this open state is simply not visible.
+              setSubtitleStyleOpen(true)
+            }
+            // Allow re-importing the same file (e.g. after fixing it).
+            event.target.value = ''
+          }}
+        />
+        <span className="timeline-total">
+          Total: <span data-testid="timeline-total">{formatDuration(totalDuration(timeline))}</span>
+        </span>
+        {/* The canvas aspect (#273) describes this sequence, so #415 moved
+            it here from the page header, unchanged: same label, same Auto
+            semantics, same reducer action. */}
+        {onSetCanvasPreset !== undefined && (
+          <label className="project-canvas-preset">
+            Canvas
+            <select
+              aria-label="Canvas aspect"
+              // Auto is the absent preset (#273), so the empty option value is
+              // what maps to it — never an 'auto' identifier.
+              value={timeline.canvasPreset ?? ''}
+              onChange={(event) =>
+                onSetCanvasPreset(
+                  event.target.value === '' ? undefined : (event.target.value as CanvasPreset),
+                )
+              }
+            >
+              <option value="">Auto (match sources)</option>
+              {CANVAS_PRESETS.map((preset) => (
+                <option key={preset.id} value={preset.id}>
+                  {preset.label}
+                </option>
+              ))}
+            </select>
+          </label>
+        )}
+      </div>
+      {matchReport !== null && (
+        <p className="timeline-match-report" role="status" aria-label="Match levels report">
+          <span>{matchReport}</span>
+          <button
+            type="button"
+            className="timeline-match-report-dismiss"
+            aria-label="Dismiss the Match levels report"
+            onClick={() => setMatchReport(null)}
+          >
+            ✕
+          </button>
+        </p>
+      )}
+
+      {/* The default subtitle style (#250) lives beside the import it
+          governs — all imported subtitles restyle at once. Since #418 it is
+          a collapsed disclosure rather than an always-visible row: eight
+          controls that most sessions never touch cost the header's whole
+          second line, which is what feedback #395 was about. It renders
+          only where it can do something — with no text overlays there is
+          nothing to restyle — so the "editable before the first import"
+          part of #250 is what this trades away, deliberately: an import
+          opens the disclosure, and every cue it brings in takes the default
+          style anyway, so adjusting it immediately after is the same edit
+          one keystroke later. */}
+      {texts.length > 0 && (
+        <div className="timeline-subtitle-style">
+          <button
+            type="button"
+            className="timeline-disclosure"
+            aria-expanded={subtitleStyleOpen}
+            onClick={() => setSubtitleStyleOpen((open) => !open)}
+          >
+            {/* The marker is decorative: `aria-expanded` above is the state
+                assistive tech reads, so a screen reader is not told "right
+                pointing triangle". */}
+            <span aria-hidden="true">{subtitleStyleOpen ? '▾' : '▸'}</span> Subtitle style
+          </button>
+          {subtitleStyleOpen && (
+            <SubtitleStyleControls style={subtitleStyle} onCommit={onSetSubtitleStyle} />
+          )}
+        </div>
+      )}
+
+      {entries.length === 0 ? (
+        <p className="placeholder">
+          The sequence is empty. Add clips from the media library to start building your edit.
+        </p>
+      ) : (
+        <div className="sequence-lane">
+          {/* The main section gets a subtitle like every other lane (#299):
+              video clips, images, and color slates are the sequence. */}
+          {sectionHeading(
+            'sequence',
+            'Sequence',
+            'sequence-lane-heading',
+            entries.map((entry) => entry.id),
+          )}
+        {!isFolded('sequence') && (
+        <ol className="timeline-list" aria-label="Sequence">
+          {entries.map((entry, index) => {
+            const position = `${entry.name} at position ${index + 1}`
+            // One confirmation for the ✕ and the ⋯'s Remove (#622).
+            const entryRemoval: PendingRemoval = {
+              name: position,
+              consequence:
+                'Transitions at its boundaries and any zooms or time remapping on it are removed with it.',
+              action: () => onRemoveEntry(entry.id),
+            }
+            return (
+              <li
+                key={entry.id}
+                className={rowClass('timeline-entry', entry.id)}
+                data-selection-id={entry.id}
+                aria-current={selectedId === entry.id ? 'true' : undefined}
+                onClick={selectRow('entry', entry.id)}
+              >
+                {/* Coverage at a glance (#180), like the audio lane's strip:
+                    the entry's output interval against the sequence span.
+                    Adjacent bars overlap exactly where transitions do. Kind
+                    colors follow the media library's badges; a slate's bar
+                    is its own color — the strip doubles as a swatch. */}
+                <div className="audio-track-strip" aria-hidden="true">
+                  <div
+                    className={`audio-track-bar ${
+                      isSlateEntry(entry)
+                        ? 'timeline-entry-bar-slate'
+                        : isStillEntry(entry)
+                          ? 'timeline-entry-bar-image'
+                          : 'timeline-entry-bar-video'
+                    }`}
+                    data-testid={`timeline-entry-bar-${index}`}
+                    style={{
+                      ...laneBar(entryStarts[index], entryOutputDuration(entry, remaps)),
+                      ...(isSlateEntry(entry) ? { background: entry.color } : {}),
+                    }}
+                  >
+                    {/* The clip's audio amplitude (#230), exactly the audio
+                        lane's waveform (#191) — the decoder reads the audio
+                        track out of the video container, and a soundless or
+                        undecodable clip renders the plain bar. Stills and
+                        slates have no audio to draw. */}
+                    {!isStillEntry(entry) && (
+                      <AudioWaveform
+                        url={entry.url}
+                        duration={entry.duration}
+                        inPoint={entry.inPoint}
+                        outPoint={entry.outPoint}
+                        data-testid={`timeline-entry-waveform-${index}`}
+                      />
+                    )}
+                  </div>
+                </div>
+                <div className="timeline-entry-main">
+                  {collapseToggle(entry.id, position)}
+                  {/* A recognizable still per row (#193): videos get a
+                      captured frame of their trimmed range, images show
+                      themselves scaled, and a slate's color is its identity —
+                      a swatch, no capture. All decorative; the name stays
+                      the accessible identification. */}
+                  {isSlateEntry(entry) ? (
+                    <span
+                      className="clip-thumbnail clip-thumbnail-swatch"
+                      style={{ background: entry.color }}
+                      aria-hidden="true"
+                      data-testid={`timeline-entry-thumbnail-${index}`}
+                    />
+                  ) : isStillEntry(entry) ? (
+                    <img
+                      className="clip-thumbnail"
+                      src={entry.url}
+                      alt=""
+                      aria-hidden="true"
+                      data-testid={`timeline-entry-thumbnail-${index}`}
+                    />
+                  ) : (
+                    <ClipThumbnail
+                      url={entry.url}
+                      inPoint={entry.inPoint}
+                      data-testid={`timeline-entry-thumbnail-${index}`}
+                    />
                   )}
+                  {nameCell(entry.id, entry.name, position)}
+                  <span className="clip-duration">{formatDuration(effectiveDuration(entry))}</span>
+                  {/* One cluster, not loose buttons (#416's lesson): the
+                      row's remaining actions stay together at its right
+                      edge whatever the name's width. */}
+                  <span className="timeline-row-actions">
+                    <button
+                      type="button"
+                      aria-label={`Move ${position} up`}
+                      disabled={index === 0}
+                      onClick={() => onMoveEntry(entry.id, 'up')}
+                    >
+                      ↑
+                    </button>
+                    <button
+                      type="button"
+                      aria-label={`Move ${position} down`}
+                      disabled={index === entries.length - 1}
+                      onClick={() => onMoveEntry(entry.id, 'down')}
+                    >
+                      ↓
+                    </button>
+                    {rowActionsMenu('entry', entry, position, {
+                      removal: entryRemoval,
+                      move: {
+                        canMoveUp: index > 0,
+                        canMoveDown: index < entries.length - 1,
+                        onMove: (direction) => onMoveEntry(entry.id, direction),
+                      },
+                    })}
+                    <button
+                      type="button"
+                      aria-label={`Remove ${position} from timeline`}
+                      onClick={() => setPendingRemoval(entryRemoval)}
+                    >
+                      ✕
+                    </button>
+                  </span>
+                </div>
+                {!isCollapsed(entry.id) && entryBody(entry, index, position)}
+              </li>
+            )
+          })}
+        </ol>
+        )}
+        </div>
+      )}
+
+      {audioTracks.length > 0 && (
+        <div className="audio-lane">
+          {sectionHeading('audio', 'Audio', 'audio-lane-heading', audioTracks.map((track) => track.id))}
+          {!isFolded('audio') && (
+          <ol className="audio-track-list" aria-label="Audio tracks">
+            {audioTracks.map((track, index) => {
+              const position = `audio track ${track.name} at position ${index + 1}`
+              const trackRemoval: PendingRemoval = {
+                name: position,
+                consequence: 'The clip itself stays in the media library.',
+                action: () => onRemoveAudioTrack(track.id),
+              }
+              const trimmedLength = effectiveDuration(track)
+              return (
+                <li
+                  key={track.id}
+                  className={rowClass('audio-track', track.id)}
+                  data-selection-id={track.id}
+                  aria-current={selectedId === track.id ? 'true' : undefined}
+                  onClick={selectRow('audio-track', track.id)}
+                >
+                  {/* Position/size at a glance; the numeric fields below are
+                      the precise, accessible controls. */}
+                  <div className="audio-track-strip" aria-hidden="true">
+                    <div
+                      className="audio-track-bar"
+                      data-testid={`audio-track-bar-${index}`}
+                      style={laneBar(track.offset, trimmedLength)}
+                    >
+                      <AudioWaveform
+                        url={track.url}
+                        duration={track.duration}
+                        inPoint={track.inPoint}
+                        outPoint={track.outPoint}
+                        data-testid={`audio-track-waveform-${index}`}
+                      />
+                    </div>
+                  </div>
+                  <div className="audio-track-main">
+                    {collapseToggle(track.id, position)}
+                    {nameCell(track.id, track.name, position)}
+                    <span className="clip-duration">{formatDuration(trimmedLength)}</span>
+                    <span className="timeline-row-actions">
+                      {rowActionsMenu('audio-track', track, position, {
+                        removal: trackRemoval,
+                        // End with video (#1040), Fit photos to this track
+                        // (#1055) and Repeat to end of video (#1079): each
+                        // greyed wherever the reducer would do nothing, by
+                        // the same rule it reads.
+                        timing: [
+                          ...(onEndAudioTrackWithVideo === undefined
+                            ? []
+                            : [
+                                {
+                                  kind: 'action',
+                                  label: 'End with video',
+                                  title: 'Trim this track to end where the video ends, with a fade-out',
+                                  disabled: endWithVideoOutPoint(timeline, track.id) === null,
+                                  onSelect: () => onEndAudioTrackWithVideo(track.id),
+                                } satisfies MenuItem,
+                              ]),
+                          ...(onFitPhotosToAudioTrack === undefined
+                            ? []
+                            : [
+                                {
+                                  kind: 'action',
+                                  label: 'Fit photos to this track',
+                                  title: 'Give every photo the same length, so the video ends where this track ends',
+                                  disabled: fitPhotosShare(timeline, track.id) === null,
+                                  onSelect: () => onFitPhotosToAudioTrack(track.id),
+                                } satisfies MenuItem,
+                              ]),
+                          ...(onRepeatAudioTrackToEnd === undefined
+                            ? []
+                            : [
+                                {
+                                  kind: 'action',
+                                  label: 'Repeat to end of video',
+                                  title: 'Play this track again, back to back, until the video ends',
+                                  disabled: repeatToEndPlan(timeline, track.id) === null,
+                                  onSelect: () => onRepeatAudioTrackToEnd(track.id),
+                                } satisfies MenuItem,
+                              ]),
+                        ],
+                      })}
+                      <button
+                        type="button"
+                        aria-label={`Remove ${position} from timeline`}
+                        onClick={() => setPendingRemoval(trackRemoval)}
+                      >
+                        ✕
+                      </button>
+                    </span>
+                  </div>
+                  {!isCollapsed(track.id) && audioTrackBody(track, position)}
+                </li>
+              )
+            })}
+          </ol>
+          )}
+        </div>
+      )}
+
+      {videoOverlays.length > 0 && (
+        <div className="overlay-lane">
+          {sectionHeading(
+            'overlays',
+            'Overlays',
+            'overlay-lane-heading',
+            videoOverlays.map((overlay) => overlay.id),
+          )}
+          {!isFolded('overlays') && (
+          <ol className="video-overlay-list" aria-label="Overlay layers">
+            {videoOverlays.map((overlay, index) => {
+              const position = `overlay ${overlay.name} at position ${index + 1}`
+              const overlayRemoval: PendingRemoval = {
+                name: position,
+                consequence: 'The clip itself stays in the media library.',
+                action: () => onRemoveVideoOverlay(overlay.id),
+              }
+              // What the overlay occupies on screen: its trim, through its
+              // speed segments and pauses (#700) — the bar and the length
+              // shown, as an entry's remapped length is.
+              const outputLength = overlayOutputDuration(overlay)
+              // A still overlay (#294) has no source to trim and no audio:
+              // its window is offset + duration, and the audio controls are
+              // absent rather than disabled — there is nothing to control.
+              const isImage = isImageOverlay(overlay)
+              return (
+                <li
+                  key={overlay.id}
+                  className={rowClass('video-overlay', overlay.id)}
+                  data-selection-id={overlay.id}
+                  aria-current={selectedId === overlay.id ? 'true' : undefined}
+                  onClick={selectRow('video-overlay', overlay.id)}
+                >
+                  {/* Position/size at a glance, like the audio lane's strip;
+                      the numeric fields below are the precise controls. */}
+                  <div className="audio-track-strip" aria-hidden="true">
+                    <div
+                      className="audio-track-bar video-overlay-bar"
+                      data-testid={`video-overlay-bar-${index}`}
+                      style={laneBar(overlay.offset, outputLength)}
+                    >
+                      {/* A video overlay shows the same audio amplitude
+                          visual as the sequence entries (#230); a still
+                          overlay (#294) is soundless, so it shows none. */}
+                      {!isImage && (
+                        <AudioWaveform
+                          url={overlay.url}
+                          duration={overlay.duration}
+                          inPoint={overlay.inPoint}
+                          outPoint={overlay.outPoint}
+                          data-testid={`video-overlay-waveform-${index}`}
+                        />
+                      )}
+                    </div>
+                  </div>
+                  <div className="video-overlay-main">
+                    {collapseToggle(overlay.id, position)}
+                    {/* A video overlay gets the captured first frame of its
+                        trim (#193); a still overlay shows the image itself,
+                        exactly as a still sequence entry's row does (#140). */}
+                    {isImage ? (
+                      <img
+                        className="clip-thumbnail"
+                        src={overlay.url}
+                        alt=""
+                        aria-hidden="true"
+                        data-testid={`video-overlay-thumbnail-${index}`}
+                      />
+                    ) : (
+                      <ClipThumbnail
+                        url={overlay.url}
+                        inPoint={overlay.inPoint}
+                        data-testid={`video-overlay-thumbnail-${index}`}
+                      />
+                    )}
+                    {nameCell(overlay.id, overlay.name, position)}
+                    <span className="clip-duration">{formatDuration(outputLength)}</span>
+                    <span className="timeline-row-actions">
+                      {rowActionsMenu('video-overlay', overlay, position, { removal: overlayRemoval })}
+                      <button
+                        type="button"
+                        aria-label={`Remove ${position} from timeline`}
+                        onClick={() => setPendingRemoval(overlayRemoval)}
+                      >
+                        ✕
+                      </button>
+                    </span>
+                  </div>
+                  {!isCollapsed(overlay.id) && overlayBody(overlay, position)}
+                </li>
+              )
+            })}
+          </ol>
+          )}
+        </div>
+      )}
+
+      {shapeGroups.length > 0 && (
+        <div className="shape-lane">
+          {sectionHeading(
+            'shapes',
+            'Shapes',
+            'shape-lane-heading',
+            shapeGroups.map((group) => group.id),
+          )}
+          {!isFolded('shapes') && (
+          <ol className="shape-group-list" aria-label="Shape groups">
+            {shapeGroups.map((group, index) => {
+              const position = `shape group at position ${index + 1}`
+              const removal: PendingRemoval = {
+                name: position,
+                consequence: `Its ${group.shapes.length === 1 ? 'shape is' : `${group.shapes.length} shapes are`} discarded.`,
+                action: () => onRemoveShapeGroup?.(group.id),
+              }
+              return (
+                <li
+                  key={group.id}
+                  className={rowClass('shape-group', group.id)}
+                  data-selection-id={group.id}
+                  aria-current={selectedId === group.id ? 'true' : undefined}
+                  onClick={selectRow('shape-group', group.id)}
+                >
+                  <div className="audio-track-strip" aria-hidden="true">
+                    <div
+                      className="audio-track-bar shape-group-bar"
+                      data-testid={`shape-group-bar-${index}`}
+                      style={laneBar(group.offset, group.duration)}
+                    />
+                  </div>
+                  <div className="shape-group-main">
+                    {collapseToggle(group.id, position)}
+                    {nameCell(group.id, shapeGroupName(group), position, true)}
+                    <span className="timeline-row-actions">
+                      {rowActionsMenu('shape-group', group, position, { removal })}
+                      <button
+                        type="button"
+                        aria-label={`Remove ${position} from timeline`}
+                        onClick={() => setPendingRemoval(removal)}
+                      >
+                        ✕
+                      </button>
+                    </span>
+                  </div>
+                  {!isCollapsed(group.id) && shapeGroupBody(group, position)}
+                </li>
+              )
+            })}
+          </ol>
+          )}
+        </div>
+      )}
+
+      {texts.length > 0 && (
+        <div className="text-lane">
+          {sectionHeading('text', 'Text', 'text-lane-heading', texts.map((text) => text.id))}
+          {!isFolded('text') && (
+          <ol className="text-overlay-list" aria-label="Text overlays">
+            {texts.map((text, index) => {
+              const position = `text overlay at position ${index + 1}`
+              const textRemoval: PendingRemoval = {
+                name: position,
+                consequence: 'Its text content is discarded.',
+                action: () => onRemoveText(text.id),
+              }
+              const set = (change: Partial<TextOverlaySpec>) =>
+                onUpdateText(text.id, { ...textSpecOf(text), ...change })
+              return (
+                <li
+                  key={text.id}
+                  className={rowClass('text-overlay', text.id)}
+                  data-selection-id={text.id}
+                  aria-current={selectedId === text.id ? 'true' : undefined}
+                  onClick={selectRow('text', text.id)}
+                >
+                  {/* Coverage at a glance (#180): the overlay's window
+                      against the sequence span, like every other lane. */}
+                  <div className="audio-track-strip" aria-hidden="true">
+                    <div
+                      className="audio-track-bar text-overlay-bar"
+                      data-testid={`text-overlay-bar-${index}`}
+                      style={laneBar(text.offset, text.duration)}
+                    />
+                  </div>
+                  <div className="text-overlay-main">
+                    {collapseToggle(text.id, position)}
+                    {isCollapsed(text.id) ? (
+                      /* Collapsed (#299): the content on one line, read-only
+                         until expanded — the editor is a control block. */
+                      <span className="text-overlay-summary" title={text.content}>
+                        {text.content}
+                      </span>
+                    ) : (
+                      <TextContentField
+                        label={`Content of ${position}`}
+                        value={text.content}
+                        onCommit={(content) => set({ content })}
+                      />
+                    )}
+                    {/* No Rename: this row shows the overlay's content
+                        rather than a name, and carried no ✎ before #419
+                        either. */}
+                    <span className="timeline-row-actions">
+                      {rowActionsMenu('text', text, position, { renamable: false, removal: textRemoval })}
+                      <button
+                        type="button"
+                        aria-label={`Remove ${position} from timeline`}
+                        onClick={() => setPendingRemoval(textRemoval)}
+                      >
+                        ✕
+                      </button>
+                    </span>
+                  </div>
+                  {!isCollapsed(text.id) && textBody(text, position)}
                 </li>
               )
             })}
