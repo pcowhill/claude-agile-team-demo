@@ -11,9 +11,11 @@ import {
   blockTime,
   clampZoom,
   fitZoom,
+  followScrollLeft,
   rulerLabel,
   rulerStep,
   rulerTicks,
+  timeAtX,
   trackModel,
 } from './trackLayout'
 import type { TrackBlock } from './trackLayout'
@@ -109,6 +111,44 @@ describe('the graphical Timeline model (#1137)', () => {
         expect(lane[index].start).toBeGreaterThanOrEqual(lane[index - 1].end - 1e-3)
       }
     }
+  })
+})
+
+describe('the graphical Timeline playhead: time to x and back (#1138)', () => {
+  it("a click at a block's drawn x seeks to the time the block's name gives, at any zoom", () => {
+    const model = trackModel(state)
+    const total = totalDuration(state)
+    for (const zoom of [MIN_PX_PER_SECOND, 7.5, 64, 333, MAX_PX_PER_SECOND]) {
+      for (const each of model.tracks.find((track) => track.kind === 'video')!.lanes[0]) {
+        // The block is drawn from start × zoom; a click 1 px in lands inside it.
+        const inside = timeAtX(each.start * zoom + 1, zoom, total)
+        expect(inside, `${each.name} at ${zoom} px/s`).toBeGreaterThan(each.start)
+        expect(inside, `${each.name} at ${zoom} px/s`).toBeLessThanOrEqual(Math.min(each.end, each.start + 1 / zoom + 1e-9))
+        expect(timeAtX(each.start * zoom, zoom, total)).toBeCloseTo(each.start, 9)
+      }
+    }
+  })
+
+  it('keeps a seek within the sequence, and seeks to 0 with nothing to seek in', () => {
+    expect(timeAtX(-40, 10, 14)).toBe(0)
+    expect(timeAtX(10_000, 10, 14)).toBe(14)
+    expect(timeAtX(70, 10, 14)).toBe(7)
+    expect(timeAtX(70, 10, 0)).toBe(0)
+    expect(timeAtX(70, 0, 14)).toBe(0)
+  })
+
+  it('turns a page once the playhead passes the right edge, and leaves the view alone while it is inside', () => {
+    // A 500 px view scrolled 1000 px along: 1000 to 1500 is in view.
+    expect(followScrollLeft(1000, 1000, 500)).toBeNull()
+    expect(followScrollLeft(1250, 1000, 500)).toBeNull()
+    expect(followScrollLeft(1500, 1000, 500)).toBeNull()
+    // Past the right edge: the playhead goes to the left edge of the next page.
+    expect(followScrollLeft(1501, 1000, 500)).toBe(1501)
+    // Behind the left edge (Home, or a loop's wrap): back to where it is.
+    expect(followScrollLeft(200, 1000, 500)).toBe(200)
+    expect(followScrollLeft(0, 1000, 500)).toBe(0)
+    // No view yet: nothing to follow.
+    expect(followScrollLeft(1501, 1000, 0)).toBeNull()
   })
 })
 

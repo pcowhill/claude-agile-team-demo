@@ -1,0 +1,106 @@
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import { createPlayheadStore } from '../lib/playheadStore'
+import type { TimelineEntry, TimelineState } from '../lib/timeline'
+import { TrackTimeline } from './TrackTimeline'
+
+/**
+ * The graphical Timeline's playhead and ruler (#1138). jsdom has no layout,
+ * so the panel measures no width and draws at its floor zoom, 0.5 px per
+ * second; these tests use that scale. Where the line lands at a real zoom,
+ * and how it follows playback, is measured in a browser
+ * (`e2e/graphical-timeline.spec.ts`).
+ */
+
+const PX_PER_SECOND = 0.5
+const HEADER_PX = 76
+
+const entry = (id: string, duration: number): TimelineEntry => ({
+  id,
+  clipId: `clip-${id}`,
+  name: `${id}.webm`,
+  duration,
+  url: `blob:${id}`,
+  inPoint: 0,
+  outPoint: duration,
+})
+
+/** Two 10 s clips end to end: a 20 s sequence. */
+const timeline: TimelineState = { entries: [entry('a', 10), entry('b', 10)] }
+
+const ruler = () => screen.getByRole('slider', { name: 'Playhead' })
+const lineLeft = () => Number.parseFloat(screen.getByTestId('tt-playhead').style.left)
+
+describe('the graphical Timeline playhead (#1138)', () => {
+  it("draws the line at the Preview's time and follows it, clamped to the sequence", () => {
+    const playhead = createPlayheadStore()
+    render(<TrackTimeline timeline={timeline} playhead={playhead} />)
+    expect(lineLeft()).toBe(HEADER_PX)
+    act(() => {
+      playhead.current = 8
+    })
+    expect(lineLeft()).toBe(HEADER_PX + 8 * PX_PER_SECOND)
+    expect(ruler()).toHaveAttribute('aria-valuenow', '8')
+    expect(ruler()).toHaveAttribute('aria-valuetext', '8s')
+    expect(ruler()).toHaveAttribute('aria-valuemax', '20')
+    // A time past the end (an edit shortened the sequence under it) is
+    // drawn at the end, as the Preview's readout clamps it.
+    act(() => {
+      playhead.current = 31
+    })
+    expect(lineLeft()).toBe(HEADER_PX + 20 * PX_PER_SECOND)
+  })
+
+  it('a press on the ruler seeks to the time under the pointer, a drag keeps seeking, and a release stops', () => {
+    const onSeek = vi.fn()
+    render(<TrackTimeline timeline={timeline} playhead={createPlayheadStore()} onSeek={onSeek} />)
+    // The ruler's box starts at the tracks' time zero, 100 px into the window.
+    vi.spyOn(ruler(), 'getBoundingClientRect').mockReturnValue(new DOMRect(100, 0, 600, 22))
+    fireEvent.pointerDown(ruler(), { pointerId: 1, button: 0, clientX: 100 + 3 })
+    expect(onSeek).toHaveBeenLastCalledWith(3 / PX_PER_SECOND)
+    fireEvent.pointerMove(ruler(), { pointerId: 1, clientX: 100 + 7 })
+    expect(onSeek).toHaveBeenLastCalledWith(7 / PX_PER_SECOND)
+    // Dragged past the end of the sequence, or before its start: held to it.
+    fireEvent.pointerMove(ruler(), { pointerId: 1, clientX: 100 + 500 })
+    expect(onSeek).toHaveBeenLastCalledWith(20)
+    fireEvent.pointerMove(ruler(), { pointerId: 1, clientX: 40 })
+    expect(onSeek).toHaveBeenLastCalledWith(0)
+    fireEvent.pointerUp(ruler(), { pointerId: 1, clientX: 40 })
+    const calls = onSeek.mock.calls.length
+    fireEvent.pointerMove(ruler(), { pointerId: 1, clientX: 100 + 5 })
+    expect(onSeek).toHaveBeenCalledTimes(calls)
+    // Only the main button scrubs.
+    fireEvent.pointerDown(ruler(), { pointerId: 2, button: 2, clientX: 100 + 5 })
+    expect(onSeek).toHaveBeenCalledTimes(calls)
+  })
+
+  it("the ruler's keys step and jump the playhead, and stop there so the transport does not act on them too", () => {
+    const playhead = createPlayheadStore(6)
+    const onSeek = vi.fn((time: number) => {
+      playhead.current = time
+    })
+    render(<TrackTimeline timeline={timeline} playhead={playhead} onSeek={onSeek} stepSeconds={1} largeStepSeconds={5} />)
+    // The transport listens on the window (#203).
+    const transport = vi.fn()
+    window.addEventListener('keydown', transport)
+    try {
+      fireEvent.keyDown(ruler(), { key: 'ArrowRight' })
+      expect(onSeek).toHaveBeenLastCalledWith(7)
+      fireEvent.keyDown(ruler(), { key: 'ArrowLeft', shiftKey: true })
+      expect(onSeek).toHaveBeenLastCalledWith(2)
+      fireEvent.keyDown(ruler(), { key: 'ArrowLeft', shiftKey: true })
+      expect(onSeek).toHaveBeenLastCalledWith(0)
+      fireEvent.keyDown(ruler(), { key: 'End' })
+      expect(onSeek).toHaveBeenLastCalledWith(20)
+      fireEvent.keyDown(ruler(), { key: 'Home' })
+      expect(onSeek).toHaveBeenLastCalledWith(0)
+      expect(transport).not.toHaveBeenCalled()
+      // Any other key, Space for play included, goes on to the transport.
+      fireEvent.keyDown(ruler(), { key: ' ' })
+      expect(transport).toHaveBeenCalledTimes(1)
+      expect(onSeek).toHaveBeenCalledTimes(5)
+    } finally {
+      window.removeEventListener('keydown', transport)
+    }
+  })
+})

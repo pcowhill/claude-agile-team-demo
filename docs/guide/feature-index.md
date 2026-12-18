@@ -328,6 +328,7 @@ This list is checked against the running editor in CI: a control the app shows a
 - **Place** — the Title template gallery; places the chosen template at the playhead, as one undo step. [Plugins › Title templates](plugins.md#title-templates)
 - **Play a sound** — the Sound library dialog, the **▶** on each sound; plays it once, and reads **■** Stop while it plays. [Plugins › Sound library](plugins.md#sound-library)
 - **Play trim** — the Trim window; plays from In and stops at Out, reading ⏸ Pause while it plays. [Editing video › The Trim window](editing-video.md#the-trim-window)
+- **Playhead** — the Timeline panel; the red line across the tracks at the Preview's time. Click or drag along the ruler to move it. [Timeline › The playhead](graphical-timeline.md#the-playhead)
 - **Playhead jump (Shift + ← / →)** — Settings. [Settings › Step sizes](settings.md#step-sizes-playhead-nudge-and-jump)
 - **Playhead nudge (← / →)** — Settings. [Settings › Step sizes](settings.md#step-sizes-playhead-nudge-and-jump)
 - **Plugins…** — File ▾; opens the plugin manager. [Plugins › The plugin manager](plugins.md#the-plugin-manager)

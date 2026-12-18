@@ -38,7 +38,8 @@
   position: sticky;
   top: 0;
   left: 0;
-  z-index: 3;
+  /* Above everything: the track headers (4), the playhead (3) and the ruler (2). */
+  z-index: 5;
   display: flex;
   align-items: center;
   gap: 2px;
@@ -80,6 +81,14 @@
   overflow: hidden;
   background: #181818;
   border-bottom: 1px solid #2c2c2c;
+  /* The ruler scrubs the playhead (#1138). */
+  cursor: pointer;
+  touch-action: none;
+}
+
+.tt-ruler:focus-visible {
+  outline: 2px solid #6b8cff;
+  outline-offset: -2px;
 }
 
 /* A tick: a short line at its time, its label just right of it. */
@@ -110,7 +119,9 @@
 .tt-header {
   position: sticky;
   left: 0;
-  z-index: 1;
+  /* Above the playhead's line, which passes under the headers as the
+     tracks scroll sideways. */
+  z-index: 4;
   display: flex;
   align-items: center;
   padding: 0 6px;
@@ -221,4 +232,29 @@
   margin: 0 0.75rem;
   color: #888;
   white-space: nowrap;
+}
+
+/* The playhead (#1138): a line across every track at the Preview's time,
+   over the blocks and under the track headers, and its head on the ruler.
+   Neither takes the pointer, so a press on the ruler is the ruler's. */
+.tt-playhead {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 3;
+  width: 2px;
+  margin-left: -1px;
+  background: #ff5a4f;
+  pointer-events: none;
+}
+
+.tt-playhead-head {
+  position: absolute;
+  bottom: 0;
+  width: 11px;
+  height: 9px;
+  margin-left: -5.5px;
+  background: #ff5a4f;
+  clip-path: polygon(0 0, 100% 0, 50% 100%);
+  pointer-events: none;
 }

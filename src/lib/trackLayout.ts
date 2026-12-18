@@ -281,3 +281,28 @@ export function fitZoom(contentEnd: number, widthPx: number): number {
   if (!(widthPx > 0)) return MIN_PX_PER_SECOND
   return clampZoom(Math.floor((widthPx / span) * 100) / 100)
 }
+
+/**
+ * The time at `x` px along the tracks (from their left edge) at
+ * `pxPerSecond`, kept within the sequence (0 to `total`), as a click or a
+ * drag on the ruler seeks to it (#1138). The inverse of the one scale the
+ * blocks and the playhead are drawn by, `x = seconds × pxPerSecond`.
+ */
+export function timeAtX(x: number, pxPerSecond: number, total: number): number {
+  if (!(pxPerSecond > 0) || !(total > 0)) return 0
+  return Math.min(Math.max(x / pxPerSecond, 0), total)
+}
+
+/**
+ * Where the tracks should scroll to keep the playhead in view (#1138), or
+ * null when it already is: page-style, as Premiere follows playback by
+ * default. While the playhead's x (`playheadX`, from the tracks' left edge)
+ * lies inside the view (`scrollLeft` to `scrollLeft + viewWidth`), nothing
+ * moves; once it passes either edge, the view turns a page so the playhead
+ * is at its left edge. The browser clamps the result to what can scroll.
+ */
+export function followScrollLeft(playheadX: number, scrollLeft: number, viewWidth: number): number | null {
+  if (!(viewWidth > 0)) return null
+  if (playheadX >= scrollLeft && playheadX <= scrollLeft + viewWidth) return null
+  return Math.max(playheadX, 0)
+}

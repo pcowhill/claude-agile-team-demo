@@ -7,6 +7,7 @@ import { ShortcutHelpDialog } from './components/ShortcutHelpDialog'
 import { Timeline } from './components/Timeline'
 import { TrackTimeline } from './components/TrackTimeline'
 import { openAutosaveStore } from './lib/autosave'
+import { createPlayheadStore } from './lib/playheadStore'
 import type { AutosaveStore } from './lib/autosave'
 import { extractAudioClip } from './lib/extractAudio'
 import { FREEZE_STILL_DURATION, freezeFrameClip } from './lib/freezeFrame'
@@ -599,8 +600,14 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
   // offers the validated range they currently form (markedExportRange, the
   // one shared rule).
   const [markIn, setMarkIn] = useState<number | null>(null)
-  // The preview's playhead (#683), read on demand by Add ▾ › Shape group.
-  const playheadRef = useRef(0)
+  // The preview's playhead (#683), read on demand by Add ▾ › Shape group,
+  // and subscribed to by the graphical Timeline, which draws it (#1138).
+  // The Preview writes it; App never re-renders for it.
+  const [playheadRef] = useState(createPlayheadStore)
+  // Seeks the preview's sequence (#1138), filled in by the preview: the
+  // Timeline's ruler scrubs through it, and the Preview stays the one owner
+  // of playback. Null while the Preview panel is closed.
+  const seekPreviewRef = useRef<((time: number) => void) | null>(null)
   // Pauses whatever the preview is playing (#722), filled in by the preview.
   // The Trim window calls it on opening, so the sequence's sound does not
   // play on behind the modal, under its own Play trim.
@@ -836,6 +843,7 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
           <PreviewPlayer
             timeline={timeline}
             playheadRef={playheadRef}
+            seekPreviewRef={seekPreviewRef}
             pauseRef={pausePreviewRef}
             onFrameSize={setOutputFrame}
             stepSeconds={settings.stepSeconds}
@@ -881,7 +889,21 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
               ),
               // The graphical Timeline (#1137): a view of the same timeline
               // the Timeline List edits.
-              tracks: <TrackTimeline timeline={timeline} />,
+              tracks: (
+          <TrackTimeline
+            timeline={timeline}
+            playhead={playheadRef}
+            onSeek={(time) => {
+              // Scrubbing the sequence's ruler is asking to see the
+              // sequence, so a library clip's source preview (#403) gives
+              // way to it, as Back would.
+              handleExitSourcePreview()
+              seekPreviewRef.current?.(time)
+            }}
+            stepSeconds={settings.stepSeconds}
+            largeStepSeconds={settings.largeStepSeconds}
+          />
+              ),
               timeline: (
           <Timeline
             timeline={timeline}

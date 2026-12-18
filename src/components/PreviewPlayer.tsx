@@ -211,6 +211,13 @@ interface PreviewPlayerProps {
    */
   playheadRef?: { current: number }
   /**
+   * Filled with a function that seeks the sequence to a time (#1138), as
+   * the seek slider does, so the graphical Timeline's ruler can scrub
+   * while this component stays the one owner of playback. Null until the
+   * preview mounts.
+   */
+  seekPreviewRef?: { current: ((time: number) => void) | null }
+  /**
    * Filled with a function that pauses whatever the preview is playing, the
    * sequence or a source clip (#722), and does nothing when it is not. The
    * Trim window calls it on opening, from the timeline, which has no other
@@ -1777,6 +1784,7 @@ export function PreviewPlayer({
   markIn = null,
   markOut = null,
   playheadRef,
+  seekPreviewRef,
   pauseRef,
   onFrameSize,
   onMarkIn,
@@ -1857,7 +1865,10 @@ export function PreviewPlayer({
   const [sequenceTime, setSequenceTime] = useState(0)
   /** Q's trim, waiting for the trimmed timeline to land the playhead (#754). */
   const trimLandingRef = useRef<PlayheadTrim | null>(null)
-  useEffect(() => {
+  // A layout effect, so a subscriber to the playhead (the graphical
+  // Timeline, #1138) re-renders before this render is painted, and its
+  // playhead line and this readout show the same time.
+  useLayoutEffect(() => {
     if (playheadRef !== undefined) playheadRef.current = sequenceTime
   }, [playheadRef, sequenceTime])
   // The keyboard-shortcut cheat sheet (#203), opened with `?`.
@@ -2957,6 +2968,15 @@ export function PreviewPlayer({
     [timeline, cuePrimary, syncSecondary, syncAudioTracks, syncVideoOverlays, playing],
   )
   seekRef.current = seek
+  // The seek the rest of the app can ask for (#1138): the same seek the
+  // slider makes, through the ref, so it always uses the current timeline.
+  useEffect(() => {
+    if (seekPreviewRef === undefined) return
+    seekPreviewRef.current = (time: number) => seekRef.current(time)
+    return () => {
+      seekPreviewRef.current = null
+    }
+  }, [seekPreviewRef])
 
   // Snap on committed seek (#391): only when the pointer releases the slider
   // — never on intermediate drag positions (scrubbing stays live and free)

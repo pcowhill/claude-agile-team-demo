@@ -1,6 +1,6 @@
 # Timeline
 
-The project on tracks, as a desktop video editor draws it: the sequence's clips end to end along one row, and the text, shapes, overlays and audio on rows above and below it. This page covers [the tracks](#the-tracks), [the blocks](#the-blocks), [the ruler](#the-ruler) and [zooming and scrolling](#zooming-and-scrolling). It shows the same timeline the [Timeline List](timeline.md) edits, so an edit there shows here at once. In this version the Timeline is a view: editing happens in the Timeline List, and selecting, dragging and the playhead come to this panel in later versions.
+The project on tracks, as a desktop video editor draws it: the sequence's clips end to end along one row, and the text, shapes, overlays and audio on rows above and below it. This page covers [the tracks](#the-tracks), [the blocks](#the-blocks), [the ruler](#the-ruler), [the playhead](#the-playhead) and [zooming and scrolling](#zooming-and-scrolling). It shows the same timeline the [Timeline List](timeline.md) edits, so an edit there shows here at once. It shares the Preview's playhead, and you can move it from the ruler. Editing still happens in the Timeline List: selecting and dragging blocks come to this panel in later versions.
 
 ## The tracks
 
@@ -28,9 +28,19 @@ The project on tracks, as a desktop video editor draws it: the sequence's clips 
 
 **What it does.** Marks the time, from the start of the video, in the format [Time fields](settings.md#time-fields) chooses: **12s** on Seconds, **0:12** on Minutes and seconds.
 
-**Details.** The marks are spaced so their labels never run into each other: closer together as you zoom in, further apart as you zoom out. [Chapter markers](preview-and-playback.md#chapter-markers) show on the ruler as small yellow flags; pointing at one shows its name and time.
+**Details.** The marks are spaced so their labels never run into each other: closer together as you zoom in, further apart as you zoom out. [Chapter markers](preview-and-playback.md#chapter-markers) show on the ruler as small yellow flags; pointing at one shows its name and time. Clicking or dragging along the ruler moves [the playhead](#the-playhead).
 
-**Related.** [Zooming and scrolling](#zooming-and-scrolling)
+**Related.** [The playhead](#the-playhead) · [Zooming and scrolling](#zooming-and-scrolling)
+
+## The playhead
+
+**Where to find it.** The red line across the tracks, with its marker on the ruler.
+
+**What it does.** Shows where the [Preview](preview-and-playback.md) is in the video. It is the Preview's own playhead: it moves as the Preview plays, steps or jumps, by its buttons, its seek bar or the keyboard. Clicking the ruler moves the Preview to that time, and dragging along the ruler scrubs through the video, with the Preview showing each frame as you pass it.
+
+**Details.** While the Preview plays and the line reaches the right edge of a zoomed-in view, the tracks scroll on a page, so the line is in sight again at the left; the same happens when the playhead jumps to a time out of view, as **Home** does. Scrolling the tracks yourself while the video is paused leaves them where you put them. The ruler can also be reached with **Tab**: once it has focus, **←** and **→** step the playhead by the [nudge](settings.md#step-sizes-playhead-nudge-and-jump) and **Shift** + **←** / **→** by the jump, **Home** goes to the start and **End** to the end, as they do in the Preview. While a [library clip is previewed](media-library.md#preview-a-clip), clicking the ruler goes back to the video, as **Back to sequence** would, and moves it there. With the Preview panel closed, the ruler does not move the playhead: [reopen the Preview](panels.md#closing-and-reopening-a-panel) from View ▾.
+
+**Related.** [Preview and playback](preview-and-playback.md) · [Step sizes](settings.md#step-sizes-playhead-nudge-and-jump)
 
 ## Zooming and scrolling
 

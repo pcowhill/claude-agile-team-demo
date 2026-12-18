@@ -1,6 +1,9 @@
-import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import type { ReactNode } from 'react'
+import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
+import type { KeyboardEvent, PointerEvent, ReactNode } from 'react'
+import type { PlayheadStore } from '../lib/playheadStore'
 import type { TimelineState } from '../lib/timeline'
+import { totalDuration } from '../lib/timeline'
+import { LARGE_STEP_SECONDS, STEP_SECONDS } from '../lib/transport'
 import {
   BLOCK_KIND_LABELS,
   TRACK_TITLES,
@@ -8,9 +11,11 @@ import {
   blockTime,
   clampZoom,
   fitZoom,
+  followScrollLeft,
   rulerLabel,
   rulerStep,
   rulerTicks,
+  timeAtX,
   trackModel,
 } from '../lib/trackLayout'
 import type { TrackBlock } from '../lib/trackLayout'
@@ -26,8 +31,13 @@ import './TrackTimeline.css'
  * another.
  *
  * This step is a view. It reads the same `TimelineState` the Timeline List
- * edits, so an edit there shows here at once. Selection, the playhead and
- * editing by dragging are later steps (#1138 onwards).
+ * edits, so an edit there shows here at once. Selection and editing by
+ * dragging are later steps (#1139 onwards).
+ *
+ * The playhead (#1138) is the Preview's: the line across the tracks is
+ * drawn at the time the Preview publishes (`playhead`), and the ruler
+ * scrubs by asking the Preview to seek (`onSeek`). The Preview stays the
+ * one owner of playback.
  *
  * Plain DOM, positioned in px from one number, `pxPerSecond`: blocks are
  * elements with accessible names, so specs and screen readers find them as
@@ -41,11 +51,36 @@ const END_PAD_PX = 12
 
 interface TrackTimelineProps {
   timeline: TimelineState
+  /** The Preview's playhead, which the line across the tracks follows (#1138). */
+  playhead?: PlayheadStore
+  /** Asks the Preview to seek to a time, in seconds of the sequence: the ruler's click, drag and keys (#1138). */
+  onSeek?: (time: number) => void
+  /** The ruler's ← / → step, and with Shift its larger step: the transport's own, from Settings (#203). */
+  stepSeconds?: number
+  largeStepSeconds?: number
 }
 
-export function TrackTimeline({ timeline }: TrackTimelineProps) {
+const subscribeNowhere = () => () => {}
+
+export function TrackTimeline({
+  timeline,
+  playhead,
+  onSeek,
+  stepSeconds = STEP_SECONDS,
+  largeStepSeconds = LARGE_STEP_SECONDS,
+}: TrackTimelineProps) {
   const format = useTimeFormat()
   const model = useMemo(() => trackModel(timeline), [timeline])
+  const total = totalDuration(timeline)
+  // The Preview's time, clamped to the sequence as its own readout is. This
+  // component re-renders on every change of it, and App does not; the
+  // tracks themselves are memoised below, so a frame of playback redraws
+  // the line, not every block.
+  const rawTime = useSyncExternalStore(
+    playhead?.subscribe ?? subscribeNowhere,
+    () => playhead?.current ?? 0,
+  )
+  const time = Math.min(rawTime, total)
   const scrollRef = useRef<HTMLElement>(null)
   // The width the tracks have to show in: the panel's, less the headers.
   // Measured, since the panel's size is the layout's to say (ADR 0008).
@@ -128,8 +163,120 @@ export function TrackTimeline({ timeline }: TrackTimelineProps) {
     return () => element.removeEventListener('wheel', onWheel)
   }, [])
 
+  // Page-style follow (#1138): when the playhead's time moves it out of
+  // the view (playing past the right edge, Home, a loop's wrap), the view
+  // turns a page so it is in sight again. Only on a change of time: a user
+  // scrolling the view away while paused is left where they scrolled to,
+  // and a scrub is not followed while it drags, or the view would run away
+  // under the pointer.
+  const scrubbing = useRef(false)
+  useLayoutEffect(() => {
+    const element = scrollRef.current
+    if (element === null || scrubbing.current) return
+    const next = followScrollLeft(
+      time * pxPerSecondRef.current,
+      element.scrollLeft,
+      Math.max(element.clientWidth - HEADER_PX, 0),
+    )
+    if (next !== null) element.scrollLeft = next
+  }, [time])
+
+  // The ruler scrubs: a press seeks to the time under the pointer, and a
+  // drag keeps seeking until it is released. The ruler's box starts at the
+  // tracks' time zero and scrolls with them, so the pointer's offset in it
+  // is the x the scale maps back to a time.
+  const seekAtPointer = (event: PointerEvent<HTMLElement>) => {
+    const box = event.currentTarget.getBoundingClientRect()
+    onSeek?.(timeAtX(event.clientX - box.left, pxPerSecond, total))
+  }
+  const handleRulerPointerDown = (event: PointerEvent<HTMLElement>) => {
+    if (event.button !== 0 || onSeek === undefined) return
+    event.preventDefault()
+    event.currentTarget.focus({ preventScroll: true })
+    event.currentTarget.setPointerCapture?.(event.pointerId)
+    scrubbing.current = true
+    seekAtPointer(event)
+  }
+  const handleRulerPointerMove = (event: PointerEvent<HTMLElement>) => {
+    if (scrubbing.current) seekAtPointer(event)
+  }
+  const endScrub = () => {
+    scrubbing.current = false
+  }
+  // The ruler's keyboard route: ← / → step the playhead as the transport
+  // does (Shift for the larger step), Home and End go to the start and the
+  // end. They stop here, so the transport's own window-level handler does
+  // not step a second time (ADR 0008 does the same for dividers). Every
+  // other key, Space included, goes on to the transport.
+  const handleRulerKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (onSeek === undefined || event.ctrlKey || event.metaKey || event.altKey) return
+    const step = event.shiftKey ? largeStepSeconds : stepSeconds
+    let to: number
+    if (event.key === 'ArrowLeft') to = time - step
+    else if (event.key === 'ArrowRight') to = time + step
+    else if (event.key === 'Home') to = 0
+    else if (event.key === 'End') to = total
+    else return
+    event.preventDefault()
+    event.stopPropagation()
+    onSeek(Math.min(Math.max(to, 0), total))
+  }
+
   const blockLabel = (block: TrackBlock) =>
     `${block.name}, ${BLOCK_KIND_LABELS[block.kind]}, ${blockTime(block.start, format)} to ${blockTime(block.end, format)}`
+
+  // The tracks, memoised on what they are drawn from: a change of the
+  // playhead's time re-renders this component but not every block (#1138).
+  const trackRows = useMemo(
+    () =>
+      model.tracks.map((track) => (
+        <TrackRow key={track.kind} title={TRACK_TITLES[track.kind]} lanes={track.lanes.length}>
+          {track.lanes.map((lane, laneIndex) => (
+            <ol
+              key={laneIndex}
+              className="tt-lane"
+              aria-label={
+                track.lanes.length === 1
+                  ? `${TRACK_TITLES[track.kind]} track`
+                  : `${TRACK_TITLES[track.kind]} track, lane ${laneIndex + 1}`
+              }
+            >
+              {lane.map((block) => (
+                <li
+                  key={block.id}
+                  className={`tt-block tt-block-${block.kind}`}
+                  aria-label={blockLabel(block)}
+                  title={blockLabel(block)}
+                  data-id={block.id}
+                  style={{
+                    left: x(block.start),
+                    width: Math.max(x(block.end) - x(block.start), 0),
+                    ...(block.color === undefined ? {} : { background: block.color }),
+                  }}
+                >
+                  <span className="tt-block-name" aria-hidden="true">
+                    {block.name}
+                  </span>
+                </li>
+              ))}
+              {track.kind === 'video' &&
+                model.transitions.map((transition) => (
+                  <li
+                    key={`${transition.beforeId}-${transition.afterId}`}
+                    className="tt-transition"
+                    aria-label={`${transition.type} transition, ${blockTime(transition.start, format)} to ${blockTime(transition.end, format)}`}
+                    title={`${transition.type} transition`}
+                    style={{ left: x(transition.start), width: Math.max(x(transition.end) - x(transition.start), 0) }}
+                  />
+                ))}
+            </ol>
+          ))}
+        </TrackRow>
+      )),
+    // `x` and `blockLabel` are derived from these each render.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [model, pxPerSecond, format],
+  )
 
   const empty = model.tracks.every((track) => track.lanes.every((lane) => lane.length === 0))
 
@@ -174,9 +321,26 @@ export function TrackTimeline({ timeline }: TrackTimelineProps) {
             Fit
           </button>
         </div>
-        <div className="tt-ruler" data-testid="tt-ruler" aria-hidden="true">
+        <div
+          className="tt-ruler"
+          data-testid="tt-ruler"
+          role="slider"
+          tabIndex={0}
+          aria-label="Playhead"
+          aria-valuemin={0}
+          aria-valuemax={total}
+          aria-valuenow={time}
+          aria-valuetext={blockTime(time, format)}
+          title="Click or drag to move the playhead"
+          onPointerDown={handleRulerPointerDown}
+          onPointerMove={handleRulerPointerMove}
+          onPointerUp={endScrub}
+          onPointerCancel={endScrub}
+          onLostPointerCapture={endScrub}
+          onKeyDown={handleRulerKeyDown}
+        >
           {ticks.map((tick) => (
-            <span key={tick} className="tt-tick" style={{ left: x(tick) }}>
+            <span key={tick} className="tt-tick" style={{ left: x(tick) }} aria-hidden="true">
               {rulerLabel(tick, format, step)}
             </span>
           ))}
@@ -187,53 +351,12 @@ export function TrackTimeline({ timeline }: TrackTimelineProps) {
               style={{ left: x(marker.time) }}
               title={`${marker.name} (${blockTime(marker.time, format)})`}
               data-testid="tt-marker"
+              aria-hidden="true"
             />
           ))}
+          <span className="tt-playhead-head" data-testid="tt-playhead-head" aria-hidden="true" style={{ left: x(time) }} />
         </div>
-        {model.tracks.map((track) => (
-          <TrackRow key={track.kind} title={TRACK_TITLES[track.kind]} lanes={track.lanes.length}>
-            {track.lanes.map((lane, laneIndex) => (
-              <ol
-                key={laneIndex}
-                className="tt-lane"
-                aria-label={
-                  track.lanes.length === 1
-                    ? `${TRACK_TITLES[track.kind]} track`
-                    : `${TRACK_TITLES[track.kind]} track, lane ${laneIndex + 1}`
-                }
-              >
-                {lane.map((block) => (
-                  <li
-                    key={block.id}
-                    className={`tt-block tt-block-${block.kind}`}
-                    aria-label={blockLabel(block)}
-                    title={blockLabel(block)}
-                    data-id={block.id}
-                    style={{
-                      left: x(block.start),
-                      width: Math.max(x(block.end) - x(block.start), 0),
-                      ...(block.color === undefined ? {} : { background: block.color }),
-                    }}
-                  >
-                    <span className="tt-block-name" aria-hidden="true">
-                      {block.name}
-                    </span>
-                  </li>
-                ))}
-                {track.kind === 'video' &&
-                  model.transitions.map((transition) => (
-                    <li
-                      key={`${transition.beforeId}-${transition.afterId}`}
-                      className="tt-transition"
-                      aria-label={`${transition.type} transition, ${blockTime(transition.start, format)} to ${blockTime(transition.end, format)}`}
-                      title={`${transition.type} transition`}
-                      style={{ left: x(transition.start), width: Math.max(x(transition.end) - x(transition.start), 0) }}
-                    />
-                  ))}
-              </ol>
-            ))}
-          </TrackRow>
-        ))}
+        {trackRows}
         {empty && (
           <p className="tt-empty">Nothing on the timeline yet. Add clips from the Media library.</p>
         )}
@@ -244,6 +367,8 @@ export function TrackTimeline({ timeline }: TrackTimelineProps) {
             style={{ left: HEADER_PX + x(model.sequenceEnd) }}
           />
         )}
+        {/* The playhead (#1138): the Preview's time, across every track. */}
+        <div className="tt-playhead" data-testid="tt-playhead" aria-hidden="true" style={{ left: HEADER_PX + x(time) }} />
       </div>
     </section>
   )

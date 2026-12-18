@@ -147,6 +147,185 @@ function expectBlocksOnScale(geo: Geometry, where: string) {
   }
 }
 
+/** One video frame at 30 fps, the tolerance #1138's first criterion names, in seconds. */
+const FRAME_SECONDS = 1 / 30
+
+interface PlayheadRead {
+  /** The middle of the playhead's line, in page px. */
+  lineX: number
+  /** The Preview's time, from its seek slider: the time its readout shows, to 0.01 s. */
+  previewTime: number
+  readout: string
+  ticks: { seconds: number; x: number }[]
+  /** The tracks' visible span in page px: right of the headers, inside the panel. */
+  viewLeft: number
+  viewRight: number
+  scrollLeft: number
+  /** The line's own box, for the in-view check. */
+  lineLeft: number
+  lineRight: number
+}
+
+/**
+ * The playhead line, the Preview's time and the ruler's scale in one page
+ * read, so all of it comes from one render (`quality-and-ci.md`).
+ */
+async function readPlayhead(page: Page): Promise<PlayheadRead> {
+  return await page.evaluate(() => {
+    const section = document.querySelector<HTMLElement>('section.track-timeline')!
+    const line = section.querySelector('.tt-playhead')!.getBoundingClientRect()
+    const header = section.querySelector('.tt-header')!.getBoundingClientRect()
+    const bounds = section.getBoundingClientRect()
+    const slider = document.querySelector<HTMLInputElement>('input[aria-label="Seek within sequence"]')!
+    return {
+      lineX: (line.left + line.right) / 2,
+      previewTime: Number(slider.value),
+      readout: document.querySelector('[data-testid="preview-position"]')?.textContent ?? '',
+      ticks: Array.from(section.querySelectorAll('.tt-tick'), (tick) => ({
+        seconds: Number.parseFloat(tick.textContent ?? ''),
+        x: tick.getBoundingClientRect().left,
+      })),
+      viewLeft: header.right,
+      viewRight: bounds.left + section.clientWidth,
+      scrollLeft: section.scrollLeft,
+      lineLeft: line.left,
+      lineRight: line.right,
+    }
+  })
+}
+
+/** How far, in seconds, the line stands from the Preview's time at the ruler's scale. */
+function lineError(read: PlayheadRead): { seconds: number; pxPerSecond: number } {
+  const { pxPerSecond, zeroX } = scale({ ticks: read.ticks, lanes: [] })
+  return { seconds: Math.abs((read.lineX - zeroX) / pxPerSecond - read.previewTime), pxPerSecond }
+}
+
+test.describe('the Timeline playhead, shared with the Preview (#1138)', () => {
+  test('playing moves the line with the readout, and the ruler scrubs the Preview by click, drag and keys', async ({ page }, testInfo) => {
+    test.setTimeout(120_000)
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await page.goto('./')
+    await populate(page)
+    await openTimeline(page)
+    const ruler = region(page).getByRole('slider', { name: 'Playhead' })
+    await expect(ruler).toHaveAttribute('aria-valuenow', '0')
+
+    // Criterion 1: play for 1 s. While it plays, and once it is paused,
+    // the line stands at the Preview's time within one frame.
+    await page.getByRole('button', { name: 'Play preview' }).click()
+    await expect(page.getByRole('button', { name: 'Pause preview' })).toBeVisible()
+    await expect.poll(async () => (await readPlayhead(page)).previewTime, { timeout: 10_000 }).toBeGreaterThan(0.3)
+    const playing = await readPlayhead(page)
+    expect(lineError(playing).seconds, `the line while playing, at ${playing.previewTime}s`).toBeLessThanOrEqual(FRAME_SECONDS)
+    await page.waitForTimeout(1000)
+    await page.getByRole('button', { name: 'Pause preview' }).click()
+    await expect(page.getByRole('button', { name: 'Play preview' })).toBeVisible()
+    await expect
+      .poll(async () => {
+        const read = await readPlayhead(page)
+        return read.previewTime >= 1 && lineError(read).seconds <= FRAME_SECONDS
+      }, { message: 'the line at the paused Preview time, within one frame' })
+      .toBe(true)
+    const paused = await readPlayhead(page)
+    // The readout shows that time, rounded to whole seconds. The slider's
+    // value is itself rounded to 0.01 s, so allow that on top of the half
+    // second the readout's rounding can move it.
+    const shown = /^(\d+):(\d{2}) \//.exec(paused.readout)
+    if (shown === null) throw new Error(`no time in the readout "${paused.readout}"`)
+    expect(Math.abs(Number(shown[1]) * 60 + Number(shown[2]) - paused.previewTime), `the readout "${paused.readout}"`).toBeLessThanOrEqual(0.51)
+    await page.screenshot({ path: testInfo.outputPath('timeline-playhead.png') })
+
+    // Criterion 2: a click on the ruler moves the Preview's time to the
+    // time under the pointer, within the time of 1 px.
+    const total = Number(await page.getByRole('slider', { name: 'Seek within sequence' }).getAttribute('max'))
+    const rulerBox = await ruler.boundingBox()
+    if (rulerBox === null) throw new Error('no ruler')
+    const { pxPerSecond, zeroX } = scale({ ticks: paused.ticks, lanes: [] })
+    const xOf = (seconds: number) => zeroX + seconds * pxPerSecond
+    const y = rulerBox.y + rulerBox.height / 2
+    const target = Math.round(total * 0.6 * 100) / 100
+    await page.mouse.click(xOf(target), y)
+    await expect
+      .poll(async () => Math.abs((await readPlayhead(page)).previewTime - target), { message: `the Preview's time after a click at ${target}s` })
+      .toBeLessThanOrEqual(1 / pxPerSecond + 0.01)
+    expect(lineError(await readPlayhead(page)).seconds).toBeLessThanOrEqual(FRAME_SECONDS)
+
+    // A drag keeps seeking while the button is held, and the readout follows.
+    const from = Math.round(total * 0.1 * 100) / 100
+    const to = Math.round(total * 0.8 * 100) / 100
+    await page.mouse.move(xOf(from), y)
+    await page.mouse.down()
+    await expect.poll(async () => Math.abs((await readPlayhead(page)).previewTime - from)).toBeLessThanOrEqual(1 / pxPerSecond + 0.01)
+    const readoutAtFrom = (await readPlayhead(page)).readout
+    await page.mouse.move(xOf(to), y, { steps: 8 })
+    await expect
+      .poll(async () => Math.abs((await readPlayhead(page)).previewTime - to), { message: `the Preview's time mid-drag at ${to}s` })
+      .toBeLessThanOrEqual(1 / pxPerSecond + 0.01)
+    expect((await readPlayhead(page)).readout, 'the readout during the drag').not.toBe(readoutAtFrom)
+    await page.mouse.up()
+
+    // While a library clip is previewed, a click on the ruler goes back to
+    // the sequence, as Back to sequence would, and seeks it.
+    await page.getByRole('button', { name: `Preview ${CLIP}` }).click()
+    await expect(page.getByRole('button', { name: 'Back to sequence' })).toBeVisible()
+    await page.mouse.click(xOf(target), y)
+    await expect(page.getByRole('button', { name: 'Back to sequence' })).toHaveCount(0)
+    await expect
+      .poll(async () => Math.abs((await readPlayhead(page)).previewTime - target))
+      .toBeLessThanOrEqual(1 / pxPerSecond + 0.01)
+
+    // The keyboard route: the focused ruler's → steps once, by the
+    // transport's 0.1 s, not once for the ruler and again for the transport.
+    await ruler.focus()
+    const before = (await readPlayhead(page)).previewTime
+    await page.keyboard.press('ArrowRight')
+    await expect.poll(async () => (await readPlayhead(page)).previewTime).toBeCloseTo(before + 0.1, 2)
+    await page.keyboard.press('Home')
+    await expect.poll(async () => (await readPlayhead(page)).previewTime).toBe(0)
+  })
+
+  test('playing past the right edge of a zoomed view turns the page, so the line stays in sight', async ({ page }, testInfo) => {
+    test.setTimeout(120_000)
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await page.goto('./')
+    await populate(page)
+    await openTimeline(page)
+    const ruler = region(page).getByRole('slider', { name: 'Playhead' })
+    for (let press = 0; press < 3; press += 1) await region(page).getByRole('button', { name: 'Zoom in' }).click()
+    await expect
+      .poll(() => region(page).evaluate((section) => section.scrollWidth - section.clientWidth))
+      .toBeGreaterThan(200)
+    // Zooming keeps the view's middle in place, so it scrolled; back to the start.
+    await region(page).evaluate((section) => {
+      section.scrollLeft = 0
+    })
+    await expect.poll(async () => (await readPlayhead(page)).scrollLeft).toBe(0)
+
+    // Seek to 0.3 s before the view's right edge, then play across it.
+    const start = await readPlayhead(page)
+    const { pxPerSecond, zeroX } = scale({ ticks: start.ticks, lanes: [] })
+    const edgeTime = (start.viewRight - zeroX) / pxPerSecond
+    const rulerBox = await ruler.boundingBox()
+    if (rulerBox === null) throw new Error('no ruler')
+    await page.mouse.click(zeroX + (edgeTime - 0.3) * pxPerSecond, rulerBox.y + rulerBox.height / 2)
+    await expect.poll(async () => (await readPlayhead(page)).previewTime).toBeGreaterThan(edgeTime - 0.5)
+    expect((await readPlayhead(page)).scrollLeft, 'a click inside the view does not scroll it').toBe(0)
+
+    await page.getByRole('button', { name: 'Play preview' }).click()
+    await expect
+      .poll(async () => (await readPlayhead(page)).scrollLeft, { message: 'the view turned a page', timeout: 10_000 })
+      .toBeGreaterThan(0)
+    await page.getByRole('button', { name: 'Pause preview' }).click()
+    const turned = await readPlayhead(page)
+    expect(turned.previewTime, 'the playhead went past the old right edge').toBeGreaterThan(edgeTime)
+    // The geometry: the line lies inside the visible tracks, right of the
+    // headers and inside the panel.
+    expect(turned.lineLeft, 'the line is right of the track headers').toBeGreaterThanOrEqual(turned.viewLeft - 1)
+    expect(turned.lineRight, 'the line is inside the panel').toBeLessThanOrEqual(turned.viewRight + 1)
+    await page.screenshot({ path: testInfo.outputPath('timeline-playhead-follow.png') })
+  })
+})
+
 test.describe('the graphical Timeline panel (#1137)', () => {
   test('draws the project on tracks: the sequence end to end, overlaps on lanes, to scale at two zooms', async ({ page }, testInfo) => {
     test.setTimeout(120_000)
