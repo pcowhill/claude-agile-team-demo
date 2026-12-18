@@ -80,10 +80,10 @@ session, or of the previous `Go X` subagent:
 ```sh
 R=repos/pcowhill/claude-agile-team-demo
 # Comments by the customer: the owner's, without the session footer.
-gh api "$R/issues/comments?since=$SINCE&per_page=100" --paginate --jq \
+gh api "$R/issues/comments?since=${SINCE:?set SINCE to an ISO time}&per_page=100" --paginate --jq \
   '.[] | select(.user.login == "pcowhill" and (.body | test("Generated (by|with) \\[Claude Code\\]") | not)) | .html_url'
 # Issues the customer opened: no `ai-generated` label.
-gh api "$R/issues?state=open&since=$SINCE&per_page=100" --paginate --jq \
+gh api "$R/issues?state=open&since=${SINCE:?set SINCE to an ISO time}&per_page=100" --paginate --jq \
   '.[] | select(.pull_request == null and .created_at >= "'"$SINCE"'") | select([.labels[].name] | index("ai-generated") | not) | .html_url'
 ```
 
