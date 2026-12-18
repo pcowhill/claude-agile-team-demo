@@ -421,7 +421,7 @@ test('the redaction editor fits its column at both widths, draws the rectangle a
     // page not scrolling sideways.
     const column = page.locator('.timeline-redaction').first()
     await expectWithin(editor, column, { axis: 'x', what: label })
-    await expectWithin(editor, page.getByRole('region', { name: 'Timeline' }), {
+    await expectWithin(editor, page.getByRole('region', { name: 'Timeline List' }), {
       axis: 'x',
       what: label,
     })

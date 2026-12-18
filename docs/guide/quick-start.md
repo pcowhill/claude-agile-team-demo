@@ -2,7 +2,7 @@
 
 One path from a folder of clips to a finished file, in about ten minutes. Every control named here has its own page elsewhere in the guide; follow a link when you want the detail, then come back.
 
-The editor has three panels. The **Media library** (top left) holds the clips you bring in. The **Preview** (top right) plays the result. The **Timeline** (below them) is where the clips are arranged. Drag the borders between them to [resize the panels](panels.md#resizing-a-panel), and a panel's tab to [move it](panels.md#moving-a-panel) or [stack it with another](panels.md#stacking-panels). [Concepts](concepts.md) explains how the three relate.
+The editor has three panels. The **Media library** (top left) holds the clips you bring in. The **Preview** (top right) plays the result. The **Timeline List** (below them) is where the clips are arranged. Drag the borders between them to [resize the panels](panels.md#resizing-a-panel), and a panel's tab to [move it](panels.md#moving-a-panel) or [stack it with another](panels.md#stacking-panels). [Concepts](concepts.md) explains how the three relate.
 
 ## 1. Import your clips
 
@@ -10,7 +10,7 @@ Click **Import clips** in the Media library and choose one or more video files, 
 
 A file the browser cannot decode is listed under the library with the reason, so nothing disappears silently.
 
-![The editor after importing two clips: the Media library on the left lists interview.webm and b-roll.webm with their durations, the Preview on the right is empty, and the Timeline below has nothing on it yet](images/editor-after-import.png)
+![The editor after importing two clips: the Media library on the left lists interview.webm and b-roll.webm with their durations, the Preview on the right is empty, and the Timeline List below has nothing on it yet](images/editor-after-import.png)
 
 ## 2. Put them on the timeline
 
@@ -18,7 +18,7 @@ Each library row has an **Add** button — its full name is *Add … to timeline
 
 Sequence entries play one after another in the order they are listed. Each sequence entry has **↑** and **↓** on its main line to move it, and every timeline row has **✕** to take it off the timeline; the clip stays in the library. A row's **⋯** menu offers the same moves and removal.
 
-![The Timeline panel with both clips in the Sequence section: two expanded rows, each with a thumbnail, its name and duration, ↑ ↓ ⋯ ✕, a green coverage bar and its In, Out and Volume fields; + Transition sits between them, and the Total in the header is the two durations added](images/timeline-two-clips.png)
+![The Timeline List panel with both clips in the Sequence section: two expanded rows, each with a thumbnail, its name and duration, ↑ ↓ ⋯ ✕, a green coverage bar and its In, Out and Volume fields; + Transition sits between them, and the Total in the header is the two durations added](images/timeline-two-clips.png)
 
 ## 3. Trim
 

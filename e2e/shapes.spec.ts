@@ -804,7 +804,7 @@ for (const width of [1280, 360]) {
     await addShape(page, 1, 'Arrow')
     await addShape(page, 1, 'Badge')
     const row = page.getByRole('list', { name: 'Shape groups' }).locator('> li').first()
-    const timeline = page.getByRole('region', { name: 'Timeline' })
+    const timeline = page.getByRole('region', { name: 'Timeline List' })
     await expectWithin(row, timeline, { axis: 'x', what: 'the shape group row' })
     for (const name of [shape('Ellipse', 1), shape('Rectangle', 2), shape('Arrow', 3), shape('Badge', 4)]) {
       await expectWithin(page.getByRole('listitem', { name }), row, { axis: 'x', what: name })

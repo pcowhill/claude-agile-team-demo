@@ -90,7 +90,7 @@ test('embedded between a header and a footer, an empty project fits the window w
   ]) {
     await page.setViewportSize(size)
     await page.goto('./')
-    await expect(page.getByRole('region', { name: 'Timeline' })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Timeline List' })).toBeVisible()
     await embedBetweenHeaderAndFooter(page)
     const where = `empty project at ${size.width}×${size.height}`
 
@@ -131,7 +131,7 @@ test('embedded, a populated project scrolls inside its panels and never the page
   // The overflow went to the Timeline panel — the scrolling the customer
   // accepts "once the timeline gets populated enough" (#651), inside the
   // panel since #1103 (the editor column before it).
-  const panel = page.getByRole('region', { name: 'Timeline' })
+  const panel = page.getByRole('region', { name: 'Timeline List' })
   const overflow = await panel.evaluate((node) => node.scrollHeight - node.clientHeight)
   expect(overflow, 'the timeline panel scrolls once the project outgrows it').toBeGreaterThan(0)
 
@@ -161,7 +161,7 @@ test('on its own, as on GitHub Pages, the app still fills the whole window (#652
   ]) {
     await page.setViewportSize(size)
     await page.goto('./')
-    await expect(page.getByRole('region', { name: 'Timeline' })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Timeline List' })).toBeVisible()
     await expect
       .poll(
         () =>

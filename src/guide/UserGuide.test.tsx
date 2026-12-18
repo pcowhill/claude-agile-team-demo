@@ -96,7 +96,7 @@ describe('the user guide panel (#478)', () => {
     expect(within(guide).getByRole('heading', { level: 2, name: 'Quick Start' })).toBeInTheDocument()
     expect(window.location.hash).toBe('#guide/quick-start')
     // Not a modal: the editor's regions are still there and no dialog is up.
-    expect(screen.getByRole('region', { name: 'Timeline' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Timeline List' })).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).toBeNull()
     await waitFor(() => expect(within(guide).getByRole('searchbox', { name: 'Search the user guide' })).toHaveFocus())
   })

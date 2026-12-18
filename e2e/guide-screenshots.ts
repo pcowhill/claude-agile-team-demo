@@ -156,7 +156,7 @@ test('retake the Quick Start screenshots', async ({ page }) => {
   }
   // The timeline panel takes the window (#1103), so both expanded rows show.
   await enlargeTimeline(page)
-  const timeline = page.getByRole('region', { name: 'Timeline' })
+  const timeline = page.getByRole('region', { name: 'Timeline List' })
   await expect(timeline.getByRole('button', { name: /^Collapse .* at position 2$/ })).toBeVisible()
   // The thumbnails and the preview's first frame are captured from the media;
   // wait for the second row's thumbnail so the shot is not taken mid-capture.

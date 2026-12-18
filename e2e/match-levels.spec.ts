@@ -136,7 +136,7 @@ for (const width of [1280, 360]) {
     await page.getByRole('button', { name: 'Match levels', exact: true }).click()
     const report = page.getByRole('status', { name: 'Match levels report' })
     await expect(report).toContainText('below the target')
-    const timeline = page.getByRole('region', { name: 'Timeline' })
+    const timeline = page.getByRole('region', { name: 'Timeline List' })
     const header = timeline.locator('.timeline-header')
     const button = page.getByRole('button', { name: 'Match levels', exact: true })
     await expectWithin(button, header, { axis: 'x', what: 'the Match levels button' })

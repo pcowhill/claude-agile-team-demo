@@ -251,7 +251,7 @@ test('the reduced header and the open menu fit both widths, and Canvas sits on t
   // Canvas left the page header for the timeline's (#415 H1): it is inside
   // the timeline panel, on the same line as Total, and nowhere else.
   await page.setViewportSize({ width: 1280, height: 720 })
-  const timeline = page.getByRole('region', { name: 'Timeline' })
+  const timeline = page.getByRole('region', { name: 'Timeline List' })
   const canvas = page.getByLabel('Canvas aspect')
   await expect(canvas).toHaveCount(1)
   await expectWithin(canvas, timeline, { what: 'canvas preset' })

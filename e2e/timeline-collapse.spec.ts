@@ -68,7 +68,7 @@ test('collapsing rows hides their controls, keeps the bars, and shortens the tim
   await page.getByRole('button', { name: 'Add clip.webm to timeline' }).click()
   await chooseFromAddMenu(page, ADD_TEXT)
 
-  const timeline = page.getByRole('region', { name: 'Timeline' })
+  const timeline = page.getByRole('region', { name: 'Timeline List' })
   await expect(page.getByRole('heading', { name: 'Sequence' })).toBeVisible()
   const trimIn = page.getByRole('spinbutton', {
     name: 'Trim in point of clip.webm at position 1 in seconds',

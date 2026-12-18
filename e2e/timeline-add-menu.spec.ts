@@ -159,7 +159,7 @@ test('the header fits one line at the default width, stays inside the panel at 8
   await chooseFromAddMenu(page, ADD_TEXT)
   await expect(page.getByTestId('timeline-total')).toHaveText('0:05')
 
-  const timeline = page.getByRole('region', { name: 'Timeline' })
+  const timeline = page.getByRole('region', { name: 'Timeline List' })
   const controls = [
     page.getByRole('button', { name: 'Undo last timeline edit' }),
     page.getByRole('button', { name: 'Redo timeline edit' }),

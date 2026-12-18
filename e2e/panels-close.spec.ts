@@ -20,7 +20,7 @@ type Page = import('@playwright/test').Page
 
 const PANELS = ['library', 'preview', 'timeline'] as const
 type PanelId = (typeof PANELS)[number]
-const TITLES: Record<PanelId, string> = { library: 'Media library', preview: 'Preview', timeline: 'Timeline' }
+const TITLES: Record<PanelId, string> = { library: 'Media library', preview: 'Preview', timeline: 'Timeline List' }
 
 const viewTrigger = (page: Page) => page.getByRole('button', { name: 'View', exact: true })
 const viewMenu = (page: Page) => page.getByRole('menu', { name: 'View menu' })
@@ -132,11 +132,11 @@ test.describe('closing and reopening panels (#1104)', () => {
       await page.goto('./')
       // A fresh profile: the first size's layout is forgotten before the second's.
       await resetPanelLayout(page)
-      await expect(page.getByRole('region', { name: 'Timeline' })).toBeVisible()
+      await expect(page.getByRole('region', { name: 'Timeline List' })).toBeVisible()
       const fresh = (await layoutBoxes(page)).frames
 
       await populate(page)
-      await dragDivider(page, /\| Timeline$/, { y: 200 })
+      await dragDivider(page, /\| Timeline List$/, { y: 200 })
       await closeFromTab(page, 'library')
       await page.reload()
       await expect(page.locator('.panel-frame[data-panel="library"]')).toHaveCount(0)

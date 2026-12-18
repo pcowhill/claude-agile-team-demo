@@ -31,7 +31,7 @@ const MIN_PANEL = 80
 const frame = (page: Page, id: PanelId) => page.locator(`.panel-frame[data-panel="${id}"]`)
 const libraryDivider = (page: Page) => page.getByRole('separator', { name: 'Resize Media library | Preview' })
 const timelineDivider = (page: Page) =>
-  page.getByRole('separator', { name: 'Resize Media library, Preview | Timeline' })
+  page.getByRole('separator', { name: 'Resize Media library, Preview | Timeline List' })
 
 async function boxOf(page: Page, selector: string): Promise<Box> {
   const box = await page.locator(selector).first().boundingBox()
@@ -155,7 +155,7 @@ test.describe('panel layout (#1103)', () => {
     }
 
     // What no longer fits scrolls inside its own panel, and only there.
-    const timeline = page.getByRole('region', { name: 'Timeline' })
+    const timeline = page.getByRole('region', { name: 'Timeline List' })
     const overflow = await timeline.evaluate((element) => ({
       scrollHeight: element.scrollHeight,
       clientHeight: element.clientHeight,
@@ -249,7 +249,7 @@ test.describe('panel layout (#1103)', () => {
         ),
       )
     await page.setViewportSize({ width: 600, height: 720 })
-    await expect(page.getByRole('separator', { name: 'Resize Preview | Timeline' })).toBeVisible()
+    await expect(page.getByRole('separator', { name: 'Resize Preview | Timeline List' })).toBeVisible()
     await expectTiled(page, 'narrowed to 600px, nothing stored', 'stacked')
     expect(await kept(), 'every panel is the element it was, not a remount').toEqual([true, true, true])
     await page.setViewportSize({ width: 1280, height: 720 })

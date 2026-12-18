@@ -352,13 +352,13 @@ test('the grid inherits the library\'s bounded height and internal scrolling (#3
 
   // It scrolls itself rather than pushing the timeline down the page, and
   // the controls above it stay put — #308's actual promise.
-  const timelineTop = (await page.getByRole('region', { name: 'Timeline' }).boundingBox())!.y
+  const timelineTop = (await page.getByRole('region', { name: 'Timeline List' }).boundingBox())!.y
   const importBox = (await page.getByRole('button', { name: 'Import clips' }).boundingBox())!
   await list.evaluate((element) => {
     element.scrollTop = element.scrollHeight
   })
   await expect(list.getByRole('listitem').last()).toBeInViewport()
-  expect((await page.getByRole('region', { name: 'Timeline' }).boundingBox())!.y).toBe(timelineTop)
+  expect((await page.getByRole('region', { name: 'Timeline List' }).boundingBox())!.y).toBe(timelineTop)
   expect(await page.getByRole('button', { name: 'Import clips' }).boundingBox()).toEqual(importBox)
 
   await expectNoHorizontalScroll(page, '18 cards, grid scrolled to the bottom')

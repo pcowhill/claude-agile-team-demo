@@ -1,10 +1,10 @@
 # Shapes and annotations
 
-Rectangles, ellipses, arrows and numbered badges drawn on the picture: a red circle with a clear centre around the button you are talking about, a box around a setting, a highlight over a line of text, an arrow pointing at the thing to click, numbered dots walking through the clicks in order. Shapes come in **shape groups**. A group's shapes appear and disappear together, so three circles meant for the same moment are one row, not three. This page covers [adding a shape group](#adding-a-shape-group), [a group's timing and fades](#a-group-s-timing-and-fades), [drawing the shapes on](#drawing-the-shapes-on), [the shapes in a group](#the-shapes-in-a-group), [a shape's style](#a-shape-s-style), [arrows and lines](#arrows-and-lines), [numbered badges](#numbered-badges), [drawing shapes on the picture](#drawing-shapes-on-the-picture) and [how shapes render](#how-shapes-render). Where the Shapes section sits on the timeline is on [Timeline](timeline.md#the-five-sections).
+Rectangles, ellipses, arrows and numbered badges drawn on the picture: a red circle with a clear centre around the button you are talking about, a box around a setting, a highlight over a line of text, an arrow pointing at the thing to click, numbered dots walking through the clicks in order. Shapes come in **shape groups**. A group's shapes appear and disappear together, so three circles meant for the same moment are one row, not three. This page covers [adding a shape group](#adding-a-shape-group), [a group's timing and fades](#a-group-s-timing-and-fades), [drawing the shapes on](#drawing-the-shapes-on), [the shapes in a group](#the-shapes-in-a-group), [a shape's style](#a-shape-s-style), [arrows and lines](#arrows-and-lines), [numbered badges](#numbered-badges), [drawing shapes on the picture](#drawing-shapes-on-the-picture) and [how shapes render](#how-shapes-render). Where the Shapes section sits on the timeline is on [Timeline List](timeline.md#the-five-sections).
 
 ## Adding a shape group
 
-**Where to find it.** Timeline header › **Add ▾** › **Shape group**.
+**Where to find it.** Timeline List header › **Add ▾** › **Shape group**.
 
 **What it does.** Adds a group to the Shapes section, starting at the playhead, with one red ellipse with a clear centre in the middle of the frame.
 

@@ -31,11 +31,17 @@ export const PANEL_IDS = ['library', 'preview', 'timeline', 'guide'] as const
 
 export type PanelId = (typeof PANEL_IDS)[number]
 
-/** The name each panel's tab shows, and its region's accessible name. */
+/**
+ * The name each panel's tab shows, and its region's accessible name. The
+ * `timeline` panel is titled Timeline List since #1136 (from the customer's
+ * #1135), which frees "Timeline" for the graphical timeline. Its id stays
+ * `timeline`, because the id is what a stored layout names: a layout saved
+ * before the rename still finds the panel where it was.
+ */
 export const PANEL_TITLES: Readonly<Record<PanelId, string>> = {
   library: 'Media library',
   preview: 'Preview',
-  timeline: 'Timeline',
+  timeline: 'Timeline List',
   guide: 'User Guide',
 }
 

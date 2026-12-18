@@ -70,7 +70,7 @@ test('folding a lane keeps its heading; Collapse all leaves only headings; Expan
   await page.getByRole('button', { name: 'Add tone.wav to timeline' }).click()
   await chooseFromAddMenu(page, ADD_TEXT)
 
-  const timeline = page.getByRole('region', { name: 'Timeline' })
+  const timeline = page.getByRole('region', { name: 'Timeline List' })
   const sequence = page.getByRole('list', { name: 'Sequence' })
   const audio = page.getByRole('list', { name: 'Audio tracks' })
   const texts = page.getByRole('list', { name: 'Text overlays' })

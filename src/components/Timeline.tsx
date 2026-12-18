@@ -3845,9 +3845,9 @@ export function Timeline({
   }
 
   return (
-    <section className="panel panel-wide" aria-label="Timeline">
+    <section className="panel panel-wide" aria-label="Timeline List">
       <div className="timeline-header">
-        <h2>Timeline</h2>
+        <h2>Timeline List</h2>
         {/* Undo/redo (#189) act on the whole edit history, so they live on
             the timeline itself rather than any one item. The keyboard
             shortcuts (Ctrl/Cmd+Z, Ctrl/Cmd+Shift+Z or Ctrl/Cmd+Y) are wired

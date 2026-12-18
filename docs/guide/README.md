@@ -31,7 +31,7 @@ knows where to look:
 ```markdown
 ## Duck others
 
-**Where to find it.** Timeline › an audio track's row › Audio group › *Duck others*.
+**Where to find it.** Timeline List › an audio track's row › Audio group › *Duck others*.
 
 **What it does.** …one or two sentences…
 
@@ -43,7 +43,7 @@ interacts with preview and export, whether it saves with the project.
 **Shortcuts.** None. (Omit the line when there are none.)
 ```
 
-An overview at the top of a section — *Timeline*, *Export* — exists to be a
+An overview at the top of a section — *Timeline List*, *Export* — exists to be a
 map: **the first time it mentions a feature by name, that name is a link
 to the feature's page.**
 

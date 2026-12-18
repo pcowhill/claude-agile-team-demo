@@ -18,6 +18,7 @@ import {
   OUTSIDE_DEFAULT_WIDTH_PX,
   PANEL_IDS,
   PANEL_LAYOUT_KEY,
+  PANEL_TITLES,
   panelIdsIn,
   parsePanelLayout,
   resizeSplit,
@@ -525,6 +526,32 @@ describe('reordering tabs and dropping a tab at a place in a tab row (#1127)', (
     const storage = fakeStorage()
     savePanelLayout({ root: reordered, restore: {} }, storage)
     expect(stackIn(loadPanelLayout(storage)!.root!)).toEqual({ ids: ['library', 'timeline'], active: 'library' })
+  })
+})
+
+describe('the Timeline List rename (#1136)', () => {
+  it('titles the timeline panel Timeline List and keeps its id, so a layout stored before the rename finds it in place', () => {
+    expect(PANEL_TITLES.timeline).toBe('Timeline List')
+    // An arrangement as a build before #1136 wrote it: the panel docked to
+    // the right of the library, stacked in front of the preview.
+    const stored =
+      '{"kind":"arrangement","root":{"kind":"split","direction":"row","sizes":[0.4,0.6],"children":' +
+      '[{"kind":"panel","id":"library"},{"kind":"stack","ids":["timeline","preview"],"active":"timeline"}]},' +
+      '"restore":{}}'
+    const loaded = loadPanelLayout(fakeStorage({ [PANEL_LAYOUT_KEY]: stored }))
+    expect(loaded).toEqual({
+      root: {
+        kind: 'split',
+        direction: 'row',
+        sizes: [0.4, 0.6],
+        children: [
+          { kind: 'panel', id: 'library' },
+          { kind: 'stack', ids: ['timeline', 'preview'], active: 'timeline' },
+        ],
+      },
+      restore: {},
+    })
+    expect(loaded === null ? false : isPanelShowing(loaded, 'timeline')).toBe(true)
   })
 })
 

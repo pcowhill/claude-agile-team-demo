@@ -44,7 +44,7 @@ type Page = import('@playwright/test').Page
  */
 
 const guidePanel = (page: Page) => page.getByRole('complementary', { name: 'User Guide' })
-const timelinePanel = (page: Page) => page.getByRole('region', { name: 'Timeline' })
+const timelinePanel = (page: Page) => page.getByRole('region', { name: 'Timeline List' })
 const sequenceRows = (page: Page) =>
   page.getByRole('list', { name: 'Sequence' }).getByRole('listitem')
 const libraryPanel = (page: Page) => page.getByRole('region', { name: 'Media library' })

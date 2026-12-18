@@ -161,7 +161,7 @@ test('the guide panel has one close control, resizes, closes from its tab, reope
 
   // Resized by the divider beside it, like any panel.
   const before = (await layoutBoxes(page)).frames.guide!
-  await dragDivider(page, 'Resize Media library, Preview, Timeline | User Guide', { x: before.x - 200 })
+  await dragDivider(page, 'Resize Media library, Preview, Timeline List | User Guide', { x: before.x - 200 })
   await expect.poll(async () => (await layoutBoxes(page)).frames.guide!.width).toBeGreaterThan(before.width + 150)
   await expectTiled(page, 'resized', everything)
   const resized = (await layoutBoxes(page)).frames.guide!
@@ -206,13 +206,13 @@ test('the guide panel has one close control, resizes, closes from its tab, reope
   await page.screenshot({ path: testInfo.outputPath('user-guide-stacked-with-timeline.png') })
 
   // Behind the Timeline, F1 brings it to the front, on the page it was on.
-  await page.getByRole('tab', { name: 'Timeline', exact: true }).click()
+  await page.getByRole('tab', { name: 'Timeline List', exact: true }).click()
   await expect(panel).toBeHidden()
   await pressF1(page)
   await expect(panel).toBeVisible()
   await expect(guideTab(page)).toHaveAttribute('aria-selected', 'true')
   // And so does a link to another page of the guide.
-  await page.getByRole('tab', { name: 'Timeline', exact: true }).click()
+  await page.getByRole('tab', { name: 'Timeline List', exact: true }).click()
   await expect(panel).toBeHidden()
   await page.evaluate(() => {
     window.location.hash = '#guide/concepts'
@@ -240,7 +240,7 @@ test('opening and closing the guide on a fresh profile stores no layout, so the 
 
   // Narrowed with the guide open: the phone arrangement, the guide along the bottom.
   await page.setViewportSize({ width: 360, height: 640 })
-  await expect(page.getByRole('separator', { name: 'Resize Preview | Timeline' })).toBeVisible()
+  await expect(page.getByRole('separator', { name: 'Resize Preview | Timeline List' })).toBeVisible()
   await expectTiled(page, 'narrowed to 360px with the guide open', ['library', 'preview', 'timeline', 'guide'])
   await expect
     .poll(async () => {
@@ -267,7 +267,7 @@ test('opening and closing the guide on a fresh profile stores no layout, so the 
   await pressF1(page)
   await expect(panel).toBeVisible()
   const before = (await layoutBoxes(page)).frames.guide!
-  await dragDivider(page, 'Resize Media library, Preview, Timeline | User Guide', { x: before.x - 100 })
+  await dragDivider(page, 'Resize Media library, Preview, Timeline List | User Guide', { x: before.x - 100 })
   await expect.poll(stored, { message: 'a divider moved beside the guide stores the layout' }).not.toBeNull()
   expect(await stored()).toContain('"guide"')
 })
@@ -420,7 +420,7 @@ test('search coverage (#480): one representative query per content section finds
   const results = panel.getByRole('list', { name: 'Search results' })
   // The issue's own queries: the customer's example (Duplicate) first.
   for (const [query, section] of [
-    ['duplicate', 'Timeline'],
+    ['duplicate', 'Timeline List'],
     ['crossfade', 'Editing video'],
     ['snap', 'Visual editors'],
   ] as const) {
@@ -432,8 +432,8 @@ test('search coverage (#480): one representative query per content section finds
 
   // The rendered evidence for the new pages: Timeline, scrolled to the top.
   await searchField(page).fill('')
-  await panel.getByRole('navigation', { name: 'Contents' }).getByRole('link', { name: 'Timeline', exact: true }).click()
-  await expect(panel.getByRole('heading', { level: 2, name: 'Timeline' })).toBeVisible()
+  await panel.getByRole('navigation', { name: 'Contents' }).getByRole('link', { name: 'Timeline List', exact: true }).click()
+  await expect(panel.getByRole('heading', { level: 2, name: 'Timeline List' })).toBeVisible()
   await expectNoWrap(panel.getByRole('navigation', { name: 'Contents' }).getByRole('link'), 'contents entry')
   await expectWithin(panel.getByRole('article'), panel, { axis: 'x', what: 'article' })
   await expectNoHorizontalScroll(page, 'guide on Timeline at 1280px')

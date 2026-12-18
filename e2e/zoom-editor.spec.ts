@@ -110,7 +110,7 @@ test('the zoom editor shows the real frame at the output aspect, and drags commi
 
   // Geometry (new visible surface): the editor inside the timeline panel,
   // no sideways page scroll; the screenshot for the human check.
-  const panel = page.getByRole('region', { name: 'Timeline' })
+  const panel = page.getByRole('region', { name: 'Timeline List' })
   await expectWithin(editor, panel, { axis: 'x', what: 'zoom editor' })
   await expectNoHorizontalScroll(page, 'zoom editor open')
   await editor.screenshot({ path: testInfo.outputPath('zoom-editor.png') })
@@ -303,7 +303,7 @@ test('the scrub row and result toggle fit the editor at 800px too (#421)', async
     await loop.evaluate((node) => node.scrollWidth <= node.clientWidth),
     'the Loop label wraps inside its button at 800px',
   ).toBe(true)
-  await expectWithin(editor, page.getByRole('region', { name: 'Timeline' }), {
+  await expectWithin(editor, page.getByRole('region', { name: 'Timeline List' }), {
     axis: 'x',
     what: 'the zoom editor at 800px',
   })
@@ -331,7 +331,7 @@ test('the editor fits the timeline panel at the narrow width too, and the settin
   await adjust.click()
   const editor = page.getByRole('dialog', { name: `Adjust Zoom 1 of ${position}` })
   await expect(editor.getByTestId('frame-editor-image')).toBeVisible()
-  await expectWithin(editor, page.getByRole('region', { name: 'Timeline' }), {
+  await expectWithin(editor, page.getByRole('region', { name: 'Timeline List' }), {
     axis: 'x',
     what: 'zoom editor at 800px',
   })

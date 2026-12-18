@@ -79,8 +79,8 @@ describe('PanelLayout (#1103)', () => {
     const stacked = dockPanel(defaultPanelLayout(false), 'library', ['timeline'], 'center')
     const { container } = render(<Controlled initial={stacked} />)
     const stack = container.querySelector('.panel-frame[data-panels="timeline library"]') as HTMLElement
-    const tabs = within(stack).getByRole('tablist', { name: 'Stacked panels: Timeline, Media library' })
-    expect(within(tabs).getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Timeline', 'Media library'])
+    const tabs = within(stack).getByRole('tablist', { name: 'Stacked panels: Timeline List, Media library' })
+    expect(within(tabs).getAllByRole('tab').map((tab) => tab.textContent)).toEqual(['Timeline List', 'Media library'])
     expect(within(tabs).getByRole('tab', { name: 'Media library' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByRole('region', { name: 'library' })).toBeVisible()
     // The timeline is behind: still mounted, not shown.
@@ -88,17 +88,17 @@ describe('PanelLayout (#1103)', () => {
     expect(container.querySelector('[data-panel-host="timeline"]')).not.toBeVisible()
 
     fireEvent.click(screen.getByRole('button', { name: 'library 0' }))
-    await user.click(within(tabs).getByRole('tab', { name: 'Timeline' }))
+    await user.click(within(tabs).getByRole('tab', { name: 'Timeline List' }))
     expect(screen.getByRole('region', { name: 'timeline' })).toBeVisible()
     expect(screen.queryByRole('region', { name: 'library' })).toBeNull()
 
     // Arrow keys move along the row, wrapping; the library kept its count.
-    within(tabs).getByRole('tab', { name: 'Timeline' }).focus()
+    within(tabs).getByRole('tab', { name: 'Timeline List' }).focus()
     await user.keyboard('{ArrowRight}')
     expect(within(tabs).getByRole('tab', { name: 'Media library' })).toHaveAttribute('aria-selected', 'true')
     expect(screen.getByRole('button', { name: 'library 1' })).toBeVisible()
     await user.keyboard('{ArrowRight}')
-    expect(within(tabs).getByRole('tab', { name: 'Timeline' })).toHaveAttribute('aria-selected', 'true')
+    expect(within(tabs).getByRole('tab', { name: 'Timeline List' })).toHaveAttribute('aria-selected', 'true')
   })
 
   it("the ≡ panel menu moves and stacks the panel showing without a pointer: the keyboard route (#1105)", async () => {
@@ -106,17 +106,17 @@ describe('PanelLayout (#1103)', () => {
     const layouts: PanelNode[] = []
     const { container } = render(<Controlled initial={defaultPanelLayout(false)} onLayout={(next) => layouts.push(next)} />)
     // Stack the timeline with the media library, by keyboard alone.
-    screen.getByRole('button', { name: 'Timeline panel menu' }).focus()
+    screen.getByRole('button', { name: 'Timeline List panel menu' }).focus()
     await user.keyboard('{Enter}')
-    const menu = screen.getByRole('menu', { name: 'Timeline panel menu' })
+    const menu = screen.getByRole('menu', { name: 'Timeline List panel menu' })
     // Less each submenu's ▸.
     expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent?.replace('▸', ''))).toEqual([
-      'Move Timeline next to Media library',
-      'Move Timeline next to Preview',
-      'Close Timeline',
+      'Move Timeline List next to Media library',
+      'Move Timeline List next to Preview',
+      'Close Timeline List',
     ])
     await user.keyboard('{ArrowRight}')
-    const submenu = screen.getByRole('menu', { name: 'Move Timeline next to Media library' })
+    const submenu = screen.getByRole('menu', { name: 'Move Timeline List next to Media library' })
     expect(within(submenu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
       'Left of Media library',
       'Right of Media library',
@@ -137,9 +137,9 @@ describe('PanelLayout (#1103)', () => {
     expect(container.querySelectorAll('.panel-frame')).toHaveLength(2)
 
     // Then move it out of the stack, below the preview.
-    screen.getByRole('button', { name: 'Timeline panel menu' }).focus()
+    screen.getByRole('button', { name: 'Timeline List panel menu' }).focus()
     await user.keyboard('{Enter}')
-    await user.click(screen.getByRole('menuitem', { name: 'Move Timeline next to Preview' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Move Timeline List next to Preview' }))
     await user.click(screen.getByRole('menuitem', { name: 'Below Preview' }))
     expect(layouts.at(-1)).toEqual({
       kind: 'split',
@@ -166,7 +166,7 @@ describe('PanelLayout (#1103)', () => {
     const initial = dockPanel(defaultPanelLayout(false), 'library', ['timeline'], 'center')
     render(<Controlled initial={initial} onLayout={(next) => layouts.push(next)} />)
     const tabs = () => screen.getAllByRole('tab').map((tab) => tab.textContent)
-    expect(tabs()).toEqual(['Preview', 'Timeline', 'Media library'])
+    expect(tabs()).toEqual(['Preview', 'Timeline List', 'Media library'])
     screen.getByRole('button', { name: 'Media library panel menu' }).focus()
     await user.keyboard('{Enter}')
     const menu = screen.getByRole('menu', { name: 'Media library panel menu' })
@@ -177,7 +177,7 @@ describe('PanelLayout (#1103)', () => {
     // Already last: right is there but disabled.
     expect(within(menu).getByRole('menuitem', { name: 'Move Media library tab right' })).toHaveAttribute('aria-disabled', 'true')
     await user.click(within(menu).getByRole('menuitem', { name: 'Move Media library tab left' }))
-    expect(tabs()).toEqual(['Preview', 'Media library', 'Timeline'])
+    expect(tabs()).toEqual(['Preview', 'Media library', 'Timeline List'])
     expect(layouts.at(-1)).toMatchObject({ children: [{ id: 'preview' }, { kind: 'stack', ids: ['library', 'timeline'], active: 'library' }] })
     // A lone panel's menu has no tab moves.
     screen.getByRole('button', { name: 'Preview panel menu' }).focus()
@@ -197,7 +197,7 @@ describe('PanelLayout (#1103)', () => {
     )
     fireEvent.click(screen.getByRole('button', { name: 'library 0' }))
     fireEvent.click(screen.getByRole('button', { name: 'timeline 0' }))
-    fireEvent.click(screen.getByRole('button', { name: 'Close Timeline panel' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Close Timeline List panel' }))
     expect(closed).toEqual(['timeline'])
 
     const without = closePanel(defaultArrangement(), 'timeline').root

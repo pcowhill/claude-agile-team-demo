@@ -139,7 +139,7 @@ test('a drag moves the region with the fields following, and an oval is drawn as
     // column and the timeline, the frame inside the panel, no sideways scroll.
     const column = page.locator('.timeline-spotlight').first()
     await expectWithin(editor, column, { axis: 'x', what: label })
-    await expectWithin(editor, page.getByRole('region', { name: 'Timeline' }), {
+    await expectWithin(editor, page.getByRole('region', { name: 'Timeline List' }), {
       axis: 'x',
       what: label,
     })

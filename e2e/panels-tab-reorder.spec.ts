@@ -73,7 +73,7 @@ test.describe('reordering tabs, and dropping a tab at a place in a tab row (#112
     await stackLibraryOnTimeline(page)
     const before = (await frame(page, 'timeline library').boundingBox())!
 
-    await dragTab(page, 'Media library', await besideTab(page, 'Timeline', 'left'), async () => {
+    await dragTab(page, 'Media library', await besideTab(page, 'Timeline List', 'left'), async () => {
       // Mid-drag: one marker, in the stack's tab row, before the Timeline tab; no body zone.
       await expect(marker(page)).toHaveCount(1)
       await expect(marker(page)).toHaveAttribute('data-index', '0')
@@ -99,9 +99,9 @@ test.describe('reordering tabs, and dropping a tab at a place in a tab row (#112
     await expect(marker(page)).toHaveCount(0)
 
     await expectTiled(page, 'reordered', ['preview', 'library timeline'])
-    await expect(frame(page, 'library timeline').getByRole('tab')).toHaveText(['Media library', 'Timeline'])
+    await expect(frame(page, 'library timeline').getByRole('tab')).toHaveText(['Media library', 'Timeline List'])
     await expect(page.getByRole('region', { name: 'Media library' })).toBeVisible()
-    await expect(page.getByRole('region', { name: 'Timeline' })).toBeHidden()
+    await expect(page.getByRole('region', { name: 'Timeline List' })).toBeHidden()
     expectSameBox((await frame(page, 'library timeline').boundingBox())!, before, 0.5, 'the stack after reordering')
   })
 
@@ -112,7 +112,7 @@ test.describe('reordering tabs, and dropping a tab at a place in a tab row (#112
     await stackLibraryOnTimeline(page)
 
     // Between Timeline and Media library: just right of the Timeline tab's middle.
-    await dragTab(page, 'Preview', await besideTab(page, 'Timeline', 'right'), async () => {
+    await dragTab(page, 'Preview', await besideTab(page, 'Timeline List', 'right'), async () => {
       await expect(marker(page)).toHaveAttribute('data-index', '1')
       const read = await page.evaluate(() => {
         const box = (element: Element) => {
@@ -132,7 +132,7 @@ test.describe('reordering tabs, and dropping a tab at a place in a tab row (#112
     })
 
     await expectTiled(page, 'the preview in the stack', ['timeline preview library'])
-    await expect(frame(page, 'timeline preview library').getByRole('tab')).toHaveText(['Timeline', 'Preview', 'Media library'])
+    await expect(frame(page, 'timeline preview library').getByRole('tab')).toHaveText(['Timeline List', 'Preview', 'Media library'])
     await expect(tab(page, 'Preview')).toHaveAttribute('aria-selected', 'true')
     await expect(page.getByTestId('preview-frame')).toBeVisible()
     await expectNoVerticalPageScroll(page, 'the preview in the stack')
@@ -144,18 +144,18 @@ test.describe('reordering tabs, and dropping a tab at a place in a tab row (#112
   }) => {
     await setUp(page)
     // Left of the Media library tab's middle: before it.
-    await dragTab(page, 'Timeline', await besideTab(page, 'Media library', 'left'), async () => {
+    await dragTab(page, 'Timeline List', await besideTab(page, 'Media library', 'left'), async () => {
       await expect(marker(page)).toHaveAttribute('data-index', '0')
     })
     await expectTiled(page, 'the timeline before the library', ['timeline library', 'preview'])
-    expect((await tabRows(page))['timeline library']).toEqual(['Timeline', 'Media library'])
-    await expect(tab(page, 'Timeline')).toHaveAttribute('aria-selected', 'true')
+    expect((await tabRows(page))['timeline library']).toEqual(['Timeline List', 'Media library'])
+    await expect(tab(page, 'Timeline List')).toHaveAttribute('aria-selected', 'true')
 
     // Take the Preview the same way onto the right of the stack's last tab: after it.
     await dragTab(page, 'Preview', await besideTab(page, 'Media library', 'right'), async () => {
       await expect(marker(page)).toHaveAttribute('data-index', '2')
     })
-    expect((await tabRows(page))['timeline library preview']).toEqual(['Timeline', 'Media library', 'Preview'])
+    expect((await tabRows(page))['timeline library preview']).toEqual(['Timeline List', 'Media library', 'Preview'])
     await expectTiled(page, 'all three stacked', ['timeline library preview'])
   })
 
@@ -165,7 +165,7 @@ test.describe('reordering tabs, and dropping a tab at a place in a tab row (#112
     await setUp(page)
     const library = (await frame(page, 'library').boundingBox())!
     const over = await besideTab(page, 'Media library', 'right')
-    await dragTab(page, 'Timeline', over, async () => {
+    await dragTab(page, 'Timeline List', over, async () => {
       await expect(marker(page)).toHaveCount(1)
       await expect(page.getByTestId('panel-drop-zone')).toHaveCount(0)
       // Down into the library's body, near its right edge.
@@ -194,7 +194,7 @@ test.describe('reordering tabs, and dropping a tab at a place in a tab row (#112
     }
 
     // Escape mid-drag over another frame's tab row.
-    await dragTab(page, 'Preview', await besideTab(page, 'Timeline', 'right'), async () => {
+    await dragTab(page, 'Preview', await besideTab(page, 'Timeline List', 'right'), async () => {
       await expect(marker(page)).toHaveCount(1)
       await page.keyboard.press('Escape')
       await expect(marker(page)).toHaveCount(0)
@@ -211,7 +211,7 @@ test.describe('reordering tabs, and dropping a tab at a place in a tab row (#112
     await expectUnchanged("after a drop on a lone panel's own tab row")
 
     // The Media library at its own gaps: just right of the Timeline's middle (before itself) and right of its own.
-    for (const point of [await besideTab(page, 'Timeline', 'right'), await besideTab(page, 'Media library', 'right')]) {
+    for (const point of [await besideTab(page, 'Timeline List', 'right'), await besideTab(page, 'Media library', 'right')]) {
       await dragTab(page, 'Media library', point, async () => {
         await expect(marker(page)).toHaveCount(0)
         await expect(page.getByTestId('panel-drop-zone')).toHaveCount(0)
@@ -223,15 +223,15 @@ test.describe('reordering tabs, and dropping a tab at a place in a tab row (#112
   test('a reordered stack keeps its order and its tab showing across a reload', async ({ page }) => {
     await setUp(page)
     await stackLibraryOnTimeline(page)
-    await dragTab(page, 'Media library', await besideTab(page, 'Timeline', 'left'))
-    await tab(page, 'Timeline').click()
-    await expect(page.getByRole('region', { name: 'Timeline' })).toBeVisible()
+    await dragTab(page, 'Media library', await besideTab(page, 'Timeline List', 'left'))
+    await tab(page, 'Timeline List').click()
+    await expect(page.getByRole('region', { name: 'Timeline List' })).toBeVisible()
 
     await page.reload()
-    await expect(page.getByRole('region', { name: 'Timeline' })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Timeline List' })).toBeVisible()
     await expect(page.getByRole('region', { name: 'Media library' })).toBeHidden()
-    await expect(frame(page, 'library timeline').getByRole('tab')).toHaveText(['Media library', 'Timeline'])
-    await expect(tab(page, 'Timeline')).toHaveAttribute('aria-selected', 'true')
+    await expect(frame(page, 'library timeline').getByRole('tab')).toHaveText(['Media library', 'Timeline List'])
+    await expect(tab(page, 'Timeline List')).toHaveAttribute('aria-selected', 'true')
   })
 
   test('the ≡ panel menu reorders a stack from the keyboard alone: Move … tab left and right', async ({ page }) => {
@@ -244,7 +244,7 @@ test.describe('reordering tabs, and dropping a tab at a place in a tab row (#112
     await expect(menu.getByRole('menuitem', { name: 'Move Media library tab right' })).toHaveAttribute('aria-disabled', 'true')
     await expect(menu.getByRole('menuitem', { name: 'Move Media library tab left' })).toBeFocused()
     await page.keyboard.press('Enter')
-    await expect(frame(page, 'library timeline').getByRole('tab')).toHaveText(['Media library', 'Timeline'])
+    await expect(frame(page, 'library timeline').getByRole('tab')).toHaveText(['Media library', 'Timeline List'])
     await expect(page.getByRole('region', { name: 'Media library' })).toBeVisible()
 
     // And back: now first, so left is disabled and right moves it.
@@ -253,7 +253,7 @@ test.describe('reordering tabs, and dropping a tab at a place in a tab row (#112
     await expect(menu.getByRole('menuitem', { name: 'Move Media library tab left' })).toHaveAttribute('aria-disabled', 'true')
     await menu.getByRole('menuitem', { name: 'Move Media library tab right' }).focus()
     await page.keyboard.press('Enter')
-    await expect(frame(page, 'timeline library').getByRole('tab')).toHaveText(['Timeline', 'Media library'])
+    await expect(frame(page, 'timeline library').getByRole('tab')).toHaveText(['Timeline List', 'Media library'])
     await expectTiled(page, 'reordered back from the keyboard', ['preview', 'timeline library'])
   })
 })

@@ -34,7 +34,7 @@ describe('App shell', () => {
     render(<App />)
     expect(screen.getByRole('region', { name: 'Media library' })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'Preview' })).toBeInTheDocument()
-    expect(screen.getByRole('region', { name: 'Timeline' })).toBeInTheDocument()
+    expect(screen.getByRole('region', { name: 'Timeline List' })).toBeInTheDocument()
   })
 })
 
@@ -681,17 +681,17 @@ describe('closing and reopening panels (#1104)', () => {
     ).toEqual([
       ['✓Media library', 'true'],
       ['✓Preview', 'true'],
-      ['✓Timeline', 'true'],
+      ['✓Timeline List', 'true'],
       // The user guide (#1106): a panel, closed until Help ▾ opens it.
       ['User Guide', 'false'],
     ])
     expect(within(menu).getByRole('menuitem', { name: 'Reset panel layout' })).toBeInTheDocument()
     await user.keyboard('{Escape}')
 
-    await user.click(screen.getByRole('button', { name: 'Close Timeline panel' }))
+    await user.click(screen.getByRole('button', { name: 'Close Timeline List panel' }))
     expect(frames(container)).toEqual(['library', 'preview'])
-    expect(screen.queryByRole('region', { name: 'Timeline' })).toBeNull()
-    expect(within(await openViewMenu(user)).getByRole('menuitemcheckbox', { name: 'Timeline' })).toHaveAttribute(
+    expect(screen.queryByRole('region', { name: 'Timeline List' })).toBeNull()
+    expect(within(await openViewMenu(user)).getByRole('menuitemcheckbox', { name: 'Timeline List' })).toHaveAttribute(
       'aria-checked',
       'false',
     )
@@ -701,7 +701,7 @@ describe('closing and reopening panels (#1104)', () => {
     unmount()
     const again = render(<App layoutStorage={storage} />)
     expect(frames(again.container)).toEqual(['library', 'preview'])
-    await user.click(within(await openViewMenu(user)).getByRole('menuitemcheckbox', { name: 'Timeline' }))
+    await user.click(within(await openViewMenu(user)).getByRole('menuitemcheckbox', { name: 'Timeline List' }))
     expect(frames(again.container)).toEqual(['library', 'preview', 'timeline'])
     // Unchecking closes it as the ✕ does.
     await user.click(within(await openViewMenu(user)).getByRole('menuitemcheckbox', { name: 'Media library' }))
@@ -729,8 +729,8 @@ describe('closing and reopening panels (#1104)', () => {
     // steps either, and the timeline comes back holding the same project:
     // one Redo restores the slate, and one more Undo then empties it.
     await user.click(within(await openViewMenu(user)).getByRole('menuitemcheckbox', { name: 'Preview' }))
-    await user.click(screen.getByRole('button', { name: 'Close Timeline panel' }))
-    await user.click(within(await openViewMenu(user)).getByRole('menuitemcheckbox', { name: 'Timeline' }))
+    await user.click(screen.getByRole('button', { name: 'Close Timeline List panel' }))
+    await user.click(within(await openViewMenu(user)).getByRole('menuitemcheckbox', { name: 'Timeline List' }))
     expect(sequenceRows()).toHaveLength(1)
     await user.click(screen.getByRole('button', { name: /^Redo/ }))
     expect(sequenceRows().map((row) => row.textContent)).toEqual(before)
@@ -771,7 +771,7 @@ describe('closing and reopening panels (#1104)', () => {
     const user = userEvent.setup()
     const storage = fakeStorage()
     const { container } = render(<App layoutStorage={storage} />)
-    for (const name of ['Media library', 'Preview', 'Timeline']) {
+    for (const name of ['Media library', 'Preview', 'Timeline List']) {
       await user.click(screen.getByRole('button', { name: `Close ${name} panel` }))
     }
     expect(frames(container)).toEqual([])
@@ -823,7 +823,7 @@ describe('panel layout (#1103)', () => {
     for (const [id, name] of [
       ['library', 'Media library'],
       ['preview', 'Preview'],
-      ['timeline', 'Timeline'],
+      ['timeline', 'Timeline List'],
     ]) {
       const frame = frameOf(container, id)
       expect(frame).not.toBeNull()
@@ -857,7 +857,7 @@ describe('panel layout (#1103)', () => {
         '38',
       )
       // The other divider is the timeline's, and the arrows that move it are up and down.
-      const lower = screen.getByRole('separator', { name: 'Resize Media library, Preview | Timeline' })
+      const lower = screen.getByRole('separator', { name: 'Resize Media library, Preview | Timeline List' })
       expect(lower).toHaveAttribute('aria-orientation', 'horizontal')
       expect(lower).toHaveAttribute('aria-valuenow', '55')
       lower.focus()

@@ -11,7 +11,7 @@ type Page = import('@playwright/test').Page
 /** The divider between the media library and the preview. */
 export const LIBRARY_PREVIEW_DIVIDER = 'Resize Media library | Preview'
 /** The divider above the timeline, in the desktop-width default arrangement. */
-export const TIMELINE_DIVIDER = 'Resize Media library, Preview | Timeline'
+export const TIMELINE_DIVIDER = 'Resize Media library, Preview | Timeline List'
 
 /** Drags the divider called `name` (or matching it) to the page point `to`. */
 export async function dragDivider(page: Page, name: string | RegExp, to: { x?: number; y?: number }): Promise<void> {
@@ -36,12 +36,12 @@ export async function dragDivider(page: Page, name: string | RegExp, to: { x?: n
  * timeline panel now.
  */
 export async function enlargeTimeline(page: Page): Promise<void> {
-  const timeline = page.getByRole('region', { name: 'Timeline' })
+  const timeline = page.getByRole('region', { name: 'Timeline List' })
   const before = (await timeline.boundingBox())?.height ?? 0
   // The divider directly above the timeline, whichever arrangement shows:
   // below the top row on a desktop-width window, below the preview on a
   // narrow one, where the panels are stacked.
-  await dragDivider(page, /\| Timeline$/, { y: 0 })
+  await dragDivider(page, /\| Timeline List$/, { y: 0 })
   // Grown, unless an earlier call already took all the room there is.
   await expect.poll(async () => (await timeline.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(before - 0.5)
 }

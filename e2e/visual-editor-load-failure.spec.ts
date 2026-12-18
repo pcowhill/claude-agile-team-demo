@@ -116,7 +116,7 @@ test('a visual editor whose chunk fails to load says so, instead of nothing (#56
   // timeline, the disclosure open — because an empty panel cannot overflow
   // (#549).
   await failed.scrollIntoViewIfNeeded()
-  await expectWithin(failed, page.getByRole('region', { name: 'Timeline' }), {
+  await expectWithin(failed, page.getByRole('region', { name: 'Timeline List' }), {
     axis: 'x',
     what: 'the failure dialog',
   })

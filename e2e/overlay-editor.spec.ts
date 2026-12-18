@@ -466,7 +466,7 @@ test('the placement editor fits the timeline panel at both widths (#422)', async
     await expectWithin(editor.getByTestId('frame-editor-frame'), editor, {
       what: `the frame in ${label}`,
     })
-    await expectWithin(editor, page.getByRole('region', { name: 'Timeline' }), {
+    await expectWithin(editor, page.getByRole('region', { name: 'Timeline List' }), {
       axis: 'x',
       what: label,
     })

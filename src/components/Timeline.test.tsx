@@ -3329,7 +3329,7 @@ describe('the canvas aspect sits in the timeline header (#415)', () => {
 
   it('is inside the timeline panel, and there is exactly one of it', async () => {
     render(<App />)
-    const timeline = screen.getByRole('region', { name: 'Timeline' })
+    const timeline = screen.getByRole('region', { name: 'Timeline List' })
     expect(within(timeline).getByRole('combobox', { name: 'Canvas aspect' })).toBe(canvas())
     // The page header no longer carries its own copy (#415).
     expect(screen.getAllByRole('combobox', { name: 'Canvas aspect' })).toHaveLength(1)

@@ -59,7 +59,7 @@ test.describe('docking and stacking panels (#1105)', () => {
     page,
   }, testInfo) => {
     await setUp(page)
-    await dragTabOnto(page, 'Timeline', 'library', 'right', async () => {
+    await dragTabOnto(page, 'Timeline List', 'library', 'right', async () => {
       // Mid-drag: the library's right half is lit, inside the library's frame.
       const zone = page.getByTestId('panel-drop-zone')
       await expect(zone).toHaveCount(1)
@@ -109,14 +109,14 @@ test.describe('docking and stacking panels (#1105)', () => {
     })
     await expectTiled(page, 'library stacked on the timeline', ['preview', 'timeline library'])
     const stack = frame(page, 'timeline library')
-    await expect(stack.getByRole('tab')).toHaveText(['Timeline', 'Media library'])
+    await expect(stack.getByRole('tab')).toHaveText(['Timeline List', 'Media library'])
     // The dropped panel shows; the other is behind it.
     await expect(page.getByRole('region', { name: 'Media library' })).toBeVisible()
-    await expect(page.getByRole('region', { name: 'Timeline' })).toBeHidden()
+    await expect(page.getByRole('region', { name: 'Timeline List' })).toBeHidden()
     const shown = (await stack.boundingBox())!
 
-    await tab(page, 'Timeline').click()
-    await expect(page.getByRole('region', { name: 'Timeline' })).toBeVisible()
+    await tab(page, 'Timeline List').click()
+    await expect(page.getByRole('region', { name: 'Timeline List' })).toBeVisible()
     await expect(page.getByRole('region', { name: 'Media library' })).toBeHidden()
     // Still the whole project: the timeline kept its rows behind the library.
     await expect(page.getByRole('list', { name: 'Sequence' }).getByRole('listitem')).toHaveCount(8)
@@ -141,7 +141,7 @@ test.describe('docking and stacking panels (#1105)', () => {
     expect(frames.library!.y + frames.library!.height).toBeLessThanOrEqual(frames.timeline!.y + 0.5)
     // Both panels show again, each in its own frame.
     await expect(page.getByRole('region', { name: 'Media library' })).toBeVisible()
-    await expect(page.getByRole('region', { name: 'Timeline' })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Timeline List' })).toBeVisible()
   })
 
   test('Escape during a drag, or a drop outside any zone, leaves every panel where it was, within 0.5 px', async ({
@@ -150,7 +150,7 @@ test.describe('docking and stacking panels (#1105)', () => {
     await setUp(page)
     const before = (await layoutBoxes(page)).frames
 
-    await dragTabOnto(page, 'Timeline', 'library', 'center', async () => {
+    await dragTabOnto(page, 'Timeline List', 'library', 'center', async () => {
       await expect(page.getByTestId('panel-drop-zone')).toHaveCount(1)
       await page.keyboard.press('Escape')
       await expect(page.getByTestId('panel-drop-zone')).toHaveCount(0)
@@ -160,11 +160,11 @@ test.describe('docking and stacking panels (#1105)', () => {
 
     // Onto the page header, outside every panel.
     const header = (await page.getByRole('banner').boundingBox())!
-    await dragTab(page, 'Timeline', { x: header.x + header.width / 2, y: header.y + header.height / 2 }, async () => {
+    await dragTab(page, 'Timeline List', { x: header.x + header.width / 2, y: header.y + header.height / 2 }, async () => {
       await expect(page.getByTestId('panel-drop-zone')).toHaveCount(0)
     })
     // And onto its own frame, where a drop would change nothing.
-    await dragTabOnto(page, 'Timeline', 'timeline', 'left', async () => {
+    await dragTabOnto(page, 'Timeline List', 'timeline', 'left', async () => {
       await expect(page.getByTestId('panel-drop-zone')).toHaveCount(0)
     })
     after = (await layoutBoxes(page)).frames
@@ -172,12 +172,12 @@ test.describe('docking and stacking panels (#1105)', () => {
       expectSameBox(after[id], before[id], 0.5, `${id} after drops outside any zone`)
     }
     // A drag is not a click: the Timeline tab is still the Timeline's only tab.
-    await expect(frame(page, 'timeline').getByRole('tab')).toHaveText(['Timeline'])
+    await expect(frame(page, 'timeline').getByRole('tab')).toHaveText(['Timeline List'])
   })
 
   test('the arrangement, stacks and the tab showing survive a reload', async ({ page }) => {
     await setUp(page)
-    await dragTabOnto(page, 'Timeline', 'library', 'right')
+    await dragTabOnto(page, 'Timeline List', 'library', 'right')
     await dragTabOnto(page, 'Preview', 'library', 'center')
     await expectTiled(page, 'before the reload', ['library preview', 'timeline'])
     const before = (await layoutBoxes(page)).frames
@@ -194,7 +194,7 @@ test.describe('docking and stacking panels (#1105)', () => {
     page,
   }) => {
     await setUp(page)
-    await dragTabOnto(page, 'Timeline', 'preview', 'center')
+    await dragTabOnto(page, 'Timeline List', 'preview', 'center')
     await expectTiled(page, 'timeline stacked on the preview', ['library', 'preview timeline'])
     const stack = (await frame(page, 'preview timeline').boundingBox())!
     const preview = page.getByTestId('preview-frame')
@@ -218,7 +218,7 @@ test.describe('docking and stacking panels (#1105)', () => {
 
     // View ▾: the Preview is open, so checked; choosing it while it is
     // behind the Timeline brings it to the front rather than closing it.
-    await tab(page, 'Timeline').click()
+    await tab(page, 'Timeline List').click()
     await expect(preview).toBeHidden()
     await page.getByRole('button', { name: 'View', exact: true }).click()
     const item = page.getByRole('menu', { name: 'View menu' }).getByRole('menuitemcheckbox', { name: 'Preview', exact: true })
@@ -226,7 +226,7 @@ test.describe('docking and stacking panels (#1105)', () => {
     await item.click()
     await expectPictureShown('by View ▾')
 
-    await tab(page, 'Timeline').click()
+    await tab(page, 'Timeline List').click()
     await expect(preview).toBeHidden()
     await page.getByRole('button', { name: 'Preview clip-03.wav' }).click()
     await expect(page.getByRole('region', { name: 'Preview' })).toContainText('clip-03.wav')
@@ -235,14 +235,14 @@ test.describe('docking and stacking panels (#1105)', () => {
 
   test("the ≡ panel menu moves and stacks a panel from the keyboard alone", async ({ page }) => {
     await setUp(page)
-    const trigger = page.getByRole('button', { name: 'Timeline panel menu' })
+    const trigger = page.getByRole('button', { name: 'Timeline List panel menu' })
     // Move: the Timeline to the right of the Preview.
     await trigger.focus()
     await page.keyboard.press('Enter')
-    const menu = page.getByRole('menu', { name: 'Timeline panel menu' })
+    const menu = page.getByRole('menu', { name: 'Timeline List panel menu' })
     await expect(menu).toBeVisible()
-    await page.keyboard.press('ArrowDown') // Move Timeline next to Preview
-    await expect(menu.getByRole('menuitem', { name: 'Move Timeline next to Preview' })).toBeFocused()
+    await page.keyboard.press('ArrowDown') // Move Timeline List next to Preview
+    await expect(menu.getByRole('menuitem', { name: 'Move Timeline List next to Preview' })).toBeFocused()
     await page.keyboard.press('ArrowRight')
     await expect(page.getByRole('menuitem', { name: 'Left of Preview' })).toBeFocused()
     await page.keyboard.press('ArrowDown') // Right of Preview
@@ -253,20 +253,20 @@ test.describe('docking and stacking panels (#1105)', () => {
     expect(Math.abs(frames.timeline!.y - frames.preview!.y)).toBeLessThanOrEqual(0.5)
 
     // Stack: the Timeline with the Media library.
-    await page.getByRole('button', { name: 'Timeline panel menu' }).focus()
+    await page.getByRole('button', { name: 'Timeline List panel menu' }).focus()
     await page.keyboard.press('Enter')
-    await expect(menu.getByRole('menuitem', { name: 'Move Timeline next to Media library' })).toBeFocused()
+    await expect(menu.getByRole('menuitem', { name: 'Move Timeline List next to Media library' })).toBeFocused()
     await page.keyboard.press('ArrowRight')
     await page.keyboard.press('End') // Stack with Media library
     await expect(page.getByRole('menuitem', { name: 'Stack with Media library' })).toBeFocused()
     await page.keyboard.press('Enter')
     await expectTiled(page, 'timeline stacked with the library', ['library timeline', 'preview'])
-    await expect(page.getByRole('region', { name: 'Timeline' })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Timeline List' })).toBeVisible()
     ;({ frames } = await layoutBoxes(page))
     expect(frames['library timeline']!.x + frames['library timeline']!.width).toBeLessThanOrEqual(frames.preview!.x + 0.5)
 
     // And the tabs switch from the keyboard: ← to the Media library.
-    await tab(page, 'Timeline').focus()
+    await tab(page, 'Timeline List').focus()
     await page.keyboard.press('ArrowLeft')
     await expect(page.getByRole('region', { name: 'Media library' })).toBeVisible()
     await expect(tab(page, 'Media library')).toBeFocused()

@@ -1,10 +1,10 @@
-# Timeline
+# Timeline List
 
 The arrangement: what plays, when, and how. This page is the map of the panel — its [five sections](#the-five-sections), the [header controls](#the-header), the [anatomy of a row](#a-row), the [⋯ menu](#the-menu) with [Duplicate](#duplicate), [Copy settings and Paste settings](#copy-settings-and-paste-settings), [Paste settings to all…](#paste-settings-to-all) and [Rename…](#rename), the [Picture ▸](#picture) group, the [+ Effect ▾](#effect) menu, and [collapsing and folding](#collapsing-rows-and-folding-sections). What the controls inside a row do to the picture is on [Editing video](editing-video.md); dragging instead of typing is on [Visual editors](visual-editors.md). The words — element, entry, track, overlay — are defined in [Concepts](concepts.md#the-five-sections-of-the-timeline).
 
 ## The five sections
 
-**Where to find it.** The timeline panel, below the library and the preview; each section has a titled heading.
+**Where to find it.** The Timeline List panel, below the library and the preview; each section has a titled heading.
 
 **What it does.** Groups every element by what it is.
 
@@ -22,7 +22,7 @@ A section with nothing in it shows a short hint instead of rows. Anything that w
 
 ## The header
 
-**Where to find it.** The top line of the timeline panel.
+**Where to find it.** The top line of the Timeline List panel.
 
 **What it does.** Holds the controls that act on the whole timeline rather than on one row.
 

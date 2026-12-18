@@ -236,27 +236,27 @@ const SHAPE_RULES: { pattern: RegExp; replacement: string; why: string }[] = [
     why: "a section heading's fold names its own section",
   },
   {
-    pattern: /^(?:Media library|Preview|Timeline) panel menu$/,
+    pattern: /^(?:Media library|Preview|Timeline List) panel menu$/,
     replacement: '≡ (panel menu)',
     why: "a panel's menu trigger is the ≡ glyph; its accessible name says which panel's (#1105)",
   },
   {
-    pattern: /^Move (?:Media library|Preview|Timeline) next to .+$/,
+    pattern: /^Move (?:Media library|Preview|Timeline List) next to .+$/,
     replacement: 'Move … next to …',
     why: 'the panel menu names the panel it moves and the panel it moves it beside (#1105)',
   },
   {
-    pattern: /^(Left of|Right of|Above|Below|Stack with) (?:Media library|Preview|Timeline)(?:, (?:Media library|Preview|Timeline))*$/,
+    pattern: /^(Left of|Right of|Above|Below|Stack with) (?:Media library|Preview|Timeline List)(?:, (?:Media library|Preview|Timeline List))*$/,
     replacement: '$1 …',
     why: 'a place in the panel menu names the panel, or the stacked panels, it is beside (#1105)',
   },
   {
-    pattern: /^Move (?:Media library|Preview|Timeline) tab (left|right)$/,
+    pattern: /^Move (?:Media library|Preview|Timeline List) tab (left|right)$/,
     replacement: 'Move … tab $1',
     why: "a stacked panel's menu names the panel whose tab it moves along the row (#1127)",
   },
   {
-    pattern: /^Close (?:Media library|Preview|Timeline)$/,
+    pattern: /^Close (?:Media library|Preview|Timeline List)$/,
     replacement: 'Close (panel menu)',
     why: "the panel menu's Close names the panel it closes (#1105); a tab's ✕ says \"Close … panel\" and is mapped below",
   },
@@ -565,7 +565,7 @@ const ALIASES: { from: string; to: string; why: string }[] = [
     why: "a panel tab's close is the ✕ glyph with no words; its accessible name says which panel (#1104)",
   },
   { from: 'Close Preview panel', to: '✕ (close a panel)', why: "as above, the Preview panel's tab" },
-  { from: 'Close Timeline panel', to: '✕ (close a panel)', why: "as above, the Timeline panel's tab" },
+  { from: 'Close Timeline List panel', to: '✕ (close a panel)', why: "as above, the Timeline panel's tab" },
   {
     from: 'Add a shape to',
     to: '+ Add shape',
@@ -758,7 +758,7 @@ test('every control in the app has a Feature Index entry (#485)', async ({ page 
   ])
 
   const library = page.getByRole('region', { name: 'Media library' })
-  const timeline = page.getByRole('region', { name: 'Timeline' })
+  const timeline = page.getByRole('region', { name: 'Timeline List' })
   const preview = page.getByRole('region', { name: 'Preview' })
   for (const name of ['clip.webm', 'picture.png', 'tone.wav']) {
     await expect(library.getByRole('listitem').filter({ hasText: name })).toBeVisible()
@@ -830,23 +830,23 @@ test('every control in the app has a Feature Index entry (#485)', async ({ page 
   }
   // A panel's ≡ menu (#1105), and the places one of its Move … next to …
   // submenus offers. Every panel's menu has the same items, named for it.
-  await page.getByRole('button', { name: 'Timeline panel menu', exact: true }).click()
-  const panelMenu = page.getByRole('menu', { name: 'Timeline panel menu' })
+  await page.getByRole('button', { name: 'Timeline List panel menu', exact: true }).click()
+  const panelMenu = page.getByRole('menu', { name: 'Timeline List panel menu' })
   await expect(panelMenu).toBeVisible()
   await record('a panel menu (≡)', panelMenu)
-  await panelMenu.getByRole('menuitem', { name: 'Move Timeline next to Preview' }).click()
-  const placeMenu = page.getByRole('menu', { name: 'Move Timeline next to Preview' })
+  await panelMenu.getByRole('menuitem', { name: 'Move Timeline List next to Preview' }).click()
+  const placeMenu = page.getByRole('menu', { name: 'Move Timeline List next to Preview' })
   await expect(placeMenu).toBeVisible()
   await record("a panel menu's Move … next to …", placeMenu)
   await page.keyboard.press('Escape')
   await expect(panelMenu).toHaveCount(0)
   // A stacked panel's menu adds Move … tab left / right (#1127): stack the
   // Timeline with the Preview from the menu, record, then Reset panel layout.
-  await page.getByRole('button', { name: 'Timeline panel menu', exact: true }).click()
-  await panelMenu.getByRole('menuitem', { name: 'Move Timeline next to Preview' }).click()
+  await page.getByRole('button', { name: 'Timeline List panel menu', exact: true }).click()
+  await panelMenu.getByRole('menuitem', { name: 'Move Timeline List next to Preview' }).click()
   await page.getByRole('menuitem', { name: 'Stack with Preview', exact: true }).click()
-  await page.getByRole('button', { name: 'Timeline panel menu', exact: true }).click()
-  await expect(panelMenu.getByRole('menuitem', { name: 'Move Timeline tab left' })).toBeVisible()
+  await page.getByRole('button', { name: 'Timeline List panel menu', exact: true }).click()
+  await expect(panelMenu.getByRole('menuitem', { name: 'Move Timeline List tab left' })).toBeVisible()
   await record('a stacked panel menu (≡)', panelMenu)
   await page.keyboard.press('Escape')
   await expect(panelMenu).toHaveCount(0)

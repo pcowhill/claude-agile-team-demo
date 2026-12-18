@@ -63,7 +63,7 @@ test('a large library scrolls internally and stops pushing the timeline down (#3
   const input = page.getByTestId('clip-file-input')
   const rows = page.getByRole('list', { name: 'Imported clips' }).getByRole('listitem')
   const list = page.getByRole('list', { name: 'Imported clips' })
-  const timeline = page.getByRole('region', { name: 'Timeline' })
+  const timeline = page.getByRole('region', { name: 'Timeline List' })
   const importButton = page.getByRole('button', { name: 'Import clips' })
   const selectAll = page.getByRole('checkbox', { name: 'Select all' })
 
@@ -149,7 +149,7 @@ test('the list stays inside its panel and scrolls there, at window heights the 5
   const panel = page.getByRole('region', { name: 'Media library' })
   const list = page.getByRole('list', { name: 'Imported clips' })
   const rows = list.getByRole('listitem')
-  const timeline = page.getByRole('region', { name: 'Timeline' })
+  const timeline = page.getByRole('region', { name: 'Timeline List' })
   const importButton = page.getByRole('button', { name: 'Import clips' })
   const input = page.getByTestId('clip-file-input')
 
