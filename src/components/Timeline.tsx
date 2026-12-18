@@ -3417,7 +3417,6 @@ export function Timeline({
       return next.size === previous.size ? previous : next
     })
   }, [timeline])
-  /** The row's collapse/expand toggle (#299): first item of its main line. */
   // The selection (#1139). A row is selected by a click on its main line
   // (the coverage strip and the line with its name) that lands on no
   // control, so ▾, the name's double-click rename, ↑ ↓ ✕ and ⋯ do what
@@ -3473,6 +3472,7 @@ export function Timeline({
     row?.scrollIntoView?.({ block: 'nearest' })
   }, [selectedId])
 
+  /** The row's collapse/expand toggle (#299): first item of its main line. */
   const collapseToggle = (id: string, position: string) => (
     <button
       type="button"
@@ -3923,7 +3923,17 @@ export function Timeline({
   }
 
   return (
-    <section className="panel panel-wide" aria-label="Timeline List" ref={timelineRootRef} onKeyDown={handleTimelineKeyDown}>
+    <section
+      className="panel panel-wide"
+      aria-label="Timeline List"
+      ref={timelineRootRef}
+      // Focusable by a click, not by Tab (#1139): a click on a row's name or
+      // its coverage bar selects the row, and leaves the focus here rather
+      // than on the page, so the Escape that follows reaches
+      // handleTimelineKeyDown and clears the selection.
+      tabIndex={-1}
+      onKeyDown={handleTimelineKeyDown}
+    >
       <div className="timeline-header">
         <h2>Timeline List</h2>
         {/* Undo/redo (#189) act on the whole edit history, so they live on

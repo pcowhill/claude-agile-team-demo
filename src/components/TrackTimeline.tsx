@@ -334,6 +334,10 @@ export function TrackTimeline({
       className="panel track-timeline"
       aria-label="Timeline"
       style={{ ['--tt-header' as string]: `${HEADER_PX}px` }}
+      // Focusable by a click, not by Tab (#1139): blocks are not focusable,
+      // so without this a click that selects one leaves the focus on the
+      // page, and the Escape that follows never reaches the panel.
+      tabIndex={-1}
       onKeyDown={handleSectionKeyDown}
     >
       <h2 className="track-timeline-heading">Timeline</h2>

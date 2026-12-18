@@ -102,6 +102,13 @@ test.describe('one selection shared by the Timeline and the Timeline List (#1139
     const entryRow = rowsOf(page, 'Sequence').nth(0)
     await entryBlock.click()
     await expectSelected(page, entryBlock, entryRow, 'the first entry, clicked on the Timeline')
+    // Escape straight after the click, with nothing focused by hand: the
+    // click left the focus in the Timeline, so the key clears the selection
+    // in both views. Then select the block again for what follows.
+    await page.keyboard.press('Escape')
+    await expect(page.locator('[aria-current="true"]'), 'Escape after a click on a block').toHaveCount(0)
+    await entryBlock.click()
+    await expectSelected(page, entryBlock, entryRow, 'the first entry, clicked on the Timeline again')
 
     // An audio track, from the Timeline List: a click on its main line, on its name.
     const audioRow = rowsOf(page, 'Audio tracks').nth(1)
@@ -110,6 +117,9 @@ test.describe('one selection shared by the Timeline and the Timeline List (#1139
     await expect(audioBlocks).toHaveCount(2)
     const audioBlock = audioBlocks.nth(1)
     await expectSelected(page, audioBlock, audioRow, 'the second audio track, clicked in the list')
+    // The same in the list: Escape straight after the click on the name.
+    await page.keyboard.press('Escape')
+    await expect(page.locator('[aria-current="true"]'), 'Escape after a click on a row').toHaveCount(0)
 
     // A text overlay, from the Timeline, then the first one from the list.
     const textBlocks = timelineRegion(page).locator('.tt-block-text')
