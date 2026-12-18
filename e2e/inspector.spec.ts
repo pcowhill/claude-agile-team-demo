@@ -269,6 +269,54 @@ test.describe('the Inspector (#1140)', () => {
     await expect(stillBlock).toBeFocused()
   })
 
+  // Opening a closed panel gives the layout a new shape, and the panels that
+  // move with it used to drop the focus to <body> (#1158): the next Tab went
+  // to the first panel tab, and Esc no longer reached the Timeline.
+  test('Enter on a focused block opens a closed Inspector and leaves the focus on the block (#1158)', async ({ page }) => {
+    await setUp(page)
+    await viewPanel(page, 'Timeline')
+    const blocks = timeline(page).locator('.tt-block')
+    await expect(blocks).toHaveCount(4)
+    await timeline(page).getByRole('slider', { name: 'Playhead' }).focus()
+    await page.keyboard.press('Tab')
+    await page.keyboard.press('ArrowRight')
+    await expect(blocks.nth(1)).toBeFocused()
+    await expect(inspector(page)).toHaveCount(0)
+    await page.keyboard.press('Enter')
+    await expect(inspector(page)).toBeVisible()
+    await expect(blocks.nth(1)).toHaveAttribute('aria-current', 'true')
+    await expect(blocks.nth(1)).toBeFocused()
+    // The keys still act on the lane: → moves on to the next block.
+    await page.keyboard.press('ArrowRight')
+    await expect(blocks.nth(2)).toBeFocused()
+  })
+
+  test('a double-click on a block opens a closed Inspector and leaves the focus on the Timeline, so Esc clears the selection (#1158)', async ({
+    page,
+  }) => {
+    await setUp(page)
+    await viewPanel(page, 'Timeline')
+    const blocks = timeline(page).locator('.tt-block')
+    await expect(blocks).toHaveCount(4)
+    await expect(inspector(page)).toHaveCount(0)
+    await blocks.nth(3).dblclick()
+    await expect(inspector(page)).toBeVisible()
+    await expect(blocks.nth(3)).toHaveAttribute('aria-current', 'true')
+    await expect(timeline(page)).toBeFocused()
+    await page.keyboard.press('Escape')
+    await expect(timeline(page).locator('.tt-block[aria-current="true"]')).toHaveCount(0)
+  })
+
+  test("Properties in a Timeline List row's ⋯ opens a closed Inspector and leaves the focus on that ⋯ (#1158)", async ({ page }) => {
+    // The same move: the menu hands the focus back to its ⋯ button, which
+    // then lost it to <body> when the Timeline List moved over.
+    await setUp(page)
+    await expect(inspector(page)).toHaveCount(0)
+    await chooseRowAction(page, 'Color slate at position 4', 'Properties')
+    await expect(inspector(page)).toBeVisible()
+    await expect(list(page).getByRole('button', { name: 'More actions for Color slate at position 4' })).toBeFocused()
+  })
+
   test("a video clip's groups; an edit there is the row's edit, and Undo restores both", async ({ page }, testInfo) => {
     await setUp(page)
     await viewPanel(page, 'Inspector')

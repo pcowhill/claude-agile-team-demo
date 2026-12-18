@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useRef, useState } from 'react'
+import { Fragment, useEffect, useId, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
 import type { KeyboardEvent, PointerEvent, ReactNode } from 'react'
 import {
@@ -137,6 +137,30 @@ export function PanelLayout({ layout, onChange, onClosePanel, panels }: PanelLay
       made[id] = host
     }
     return made
+  })
+
+  // The focus survives a move (#1158). A layout of a new shape, such as
+  // opening a closed panel, puts the frames in a new tree. The hosts are
+  // re-attached to the new frames, but a host that held the focus drops it
+  // to <body> on the way: removing or moving a focused element blurs it, and
+  // the browser fires no event a handler could answer. So the focused
+  // element inside a host is noted as each render starts, while the old
+  // tree is still in place, and the effect below puts the focus back once
+  // the hosts are attached again. It does that only if the focus went to
+  // <body> and the element is still in the page: a panel that moved the
+  // focus on purpose, or one that closed, is left as it is.
+  const focusBefore = useRef<HTMLElement | SVGElement | null>(null)
+  const active = typeof document === 'undefined' ? null : document.activeElement
+  focusBefore.current =
+    (active instanceof HTMLElement || active instanceof SVGElement) &&
+    PANEL_IDS.some((id) => hosts[id].contains(active))
+      ? active
+      : null
+  useLayoutEffect(() => {
+    const was = focusBefore.current
+    if (was === null || document.activeElement === was) return
+    if (document.activeElement !== null && document.activeElement !== document.body) return
+    if (was.isConnected) was.focus({ preventScroll: true })
   })
 
   const open = layout === null ? [] : panelIdsIn(layout)
