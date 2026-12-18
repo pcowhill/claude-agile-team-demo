@@ -11,6 +11,7 @@ import {
   viewMenuTrigger,
 } from './clipMenu'
 import { expectNoHorizontalScroll, expectWithin } from './layout'
+import { expectDefaultArrangement } from './panelDividers'
 import { expectMenuUsable, scrollBox } from './menuGeometry'
 
 type Page = import('@playwright/test').Page
@@ -224,6 +225,8 @@ test("the ⋯'s Preview and Add to timeline act like the row's buttons, and the 
     { width: 1280, height: 720 },
   ]) {
     await page.setViewportSize(viewport)
+    // At 1280 the desktop arrangement comes a render after the resize (#1150).
+    await expectDefaultArrangement(page, viewport.width)
     const label = `${viewport.width}px`
     await list.evaluate((node) => {
       node.scrollTop = 0

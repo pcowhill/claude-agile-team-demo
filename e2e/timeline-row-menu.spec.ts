@@ -10,6 +10,7 @@ import {
   rowMenuTrigger,
 } from './timelineRowMenu'
 import { expectNoHorizontalScroll, expectWithin } from './layout'
+import { expectDefaultArrangement } from './panelDividers'
 import { expectMenuUsable, scrollBox } from './menuGeometry'
 import { chooseClipAction } from './clipMenu'
 import { sineWav } from './sineWav'
@@ -223,6 +224,8 @@ test("every row's ⋯ repeats its ↑ ↓ ✕, and the longer menus stay usable 
     { width: 360, height: 640 },
   ]) {
     await page.setViewportSize(viewport)
+    // At 360 the stacked arrangement comes a render after the resize (#1150).
+    await expectDefaultArrangement(page, viewport.width)
     for (const { position, lane, items } of rows) {
       const label = `${position} ⋯ at ${viewport.width}px`
       const list = page.getByRole('list', { name: lane })

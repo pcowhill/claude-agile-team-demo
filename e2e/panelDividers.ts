@@ -12,6 +12,35 @@ type Page = import('@playwright/test').Page
 export const LIBRARY_PREVIEW_DIVIDER = 'Resize Media library | Preview'
 /** The divider above the timeline, in the desktop-width default arrangement. */
 export const TIMELINE_DIVIDER = 'Resize Media library, Preview | Timeline List'
+/** The divider above the timeline, in the narrow-window default arrangement, where the panels are stacked. */
+export const STACKED_TIMELINE_DIVIDER = 'Resize Preview | Timeline List'
+
+/**
+ * Waits for the default arrangement that a window `width` px wide shows,
+ * after `page.setViewportSize` has moved the window across the narrow
+ * breakpoint (`NARROW_WINDOW_PX`, 700) on a page already loaded (#1150).
+ *
+ * The arrangement follows the window through a `matchMedia` listener
+ * (`useNarrowWindow` in `App.tsx`), so React re-renders it a moment
+ * *after* `setViewportSize` resolves. A one-shot read straight after the
+ * resize can land between the two and measure the old arrangement squeezed
+ * into the new window: #1150's library list was 95 px wide, a third of
+ * 360 px, and ran 131 px past its panel. That is `quality-and-ci.md`'s
+ * "never read a value once, straight after a synthetic input". Each
+ * arrangement has one divider the other lacks, the one above the timeline,
+ * so its being visible means that arrangement has been committed, and
+ * one-shot reads after this are of it.
+ *
+ * Only for the default arrangement: once a divider has moved, the stored
+ * layout is used at every width and nothing re-renders at the breakpoint.
+ */
+export async function expectDefaultArrangement(page: Page, width: number): Promise<void> {
+  const narrow = width <= 700
+  await expect(
+    page.getByRole('separator', { name: narrow ? STACKED_TIMELINE_DIVIDER : TIMELINE_DIVIDER, exact: true }),
+    `the ${narrow ? 'stacked' : 'desktop'} arrangement at ${width}px`,
+  ).toBeVisible()
+}
 
 /** Drags the divider called `name` (or matching it) to the page point `to`. */
 export async function dragDivider(page: Page, name: string | RegExp, to: { x?: number; y?: number }): Promise<void> {

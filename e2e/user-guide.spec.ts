@@ -7,7 +7,7 @@ import {
   expectNoWrap,
   expectWithin,
 } from './layout'
-import { dragDivider } from './panelDividers'
+import { dragDivider, expectDefaultArrangement } from './panelDividers'
 import { expectSameBox, expectTiled, layoutBoxes, populate } from './panelFrames'
 import { ADD_SLATE, chooseFromAddMenu } from './timelineMenu'
 
@@ -260,7 +260,9 @@ test('opening and closing the guide on a fresh profile stores no layout, so the 
   expect(new URL(page.url()).hash).toBe('')
   expect(await stored(), 'closing the guide stores no layout').toBeNull()
   await page.setViewportSize({ width: 1280, height: 720 })
-  await expect(page.getByRole('separator', { name: 'Resize Media library | Preview' })).toBeVisible()
+  // Not the library | preview divider, which the stacked arrangement has
+  // too, so it was visible before the desktop one committed (#1150).
+  await expectDefaultArrangement(page, 1280)
   await expectTiled(page, 'widened to 1280px after closing the guide', ['library', 'preview', 'timeline'])
 
   // Moving a divider with the guide open is the user's arrangement, and is stored.

@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 import type { Locator } from '@playwright/test'
 import { chooseView } from './clipMenu'
 import { expectNoHorizontalScroll, expectWithin } from './layout'
+import { expectDefaultArrangement } from './panelDividers'
 import { sineWav } from './sineWav'
 
 /**
@@ -213,6 +214,8 @@ test('the list stays inside its panel and scrolls there, at window heights the 5
 
   // A narrow window: the library panel is a third of 360px (#1103).
   await page.setViewportSize({ width: 360, height: 640 })
+  // The stacked arrangement comes a render after the resize (#1150).
+  await expectDefaultArrangement(page, 360)
   await expectInsidePanel('at 360×640 with 30 rows')
   expect(await scrolls(), 'the list scrolls at 360×640 with 30 rows').toBe(true)
 })

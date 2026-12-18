@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { chooseFromFrameMenu, closeFrameMenu, expectFrameItemEnabled, frameMenu, openFrameMenu } from './frameMenu'
 import { expectNoHorizontalScroll, expectNoWrap } from './layout'
+import { expectDefaultArrangement } from './panelDividers'
 
 type Page = import('@playwright/test').Page
 
@@ -121,6 +122,8 @@ test('the Cut out marked range item is one line, and the open Frame ▾ fits the
     { width: 360, height: 800 },
   ]) {
     await page.setViewportSize(viewport)
+    // At 360 the stacked arrangement comes a render after the resize (#1150).
+    await expectDefaultArrangement(page, viewport.width)
     const menu = await openFrameMenu(page)
     const item = page.getByTestId('preview-cut-range')
     await expect(item).toBeEnabled()
