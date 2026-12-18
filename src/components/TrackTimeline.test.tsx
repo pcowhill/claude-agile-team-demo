@@ -90,6 +90,100 @@ describe('the graphical Timeline selection (#1139)', () => {
   })
 })
 
+describe("the graphical Timeline blocks' keyboard route (#1140, part 3)", () => {
+  /** Three clips on the Video track, and one audio track on the Audio track. */
+  const threeClips: TimelineState = {
+    entries: [entry('a', 10), entry('b', 10), entry('c', 10)],
+    audioTracks: [
+      { id: 'm', clipId: 'clip-m', name: 'music.wav', url: 'blob:m', duration: 30, offset: 0, inPoint: 0, outPoint: 12 },
+    ],
+  }
+  const block = (name: RegExp) => screen.getByRole('listitem', { name })
+  const tabStops = () =>
+    Array.from(document.querySelectorAll<HTMLElement>('.tt-block'))
+      .filter((each) => each.tabIndex === 0)
+      .map((each) => each.dataset.id)
+
+  /** Runs `body` with a stand-in for the transport, which listens on the window (#203). */
+  const withTransport = (body: (transport: ReturnType<typeof vi.fn>) => void) => {
+    const transport = vi.fn()
+    window.addEventListener('keydown', transport)
+    try {
+      body(transport)
+    } finally {
+      window.removeEventListener('keydown', transport)
+    }
+  }
+
+  it("each lane is one Tab stop: its first block, or the selected block, or the one last focused", () => {
+    const { rerender } = render(<TrackTimeline timeline={threeClips} onSelect={vi.fn()} />)
+    expect(tabStops()).toEqual(['a', 'm'])
+    rerender(<TrackTimeline timeline={threeClips} onSelect={vi.fn()} selection={{ kind: 'entry', id: 'b' }} />)
+    expect(tabStops()).toEqual(['b', 'm'])
+    act(() => block(/^c\.webm/).focus())
+    expect(tabStops()).toEqual(['c', 'm'])
+    // A transition is not a stop.
+    expect(document.querySelectorAll('.tt-transition[tabindex]')).toHaveLength(0)
+  })
+
+  it('← / → and Home / End move the focus along the lane, without selecting, and stop there', () => {
+    const onSelect = vi.fn()
+    render(<TrackTimeline timeline={threeClips} onSelect={onSelect} />)
+    withTransport((transport) => {
+      act(() => block(/^a\.webm/).focus())
+      fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' })
+      expect(document.activeElement).toBe(block(/^b\.webm/))
+      fireEvent.keyDown(document.activeElement!, { key: 'End' })
+      expect(document.activeElement).toBe(block(/^c\.webm/))
+      // At the lane's end the focus stays, rather than leaving the lane.
+      fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight' })
+      expect(document.activeElement).toBe(block(/^c\.webm/))
+      fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' })
+      expect(document.activeElement).toBe(block(/^b\.webm/))
+      fireEvent.keyDown(document.activeElement!, { key: 'Home' })
+      expect(document.activeElement).toBe(block(/^a\.webm/))
+      expect(transport).not.toHaveBeenCalled()
+      expect(onSelect).not.toHaveBeenCalled()
+      // The audio track is its own lane: the arrows do not cross to it.
+      act(() => block(/^music\.wav/).focus())
+      fireEvent.keyDown(document.activeElement!, { key: 'ArrowLeft' })
+      expect(document.activeElement).toBe(block(/^music\.wav/))
+    })
+  })
+
+  it('Space selects the focused block and Enter also opens the Inspector on it; neither reaches the transport', () => {
+    const onSelect = vi.fn()
+    const onOpenProperties = vi.fn()
+    render(<TrackTimeline timeline={threeClips} onSelect={onSelect} onOpenProperties={onOpenProperties} />)
+    withTransport((transport) => {
+      act(() => block(/^b\.webm/).focus())
+      fireEvent.keyDown(document.activeElement!, { key: ' ' })
+      expect(onSelect).toHaveBeenLastCalledWith({ kind: 'entry', id: 'b' })
+      expect(onOpenProperties).not.toHaveBeenCalled()
+      act(() => block(/^music\.wav/).focus())
+      fireEvent.keyDown(document.activeElement!, { key: 'Enter' })
+      expect(onSelect).toHaveBeenLastCalledWith({ kind: 'audio-track', id: 'm' })
+      expect(onOpenProperties).toHaveBeenLastCalledWith({ kind: 'audio-track', id: 'm' })
+      expect(transport).not.toHaveBeenCalled()
+    })
+  })
+
+  it('a key with a modifier, ↑ / ↓ and the other keys go on to the transport; Escape still clears the selection', () => {
+    const onSelect = vi.fn()
+    render(<TrackTimeline timeline={threeClips} onSelect={onSelect} selection={{ kind: 'entry', id: 'a' }} />)
+    withTransport((transport) => {
+      act(() => block(/^a\.webm/).focus())
+      fireEvent.keyDown(document.activeElement!, { key: 'ArrowRight', shiftKey: true })
+      fireEvent.keyDown(document.activeElement!, { key: 'ArrowDown' })
+      fireEvent.keyDown(document.activeElement!, { key: 'm' })
+      expect(transport).toHaveBeenCalledTimes(3)
+      expect(document.activeElement).toBe(block(/^a\.webm/))
+      fireEvent.keyDown(document.activeElement!, { key: 'Escape' })
+      expect(onSelect).toHaveBeenLastCalledWith(null)
+    })
+  })
+})
+
 describe('the graphical Timeline playhead (#1138)', () => {
   it("draws the line at the Preview's time and follows it, clamped to the sequence", () => {
     const playhead = createPlayheadStore()

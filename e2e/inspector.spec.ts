@@ -169,6 +169,76 @@ test.describe('the Inspector (#1140)', () => {
     await expect(inspector(page).locator('.inspector-group')).toHaveCount(0)
   })
 
+  test('from the keyboard (part 3): Tab reaches a lane, the arrows move along it, Space selects and Enter opens the Inspector', async ({
+    page,
+  }, testInfo) => {
+    await setUp(page)
+    await viewPanel(page, 'Timeline')
+    await expect(timeline(page)).toBeVisible()
+    const blocks = timeline(page).locator('.tt-block')
+    await expect(blocks).toHaveCount(4)
+    const ruler = timeline(page).getByRole('slider', { name: 'Playhead' })
+    const playheadAt = await ruler.getAttribute('aria-valuenow')
+    const stillBlock = timeline(page).locator('.tt-block-image')
+    const unfocused = (await stillBlock.boundingBox())!
+
+    // Tab from the ruler lands on the Video lane's first block: the only
+    // lane with blocks, and nothing is selected yet.
+    await ruler.focus()
+    await page.keyboard.press('Tab')
+    await expect(blocks.nth(0)).toBeFocused()
+    // The arrows and Home / End move along the lane, not the playhead.
+    await page.keyboard.press('ArrowRight')
+    await expect(blocks.nth(1)).toBeFocused()
+    await page.keyboard.press('End')
+    await expect(blocks.nth(3)).toBeFocused()
+    await page.keyboard.press('Home')
+    await expect(blocks.nth(0)).toBeFocused()
+    await page.keyboard.press('ArrowRight')
+    await page.keyboard.press('ArrowRight')
+    await expect(stillBlock).toBeFocused()
+    await expect(ruler).toHaveAttribute('aria-valuenow', playheadAt!)
+    // Focus alone selects nothing.
+    await expect(timeline(page).locator('.tt-block[aria-current="true"]')).toHaveCount(0)
+
+    // The focus ring: drawn around the block without moving or resizing it.
+    // A box measured in the same page read as the focus check.
+    const focused = await stillBlock.evaluate((element) => {
+      const box = element.getBoundingClientRect()
+      const lane = element.parentElement!.getBoundingClientRect()
+      const style = getComputedStyle(element)
+      return {
+        box: { x: box.x, y: box.y, width: box.width, height: box.height },
+        inLane: box.top >= lane.top - 0.5 && box.bottom <= lane.bottom + 0.5,
+        outline: `${style.outlineStyle} ${style.outlineWidth}`,
+      }
+    })
+    expect(focused.outline, 'the focused block has its ring').toBe('solid 2px')
+    for (const side of ['x', 'y', 'width', 'height'] as const) {
+      expect(Math.abs(focused.box[side] - unfocused[side]), `focus leaves the block's ${side} alone`).toBeLessThanOrEqual(0.5)
+    }
+    expect(focused.inLane, 'the focused block stays inside its lane').toBe(true)
+    await timeline(page).screenshot({ path: testInfo.outputPath('timeline-block-focus.png') })
+
+    // Space selects it, as a click does: the Inspector stays closed, and the
+    // Preview does not start playing.
+    await page.keyboard.press('Space')
+    await expect(stillBlock).toHaveAttribute('aria-current', 'true')
+    await expect(inspector(page)).toHaveCount(0)
+    await expect(page.getByRole('button', { name: 'Play preview' })).toBeVisible()
+
+    // Enter on another block selects it and opens the Inspector on it, as a
+    // double-click does.
+    await page.keyboard.press('End')
+    await page.keyboard.press('Enter')
+    await expect(inspector(page)).toBeVisible()
+    await expect(inspector(page).locator('.inspector-heading')).toHaveText('Color slateColor slate')
+    await expect(blocks.nth(3)).toHaveAttribute('aria-current', 'true')
+    // The lane's Tab stop is now that block.
+    await expect(timeline(page).locator('.tt-block[tabindex="0"]')).toHaveCount(1)
+    await expect(blocks.nth(3)).toHaveAttribute('tabindex', '0')
+  })
+
   test("a video clip's groups; an edit there is the row's edit, and Undo restores both", async ({ page }, testInfo) => {
     await setUp(page)
     await viewPanel(page, 'Inspector')

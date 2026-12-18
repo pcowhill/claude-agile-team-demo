@@ -24,13 +24,17 @@ The project on tracks, as a desktop video editor draws it: the sequence's clips 
 
 ## Selecting
 
-**Where to find it.** Click a block. Double-click it to open its settings in the [Inspector](inspector.md#opening-the-inspector).
+**Where to find it.** Click a block. Double-click it to open its settings in the [Inspector](inspector.md#opening-the-inspector). From the keyboard, **Tab** to a block and press **Space** to select it, or **Enter** to select it and open the Inspector.
 
 **What it does.** Selects that element: its block gets a white ring, and its row in the [Timeline List](timeline.md#selecting-an-element) is highlighted too, since the two panels share one selection. Selecting a row in the Timeline List rings its block here in the same way. An open [Inspector](inspector.md) shows the selected element's settings. A double-click on a block also opens the Inspector, or brings its tab to the front, while a single click leaves a closed Inspector closed.
 
 **Details.** One element is selected at a time; clicking another block moves the selection to it. Clicking empty space on a track clears the selection, and so does **Esc** while the focus is in this panel. Clicking the ruler, a track's name or a transition leaves the selection alone. Removing the selected element clears the selection. Selecting is not an edit: it is not saved with the project, and **Undo** skips it, undoing your last edit instead. In this version selecting only marks the element; dragging blocks comes in later versions.
 
+From the keyboard, each lane of a track is one stop for **Tab**. Tabbing into a lane lands on the block you last moved to there, or else on the selected block, or else on the lane's first block. A blue ring shows the block that has the focus. **← / →** move to the block before or after it in the same lane, and **Home / End** to the lane's first or last block. Moving the focus does not select anything. **Space** selects the focused block, as a click does, and **Enter** also opens the Inspector on it, as a double-click does. While a block has the focus, these keys act on the blocks instead of stepping the playhead or playing. **↑ / ↓**, the other shortcuts and any key held with Shift, Ctrl or Cmd still do what they do everywhere, and **Esc** still clears the selection.
+
 **Related.** [Selecting an element](timeline.md#selecting-an-element) · [The blocks](#the-blocks) · [Inspector](inspector.md)
+
+**Shortcuts.** On a focused block: ← / → (previous / next block in the lane) · Home / End (first / last) · Space (select) · Enter (select and open the Inspector) · Esc in the panel (clear the selection).
 
 ## The ruler
 

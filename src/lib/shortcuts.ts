@@ -77,6 +77,16 @@ export const PANEL_TAB_SCOPE = 'On a focused panel tab'
  */
 export const TIMELINE_SELECTION_SCOPE = 'In the Timeline or the Timeline List'
 
+/**
+ * A focused Timeline block's keys (#1140): the keyboard route to a block,
+ * and to its Properties. Each lane of the graphical Timeline is one Tab
+ * stop; the arrows move along it. Like a panel tab's, these keys do not
+ * reach the transport while a block has the focus. Focus alone does not
+ * select: Space does, as a click does, and Enter opens the Inspector, as a
+ * double-click does.
+ */
+export const TIMELINE_BLOCK_SCOPE = 'On a focused Timeline block'
+
 export const shortcutsFor = (stepSeconds: number, largeStepSeconds: number): readonly Shortcut[] => [
   { keys: ['Space'], does: 'Play / pause the preview' },
   { keys: ['← / →'], does: `Step the playhead ${stepSeconds} s back / forward` },
@@ -151,6 +161,10 @@ export const shortcutsFor = (stepSeconds: number, largeStepSeconds: number): rea
   { keys: ['← / →'], does: 'Show the previous / next panel stacked in the same area', scope: PANEL_TAB_SCOPE },
   { keys: ['Home / End'], does: 'Show the first / last panel stacked in the same area', scope: PANEL_TAB_SCOPE },
   { keys: ['Esc'], does: 'Clear the selection', scope: TIMELINE_SELECTION_SCOPE },
+  { keys: ['← / →'], does: 'Move to the previous / next block in the lane', scope: TIMELINE_BLOCK_SCOPE },
+  { keys: ['Home / End'], does: 'Move to the first / last block in the lane', scope: TIMELINE_BLOCK_SCOPE },
+  { keys: ['Space'], does: 'Select the block', scope: TIMELINE_BLOCK_SCOPE },
+  { keys: ['Enter'], does: 'Select the block and open the Inspector on it', scope: TIMELINE_BLOCK_SCOPE },
 ]
 
 /**

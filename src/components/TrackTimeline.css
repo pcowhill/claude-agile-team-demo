@@ -242,6 +242,16 @@
   box-shadow: inset 0 0 0 1px #fff;
 }
 
+/* A block with the keyboard focus (#1140): a blue ring just outside it,
+   so it reads beside the selection's white one, above its neighbours and
+   under the playhead. Keyboard focus only: a click focuses the block too,
+   and the selection's ring already marks it. */
+.tt-block:focus-visible {
+  z-index: 2;
+  outline: 2px solid #5fb4ff;
+  outline-offset: 1px;
+}
+
 /* The playhead (#1138): a line across every track at the Preview's time,
    over the blocks and under the track headers, and its head on the ruler.
    Neither takes the pointer, so a press on the ruler is the ruler's. */

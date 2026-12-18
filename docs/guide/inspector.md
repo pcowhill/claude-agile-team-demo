@@ -4,9 +4,9 @@ The selected element's settings, in a panel of their own. Select an element in t
 
 ## Opening the Inspector
 
-**Where to find it.** **View ▾** › **Inspector**. Double-click a block in the [Timeline](graphical-timeline.md#selecting). Or open a row's **⋯** menu in the Timeline List and choose **Properties**.
+**Where to find it.** **View ▾** › **Inspector**. Double-click a block in the [Timeline](graphical-timeline.md#selecting), or press **Enter** on a focused block. Or open a row's **⋯** menu in the Timeline List and choose **Properties**.
 
-**What it does.** Opens the Inspector panel, or brings its tab to the front if it is stacked behind another panel. Double-clicking a block or choosing **Properties** also selects that element, so the Inspector opens on it.
+**What it does.** Opens the Inspector panel, or brings its tab to the front if it is stacked behind another panel. Double-clicking a block, pressing **Enter** on it or choosing **Properties** also selects that element, so the Inspector opens on it.
 
 **Details.** Selecting an element does not open the Inspector. A single click on a block or a row only changes what an open Inspector shows, so a closed Inspector stays closed until you ask for it. The first time, the Inspector opens on the right of the window at full height, about {{GUIDE_PANEL_WIDTH_PX}} px wide, as the [User Guide panel](panels.md#the-user-guide-panel) does. On a narrow window, {{NARROW_WINDOW_PX}} px wide or less, it opens along the bottom at full width. Like any panel, it can be [moved](panels.md#moving-a-panel), [stacked](panels.md#stacking-panels), [resized](panels.md#resizing-a-panel) and [closed](panels.md#closing-and-reopening-a-panel).
 

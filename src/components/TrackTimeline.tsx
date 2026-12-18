@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import type { KeyboardEvent, MouseEvent, PointerEvent, ReactNode } from 'react'
+import type { FocusEvent, KeyboardEvent, MouseEvent, PointerEvent, ReactNode } from 'react'
 import type { PlayheadStore } from '../lib/playheadStore'
 import { selectionOfBlock } from '../lib/selection'
 import type { Selection } from '../lib/selection'
@@ -281,6 +281,56 @@ export function TrackTimeline({
   }
   const selectedId = selection?.id ?? null
 
+  // The keyboard route to the blocks (#1140, part 3). Each lane is one Tab
+  // stop, a roving `tabIndex`: the block last focused in it, or else the
+  // selected block, or else its first. Within a lane ← / → move to the
+  // previous / next block and Home / End to the first / last; Space
+  // selects the focused block, as a click does, and Enter also opens the
+  // Inspector on it, as a double-click does. Focus alone does not select,
+  // so arrowing past blocks leaves the selection where it is. The keys stop
+  // here, so the transport's window-level handler does not also step, jump
+  // or play (the panel tabs and dividers do the same, ADR 0008). A key with
+  // a modifier, ↑ / ↓ and Escape go on as before.
+  const [laneFocus, setLaneFocus] = useState<Readonly<Record<string, string>>>({})
+  const handleGridFocus = (event: FocusEvent<HTMLDivElement>) => {
+    const block = event.target instanceof HTMLElement && event.target.classList.contains('tt-block') ? event.target : null
+    const lane = block?.parentElement?.dataset.lane
+    const id = block?.dataset.id
+    if (lane === undefined || id === undefined) return
+    setLaneFocus((focused) => (focused[lane] === id ? focused : { ...focused, [lane]: id }))
+  }
+  const handleGridKeyDown = (event: KeyboardEvent<HTMLDivElement>) => {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+    const block = event.target instanceof HTMLElement && event.target.classList.contains('tt-block') ? event.target : null
+    if (block === null || block.parentElement === null) return
+    const siblings = Array.from(block.parentElement.querySelectorAll<HTMLElement>(':scope > .tt-block'))
+    const at = siblings.indexOf(block)
+    const id = block.dataset.id
+    const kind = id === undefined ? undefined : blockKinds.get(id)
+    let next: HTMLElement | undefined
+    if (event.key === 'ArrowLeft') next = siblings[Math.max(at - 1, 0)]
+    else if (event.key === 'ArrowRight') next = siblings[Math.min(at + 1, siblings.length - 1)]
+    else if (event.key === 'Home') next = siblings[0]
+    else if (event.key === 'End') next = siblings[siblings.length - 1]
+    else if (event.key === ' ' || event.key === 'Enter') {
+      if (id === undefined || kind === undefined) return
+      event.preventDefault()
+      event.stopPropagation()
+      onSelect?.(selectionOfBlock(kind, id))
+      if (event.key === 'Enter') onOpenProperties?.(selectionOfBlock(kind, id))
+      return
+    } else return
+    event.preventDefault()
+    event.stopPropagation()
+    next?.focus()
+  }
+  const laneTabStop = (laneKey: string, lane: readonly TrackBlock[]) => {
+    const remembered = laneFocus[laneKey]
+    if (remembered !== undefined && lane.some((block) => block.id === remembered)) return remembered
+    if (selectedId !== null && lane.some((block) => block.id === selectedId)) return selectedId
+    return lane[0]?.id
+  }
+
   const blockLabel = (block: TrackBlock) =>
     `${block.name}, ${BLOCK_KIND_LABELS[block.kind]}, ${blockTime(block.start, format)} to ${blockTime(block.end, format)}`
 
@@ -290,52 +340,58 @@ export function TrackTimeline({
     () =>
       model.tracks.map((track) => (
         <TrackRow key={track.kind} title={TRACK_TITLES[track.kind]} lanes={track.lanes.length}>
-          {track.lanes.map((lane, laneIndex) => (
-            <ol
-              key={laneIndex}
-              className="tt-lane"
-              aria-label={
-                track.lanes.length === 1
-                  ? `${TRACK_TITLES[track.kind]} track`
-                  : `${TRACK_TITLES[track.kind]} track, lane ${laneIndex + 1}`
-              }
-            >
-              {lane.map((block) => (
-                <li
-                  key={block.id}
-                  className={`tt-block tt-block-${block.kind}${block.id === selectedId ? ' tt-block-selected' : ''}`}
-                  aria-current={block.id === selectedId ? 'true' : undefined}
-                  aria-label={blockLabel(block)}
-                  title={blockLabel(block)}
-                  data-id={block.id}
-                  style={{
-                    left: x(block.start),
-                    width: Math.max(x(block.end) - x(block.start), 0),
-                    ...(block.color === undefined ? {} : { background: block.color }),
-                  }}
-                >
-                  <span className="tt-block-name" aria-hidden="true">
-                    {block.name}
-                  </span>
-                </li>
-              ))}
-              {track.kind === 'video' &&
-                model.transitions.map((transition) => (
+          {track.lanes.map((lane, laneIndex) => {
+            const laneKey = `${track.kind}-${laneIndex}`
+            const tabStop = laneTabStop(laneKey, lane)
+            return (
+              <ol
+                key={laneIndex}
+                className="tt-lane"
+                data-lane={laneKey}
+                aria-label={
+                  track.lanes.length === 1
+                    ? `${TRACK_TITLES[track.kind]} track`
+                    : `${TRACK_TITLES[track.kind]} track, lane ${laneIndex + 1}`
+                }
+              >
+                {lane.map((block) => (
                   <li
-                    key={`${transition.beforeId}-${transition.afterId}`}
-                    className="tt-transition"
-                    aria-label={`${transition.type} transition, ${blockTime(transition.start, format)} to ${blockTime(transition.end, format)}`}
-                    title={`${transition.type} transition`}
-                    style={{ left: x(transition.start), width: Math.max(x(transition.end) - x(transition.start), 0) }}
-                  />
+                    key={block.id}
+                    className={`tt-block tt-block-${block.kind}${block.id === selectedId ? ' tt-block-selected' : ''}`}
+                    aria-current={block.id === selectedId ? 'true' : undefined}
+                    aria-label={blockLabel(block)}
+                    title={blockLabel(block)}
+                    data-id={block.id}
+                    tabIndex={block.id === tabStop ? 0 : -1}
+                    style={{
+                      left: x(block.start),
+                      width: Math.max(x(block.end) - x(block.start), 0),
+                      ...(block.color === undefined ? {} : { background: block.color }),
+                    }}
+                  >
+                    <span className="tt-block-name" aria-hidden="true">
+                      {block.name}
+                    </span>
+                  </li>
                 ))}
-            </ol>
-          ))}
+                {track.kind === 'video' &&
+                  model.transitions.map((transition) => (
+                    <li
+                      key={`${transition.beforeId}-${transition.afterId}`}
+                      className="tt-transition"
+                      aria-label={`${transition.type} transition, ${blockTime(transition.start, format)} to ${blockTime(transition.end, format)}`}
+                      title={`${transition.type} transition`}
+                      style={{ left: x(transition.start), width: Math.max(x(transition.end) - x(transition.start), 0) }}
+                    />
+                  ))}
+              </ol>
+            )
+          })}
         </TrackRow>
       )),
-    // `x` and `blockLabel` are derived from these each render.
+    // `x`, `blockLabel` and `laneTabStop` are derived from these each render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [model, pxPerSecond, format, selectedId],
+    [model, pxPerSecond, format, selectedId, laneFocus],
   )
 
   const empty = model.tracks.every((track) => track.lanes.every((lane) => lane.length === 0))
@@ -346,9 +402,10 @@ export function TrackTimeline({
       className="panel track-timeline"
       aria-label="Timeline"
       style={{ ['--tt-header' as string]: `${HEADER_PX}px` }}
-      // Focusable by a click, not by Tab (#1139): blocks are not focusable,
-      // so without this a click that selects one leaves the focus on the
-      // page, and the Escape that follows never reaches the panel.
+      // Focusable by a click, not by Tab (#1139), so a click on empty track
+      // space, a header or the ruler's gap puts the focus in the panel and
+      // the Escape that follows reaches it. A click on a block focuses the
+      // block itself (#1140).
       tabIndex={-1}
       onKeyDown={handleSectionKeyDown}
     >
@@ -358,6 +415,8 @@ export function TrackTimeline({
         style={{ width: HEADER_PX + contentWidth }}
         onClick={handleGridClick}
         onDoubleClick={handleGridDoubleClick}
+        onFocus={handleGridFocus}
+        onKeyDown={handleGridKeyDown}
       >
         <div className="tt-corner" role="toolbar" aria-label="Timeline zoom">
           <button
