@@ -298,6 +298,20 @@
   pointer-events: none;
 }
 
+/* The time a held block has snapped to (#1141, part 2): a thin bright line
+   across every track, over the playhead when it is the playhead's time, as
+   the visual editors draw the guide being held. */
+.tt-snap-line {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  z-index: 3;
+  width: 1px;
+  margin-left: -0.5px;
+  background: #ffd23f;
+  pointer-events: none;
+}
+
 .tt-playhead-head {
   position: absolute;
   bottom: 0;

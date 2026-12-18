@@ -1,9 +1,19 @@
 import { describe, expect, it } from 'vitest'
-import { blockDropAction, dropMarkerTime, isSequenceBlock, reorderIndex, retimedStart } from './blockDrag'
+import {
+  BLOCK_SNAP_PIXELS,
+  blockDropAction,
+  dropMarkerTime,
+  isSequenceBlock,
+  reorderIndex,
+  retimedStart,
+  snappedStart,
+  snapTargets,
+} from './blockDrag'
 import { defaultShapeGroup } from './shapes'
 import { DEFAULT_TEXT } from './textOverlay'
 import type { AudioTrack, TimelineEntry, TimelineState } from './timeline'
 import { timelineReducer } from './timeline'
+import { SNAP_PIXELS } from './transport'
 import { trackModel } from './trackLayout'
 import type { TrackBlock } from './trackLayout'
 import type { VideoOverlay } from './videoOverlay'
@@ -122,5 +132,63 @@ describe('dragging blocks on the graphical Timeline (#1141, part 1)', () => {
     expect(retimedStart(2, -1.5)).toBe(0.5)
     expect(retimedStart(2, -5)).toBe(0)
     expect(retimedStart(2, 0.0347826)).toBe(2.035)
+  })
+})
+
+describe('snapping a dragged block (#1141, part 2)', () => {
+  // A 3 s and a 4 s clip (0–3, 3–7), a text overlay at 1–4, an audio track
+  // at 0.5–2.5, and a chapter marker at 5.25.
+  const project: TimelineState = {
+    entries: [entry({ id: 'e1', outPoint: 3 }), entry({ id: 'e2', outPoint: 4 })],
+    texts: [{ ...DEFAULT_TEXT, id: 't1', content: 'Hello', offset: 1, duration: 3 }],
+    audioTracks: [{ id: 'a1', clipId: 'tone', name: 'tone.wav', url: 'blob:tone', duration: 20, offset: 0.5, inPoint: 0, outPoint: 2 } as AudioTrack],
+    markers: [{ id: 'm1', time: 5.25, name: 'Chapter 1' }],
+  }
+  const model = trackModel(project)
+
+  it('reaches as far as the seek bar’s snapping does', () => {
+    expect(BLOCK_SNAP_PIXELS).toBe(SNAP_PIXELS)
+  })
+
+  it('targets every other block’s edges, the playhead, the markers and the sequence’s start and end, not the block’s own edges', () => {
+    // The text's own 1 and 4 are left out; 1 is nobody else's edge.
+    expect(snapTargets(model, 't1', 2.2)).toEqual([0, 0.5, 2.2, 2.5, 3, 5.25, 7])
+    // The audio's own 0.5 and 2.5 are left out; the text's 1 and 4 are in.
+    expect(snapTargets(model, 'a1', 0)).toEqual([0, 1, 3, 4, 5.25, 7])
+  })
+
+  it('lands the start exactly on a target within reach, unrounded, as the playhead needs', () => {
+    const playhead = 2.0347826
+    const targets = snapTargets(model, 't1', playhead)
+    // The text (1–4) dragged +1.1 s starts at 2.1, 0.065 s from the playhead.
+    expect(snappedStart({ start: 1, end: 4 }, 1.1, targets, 0.1)).toEqual({ start: playhead, snappedTo: playhead })
+    // Out of reach, it starts where the drag put it, to the millisecond.
+    expect(snappedStart({ start: 1, end: 4 }, 1.1, targets, 0.05)).toEqual({ start: 2.1, snappedTo: null })
+  })
+
+  it('snaps the end too, putting the start the block’s length before the target', () => {
+    // The text (1–4) dragged +2.9 s ends at 6.9, 0.1 s short of the sequence end, 7.
+    expect(snappedStart({ start: 1, end: 4 }, 2.9, snapTargets(model, 't1', 0), 0.2)).toEqual({ start: 4, snappedTo: 7 })
+  })
+
+  it('takes the nearest target to either edge, and on a tie the earlier target', () => {
+    const targets = snapTargets(model, 't1', 0)
+    // Dragged +1.2 s: start 2.2 is 0.3 from 2.5; end 5.2 is 0.05 from the marker at 5.25.
+    expect(snappedStart({ start: 1, end: 4 }, 1.2, targets, 0.4)).toEqual({ start: 2.25, snappedTo: 5.25 })
+    // Start 2.75 is 0.25 from 2.5 and 0.25 from 3: the earlier, 2.5, wins.
+    expect(snappedStart({ start: 1, end: 4 }, 1.75, targets, 0.4).snappedTo).toBe(2.5)
+  })
+
+  it('snaps at exactly the reach, and not past it', () => {
+    expect(snappedStart({ start: 1, end: 4 }, 1.4, [2.5], 0.1).snappedTo).toBe(2.5)
+    expect(snappedStart({ start: 1, end: 4 }, 1.39, [2.5], 0.1).snappedTo).toBeNull()
+  })
+
+  it('never snaps to a start before 0, and a reach of 0 turns snapping off', () => {
+    // The end edge near 0.5 would start the 3 s block at -2.5: not taken; the drag's own start is clamped instead.
+    expect(snappedStart({ start: 1, end: 4 }, -3.45, [0.5], 0.2)).toEqual({ start: 0, snappedTo: null })
+    // Snapping off (the toggle, or Alt held): the drag's own start, rounded.
+    expect(snappedStart({ start: 1, end: 4 }, 1.1, [2.1], 0)).toEqual({ start: 2.1, snappedTo: null })
+    expect(snappedStart({ start: 1, end: 4 }, 1.0347826, [2.0347826], 0)).toEqual({ start: 2.035, snappedTo: null })
   })
 })

@@ -1,6 +1,6 @@
 # Timeline
 
-The project on tracks, as a desktop video editor draws it: the sequence's clips end to end along one row, and the text, shapes, overlays and audio on rows above and below it. This page covers [the tracks](#the-tracks), [the blocks](#the-blocks), [selecting](#selecting), [dragging blocks](#dragging-blocks), [the ruler](#the-ruler), [the playhead](#the-playhead) and [zooming and scrolling](#zooming-and-scrolling). It shows the same timeline the [Timeline List](timeline.md) edits, so an edit in either shows in the other at once. It shares the Preview's playhead, and you can move it from the ruler, and it shares one selection with the Timeline List. Dragging a block reorders the video or changes when an element starts; the Timeline List still has every other edit.
+The project on tracks, as a desktop video editor draws it: the sequence's clips end to end along one row, and the text, shapes, overlays and audio on rows above and below it. This page covers [the tracks](#the-tracks), [the blocks](#the-blocks), [selecting](#selecting), [dragging blocks](#dragging-blocks), [snapping](#snapping), [the ruler](#the-ruler), [the playhead](#the-playhead) and [zooming and scrolling](#zooming-and-scrolling). It shows the same timeline the [Timeline List](timeline.md) edits, so an edit in either shows in the other at once. It shares the Preview's playhead, and you can move it from the ruler, and it shares one selection with the Timeline List. Dragging a block reorders the video or changes when an element starts; the Timeline List still has every other edit.
 
 ## The tracks
 
@@ -42,11 +42,23 @@ From the keyboard, each lane of a track is one stop for **Tab**. Tabbing into a 
 
 **What it does.** A block on the **Video** track changes the order of the video. Drag it along the track, and a yellow bar shows where it will go. Let go and it moves there: the other clips close up around it, so the video still plays without gaps, as moving a row with **↑** and **↓** in the [Timeline List](timeline.md#a-row) keeps it. A block on any other track changes when its element starts. Drag it to the right to start later and to the left to start earlier, and let go where you want it. It keeps its length, and goes no earlier than the start of the video.
 
-**Details.** The drag selects the block. The [Timeline List](timeline.md), an open [Inspector](inspector.md) and the [Preview](preview-and-playback.md) show the result as soon as you let go. A Video block changes places with a neighbour once its middle is past that neighbour's middle. Let go before then and the order stays as it was. A press that moves only a few pixels is a click, not a drag, so clicking and double-clicking work as before. **Esc** while you are still holding the block cancels the drag: the block goes back, and nothing changes. Each drag is one edit, which one **[Undo](undo-redo.md)** takes back. An element moved on its own track may move to another row of the track, since an element goes on the first row that is free at its new start. Blocks do not snap to each other yet, and a block cannot be dragged onto a different row of its track. Without a pointer, a clip's **↑** and **↓** in the Timeline List move it, and an element's *Starts at* or *Shows at* field sets when it starts, in the List or in the [Inspector](inspector.md).
+**Details.** The drag selects the block. The [Timeline List](timeline.md), an open [Inspector](inspector.md) and the [Preview](preview-and-playback.md) show the result as soon as you let go. A Video block changes places with a neighbour once its middle is past that neighbour's middle. Let go before then and the order stays as it was. A press that moves only a few pixels is a click, not a drag, so clicking and double-clicking work as before. **Esc** while you are still holding the block cancels the drag: the block goes back, and nothing changes. Each drag is one edit, which one **[Undo](undo-redo.md)** takes back. An element moved on its own track may move to another row of the track, since an element goes on the first row that is free at its new start. A block on any track but the Video track [snaps](#snapping) to what is near it. A block cannot be dragged onto a different row of its track yet. Without a pointer, a clip's **↑** and **↓** in the Timeline List move it, and an element's *Starts at* or *Shows at* field sets when it starts, in the List or in the [Inspector](inspector.md).
 
-**Related.** [A row](timeline.md#a-row) · [Undo and redo](undo-redo.md) · [Selecting](#selecting)
+**Related.** [A row](timeline.md#a-row) · [Undo and redo](undo-redo.md) · [Selecting](#selecting) · [Snapping](#snapping)
 
-**Shortcuts.** Esc while dragging (cancel the drag).
+**Shortcuts.** Esc while dragging (cancel the drag) · Alt held while dragging (place without snapping).
+
+## Snapping
+
+**Where to find it.** While you drag a block on any track but the Video track. **Snap**, at the top left of the panel beside **Fit**, turns it on and off.
+
+**What it does.** Lines the block up as you drag it. When its start or its end comes near the edge of another block on any track, the playhead, a chapter marker, or the start or end of the video, the block jumps there. A thin yellow line across the tracks shows the time it has snapped to. Let go, and it starts exactly there: a block snapped to the playhead starts at the playhead's time.
+
+**Details.** Near means within {{SNAP_PIXELS}} px on screen, the same reach as the [seek bar's snapping](preview-and-playback.md#snapping-on-release), so it feels the same at every zoom. When two times are in reach, the block goes to the nearer one. Hold **Alt** while dragging to place the block freely, the same bypass the seek bar and the [visual editors' guides](visual-editors.md#snapping-and-guides) use; pressing or letting go of Alt mid-drag takes effect at once. **Snap** is on when the Timeline opens and is lit while it is on. Like the zoom, it is not saved. A block on the Video track does not snap: it lands between two others, [by its middle](#dragging-blocks).
+
+**Related.** [Dragging blocks](#dragging-blocks) · [Snapping on release](preview-and-playback.md#snapping-on-release) · [Chapter markers](preview-and-playback.md#chapter-markers)
+
+**Shortcuts.** Alt held while dragging (place without snapping).
 
 ## The ruler
 

@@ -88,8 +88,9 @@ export const TIMELINE_SELECTION_SCOPE = 'In the Timeline or the Timeline List'
 export const TIMELINE_BLOCK_SCOPE = 'On a focused Timeline block'
 
 /**
- * Escape while a Timeline block is being dragged (#1141): the drag ends
- * with nothing changed, and the Escape does nothing else.
+ * Keys while a Timeline block is being dragged (#1141): Escape ends the drag
+ * with nothing changed, and does nothing else; Alt held suspends snapping
+ * (part 2), the bypass the seek bar's and the visual editors' snapping use.
  */
 export const TIMELINE_DRAG_SCOPE = 'While dragging a Timeline block'
 
@@ -172,6 +173,7 @@ export const shortcutsFor = (stepSeconds: number, largeStepSeconds: number): rea
   { keys: ['Space'], does: 'Select the block', scope: TIMELINE_BLOCK_SCOPE },
   { keys: ['Enter'], does: 'Select the block and open the Inspector on it', scope: TIMELINE_BLOCK_SCOPE },
   { keys: ['Esc'], does: 'Cancel the drag, leaving the block where it was', scope: TIMELINE_DRAG_SCOPE },
+  { keys: ['Alt'], does: 'Hold to place the block freely, without snapping', scope: TIMELINE_DRAG_SCOPE },
 ]
 
 /**

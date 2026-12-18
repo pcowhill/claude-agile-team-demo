@@ -1,6 +1,7 @@
 import { audioTracksOf, shapeGroupsOf, textsOf, videoOverlaysOf } from './timeline'
 import type { TimelineAction, TimelineState } from './timeline'
-import type { BlockKind, TrackBlock } from './trackLayout'
+import type { BlockKind, TrackBlock, TrackModel } from './trackLayout'
+import { SNAP_PIXELS } from './transport'
 import { isImageOverlay, overlayPlacementOf } from './videoOverlay'
 
 /**
@@ -69,6 +70,81 @@ export function dropMarkerTime(lane: readonly TrackBlock[], id: string, to: numb
  */
 export function retimedStart(start: number, delta: number): number {
   return Math.max(0, Math.round((start + delta) * 1000) / 1000)
+}
+
+/**
+ * How near, in px at the current zoom, a dragged block's edge must come to a
+ * snap target to land on it (#1141, part 2): the reach the seek bar's own
+ * snapping uses (#391), so snapping feels the same across the app and at
+ * every zoom.
+ */
+export const BLOCK_SNAP_PIXELS = SNAP_PIXELS
+
+/**
+ * The times a retimed block's edges snap to: both edges of every other
+ * block on every track, the playhead, the chapter markers, and the
+ * sequence's start and end. Sorted, without repeats. The dragged block's
+ * own edges are left out, so it never snaps to where it already is.
+ */
+export function snapTargets(model: TrackModel, id: string, playhead: number): number[] {
+  const times = new Set<number>([0, model.sequenceEnd, playhead])
+  for (const track of model.tracks) {
+    for (const lane of track.lanes) {
+      for (const block of lane) {
+        if (block.id === id) continue
+        times.add(block.start)
+        times.add(block.end)
+      }
+    }
+  }
+  for (const marker of model.markers) times.add(marker.time)
+  return [...times].filter((time) => Number.isFinite(time) && time >= 0).sort((a, b) => a - b)
+}
+
+/** Where a retimed block starts after a drag, and the target it snapped to, if any. */
+export interface SnappedStart {
+  start: number
+  /** The time one of the block's edges landed on, or null when it did not snap. */
+  snappedTo: number | null
+}
+
+/**
+ * A retimed block's new start with snapping (#1141, part 2). The block,
+ * moved by `delta` seconds, snaps whichever of its edges is nearer a target
+ * onto that target, when it is within `reach` seconds of it. A start that
+ * snaps is the target's time itself, not rounded, so a block snapped to the
+ * playhead starts exactly where the playhead is; an end that snaps puts the
+ * start the block's length before it. A snap that would start the block
+ * before 0 is not taken. Without a snap the start is `retimedStart`'s: the
+ * drag's own, clamped at 0 and rounded to the millisecond. A `reach` of 0 or
+ * less, or no targets, turns snapping off (the Snap toggle, or Alt held).
+ */
+export function snappedStart(
+  block: Pick<TrackBlock, 'start' | 'end'>,
+  delta: number,
+  targets: readonly number[],
+  reach: number,
+): SnappedStart {
+  const length = block.end - block.start
+  const start = block.start + delta
+  const end = block.end + delta
+  let best: SnappedStart | null = null
+  // Widened by a float's worth, so an edge exactly `reach` away snaps.
+  let bestDistance = reach > 0 ? reach + 1e-9 : -1
+  for (const target of targets) {
+    const edges = [
+      { distance: Math.abs(target - start), candidate: target },
+      { distance: Math.abs(target - end), candidate: target - length },
+    ]
+    for (const { distance, candidate } of edges) {
+      // Strictly nearer, so on a tie the earlier target and the start edge win.
+      if (candidate >= 0 && distance < bestDistance) {
+        best = { start: candidate, snappedTo: target }
+        bestDistance = distance
+      }
+    }
+  }
+  return best ?? { start: retimedStart(block.start, delta), snappedTo: null }
 }
 
 /** What a finished drag asks for: a sequence entry moved to an index, or another element given a new start. */

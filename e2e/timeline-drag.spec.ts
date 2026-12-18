@@ -116,6 +116,118 @@ function expectTouching(blocks: Read['blocks'], where: string) {
   }
 }
 
+/** The playhead at 1.5 s, by the ruler's keys: clear of every block edge in `setUp`. */
+async function playheadAt1_5(page: Page): Promise<number> {
+  const ruler = timeline(page).getByRole('slider', { name: 'Playhead' })
+  await ruler.focus()
+  await page.keyboard.press('Home')
+  await page.keyboard.press('Shift+ArrowRight')
+  for (let press = 0; press < 5; press += 1) await page.keyboard.press('ArrowRight')
+  await expect.poll(async () => Number(await ruler.getAttribute('aria-valuenow'))).toBeCloseTo(1.5, 6)
+  return Number(await ruler.getAttribute('aria-valuenow'))
+}
+
+test.describe('snapping a dragged block on the Timeline (#1141, part 2)', () => {
+  test('the toolbar holds −, +, Fit and Snap inside its corner, on one row', async ({ page }) => {
+    await setUp(page)
+    const read = await page.evaluate(() => {
+      const corner = document.querySelector('.tt-corner')!
+      const box = corner.getBoundingClientRect()
+      return {
+        corner: { left: box.left, right: box.right, top: box.top, bottom: box.bottom },
+        buttons: Array.from(corner.querySelectorAll('button'), (button) => {
+          const each = button.getBoundingClientRect()
+          return { name: button.textContent, left: each.left, right: each.right, top: each.top, bottom: each.bottom }
+        }),
+      }
+    })
+    expect(read.buttons.map((button) => button.name)).toEqual(['−', '+', 'Fit', 'Snap'])
+    for (const button of read.buttons) {
+      expect(button.left, `${button.name} starts inside the corner`).toBeGreaterThanOrEqual(read.corner.left)
+      expect(button.right, `${button.name} ends inside the corner`).toBeLessThanOrEqual(read.corner.right)
+      expect(button.top, `${button.name} is on the corner's row`).toBeGreaterThanOrEqual(read.corner.top)
+      expect(button.bottom, `${button.name} is on the corner's row`).toBeLessThanOrEqual(read.corner.bottom)
+    }
+  })
+
+  test('a block released within reach of the playhead starts exactly there; with Snap off, or Alt held, it does not', async ({
+    page,
+  }, testInfo) => {
+    await setUp(page)
+    const playhead = await playheadAt1_5(page)
+    const textBlock = timeline(page).locator('.tt-block-text')
+    const startField = list(page).getByRole('spinbutton', { name: 'Start time of text overlay at position 1 in seconds' })
+    const snapButton = timeline(page).getByRole('button', { name: 'Snap' })
+    const snapLine = timeline(page).getByTestId('tt-snap-line')
+    const { pxPerSecond } = await read(page)
+    expect(span((await textBlock.getAttribute('aria-label'))!).start).toBe(0)
+    // 4 px past the playhead: inside the 8 px reach, and 4 px of time away
+    // from it unsnapped.
+    const off = 4 / pxPerSecond
+
+    /** Drags the text block (at 0 s) so its start would land 4 px past the playhead. */
+    const dragPastPlayhead = async (during?: () => Promise<void>) => {
+      const box = (await textBlock.boundingBox())!
+      const x = box.x + 10
+      const y = box.y + box.height / 2
+      await page.mouse.move(x, y)
+      await page.mouse.down()
+      await page.mouse.move(x + (playhead + off) * pxPerSecond, y, { steps: 10 })
+      await during?.()
+      await page.mouse.up()
+    }
+    const startNow = async () => span((await textBlock.getAttribute('aria-label'))!).start
+
+    // Snap on (the default): held, the block sits on the playhead, with the
+    // snap line over the playhead's line; released, it starts at its time.
+    await expect(snapButton).toHaveAttribute('aria-pressed', 'true')
+    await dragPastPlayhead(async () => {
+      await expect(snapLine).toBeVisible()
+      const held = await page.evaluate(() => {
+        const section = document.querySelector<HTMLElement>('section.track-timeline')!
+        const centre = (selector: string) => {
+          const box = section.querySelector(selector)!.getBoundingClientRect()
+          return (box.left + box.right) / 2
+        }
+        return { line: centre('.tt-snap-line'), playhead: centre('.tt-playhead'), block: section.querySelector('.tt-block-text')!.getBoundingClientRect().left }
+      })
+      expect(Math.abs(held.line - held.playhead), 'the snap line is on the playhead').toBeLessThanOrEqual(1)
+      expect(Math.abs(held.block - held.playhead), 'the held block starts on the playhead').toBeLessThanOrEqual(1)
+      await timeline(page).screenshot({ path: testInfo.outputPath('timeline-snap-line.png') })
+    })
+    await expect.poll(startNow).not.toBe(0)
+    await expect(snapLine).toHaveCount(0)
+    expect(await startNow()).toBeCloseTo(playhead, 3)
+    await expect.poll(async () => Number(await startField.inputValue())).toBeCloseTo(playhead, 3)
+
+    // Snap off: the same drag starts it where it was let go, 4 px past.
+    await undo(page).click()
+    await expect.poll(startNow).toBe(0)
+    await snapButton.click()
+    await expect(snapButton).toHaveAttribute('aria-pressed', 'false')
+    await dragPastPlayhead(async () => {
+      await expect(textBlock).toHaveClass(/tt-block-dragging/)
+      await expect(snapLine).toHaveCount(0)
+    })
+    await expect.poll(startNow).not.toBe(0)
+    expect(Math.abs((await startNow()) - (playhead + off)), 'unsnapped, within 1 px of where it was let go').toBeLessThanOrEqual(1 / pxPerSecond)
+
+    // Snap on again, with Alt held through the release: not snapped either.
+    await undo(page).click()
+    await expect.poll(startNow).toBe(0)
+    await snapButton.click()
+    await expect(snapButton).toHaveAttribute('aria-pressed', 'true')
+    await page.keyboard.down('Alt')
+    await dragPastPlayhead(async () => {
+      await expect(textBlock).toHaveClass(/tt-block-dragging/)
+      await expect(snapLine).toHaveCount(0)
+    })
+    await page.keyboard.up('Alt')
+    await expect.poll(startNow).not.toBe(0)
+    expect(Math.abs((await startNow()) - (playhead + off)), 'Alt held, within 1 px of where it was let go').toBeLessThanOrEqual(1 / pxPerSecond)
+  })
+})
+
 test.describe('dragging blocks on the Timeline (#1141, part 1)', () => {
   test('dragging the first sequence block past the third puts it third, with a drop marker on the way; one Undo puts it back', async ({
     page,

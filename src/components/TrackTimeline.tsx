@@ -1,7 +1,15 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { FocusEvent, KeyboardEvent, MouseEvent, PointerEvent, ReactNode } from 'react'
-import { DRAG_THRESHOLD_PX, dropMarkerTime, isSequenceBlock, reorderIndex, retimedStart } from '../lib/blockDrag'
-import type { BlockDrop } from '../lib/blockDrag'
+import {
+  BLOCK_SNAP_PIXELS,
+  DRAG_THRESHOLD_PX,
+  dropMarkerTime,
+  isSequenceBlock,
+  reorderIndex,
+  snappedStart,
+  snapTargets,
+} from '../lib/blockDrag'
+import type { BlockDrop, SnappedStart } from '../lib/blockDrag'
 import type { PlayheadStore } from '../lib/playheadStore'
 import { selectionOfBlock } from '../lib/selection'
 import type { Selection } from '../lib/selection'
@@ -54,8 +62,13 @@ import './TrackTimeline.css'
  * they find everything else in the app (ADR 0009).
  */
 
-/** The track headers' column, in px. TrackTimeline.css's `--tt-header` says the same. */
-const HEADER_PX = 76
+/**
+ * The track headers' column, in px. TrackTimeline.css's `--tt-header` says
+ * the same. Wide enough for the top-left toolbar's −, +, Fit and Snap
+ * (#1141, part 2: 98px in Chromium), with a few px to spare for another
+ * browser's font.
+ */
+const HEADER_PX = 104
 /** Room past the last block, so its end is not flush against the panel's edge. */
 const END_PAD_PX = 12
 
@@ -87,11 +100,15 @@ interface BlockPress {
   element: HTMLElement
 }
 
-/** A drag under way: which block, and how far the pointer has moved, in px. */
+/**
+ * A drag under way: which block, how far the pointer has moved, in px, and
+ * whether Alt is held, which suspends snapping (#1141, part 2).
+ */
 interface BlockDrag {
   id: string
   kind: BlockKind
   dx: number
+  alt: boolean
 }
 
 const subscribeNowhere = () => () => {}
@@ -415,7 +432,7 @@ export function TrackTimeline({
       dragEnded.current = true
       onSelect?.(selectionOfBlock(pressed.kind, pressed.id))
     }
-    updateDrag({ id: pressed.id, kind: pressed.kind, dx })
+    updateDrag({ id: pressed.id, kind: pressed.kind, dx, alt: event.altKey })
   }
   const handleGridPointerUp = (event: PointerEvent<HTMLDivElement>) => {
     const pressed = press.current
@@ -432,28 +449,71 @@ export function TrackTimeline({
       }
       return
     }
-    const block = model.tracks.flatMap((track) => track.lanes.flat()).find((each) => each.id === current.id)
+    const block = blockById.get(current.id)
     if (block === undefined) return
-    const start = retimedStart(block.start, delta)
+    const { start } = retimeOf(block, current.dx, event.altKey)
     if (start !== block.start) onMoveBlock({ type: 'retime', id: current.id, kind: current.kind, start })
   }
   const cancelDragRef = useRef(cancelDrag)
   cancelDragRef.current = cancelDrag
   // Escape mid-drag cancels it, and only that: caught on the window before
   // anything else sees it, so it does not also clear the selection (the
-  // panel's Escape) or leave a library clip's preview (#403).
+  // panel's Escape) or leave a library clip's preview (#403). Alt pressed or
+  // let go mid-drag suspends or restores snapping at once, without waiting
+  // for the pointer to move (#1141, part 2); its default is prevented so a
+  // browser does not also take it to its own menu bar.
   const dragging = drag !== null
   useEffect(() => {
     if (!dragging) return
-    const onKeyDown = (event: globalThis.KeyboardEvent) => {
-      if (event.key !== 'Escape') return
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key === 'Alt') {
+        event.preventDefault()
+        const current = dragRef.current
+        if (current !== null && current.alt !== (event.type === 'keydown')) {
+          updateDragRef.current({ ...current, alt: event.type === 'keydown' })
+        }
+        return
+      }
+      if (event.key !== 'Escape' || event.type !== 'keydown') return
       event.preventDefault()
       event.stopPropagation()
       cancelDragRef.current()
     }
-    window.addEventListener('keydown', onKeyDown, true)
-    return () => window.removeEventListener('keydown', onKeyDown, true)
+    window.addEventListener('keydown', onKey, true)
+    window.addEventListener('keyup', onKey, true)
+    return () => {
+      window.removeEventListener('keydown', onKey, true)
+      window.removeEventListener('keyup', onKey, true)
+    }
   }, [dragging])
+  const updateDragRef = useRef(updateDrag)
+  updateDragRef.current = updateDrag
+
+  // Snapping (#1141, part 2). A retimed block's edges snap to the other
+  // blocks' edges, the playhead, the chapter markers and the sequence's
+  // start and end, within BLOCK_SNAP_PIXELS at the current zoom. The Snap
+  // button turns it off, and Alt held while dragging suspends it. Like the
+  // zoom, the toggle is not saved.
+  const [snapping, setSnapping] = useState(true)
+  const blockById = useMemo(() => {
+    const blocks = new Map<string, TrackBlock>()
+    for (const track of model.tracks) for (const lane of track.lanes) for (const block of lane) blocks.set(block.id, block)
+    return blocks
+  }, [model])
+  // Where a block dragged `dx` px would start, snapped or not.
+  const retimeOf = (block: TrackBlock, dx: number, alt: boolean): SnappedStart => {
+    const perSecond = pxPerSecondRef.current
+    const reach = snapping && !alt ? BLOCK_SNAP_PIXELS / perSecond : 0
+    return snappedStart(block, dx / perSecond, reach > 0 ? snapTargets(model, block.id, time) : [], reach)
+  }
+  const draggedBlock = drag === null ? undefined : blockById.get(drag.id)
+  // The dragged block's retime while it is held: drawn where the drop would
+  // put it, with a line at the time it snapped to. Null for a sequence
+  // block, which reorders instead.
+  const retime =
+    drag === null || draggedBlock === undefined || isSequenceBlock(draggedBlock.kind)
+      ? null
+      : retimeOf(draggedBlock, drag.dx, drag.alt)
 
   const laneTabStop = (laneKey: string, lane: readonly TrackBlock[]) => {
     const remembered = laneFocus[laneKey]
@@ -480,9 +540,9 @@ export function TrackTimeline({
             const shift =
               drag === null || dragged === undefined
                 ? 0
-                : isSequenceBlock(dragged.kind)
+                : retime === null
                   ? drag.dx
-                  : x(retimedStart(dragged.start, drag.dx / pxPerSecond)) - x(dragged.start)
+                  : x(retime.start) - x(dragged.start)
             const markerTime =
               drag === null || dragged === undefined || !isSequenceBlock(dragged.kind)
                 ? null
@@ -540,7 +600,7 @@ export function TrackTimeline({
       )),
     // `x`, `blockLabel` and `laneTabStop` are derived from these each render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [model, pxPerSecond, format, selectedId, laneFocus, drag],
+    [model, pxPerSecond, format, selectedId, laneFocus, drag, retime?.start],
   )
 
   const empty = model.tracks.every((track) => track.lanes.every((lane) => lane.length === 0))
@@ -573,7 +633,7 @@ export function TrackTimeline({
         onFocus={handleGridFocus}
         onKeyDown={handleGridKeyDown}
       >
-        <div className="tt-corner" role="toolbar" aria-label="Timeline zoom">
+        <div className="tt-corner" role="toolbar" aria-label="Timeline zoom and snapping">
           <button
             type="button"
             className="tt-zoom-button"
@@ -603,6 +663,15 @@ export function TrackTimeline({
             }}
           >
             Fit
+          </button>
+          <button
+            type="button"
+            className="tt-zoom-button"
+            title="Snap dragged blocks to other blocks, the playhead and chapter markers (hold Alt while dragging to place freely)"
+            aria-pressed={snapping}
+            onClick={() => setSnapping((on) => !on)}
+          >
+            Snap
           </button>
         </div>
         <div
@@ -653,6 +722,15 @@ export function TrackTimeline({
         )}
         {/* The playhead (#1138): the Preview's time, across every track. */}
         <div className="tt-playhead" data-testid="tt-playhead" aria-hidden="true" style={{ left: HEADER_PX + x(time) }} />
+        {/* The time a held block has snapped to (#1141, part 2), across every track. */}
+        {retime !== null && retime.snappedTo !== null && (
+          <div
+            className="tt-snap-line"
+            data-testid="tt-snap-line"
+            aria-hidden="true"
+            style={{ left: HEADER_PX + x(retime.snappedTo) }}
+          />
+        )}
       </div>
     </section>
   )

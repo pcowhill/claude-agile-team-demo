@@ -13,7 +13,7 @@ import { TrackTimeline } from './TrackTimeline'
  */
 
 const PX_PER_SECOND = 0.5
-const HEADER_PX = 76
+const HEADER_PX = 104
 
 const entry = (id: string, duration: number): TimelineEntry => ({
   id,
@@ -320,6 +320,83 @@ describe('dragging blocks on the graphical Timeline (#1141, part 1)', () => {
     expect(a).not.toHaveClass('tt-block-dragging')
     fireEvent.pointerUp(a, { pointerId: 2, clientX: 112 })
     expect(onMoveBlock).not.toHaveBeenCalled()
+  })
+})
+
+describe('snapping a dragged block on the graphical Timeline (#1141, part 2)', () => {
+  // Three 10 s clips (0–30) and a 12 s track from 0, with the playhead at
+  // 13 s. At jsdom's 0.5 px per second the reach, 8 px, is 16 s, and 1 px of
+  // drag is 2 s. Dragged 6 px (12 s), the track would start at 12 s; its
+  // start is 1 s from the playhead, nearer than any other target.
+  const project: TimelineState = {
+    entries: [entry('a', 10), entry('b', 10), entry('c', 10)],
+    audioTracks: [
+      { id: 'm', clipId: 'clip-m', name: 'music.wav', url: 'blob:m', duration: 30, offset: 0, inPoint: 0, outPoint: 12 },
+    ],
+  }
+  const music = () => screen.getByRole('listitem', { name: /^music\.wav/ })
+  const snapLine = () => document.querySelector<HTMLElement>('.tt-snap-line')
+  const snapButton = () => screen.getByRole('button', { name: 'Snap' })
+  const setUp = () => {
+    const onMoveBlock = vi.fn()
+    render(<TrackTimeline timeline={project} playhead={createPlayheadStore(13)} onMoveBlock={onMoveBlock} />)
+    return { onMoveBlock }
+  }
+  const drag = (altKey = false) => {
+    fireEvent.pointerDown(music(), { pointerId: 1, button: 0, clientX: 100 })
+    fireEvent.pointerMove(music(), { pointerId: 1, clientX: 106, altKey })
+  }
+
+  it('a block held within reach of the playhead is drawn on it with a snap line, and dropped exactly there', () => {
+    const { onMoveBlock } = setUp()
+    expect(snapButton()).toHaveAttribute('aria-pressed', 'true')
+    drag()
+    expect(music().style.transform).toBe('translateX(6.5px)')
+    expect(snapLine()?.style.left).toBe(`${HEADER_PX + 13 * PX_PER_SECOND}px`)
+    fireEvent.pointerUp(music(), { pointerId: 1, clientX: 106 })
+    expect(onMoveBlock).toHaveBeenCalledWith({ type: 'retime', id: 'm', kind: 'audio', start: 13 })
+    expect(snapLine()).toBeNull()
+  })
+
+  it('Alt held while dragging suspends snapping, and pressing or letting go of it mid-drag takes effect at once', () => {
+    const { onMoveBlock } = setUp()
+    drag(true)
+    expect(music().style.transform).toBe('translateX(6px)')
+    expect(snapLine()).toBeNull()
+    // Let go of Alt without moving: it snaps again.
+    fireEvent.keyUp(window, { key: 'Alt' })
+    expect(music().style.transform).toBe('translateX(6.5px)')
+    expect(snapLine()).not.toBeNull()
+    fireEvent.keyDown(window, { key: 'Alt', altKey: true })
+    expect(music().style.transform).toBe('translateX(6px)')
+    expect(snapLine()).toBeNull()
+    // The release decides: Alt is still down, so the drop is the drag's own.
+    fireEvent.pointerUp(music(), { pointerId: 1, clientX: 106, altKey: true })
+    expect(onMoveBlock).toHaveBeenCalledWith({ type: 'retime', id: 'm', kind: 'audio', start: 12 })
+  })
+
+  it('the Snap button turns snapping off and on again', () => {
+    const { onMoveBlock } = setUp()
+    fireEvent.click(snapButton())
+    expect(snapButton()).toHaveAttribute('aria-pressed', 'false')
+    drag()
+    expect(snapLine()).toBeNull()
+    fireEvent.pointerUp(music(), { pointerId: 1, clientX: 106 })
+    expect(onMoveBlock).toHaveBeenLastCalledWith({ type: 'retime', id: 'm', kind: 'audio', start: 12 })
+    fireEvent.click(snapButton())
+    expect(snapButton()).toHaveAttribute('aria-pressed', 'true')
+    drag()
+    fireEvent.pointerUp(music(), { pointerId: 1, clientX: 106 })
+    expect(onMoveBlock).toHaveBeenLastCalledWith({ type: 'retime', id: 'm', kind: 'audio', start: 13 })
+  })
+
+  it('a sequence block is not snapped: it reorders, with no snap line', () => {
+    setUp()
+    const a = screen.getByRole('listitem', { name: /^a\.webm/ })
+    fireEvent.pointerDown(a, { pointerId: 1, button: 0, clientX: 100 })
+    fireEvent.pointerMove(a, { pointerId: 1, clientX: 106 })
+    expect(a.style.transform).toBe('translateX(6px)')
+    expect(snapLine()).toBeNull()
   })
 })
 
