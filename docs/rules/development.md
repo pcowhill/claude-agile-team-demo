@@ -54,7 +54,7 @@ detectable:
 - **A fix for an open PR goes on that PR's own branch.** The
   harness-assigned name governs the work a session *authors*; it does not
   follow work that belongs somewhere else. Fixing a stalled PR
-  (`operating-model.md`, priority 3) means pushing to its head branch,
+  (`operating-model.md`, priority 4) means pushing to its head branch,
   because that is the only place the fix reaches the PR — an ordinary
   collaborative push, not a branch violation, and it needs nobody's
   permission. The prohibitions below still hold, and `review.md` still

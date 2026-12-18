@@ -32,10 +32,14 @@ itself and acts:
 5. Inspect relevant CI / check status, including the run count on any
    open `flake-watch` issue (`docs/rules/quality-and-ci.md`).
 6. Count the implementation PRs merged since the newest retrospective. Ten
-   or more means one is due — priority 7, not an emergency, but not
-   optional. `docs/rules/process-improvement.md` has the command and says
-   who acts.
-7. Inspect recent customer feedback and answered customer questions.
+   or more means one is due — priority 5, ahead of starting a new
+   implementation; not an emergency, but not optional.
+   `docs/rules/process-improvement.md` has the command and says who acts.
+7. Look for new customer input — new issues and comments from the
+   customer, including answers to `customer-question` issues and new
+   `customer-feedback`. It is priority 2, right after a broken `main`
+   (#1178). `docs/rules/operating-model.md`, "Finding new customer input",
+   has the commands.
 8. Identify blocked or unfinished work.
 9. Choose the highest-priority useful action per
    `docs/rules/operating-model.md`.
@@ -71,7 +75,13 @@ It launches up to X subagents, **strictly one at a time**, and each one runs
    Do not stop while such a PR is open. The exception is a PR waiting on
    the customer's preview question (`blocked`, `docs/rules/review.md`,
    "Customer-preview PRs"): no session can act on it until the customer
-   answers.
+   answers. **Look for new customer input** too, with the commands in
+   `docs/rules/operating-model.md` ("Finding new customer input"), `SINCE`
+   set to when the last subagent was launched. Input posted while that
+   subagent ran would otherwise wait for the next subagent's review of an
+   open PR (#1178, item A). When there is some, the next subagent's prompt
+   names it, and new customer input is actionable work: do not stop early
+   while some is unanswered.
 5. Repeat from step 1 until X subagents have finished or you stopped early.
    Then report what each subagent did, with full issue and PR links, the CI
    outcomes, and why the run stopped.
@@ -85,6 +95,10 @@ The prompt for subagent *n*:
 > you are done, return a final report: what you did, full issue and PR
 > links, CI outcomes with honest evidence, the state you left (open PRs,
 > branch, working tree), and what the next session's top priority is.
+
+When step 4 found new customer input, add to the prompt: "New customer
+input since the last subagent, to answer first (priority 2):", followed by
+the links.
 
 **Each subagent is its own session** for the author/reviewer boundary
 (`docs/rules/review.md`). A PR that an earlier subagent opened existed

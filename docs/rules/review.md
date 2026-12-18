@@ -134,7 +134,7 @@ PR `blocked` and comments why, linking the cause: #1087 if previews do not
 deploy yet, or a `bug` it files for a preview build that failed. The
 session that removes the cause opens the question, as in steps 2 and 3.
 
-**Acting on the customer's answer** is priority 4 in `operating-model.md`
+**Acting on the customer's answer** is priority 2 in `operating-model.md`
 (an answered `customer-question`). The session that acts must not be the
 PR's author or a co-author of it, exactly as for any merge:
 

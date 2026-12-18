@@ -34,12 +34,17 @@ wrong (#302 has the measurements):
   outside the range rather than counting as work done since itself.
 
 **Who acts on the count.** The session that finds it at ten or more holds
-the retrospective, if it has no higher-priority work: this is priority 7 in
-`operating-model.md`, so broken main, an open PR to review, a stalled PR to
-fix, and answered customer questions all come first. A session that *does*
-have higher-priority work opens a `process` issue titled "Retrospective
-due" instead — or comments on the open one — so the next session inherits
-the finding from the backlog rather than re-deriving it. Neither route is an
+the retrospective, if it has no higher-priority work: this is priority 5 in
+`operating-model.md`, so broken main, new customer input, an open PR to
+review and a stalled PR to fix come first, and nothing else does. In
+particular it comes **before starting a new implementation**. With a deep
+Ready backlog every session has implementation work, and a retrospective
+that waits for an idle backlog waits indefinitely: #1160 was filed with the
+count at 10, and the next session found it at 12 and, reading the old
+"priority 7" as behind implementation, implemented instead (#1167). A session that *does* have
+higher-priority work opens a `process` issue titled "Retrospective due"
+instead — or comments on the open one — so the next session inherits the
+finding from the backlog rather than re-deriving it. Neither route is an
 emergency; neither is optional.
 
 The count is there because a feel for the cadence was not enough. The
