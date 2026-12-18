@@ -42,19 +42,25 @@ worse than no test, because it manufactures false confidence.
   (customer-directed, #588). A failure seen once that will not fail again
   on demand is filed as a `bug` labeled `flake-watch`, naming the test and
   the CI **job** that runs it — `Build, lint, typecheck, test` for a unit
-  test, and for an e2e spec the job of the browser it failed in,
-  `Browser tests (Chromium)` or `Browser tests (Firefox)`. The two browsers
-  run as separate jobs (#1047), so a watched spec counts only its own
-  browser's runs; an issue filed before the split under
-  `Browser tests (Playwright)` counts the job of the browser its failure
-  output names. A session that
+  test, and for an e2e spec the browser it failed in, Chromium or
+  Firefox. The two browsers run as separate jobs (#1047), so a watched
+  spec counts only its own browser's runs; an issue filed before that
+  split under `Browser tests (Playwright)` counts the browser its failure
+  output names. Each browser's suite runs as three shards, jobs
+  `Browser tests (Chromium 1/3)` to `Browser tests (Firefox 3/3)`
+  (#1182). Which shard runs a given test moves as tests are added, so
+  the watch is on the browser's three shard jobs together, and an issue
+  filed before the shards under `Browser tests (Chromium)` or
+  `Browser tests (Firefox)` means them too. A session that
   orients and finds an open `flake-watch` issue counts its runs (backlog
   hygiene, priority 7 in `operating-model.md`):
   - **What counts:** runs of the watched job in `ci.yml`, on any branch
     and event, created after the last sighting — the issue's creation, or
     its newest recurrence comment — in which the job reached its test
     step. A job that failed or was cancelled before running its tests says
-    nothing about the flake and is skipped.
+    nothing about the flake and is skipped. For a browser's shards, the
+    run counts only when all three reached their test step, since any one
+    of them may be the one that ran the watched test.
   - **What recurs:** the watched test failing in such a run on any
     attempt, including a Playwright test the summary reports `flaky`
     because a retry passed. Comment the run's link and the failure output;
@@ -63,8 +69,9 @@ worse than no test, because it manufactures false confidence.
   - **How to read it:** `actions_list` with `list_workflow_runs` on
     `ci.yml` for the runs, `list_workflow_jobs` for each run's jobs, and
     the tail of `get_job_logs` for a Playwright job or any failed job,
-    where the reporter's summary names the failed and flaky tests. A
-    successful unit job needs no log: vitest does not retry.
+    where the reporter's summary names the failed and flaky tests. For a
+    browser's shards, that is all three shards' logs. A successful unit job
+    needs no log: vitest does not retry.
   - **At five clean runs**, close the issue as `not_planned`, listing the
     five runs. Short of five, comment the count and its runs, but only
     when it has moved since the last such comment.
@@ -171,7 +178,7 @@ worse than no test, because it manufactures false confidence.
   1. Push a measurement-only commit to the session's own branch, for
      example a spec that logs the geometry or timing in question.
   2. Dispatch `ci.yml` on that branch (`workflow_dispatch`), and read the
-     Firefox job's log.
+     log of the Firefox shard that ran the spec (any of the three, #1182).
   3. Write the fix on the measured numbers. Keep the logging only if a
      later reader needs it.
 

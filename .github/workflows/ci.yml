@@ -48,21 +48,30 @@ jobs:
         run: npm run check:bundle
 
   e2e:
-    # One job per browser, run side by side (#1047). Until then both suites
-    # ran one after the other in one job, `Browser tests (Playwright)`, and
-    # on #1044's run that was Chromium 19 m and then Firefox 27 m: every PR's
-    # merge waited out the sum. The `main` ruleset requires no status check
-    # by name (#1047 read it), and deploy.yml follows the CI workflow's
-    # conclusion, not job names, so the split needs no change elsewhere. The
-    # flake-watch rule names these jobs (docs/rules/quality-and-ci.md).
-    name: Browser tests (${{ matrix.name }})
+    # One job per browser (#1047), and each browser's suite split into 3
+    # shards that run side by side (#1182, from the customer's answer on
+    # #1178). Before the split by browser both suites ran one after the
+    # other in one job, `Browser tests (Playwright)`: Chromium 19 m and then
+    # Firefox 27 m on #1044's run. Split by browser, CI still waited out the
+    # Firefox suite: a median of 26.9 m over the 30 runs #1178 measured.
+    # `fullyParallel` (playwright.config.ts) lets Playwright shard by test,
+    # not by file, so the 3 shards carry nearly equal shares. The `main`
+    # ruleset requires no status check by name (#1047 read it; #1182
+    # re-read it), and deploy.yml follows the CI workflow's conclusion, not
+    # job names, so neither needs a change. The flake-watch rule names these
+    # jobs (docs/rules/quality-and-ci.md).
+    name: Browser tests (${{ matrix.name }} ${{ matrix.shard }}/3)
     runs-on: ubuntu-latest
     strategy:
-      # A failure in one browser does not cancel the other, so one run
-      # still reports both, as the Firefox step's `!cancelled()` did when
-      # they shared a job.
+      # A failure in one leg cancels no other, so one run still reports
+      # every shard of both browsers, as the Firefox step's `!cancelled()`
+      # did when the browsers shared a job.
       fail-fast: false
       matrix:
+        project: [chromium, firefox]
+        # The shard count is also written as the `/3` in the job's name and
+        # in the Browser tests step: change all three together.
+        shard: [1, 2, 3]
         include:
           - project: chromium
             name: Chromium
@@ -72,11 +81,12 @@ jobs:
     # hence a bound at all. The bound must cover the worst case the step
     # caps below allow, or a slow mirror that the retry does get through
     # still cancels the job (#714, run 44343576004): the apt steps' caps on
-    # the cache-miss path are 2 + 4 + 8 + 6 + 2 + 2 = 24 minutes, the slower
-    # suite, Firefox, took 26.8 minutes on #1044's run (job 140507830639),
-    # and setup about one more: 52 minutes. Each leg now carries one suite
-    # rather than both, which is what brings the worst case back under 55.
-    timeout-minutes: 55
+    # the cache-miss path are 2 + 4 + 8 + 6 + 2 + 2 = 24 minutes. The slowest
+    # Firefox suite #1178 found took 33.4 minutes whole, so a third of it is
+    # 11.2, and setup about 2 more (each shard starts its own web servers):
+    # 24 + 12 + 2 = 38, rounded up to 40. Before the shards the bound was 55,
+    # for a whole suite per leg.
+    timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
 
@@ -92,10 +102,11 @@ jobs:
         id: playwright-version
         run: echo "version=$(node -p "require('./package-lock.json').packages['node_modules/@playwright/test'].version")" >> "$GITHUB_OUTPUT"
 
-      # Both legs use this one key and install both browsers on a miss, so the
-      # key is the one main already holds and the split costs no miss (#1047).
-      # On a miss both legs try to save it; the second is told the key exists,
-      # which actions/cache reports as a warning, not a failure.
+      # Every leg uses this one key and installs both browsers on a miss, so
+      # the key is the one main already holds and neither split costs a miss
+      # (#1047, #1182). On a miss every leg tries to save it; all but the
+      # first are told the key exists, which actions/cache reports as a
+      # warning, not a failure.
       - name: Cache Playwright browser
         id: playwright-cache
         uses: actions/cache@v4
@@ -245,10 +256,13 @@ jobs:
       # 6 minutes: the 4 this step had before #643, plus the 2-minute wait.
       # PulseAudio is among the cached packages (#714), so on the cache path
       # it is already installed and apt is not run at all.
-      # Only the Firefox leg runs it (#1047). The Chromium leg's outcome for
-      # it is then `skipped`, so the collect step below never runs there, and
-      # only the Firefox leg can save the apt cache: the set it saves still
-      # holds PulseAudio, and the two legs never race to save one key.
+      # Only the Firefox legs run it (#1047). A Chromium leg's outcome for it
+      # is then `skipped`, so the collect step below never runs there, and
+      # only a Firefox leg can save the apt cache: the set it saves still
+      # holds PulseAudio. On a miss the 3 Firefox shards (#1182) each collect
+      # the same set and race to save one key; the first wins and the others'
+      # save steps are told the key exists, a warning their
+      # continue-on-error already covers.
       - name: Audio output for Firefox (PulseAudio null sink)
         id: audio-output
         if: ${{ !cancelled() && matrix.project == 'firefox' }}
@@ -289,16 +303,17 @@ jobs:
           path: ~/apt-debs
           key: ${{ steps.apt-cache.outputs.cache-primary-key }}
 
-      # The leg's one suite. It used to be two steps, Chromium's here before
-      # the PulseAudio step and Firefox's here, in one job (#586); with a job
-      # per browser the job's log is already one browser's (#1047).
+      # The leg's third of one browser's suite (#1182). It used to be two
+      # steps, Chromium's here before the PulseAudio step and Firefox's
+      # here, in one job (#586); with a job per browser the job's log is
+      # already one browser's (#1047), and with shards one shard's.
       - name: Browser tests
-        run: npm run test:e2e -- --project=${{ matrix.project }}
+        run: npm run test:e2e -- --project=${{ matrix.project }} --shard=${{ matrix.shard }}/3
 
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
           # One name per leg: two legs uploading one name would collide.
-          name: playwright-report-${{ matrix.project }}
+          name: playwright-report-${{ matrix.project }}-${{ matrix.shard }}
           path: playwright-report
           retention-days: 7
