@@ -73,12 +73,14 @@ test('a row is duplicated by keyboard alone, and the buttons the ⋯ replaced ar
 
   const menu = await openRowMenu(page, SLATE_1)
   // A slate holds no settings group (#315), so its ⋯ is Duplicate + Rename,
-  // between the main line's own moves and removal, which it repeats (#622).
+  // and Properties (#1140), between the main line's own moves and removal,
+  // which it repeats (#622).
   await expect(menu.getByRole('menuitem')).toHaveText([
     'Move up',
     'Move down',
     'Duplicate',
     'Rename…',
+    'Properties',
     'Remove',
   ])
   // Escape returns focus to the trigger — the menu-button contract (#412).
@@ -188,7 +190,8 @@ test("every row's ⋯ repeats its ↑ ↓ ✕, and the longer menus stay usable 
       position: 'Color slate at position 2',
       lane: 'Sequence',
       // The middle entry can move both ways, so neither move is disabled.
-      items: ['Move up', 'Move down', 'Duplicate', 'Rename…', 'Remove'],
+      // Properties (#1140) opens the Inspector, on sequence entries so far.
+      items: ['Move up', 'Move down', 'Duplicate', 'Rename…', 'Properties', 'Remove'],
     },
     {
       position: 'audio track tone.wav at position 1',
