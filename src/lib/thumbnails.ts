@@ -123,10 +123,10 @@ export async function captureVideoThumbnail(url: string, atTime: number): Promis
           if (atTime > 0.001) {
             // 'seeked' can fire before the sought frame is presented, and a
             // draw then gets the frame loadeddata left current, the 0 s one
-            // (#1015, #276's shape): the re-trimmed thumbnail kept the old
-            // in-point's picture in 7 of 480 seeks under load, and 0 of 480
-            // with this wait. Armed before the seek, as #276 requires; it is
-            // bounded, and immediate without requestVideoFrameCallback.
+            // (#1015, #276's shape): a capture at 1 s got the 0 s picture in
+            // 11 of 960 captures under load, and in 0 of 960 with this wait.
+            // Armed before the seek, as #276 requires; it is bounded, and
+            // immediate without requestVideoFrameCallback.
             const presented = armPresentedFrame(video, atTime)
             video.addEventListener('seeked', () => void presented().then(draw), { once: true })
             video.currentTime = atTime

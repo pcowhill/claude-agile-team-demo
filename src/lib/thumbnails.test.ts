@@ -3,6 +3,7 @@ import {
   THUMBNAIL_HEIGHT,
   THUMBNAIL_JPEG_QUALITY,
   THUMBNAIL_WIDTH,
+  captureVideoThumbnail,
   coverCrop,
   thumbnailForTrim,
 } from './thumbnails'
@@ -47,6 +48,110 @@ describe('capture size (#359)', () => {
   it('encodes at a quality the card can survive, not just the row', () => {
     expect(THUMBNAIL_JPEG_QUALITY).toBeGreaterThan(0.7)
     expect(THUMBNAIL_JPEG_QUALITY).toBeLessThan(1)
+  })
+})
+
+describe('captureVideoThumbnail waits for the sought frame to be presented (#1015)', () => {
+  /**
+   * A detached <video> whose events are fired by hand, so the order of
+   * `seeked` and presentation is pinned rather than assumed. `frame` is
+   * the picture a draw would get: 0 s until a frame is presented, as when
+   * Chromium fires `seeked` before presenting the sought frame (#1015).
+   */
+  class FakeVideo {
+    muted = false
+    preload = ''
+    videoWidth = 320
+    videoHeight = 180
+    seeking = false
+    frame = 0
+    seeks: number[] = []
+    private listeners = new Map<string, (() => void)[]>()
+    private frameCallbacks: ((now: number, metadata: { mediaTime: number }) => void)[] = []
+    addEventListener(name: string, listener: () => void) {
+      this.listeners.set(name, [...(this.listeners.get(name) ?? []), listener])
+    }
+    fire(name: string) {
+      const listeners = this.listeners.get(name) ?? []
+      this.listeners.delete(name)
+      for (const listener of listeners) listener()
+    }
+    set src(_url: string) {
+      queueMicrotask(() => this.fire('loadeddata'))
+    }
+    set currentTime(time: number) {
+      this.seeks.push(time)
+      this.seeking = true
+      queueMicrotask(() => {
+        this.seeking = false
+        this.fire('seeked')
+      })
+    }
+    requestVideoFrameCallback(callback: (now: number, metadata: { mediaTime: number }) => void) {
+      this.frameCallbacks.push(callback)
+    }
+    present(mediaTime: number) {
+      this.frame = mediaTime
+      const callbacks = this.frameCallbacks
+      this.frameCallbacks = []
+      for (const callback of callbacks) callback(0, { mediaTime })
+    }
+    removeAttribute() {}
+    load() {}
+  }
+
+  function stubElements(video: FakeVideo) {
+    const draws: number[] = []
+    const realCreate = document.createElement.bind(document)
+    const spy = vi.spyOn(document, 'createElement').mockImplementation(((name: string) => {
+      if (name === 'video') return video as unknown as HTMLVideoElement
+      if (name === 'canvas') {
+        return {
+          width: 0,
+          height: 0,
+          getContext: () => ({ drawImage: () => draws.push(video.frame) }),
+          toDataURL: () => `data:image/jpeg;frame=${draws[draws.length - 1]}`,
+        } as unknown as HTMLCanvasElement
+      }
+      return realCreate(name)
+    }) as typeof document.createElement)
+    return { draws, restore: () => spy.mockRestore() }
+  }
+
+  it('does not draw on seeked alone, and draws the frame presented at the in-point', async () => {
+    const video = new FakeVideo()
+    const { draws, restore } = stubElements(video)
+    try {
+      let settled = false
+      const pending = captureVideoThumbnail('blob:clip', 1).then((url) => {
+        settled = true
+        return url
+      })
+      for (let i = 0; i < 20; i++) await Promise.resolve()
+      // `seeked` has fired, but nothing was presented: drawing now would
+      // get the 0 s frame, the stale capture #1015 measured.
+      expect(video.seeks).toEqual([1])
+      expect(video.seeking).toBe(false)
+      expect(draws).toEqual([])
+      expect(settled).toBe(false)
+      video.present(1)
+      expect(await pending).toBe('data:image/jpeg;frame=1')
+      expect(draws).toEqual([1])
+    } finally {
+      restore()
+    }
+  })
+
+  it('draws at once at the in-point 0, where no seek happens', async () => {
+    const video = new FakeVideo()
+    const { draws, restore } = stubElements(video)
+    try {
+      expect(await captureVideoThumbnail('blob:clip', 0)).toBe('data:image/jpeg;frame=0')
+      expect(video.seeks).toEqual([])
+      expect(draws).toEqual([0])
+    } finally {
+      restore()
+    }
   })
 })
 
