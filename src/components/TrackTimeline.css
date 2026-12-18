@@ -270,11 +270,20 @@
 
 /* The grab areas at a block's edges (#1142): drag one to change the
    element's length. 6px, or a third of a narrow block, so the middle of
-   any block is still there to drag the whole block by. */
+   any block is still there to drag the whole block by.
+   Above the blocks and transitions beside them (#1179): next to a
+   transition the two blocks overlap, the block after it and the
+   transition's box are drawn over the end of the block before, and a press
+   there met the transition, which the panel ignores. A block's z-index
+   stays auto at rest, so this one is in the lane's stacking order and
+   lifts each grab area over its neighbours; the box keeps the rest of the
+   overlap, where a click still selects nothing. The areas are transparent,
+   so the transition is drawn as before. */
 .tt-edge {
   position: absolute;
   top: 0;
   bottom: 0;
+  z-index: 1;
   width: min(6px, 33%);
   cursor: ew-resize;
 }

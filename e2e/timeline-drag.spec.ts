@@ -594,6 +594,93 @@ test.describe("dragging a block's edge on the Timeline (#1142)", () => {
       `the slate drawn at ${mid!.blocks[3].left} px mid-drag, and at ${releasedLeft} px after the release`,
     ).toBeLessThanOrEqual(1)
   })
+
+  test('the edges of the blocks beside a transition can be dragged, and the transition still covers their overlap (#1179)', async ({
+    page,
+  }) => {
+    await setUp(page)
+    await timeline(page).getByRole('button', { name: 'Snap' }).click()
+    // A 2 s crossfade between the still (position 3) and the slate (4):
+    // shorter than either, also once the slate is 0.5 s shorter below, so
+    // no drag here clamps it, and wide enough at this zoom (about 29 px)
+    // that its middle lies clear of both 6 px grab areas.
+    const boundary = 'between position 3 and 4'
+    await list(page).getByRole('button', { name: `Add transition ${boundary}` }).click()
+    const crossfade = list(page).getByRole('spinbutton', { name: `Transition duration ${boundary} in seconds` })
+    await crossfade.fill('2')
+    await crossfade.blur()
+    await expect(crossfade).toHaveValue('2')
+    const transition = videoLane(page).locator('.tt-transition')
+    await expect(transition).toHaveCount(1)
+    const stillBlock = videoLane(page).locator('.tt-block-image')
+    const slateBlock = videoLane(page).locator('.tt-block-slate')
+
+    // The transition is still drawn over the two blocks' overlap: from the
+    // slate's left edge to the still's right edge, within 1 px.
+    const boxes = async () => ({
+      still: (await stillBlock.boundingBox())!,
+      slate: (await slateBlock.boundingBox())!,
+      transition: (await transition.boundingBox())!,
+    })
+    const at = await boxes()
+    expect(Math.abs(at.transition.x - at.slate.x), 'the transition starts where the slate does').toBeLessThanOrEqual(1)
+    expect(
+      Math.abs(at.transition.x + at.transition.width - (at.still.x + at.still.width)),
+      'the transition ends where the still does',
+    ).toBeLessThanOrEqual(1)
+    expect(at.transition.width, 'the overlap leaves room between the two grab areas').toBeGreaterThan(20)
+
+    // What a press meets at each point, at mid-height: the still's right
+    // grab area 2 px inside its right edge, the slate's left one 2 px
+    // inside its left edge, and the transition between them.
+    const y = at.still.y + at.still.height / 2
+    const hits = await page.evaluate(
+      ({ points, y }) =>
+        points.map((x) => {
+          const hit = document.elementFromPoint(x, y)
+          const block = hit?.closest<HTMLElement>('.tt-block')
+          return { className: hit?.className ?? '', block: block?.dataset.id ?? null }
+        }),
+      {
+        points: [at.still.x + at.still.width - 2, at.slate.x + 2, at.transition.x + at.transition.width / 2],
+        y,
+      },
+    )
+    const [stillId, slateId] = [await stillBlock.getAttribute('data-id'), await slateBlock.getAttribute('data-id')]
+    expect(hits[0], "the still's right grab area").toEqual({ className: 'tt-edge tt-edge-end', block: stillId })
+    expect(hits[1], "the slate's left grab area").toEqual({ className: 'tt-edge tt-edge-start', block: slateId })
+    expect(hits[2], "the transition's middle").toEqual({ className: 'tt-transition', block: null })
+
+    // A click on the transition's middle still leaves the selection alone.
+    const selected = () => videoLane(page).locator('.tt-block-selected')
+    await stillBlock.click({ position: { x: 10, y: at.still.height / 2 } })
+    await expect(selected()).toHaveAttribute('data-id', stillId!)
+    await page.mouse.click(at.transition.x + at.transition.width / 2, y)
+    await expect(selected()).toHaveAttribute('data-id', stillId!)
+
+    // The still's right edge, dragged 1 s right, makes it 1 s longer.
+    const pxPerSecond = (await read(page)).pxPerSecond
+    const length = async (block: typeof stillBlock) => {
+      const { start, end } = span((await block.getAttribute('aria-label'))!)
+      return end - start
+    }
+    const still = await length(stillBlock)
+    await dragAt(page, at.still, at.still.x + at.still.width - 2, pxPerSecond, async () => {
+      await expect(timeline(page).getByTestId('tt-edge-readout')).toBeVisible()
+    })
+    await expect.poll(async () => length(stillBlock), "the still's new length").toBeCloseTo(still + 1, 1)
+    await undo(page).click()
+    await expect.poll(async () => length(stillBlock), 'Undo restores it').toBeCloseTo(still, 3)
+
+    // The slate's left edge, dragged 0.5 s right, makes it 0.5 s shorter: a
+    // sequence block's start edge changes its length and keeps its start.
+    const slate = await length(slateBlock)
+    const now = await boxes()
+    await dragAt(page, now.slate, now.slate.x + 2, 0.5 * pxPerSecond, async () => {
+      await expect(timeline(page).getByTestId('tt-edge-readout')).toBeVisible()
+    })
+    await expect.poll(async () => length(slateBlock), "the slate's new length").toBeCloseTo(slate - 0.5, 1)
+  })
 })
 
 test.describe('dragging blocks on the Timeline (#1141, part 1)', () => {
