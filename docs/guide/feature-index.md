@@ -244,6 +244,7 @@ This list is checked against the running editor in CI: a control the app shows a
 - **Import clips** — the media library header. [Media library › Importing clips](media-library.md#importing-clips)
 - **In** — an expanded video or audio row; where the clip starts playing. Also the Trim window's In field, the In clamp's time to type. [Editing video › Trimming](editing-video.md#trimming) · [Editing video › The Trim window](editing-video.md#the-trim-window)
 - **In clamp** — the Trim window's strip, the `[` grip; where the kept part starts. Drag it, or Tab to it and use ← →. [Editing video › The Trim window](editing-video.md#the-trim-window)
+- **Inspector** — the header's View ▾; shows or hides the Inspector panel, the selected element's settings in collapsible groups, or brings it to the front of its stack. And the panel's tab: click it to show the panel, drag it to move or stack the panel. Double-clicking a Timeline block, or **Properties** in a sequence row's ⋯ menu, opens it too. [Inspector › Opening the Inspector](inspector.md#opening-the-inspector) · [Inspector › The Inspector's groups](inspector.md#the-inspector-s-groups)
 - **Italic** — an expanded text row. [Text and subtitles › The properties](text-and-subtitles.md#the-properties)
 
 ## K
@@ -334,6 +335,7 @@ This list is checked against the running editor in CI: a control the app shows a
 - **Plugins…** — File ▾; opens the plugin manager. [Plugins › The plugin manager](plugins.md#the-plugin-manager)
 - **PNG image sequence (ZIP)** — the export dialog's Format group, once the More export formats plugin is enabled. [Export › PNG image sequence](export.md#png-image-sequence-plugin)
 - **Preview** — a media library row's ⋯ menu, the same as the row's **▶**; the header's View ▾, where it shows or hides the Preview panel, or brings it to the front of its stack; the Preview panel's tab, which shows it and drags to move or stack it; and the slider under a visual editor’s still, which scrubs the zoom’s envelope, a redaction or spotlight region’s window, a shape group’s window, or the window of an overlay with Moves, choosing which of its places the overlay editor edits. [Media library › Preview a clip](media-library.md#preview-a-clip) · [Visual editors › The Preview slider](visual-editors.md#the-preview-slider) · [Editing video › Overlay move](editing-video.md#overlay-move)
+- **Properties** — a sequence row's ⋯ menu in the Timeline List; selects the element and opens the Inspector on it. [Timeline List › The ⋯ menu](timeline.md#the-menu) · [Inspector › Opening the Inspector](inspector.md#opening-the-inspector)
 - **Properties…** — a media library row's ⋯ menu; opens a dialog of what the clip's file is: type, size, length, dimensions, sound and placements. [Media library › A clip's properties](media-library.md#a-clip-s-properties)
 
 ## Q

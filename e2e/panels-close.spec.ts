@@ -213,7 +213,7 @@ test.describe('closing and reopening panels (#1104)', () => {
       expect(box.y + box.height, `${where}: bottom edge`).toBeLessThanOrEqual(size.height)
       // Every item is on screen, Reset panel layout included.
       const items = menu.locator('[role^="menuitem"]')
-      await expect(items).toHaveCount(6) // five panels, the User Guide (#1106) and the Timeline (#1137) among them, and Reset
+      await expect(items).toHaveCount(7) // six panels, the User Guide (#1106), the Timeline (#1137) and the Inspector (#1140) among them, and Reset
       for (const item of await items.all()) await expect(item).toBeInViewport({ ratio: 1 })
       await page.keyboard.press('Escape')
     }

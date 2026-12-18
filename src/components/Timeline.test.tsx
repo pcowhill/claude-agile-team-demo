@@ -30,6 +30,7 @@ import {
   PASTE_SETTINGS_TO_ALL,
   REMOVE,
   RENAME,
+  PROPERTIES,
   chooseEffect,
   chooseRowAction,
   closeEffectMenu,
@@ -2968,6 +2969,7 @@ describe('copy and paste settings (#315)', () => {
       MOVE_DOWN,
       DUPLICATE,
       RENAME,
+      PROPERTIES,
       REMOVE,
     ])
     await closeRowMenu('Color slate at position 2')
@@ -3485,6 +3487,7 @@ describe("a timeline row's ⋯ menu and + Effect ▾ (#419)", () => {
       DUPLICATE,
       COPY_SETTINGS,
       RENAME,
+      PROPERTIES,
       REMOVE,
     ])
     await closeRowMenu('a.mp4 at position 1')
@@ -3516,6 +3519,7 @@ describe("a timeline row's ⋯ menu and + Effect ▾ (#419)", () => {
       MOVE_DOWN,
       DUPLICATE,
       RENAME,
+      PROPERTIES,
       REMOVE,
     ])
     await closeRowMenu('Color slate at position 2')
@@ -3532,6 +3536,7 @@ describe("a timeline row's ⋯ menu and + Effect ▾ (#419)", () => {
       PASTE_SETTINGS,
       PASTE_SETTINGS_TO_ALL,
       RENAME,
+      PROPERTIES,
       REMOVE,
     ])
     await closeRowMenu('a.mp4 at position 1')

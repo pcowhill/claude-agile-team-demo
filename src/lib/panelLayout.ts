@@ -32,8 +32,14 @@ import { storageName } from './storageNames'
  * #1143 gives the default arrangement its new shape. Its id is not
  * `timeline` because that id is the Timeline List's, which every stored
  * layout already names (#1136).
+ *
+ * `inspector` (#1140) is a third: the selected element's settings. It
+ * opens from View ▾, from a double-click on a Timeline block, or from
+ * Properties in a Timeline List row's ⋯ menu, beside everything on the
+ * right, where a panel the default does not hold goes. #1143 gives it a
+ * place in the default arrangement.
  */
-export const PANEL_IDS = ['library', 'preview', 'tracks', 'timeline', 'guide'] as const
+export const PANEL_IDS = ['library', 'preview', 'tracks', 'timeline', 'inspector', 'guide'] as const
 
 export type PanelId = (typeof PANEL_IDS)[number]
 
@@ -49,6 +55,7 @@ export const PANEL_TITLES: Readonly<Record<PanelId, string>> = {
   preview: 'Preview',
   tracks: 'Timeline',
   timeline: 'Timeline List',
+  inspector: 'Inspector',
   guide: 'User Guide',
 }
 

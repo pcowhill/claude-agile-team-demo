@@ -794,6 +794,44 @@ describe('one selection shared by the Timeline and the Timeline List (#1139)', (
   })
 })
 
+describe('the Inspector (#1140)', () => {
+  const probeMedia = (file: File) =>
+    Promise.resolve({ duration: 5, url: `blob:probe/${file.name}`, kind: 'video' as const })
+  const inspector = () => screen.queryByRole('region', { name: 'Inspector' })
+  const list = () => screen.getByRole('region', { name: 'Timeline List' })
+
+  it('selecting leaves it closed; Properties opens it on the row, whose fields are the same edit, one undo step', async () => {
+    const user = userEvent.setup()
+    render(<App probeMedia={probeMedia} />)
+    await user.upload(screen.getByTestId('clip-file-input'), new File(['x'], 'clip.webm', { type: 'video/webm' }))
+    const add = await screen.findByRole('button', { name: 'Add clip.webm to timeline' })
+    await user.click(add)
+    await user.click(add)
+
+    // A click on the second row's name selects it and opens nothing.
+    const rows = () => Array.from(within(list()).getByRole('list', { name: 'Sequence' }).children) as HTMLElement[]
+    await user.click(rows()[1].querySelector<HTMLElement>('.timeline-name')!)
+    expect(rows()[1]).toHaveAttribute('aria-current', 'true')
+    expect(inspector()).toBeNull()
+
+    // Properties on the first row opens it there, and selects that row.
+    await user.click(within(list()).getByRole('button', { name: 'More actions for clip.webm at position 1' }))
+    await user.click(screen.getByRole('menuitem', { name: 'Properties' }))
+    expect(inspector()).not.toBeNull()
+    expect(rows()[0]).toHaveAttribute('aria-current', 'true')
+    expect(within(inspector()!).getByRole('heading', { level: 3 })).toHaveTextContent('clip.webmVideo clip')
+
+    // Mute ticked in the Inspector is the row's Mute, and one Undo clears both.
+    const mute = (scope: HTMLElement) => within(scope).getByRole('checkbox', { name: 'Mute clip.webm at position 1' })
+    await user.click(mute(inspector()!))
+    expect(mute(list())).toBeChecked()
+    expect(mute(inspector()!)).toBeChecked()
+    await user.click(within(list()).getByRole('button', { name: /^Undo/ }))
+    expect(mute(list())).not.toBeChecked()
+    expect(mute(inspector()!)).not.toBeChecked()
+  })
+})
+
 describe('closing and reopening panels (#1104)', () => {
   function fakeStorage() {
     const values = new Map<string, string>()
@@ -839,6 +877,9 @@ describe('closing and reopening panels (#1104)', () => {
       // The graphical Timeline (#1137): closed until View ▾ opens it.
       ['Timeline', 'false'],
       ['✓Timeline List', 'true'],
+      // The Inspector (#1140): closed until View ▾, a double-click on a
+      // block or a row's Properties opens it.
+      ['Inspector', 'false'],
       // The user guide (#1106): a panel, closed until Help ▾ opens it.
       ['User Guide', 'false'],
     ])

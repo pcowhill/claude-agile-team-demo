@@ -1164,3 +1164,61 @@
   flex-wrap: nowrap;
   gap: 0.4rem;
 }
+
+/* The Inspector (#1140): the selected element's settings, in the same
+   controls the element's Timeline List row shows, under collapsible
+   groups. Its heading is kept for screen readers and not drawn, since the
+   panel's tab names it, as the other panels' are (App.css). */
+.inspector-title {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.inspector-element {
+  display: flex;
+  flex-direction: column;
+  gap: 0.5rem;
+  font-size: 0.9rem;
+}
+
+/* The element's name and what it is. A long name wraps rather than
+   widening the panel. */
+.inspector-heading {
+  margin: 0;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 0.2rem 0.6rem;
+  font-size: 0.95rem;
+}
+
+.inspector-name {
+  min-width: 0;
+  overflow-wrap: anywhere;
+}
+
+.inspector-kind {
+  color: #999;
+  font-size: 0.8rem;
+  font-weight: normal;
+}
+
+/* A group: its disclosure, then its controls, separated from the group
+   above by a rule, as the panel has no row boxes to separate them. */
+.inspector-group {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+  padding-top: 0.4rem;
+  border-top: 1px solid #2c2c2c;
+}
+
+.inspector-group-body {
+  display: flex;
+  flex-direction: column;
+  gap: 0.35rem;
+}

@@ -59,8 +59,11 @@ describe('defaultPanelLayout (#1103)', () => {
     const layout = defaultPanelLayout()
     expect(panelIdsIn(layout)).toEqual(['library', 'preview', 'timeline'])
     // Every panel but the user guide, which opens from Help ▾ (#1106), and
-    // the graphical Timeline, which opens from View ▾ (#1137).
-    expect(new Set(panelIdsIn(layout))).toEqual(new Set(PANEL_IDS.filter((id) => id !== 'guide' && id !== 'tracks')))
+    // the graphical Timeline (#1137) and the Inspector (#1140), which open
+    // from View ▾.
+    expect(new Set(panelIdsIn(layout))).toEqual(
+      new Set(PANEL_IDS.filter((id) => id !== 'guide' && id !== 'tracks' && id !== 'inspector')),
+    )
     expect(layout).toMatchObject({ kind: 'split', direction: 'column' })
     expect(splitAt(layout, [0])).toMatchObject({ direction: 'row' })
   })
@@ -619,6 +622,27 @@ describe('the graphical Timeline panel (#1137)', () => {
     // Closed and opened again, it goes back to the stack it was closed from.
     const reopened = openPanel(closePanel(opened, 'tracks'), 'tracks')
     expect(reopened.root).toEqual(opened.root)
+  })
+})
+
+describe('the Inspector panel (#1140)', () => {
+  it('is a panel a fresh layout does not hold, listed for View ▾ as Inspector after the Timeline List', () => {
+    expect(PANEL_TITLES.inspector).toBe('Inspector')
+    expect(PANEL_IDS.indexOf('inspector')).toBe(PANEL_IDS.indexOf('timeline') + 1)
+    expect(isPanelOpen(defaultArrangement(), 'inspector')).toBe(false)
+    expect(isPanelOpen(defaultArrangement(true), 'inspector')).toBe(false)
+  })
+
+  it('opens on the right at full height beside everything, or along the bottom on a narrow window, and back where it was', () => {
+    const wide = openPanel(defaultArrangement(), 'inspector', false, 1280)
+    expect(wide.root).toMatchObject({ kind: 'split', direction: 'row' })
+    expect(panelIdsIn(wide.root!)).toEqual(['library', 'preview', 'timeline', 'inspector'])
+    expectSameTree(splitAt(wide.root!, [])!.children[0], defaultPanelLayout(), 'the editor, untouched beside it')
+    expect(sizesAt(wide.root!, [])[1]).toBeCloseTo(OUTSIDE_DEFAULT_WIDTH_PX / 1280, 12)
+    const narrow = openPanel(defaultArrangement(true), 'inspector', true, 360)
+    expect(narrow.root).toMatchObject({ kind: 'split', direction: 'column' })
+    expect(panelIdsIn(narrow.root!)).toEqual(['library', 'preview', 'timeline', 'inspector'])
+    expect(openPanel(closePanel(wide, 'inspector'), 'inspector').root).toEqual(wide.root)
   })
 })
 

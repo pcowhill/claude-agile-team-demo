@@ -74,6 +74,20 @@ describe('the graphical Timeline selection (#1139)', () => {
     fireEvent.keyDown(screen.getByRole('button', { name: 'Fit' }), { key: 'Escape' })
     expect(onSelect).toHaveBeenLastCalledWith(null)
   })
+
+  it("a double-click on a block opens the Inspector on its element (#1140); elsewhere it does not", () => {
+    const onOpenProperties = vi.fn()
+    render(<TrackTimeline timeline={withAudio} onSelect={vi.fn()} onOpenProperties={onOpenProperties} />)
+    fireEvent.doubleClick(block(/^music\.wav/).querySelector('.tt-block-name')!)
+    expect(onOpenProperties).toHaveBeenLastCalledWith({ kind: 'audio-track', id: 'm' })
+    fireEvent.doubleClick(block(/^a\.webm/))
+    expect(onOpenProperties).toHaveBeenLastCalledWith({ kind: 'entry', id: 'a' })
+    // Empty track space, the ruler and a header open nothing.
+    fireEvent.doubleClick(screen.getByRole('list', { name: 'Text track' }))
+    fireEvent.doubleClick(ruler())
+    fireEvent.doubleClick(screen.getByText('Video', { selector: '.tt-header' }))
+    expect(onOpenProperties).toHaveBeenCalledTimes(2)
+  })
 })
 
 describe('the graphical Timeline playhead (#1138)', () => {

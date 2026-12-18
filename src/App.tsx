@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react'
+import { Suspense, cloneElement, lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react'
 import type { DragEvent } from 'react'
 import { MediaLibrary } from './components/MediaLibrary'
 import { PreviewPlayer } from './components/PreviewPlayer'
@@ -621,6 +621,22 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
   useEffect(() => {
     if (selection !== null && selected === null) setSelection(null)
   }, [selection, selected])
+  // Opens the Inspector on an element (#1140): a double-click on a Timeline
+  // block, or Properties in a Timeline List row's ⋯ menu. It selects the
+  // element, then opens the Inspector, or brings its tab to the front.
+  // Selecting alone never opens it, as #1135 asks.
+  const openProperties = (element: Selection) => {
+    setSelection(element)
+    handleOpenPanel('inspector')
+  }
+  // Which of the Inspector's groups the user opened or closed, per element
+  // kind (#1140). Session state like the selection: kept here rather than
+  // in the panel, so closing and reopening the Inspector keeps it.
+  const [inspectorGroups, setInspectorGroups] = useState<Readonly<Record<string, boolean>>>({})
+  const setInspectorGroup = useCallback(
+    (key: string, open: boolean) => setInspectorGroups((groups) => ({ ...groups, [key]: open })),
+    [],
+  )
   // Pauses whatever the preview is playing (#722), filled in by the preview.
   // The Trim window calls it on opening, so the sequence's sound does not
   // play on behind the modal, under its own Play trim.
@@ -771,155 +787,10 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
     if (files.length > 0) handleImportFiles(files)
   }
 
-  return (
-    // The Time fields setting (#848) reaches every time box through context.
-    <TimeFormatContext value={settings.timeFormat}>
-      <div
-        className={isDragTarget ? 'app app-drag-target' : 'app'}
-        onDragEnter={handleDragEnter}
-        onDragOver={handleDragOver}
-        onDragLeave={handleDragLeave}
-        onDrop={handleDrop}
-      >
-        {/* One compact row, like a desktop editor's title bar (#1114, from
-            the customer's #1110): the logo and the name at the left, the
-            header's menus and buttons at the right, and only as tall as
-            those buttons need. The logo is the favicon, decorative here,
-            since the heading beside it names the app. */}
-        <header className="app-header">
-          <div className="app-brand">
-            <img
-              className="app-logo"
-              src={`${import.meta.env.BASE_URL}favicon.svg`}
-              alt=""
-              width={20}
-              height={20}
-            />
-            <h1>Browser Video Editor</h1>
-          </div>
-          <ProjectControls
-            library={library}
-            timeline={timeline}
-            dirty={dirty}
-            onSaved={setSavedState}
-            onProjectReplaced={handleProjectReplaced}
-            port={savePort}
-            probeMedia={probeMedia}
-            autosave={autosaveStore}
-            settings={settings}
-            onSetSettings={handleSetSettings}
-            exportRange={exportRange}
-            onOpenGuide={openGuide}
-            onOpenShortcutHelp={openShortcutHelp}
-            viewItems={viewItems}
-          />
-        </header>
-        {/* The editor's panels, the user guide among them since #1106. */}
-        <div className="app-body">
-          <main className="app-main">
-          <PanelLayout
-            layout={panelArrangement.root}
-            onChange={handleSetPanelLayout}
-            onClosePanel={handleClosePanel}
-            panels={{
-              library: (
-          <MediaLibrary
-            library={library}
-            onImportFiles={handleImportFiles}
-            importing={importing}
-            onCancelImport={cancelImport}
-            onRecordedPair={handleRecordedPair}
-            countdownSeconds={settings.countdownSeconds}
-            screenRecordingQuality={settings.screenRecordingQuality}
-            onRecordingFailed={(reason) =>
-              dispatch({
-                type: 'import-failed',
-                failure: { id: crypto.randomUUID(), name: 'Voice-over', reason },
-              })
-            }
-            onDismissFailures={() => dispatch({ type: 'failures-dismissed' })}
-            onAddToTimeline={handleAddToTimeline}
-            onAddClipsToTimeline={handleAddClipsToTimeline}
-            onAddOverlay={handleAddOverlay}
-            onExtractAudio={handleExtractAudio}
-            onPreviewClip={handlePreviewClip}
-            onRenameClip={(clip, name) => dispatch({ type: 'clip-renamed', id: clip.id, name })}
-            onRemoveClip={handleRemoveClip}
-            onRemoveClips={handleRemoveClips}
-            onSortClips={(key, direction) => dispatch({ type: 'clips-sorted', key, direction })}
-            timelineUseCount={timelineUseCount}
-            view={libraryView}
-            onSetView={handleSetLibraryView}
-          />
-              ),
-              preview: (
-          <PreviewPlayer
-            timeline={timeline}
-            playheadRef={playheadRef}
-            seekPreviewRef={seekPreviewRef}
-            pauseRef={pausePreviewRef}
-            onFrameSize={setOutputFrame}
-            stepSeconds={settings.stepSeconds}
-            largeStepSeconds={settings.largeStepSeconds}
-            onSplit={(id, atSourceTime) =>
-              dispatchTimeline({
-                type: 'entry-split',
-                id,
-                atSourceTime,
-                newEntryId: crypto.randomUUID(),
-              })
-            }
-            onTrimEntry={(id, inPoint, outPoint) =>
-              dispatchTimeline({ type: 'entry-trimmed', id, inPoint, outPoint })
-            }
-            onCutRange={(from, to) => {
-              dispatchTimeline({
-                type: 'range-cut',
-                from,
-                to,
-                newEntryIds: [crypto.randomUUID(), crypto.randomUUID()],
-              })
-              // The range the marks bounded no longer exists (#823).
-              handleClearMarks()
-            }}
-            onFreezeFrame={handleFreezeFrame}
-            markIn={markIn}
-            markOut={markOut}
-            onMarkIn={setMarkIn}
-            onMarkOut={setMarkOut}
-            onClearMarks={handleClearMarks}
-            sourceClip={sourceClip}
-            onExitSourcePreview={handleExitSourcePreview}
-            onAddSourceToTimeline={handleAddToTimeline}
-            onAddSourceAsOverlay={handleAddOverlay}
-            onAddMarker={(marker) => dispatchTimeline({ type: 'marker-added', marker })}
-            onRenameMarker={(id, name) => dispatchTimeline({ type: 'marker-renamed', id, name })}
-            onMoveMarker={(id, time) => dispatchTimeline({ type: 'marker-moved', id, time })}
-            onRemoveMarker={(id) => dispatchTimeline({ type: 'marker-removed', id })}
-            onShortcutHelp={openShortcutHelp}
-            onOpenGuide={openGuide}
-          />
-              ),
-              // The graphical Timeline (#1137): a view of the same timeline
-              // the Timeline List edits.
-              tracks: (
-          <TrackTimeline
-            timeline={timeline}
-            playhead={playheadRef}
-            onSeek={(time) => {
-              // Scrubbing the sequence's ruler is asking to see the
-              // sequence, so a library clip's source preview (#403) gives
-              // way to it, as Back would.
-              handleExitSourcePreview()
-              seekPreviewRef.current?.(time)
-            }}
-            stepSeconds={settings.stepSeconds}
-            largeStepSeconds={settings.largeStepSeconds}
-            selection={selected}
-            onSelect={setSelection}
-          />
-              ),
-              timeline: (
+  // The Timeline List (#1136). A constant rather than inline in the
+  // panels below because the Inspector (#1140) is the same element in its
+  // `inspector` variant.
+  const timelineList = (
           <Timeline
             timeline={timeline}
             canUndo={history.past.length > 0}
@@ -934,6 +805,7 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
             onRenameElement={(id, name) => dispatchTimeline({ type: 'element-renamed', id, name })}
             selection={selected}
             onSelect={setSelection}
+            onOpenProperties={openProperties}
             visualEditors={settings.visualEditors}
             onSetCanvasPreset={(preset) => dispatchTimeline({ type: 'canvas-preset-set', preset })}
             onPasteSettings={(kind, id, settings) =>
@@ -1231,7 +1103,165 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
               dispatchTimeline({ type: 'audio-track-volume-change-removed', trackId, id })
             }
           />
+  )
+
+  return (
+    // The Time fields setting (#848) reaches every time box through context.
+    <TimeFormatContext value={settings.timeFormat}>
+      <div
+        className={isDragTarget ? 'app app-drag-target' : 'app'}
+        onDragEnter={handleDragEnter}
+        onDragOver={handleDragOver}
+        onDragLeave={handleDragLeave}
+        onDrop={handleDrop}
+      >
+        {/* One compact row, like a desktop editor's title bar (#1114, from
+            the customer's #1110): the logo and the name at the left, the
+            header's menus and buttons at the right, and only as tall as
+            those buttons need. The logo is the favicon, decorative here,
+            since the heading beside it names the app. */}
+        <header className="app-header">
+          <div className="app-brand">
+            <img
+              className="app-logo"
+              src={`${import.meta.env.BASE_URL}favicon.svg`}
+              alt=""
+              width={20}
+              height={20}
+            />
+            <h1>Browser Video Editor</h1>
+          </div>
+          <ProjectControls
+            library={library}
+            timeline={timeline}
+            dirty={dirty}
+            onSaved={setSavedState}
+            onProjectReplaced={handleProjectReplaced}
+            port={savePort}
+            probeMedia={probeMedia}
+            autosave={autosaveStore}
+            settings={settings}
+            onSetSettings={handleSetSettings}
+            exportRange={exportRange}
+            onOpenGuide={openGuide}
+            onOpenShortcutHelp={openShortcutHelp}
+            viewItems={viewItems}
+          />
+        </header>
+        {/* The editor's panels, the user guide among them since #1106. */}
+        <div className="app-body">
+          <main className="app-main">
+          <PanelLayout
+            layout={panelArrangement.root}
+            onChange={handleSetPanelLayout}
+            onClosePanel={handleClosePanel}
+            panels={{
+              library: (
+          <MediaLibrary
+            library={library}
+            onImportFiles={handleImportFiles}
+            importing={importing}
+            onCancelImport={cancelImport}
+            onRecordedPair={handleRecordedPair}
+            countdownSeconds={settings.countdownSeconds}
+            screenRecordingQuality={settings.screenRecordingQuality}
+            onRecordingFailed={(reason) =>
+              dispatch({
+                type: 'import-failed',
+                failure: { id: crypto.randomUUID(), name: 'Voice-over', reason },
+              })
+            }
+            onDismissFailures={() => dispatch({ type: 'failures-dismissed' })}
+            onAddToTimeline={handleAddToTimeline}
+            onAddClipsToTimeline={handleAddClipsToTimeline}
+            onAddOverlay={handleAddOverlay}
+            onExtractAudio={handleExtractAudio}
+            onPreviewClip={handlePreviewClip}
+            onRenameClip={(clip, name) => dispatch({ type: 'clip-renamed', id: clip.id, name })}
+            onRemoveClip={handleRemoveClip}
+            onRemoveClips={handleRemoveClips}
+            onSortClips={(key, direction) => dispatch({ type: 'clips-sorted', key, direction })}
+            timelineUseCount={timelineUseCount}
+            view={libraryView}
+            onSetView={handleSetLibraryView}
+          />
               ),
+              preview: (
+          <PreviewPlayer
+            timeline={timeline}
+            playheadRef={playheadRef}
+            seekPreviewRef={seekPreviewRef}
+            pauseRef={pausePreviewRef}
+            onFrameSize={setOutputFrame}
+            stepSeconds={settings.stepSeconds}
+            largeStepSeconds={settings.largeStepSeconds}
+            onSplit={(id, atSourceTime) =>
+              dispatchTimeline({
+                type: 'entry-split',
+                id,
+                atSourceTime,
+                newEntryId: crypto.randomUUID(),
+              })
+            }
+            onTrimEntry={(id, inPoint, outPoint) =>
+              dispatchTimeline({ type: 'entry-trimmed', id, inPoint, outPoint })
+            }
+            onCutRange={(from, to) => {
+              dispatchTimeline({
+                type: 'range-cut',
+                from,
+                to,
+                newEntryIds: [crypto.randomUUID(), crypto.randomUUID()],
+              })
+              // The range the marks bounded no longer exists (#823).
+              handleClearMarks()
+            }}
+            onFreezeFrame={handleFreezeFrame}
+            markIn={markIn}
+            markOut={markOut}
+            onMarkIn={setMarkIn}
+            onMarkOut={setMarkOut}
+            onClearMarks={handleClearMarks}
+            sourceClip={sourceClip}
+            onExitSourcePreview={handleExitSourcePreview}
+            onAddSourceToTimeline={handleAddToTimeline}
+            onAddSourceAsOverlay={handleAddOverlay}
+            onAddMarker={(marker) => dispatchTimeline({ type: 'marker-added', marker })}
+            onRenameMarker={(id, name) => dispatchTimeline({ type: 'marker-renamed', id, name })}
+            onMoveMarker={(id, time) => dispatchTimeline({ type: 'marker-moved', id, time })}
+            onRemoveMarker={(id) => dispatchTimeline({ type: 'marker-removed', id })}
+            onShortcutHelp={openShortcutHelp}
+            onOpenGuide={openGuide}
+          />
+              ),
+              // The graphical Timeline (#1137): a view of the same timeline
+              // the Timeline List edits.
+              tracks: (
+          <TrackTimeline
+            timeline={timeline}
+            playhead={playheadRef}
+            onSeek={(time) => {
+              // Scrubbing the sequence's ruler is asking to see the
+              // sequence, so a library clip's source preview (#403) gives
+              // way to it, as Back would.
+              handleExitSourcePreview()
+              seekPreviewRef.current?.(time)
+            }}
+            stepSeconds={settings.stepSeconds}
+            largeStepSeconds={settings.largeStepSeconds}
+            selection={selected}
+            onSelect={setSelection}
+            onOpenProperties={openProperties}
+          />
+              ),
+              timeline: timelineList,
+              // The Inspector (#1140): the same component, so the same
+              // controls and reducer actions, in its `inspector` variant.
+              inspector: cloneElement(timelineList, {
+                variant: 'inspector',
+                inspectorGroups,
+                onSetInspectorGroup: setInspectorGroup,
+              }),
               // The guide's panel (#1106). Still a lazy chunk: the
               // placeholder holds the panel until it arrives.
               guide:

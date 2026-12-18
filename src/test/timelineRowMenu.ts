@@ -35,6 +35,8 @@ export const PASTE_SETTINGS = 'Paste settings'
 /** While something is copied, after Paste settings (#1058). */
 export const PASTE_SETTINGS_TO_ALL = 'Paste settings to all…'
 export const RENAME = 'Rename…'
+/** Opens the Inspector on the row's element (#1140), after Rename…; a sequence entry's only, for now. */
+export const PROPERTIES = 'Properties'
 /** The main line's own buttons, which the ⋯ repeats (#622): ↑ ↓ and ✕. */
 export const MOVE_UP = 'Move up'
 export const MOVE_DOWN = 'Move down'

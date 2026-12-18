@@ -260,6 +260,25 @@ interface TimelineProps {
    */
   onSelect?: (selection: Selection | null) => void
   /**
+   * Which view this is (#1140). `list`, the default, is the Timeline List.
+   * `inspector` is the Inspector panel: the selected element's settings
+   * alone, in collapsible groups, through the same render functions the
+   * list's rows use, so every control and reducer action is the list's own.
+   */
+  variant?: 'list' | 'inspector'
+  /**
+   * Opens the Inspector on an element (#1140): **Properties** in a row's ⋯
+   * menu. Without it the menu has no Properties item.
+   */
+  onOpenProperties?: (selection: Selection) => void
+  /**
+   * The Inspector's groups that the user opened or closed, by element kind
+   * and group name (`entry:Picture`), for the session (#1140). A group
+   * not named here has its default state.
+   */
+  inspectorGroups?: Readonly<Record<string, boolean>>
+  onSetInspectorGroup?: (key: string, open: boolean) => void
+  /**
    * Offers the visual editors (#413): an Adjust visually… toggle beside the
    * fields it stands in for, opening that editor under the row. One flag
    * covers every editor this row family offers, so it is worded for the set
@@ -3142,6 +3161,18 @@ const ROW_CONTROLS = 'button, input, select, textarea, a[href], label, [role="me
 /** Where an Escape belongs to something else, so it does not clear the selection (#1139). */
 const ESCAPE_OWNERS = 'input, select, textarea, [role="menu"], [role="menuitem"], [role="dialog"], [role="listbox"]'
 
+const NO_INSPECTOR_GROUPS: Readonly<Record<string, boolean>> = {}
+
+/**
+ * Each element kind's name in the Inspector's heading (#1140), the words
+ * the graphical Timeline's blocks use (`BLOCK_KIND_LABELS`), capitalised.
+ */
+function inspectedKindLabel(entry: TimelineEntry): string {
+  if (isSlateEntry(entry)) return 'Color slate'
+  if (isStillEntry(entry)) return 'Still'
+  return 'Video clip'
+}
+
 export function Timeline({
   timeline,
   canUndo,
@@ -3154,6 +3185,10 @@ export function Timeline({
   onRenameElement,
   selection = null,
   onSelect,
+  variant = 'list',
+  onOpenProperties,
+  inspectorGroups = NO_INSPECTOR_GROUPS,
+  onSetInspectorGroup,
   visualEditors = false,
   onSetCanvasPreset,
   onPasteSettings,
@@ -3553,13 +3588,57 @@ export function Timeline({
       </>
     )
   }
+  // The Inspector's collapsible groups (#1140). In the list a group is its
+  // controls and nothing more, so a row renders exactly what it did. In the
+  // Inspector it is a disclosure headed by its name, in the idiom of the
+  // row's Picture ▸ (#420), and open or closed as the user last left that
+  // group for that kind of element this session (App holds it, so closing
+  // and reopening the panel keeps it). By default a group is open, except
+  // Picture, which starts closed for the reason it does in a row.
+  const inspectorGroup = (
+    kind: SettingsElementKind,
+    name: string,
+    controls: ReactNode,
+    { summary = '', initiallyOpen = true }: { summary?: string; initiallyOpen?: boolean } = {},
+  ) => {
+    if (variant !== 'inspector') return controls
+    const key = `${kind}:${name}`
+    const open = inspectorGroups[key] ?? initiallyOpen
+    return (
+      <div className="inspector-group" role="group" aria-label={name}>
+        <div className="timeline-picture-summary">
+          <button
+            type="button"
+            className="timeline-disclosure"
+            aria-expanded={open}
+            onClick={() => onSetInspectorGroup?.(key, !open)}
+          >
+            <span aria-hidden="true">{open ? '▾' : '▸'}</span> {name}
+          </button>
+          {summary !== '' && <span className="timeline-picture-applied">· {summary}</span>}
+        </div>
+        {open && <div className="inspector-group-body">{controls}</div>}
+      </div>
+    )
+  }
   const pictureDisclosure = (
     id: string,
     position: string,
     groups: readonly { name: string; applied: boolean; controls: ReactNode }[],
+    kind: SettingsElementKind,
   ) => {
-    const open = isPictureOpen(id)
     const applied = groups.filter((group) => group.applied).map((group) => group.name)
+    // In the Inspector, Picture is one of its groups (#1140): the same
+    // controls, under the group's own disclosure rather than a second one.
+    if (variant === 'inspector') {
+      return inspectorGroup(
+        kind,
+        'Picture',
+        groups.map((group) => <Fragment key={group.name}>{group.controls}</Fragment>),
+        { summary: applied.join(', '), initiallyOpen: false },
+      )
+    }
+    const open = isPictureOpen(id)
     const appliedId = `picture-applied-${id}`
     return (
       <div className="timeline-picture">
@@ -3899,6 +3978,18 @@ export function Timeline({
             },
           ]
         : []
+    // Properties (#1140): the explicit request to see the element in the
+    // Inspector, opening it if it is closed. With the identity items, since
+    // it is about the element as a whole. Only where the Inspector shows the
+    // kind, which in #1140's first part is a sequence entry.
+    if (onOpenProperties !== undefined && kind === 'entry') {
+      identity.push({
+        kind: 'action',
+        label: 'Properties',
+        title: 'Show its settings in the Inspector',
+        onSelect: () => onOpenProperties({ kind, id: element.id }),
+      })
+    }
     // Destructive last, as the library's ⋯ puts it (#416).
     const remove: MenuItem[] = [
       { kind: 'action', label: 'Remove', onSelect: () => setPendingRemoval(removal) },
@@ -3919,6 +4010,625 @@ export function Timeline({
         className="timeline-row-more"
         items={items}
       />
+    )
+  }
+
+  /**
+   * A sequence entry's settings (#1140): the body of its row in the list
+   * once expanded, and what the Inspector shows for it. One function for
+   * both, so the Inspector reuses every control, its reducer action and
+   * its plugin-driven visibility rather than rewriting them. Moved here
+   * verbatim from the row; `inspectorGroup` is all the Inspector adds.
+   */
+  const entryBody = (entry: TimelineEntry, index: number, position: string) => (
+                  <>
+                {isStillEntry(entry) ? (
+                  /* A still has no source material (#140): no trim window to
+                     edit, just the one duration, and no audio to control. A
+                     slate (#143) adds its color, pickable in full 24-bit. */
+                  inspectorGroup('entry', 'Timing', <div className="timeline-entry-trim">
+                    {isSlateEntry(entry) && (
+                      <>
+                        <span>Color</span>
+                        <input
+                          type="color"
+                          aria-label={`Color of ${position}`}
+                          value={entry.color}
+                          onChange={(event) => onSetSlateColor(entry.id, event.target.value)}
+                        />
+                      </>
+                    )}
+                    <LabelledField text="Shows for">
+                      <SecondsField
+                        label={`Duration of ${position} in seconds`}
+                        value={effectiveDuration(entry)}
+                        min={0.1}
+                        max={86400}
+                        onCommit={(duration) => onSetStillDuration(entry.id, duration)}
+                        unit="s"
+                      />
+                    </LabelledField>
+                  </div>)
+                ) : (
+                  <>
+                    {inspectorGroup('entry', 'Timing', <div className="timeline-entry-trim">
+                      <span>In</span>
+                      <SecondsField
+                        label={`Trim in point of ${position} in seconds`}
+                        value={entry.inPoint}
+                        max={entry.duration}
+                        onCommit={(inPoint) => onTrimEntry(entry.id, inPoint, entry.outPoint)}
+                        unit="s"
+                      />
+                      <span>Out</span>
+                      <SecondsField
+                        label={`Trim out point of ${position} in seconds`}
+                        value={entry.outPoint}
+                        max={entry.duration}
+                        onCommit={(outPoint) => onTrimEntry(entry.id, entry.inPoint, outPoint)}
+                        unit="s"
+                      />
+                      {/* Trim… Cut… Split… wrap as one group, as an
+                          overlay's and a track's do (#828): in a row a
+                          little wider than a 360px column, In and Out took
+                          Trim… onto their line and left Cut… and Split…
+                          alone on the next (#1103's panels). */}
+                      <span className="timeline-trim-group">
+                      {/* The Trim window (#707): a second way to set the
+                          same two numbers, watching the clip. */}
+                      <button
+                        type="button"
+                        className="timeline-trim-open"
+                        aria-label={`Trim ${position} in the Trim window`}
+                        aria-haspopup="dialog"
+                        title="Trim in a window: watch the clip and drag In and Out on it"
+                        onClick={() => setTrimmingId(entry.id)}
+                      >
+                        Trim…
+                      </button>
+                      {trimmingId === entry.id && (
+                        <TrimDialog
+                          entry={entry}
+                          position={position}
+                          stepSeconds={stepSeconds}
+                          largeStepSeconds={largeStepSeconds}
+                          onOpen={onPausePreview}
+                          onApply={(inPoint, outPoint) => {
+                            setTrimmingId(null)
+                            onTrimEntry(entry.id, inPoint, outPoint)
+                          }}
+                          onClose={() => setTrimmingId(null)}
+                          effectsFor={(range) => trimEffectsPreview(timeline, entry.id, range)}
+                        />
+                      )}
+                      {/* Cut… (#827): Trim…'s inverse, the part between two
+                          clamps removed and the rest closing up — Cut out
+                          marked range over the entry's span. Between Trim…
+                          and Split…, in the order the customer named. */}
+                      {onCutRange !== undefined && (
+                        <button
+                          type="button"
+                          className="timeline-trim-open"
+                          aria-label={`Cut a part out of ${position} in the Cut window`}
+                          aria-haspopup="dialog"
+                          title="Cut in a window: mark a part of the clip and remove it, the rest closing up"
+                          onClick={() => setCuttingId(entry.id)}
+                        >
+                          Cut…
+                        </button>
+                      )}
+                      {onCutRange !== undefined && cuttingId === entry.id && (
+                        <CutDialog
+                          entry={entry}
+                          position={position}
+                          stepSeconds={stepSeconds}
+                          largeStepSeconds={largeStepSeconds}
+                          onOpen={onPausePreview}
+                          refusalFor={(clamps) => entryCutRefusal(timeline, entry.id, clamps)}
+                          onApply={(clamps) => cutEntryPart(entry.id, clamps)}
+                          onClose={() => setCuttingId(null)}
+                        />
+                      )}
+                      {/* Split… (#825): the moment picked on the clip's own
+                          strip, then Split at playhead's razor. After
+                          Trim…, in the order the customer named (Trim…,
+                          Cut…, Split…). */}
+                      {onSplitEntry !== undefined && (
+                        <button
+                          type="button"
+                          className="timeline-trim-open"
+                          aria-label={`Split ${position} in the Split window`}
+                          aria-haspopup="dialog"
+                          title="Split in a window: pick the moment on the clip and split it into two there"
+                          onClick={() => setSplittingId(entry.id)}
+                        >
+                          Split…
+                        </button>
+                      )}
+                      {onSplitEntry !== undefined && splittingId === entry.id && (
+                        <SplitDialog
+                          entry={entry}
+                          position={position}
+                          stepSeconds={stepSeconds}
+                          largeStepSeconds={largeStepSeconds}
+                          onOpen={onPausePreview}
+                          refusalAt={(atSourceTime) => entrySplitRefusal(timeline, entry.id, atSourceTime)}
+                          onApply={(atSourceTime) => {
+                            setSplittingId(null)
+                            onSplitEntry(entry.id, atSourceTime)
+                          }}
+                          onClose={() => setSplittingId(null)}
+                        />
+                      )}
+                      </span>
+                      <span className="timeline-entry-effective">
+                        plays {summaryTime(effectiveDuration(entry))} of{' '}
+                        {summaryTime(entry.duration)}
+                        {/* Time-remap effects (#141) change what the entry
+                            occupies in the sequence — say so where the trim
+                            math is shown. */}
+                        {entryOutputDuration(entry, remapsOf(timeline)) !==
+                          effectiveDuration(entry) &&
+                          ` — ${summaryTime(entryOutputDuration(entry, remapsOf(timeline)))} remapped`}
+                      </span>
+                    </div>)}
+                    {inspectorGroup('entry', 'Audio', <div className="timeline-entry-audio">
+                      <span>Volume</span>
+                      <SecondsField
+                        label={`Volume of ${position} (0 to ${MAX_VOLUME})`}
+                        value={entry.volume ?? 1}
+                        max={MAX_VOLUME}
+                        mark={1}
+                        step={0.05}
+                        slider
+                        onCommit={(volume) => onSetEntryVolume(entry.id, volume)}
+                      />
+                      <label className="timeline-mute">
+                        <input
+                          type="checkbox"
+                          aria-label={`Mute ${position}`}
+                          checked={entry.muted ?? false}
+                          onChange={(event) => onSetEntryMuted(entry.id, event.target.checked)}
+                        />
+                        Mute
+                      </label>
+                      {/* Audio fades (#220), in the audio-track fade-fields
+                          idiom (#104) — over the entry's output window, so
+                          the max is the remapped duration when remaps exist. */}
+                      <LabelledField text="Fade in">
+                        <SecondsField
+                          label={`Audio fade-in of ${position} in seconds`}
+                          value={entry.fadeIn ?? 0}
+                          max={entryOutputDuration(entry, remapsOf(timeline))}
+                          slider
+                          onCommit={(fadeIn) => onSetEntryFades(entry.id, fadeIn, entry.fadeOut ?? 0)}
+                          unit="s"
+                        />
+                      </LabelledField>
+                      <LabelledField text="out">
+                        <SecondsField
+                          label={`Audio fade-out of ${position} in seconds`}
+                          value={entry.fadeOut ?? 0}
+                          max={entryOutputDuration(entry, remapsOf(timeline))}
+                          slider
+                          onCommit={(fadeOut) => onSetEntryFades(entry.id, entry.fadeIn ?? 0, fadeOut)}
+                          unit="s"
+                        />
+                      </LabelledField>
+                    </div>)}
+                  </>
+                )}
+                {/* The entry's picture treatments (#420), under one
+                    disclosure. Each was its own always-visible row until
+                    then, and each still renders only for video and image
+                    entries — a slate's color is set directly above (#143),
+                    and a flat color has no sideways (#232), nothing to trim
+                    (#255) and no bars to fill behind it (#259) — so a slate
+                    has no picture group at all rather than an empty one. */}
+                {!isSlateEntry(entry) &&
+                  pictureDisclosure(entry.id, position, [
+                    {
+                      name: 'Color',
+                      applied: entry.colorAdjustments !== undefined,
+                      controls: (
+                        <ColorAdjustmentControls
+                          position={position}
+                          adjustments={entry.colorAdjustments}
+                          onCommit={(adjustments) => onSetEntryColor(entry.id, adjustments)}
+                        />
+                      ),
+                    },
+                    {
+                      name: 'Orientation',
+                      applied: entry.orientation !== undefined,
+                      controls: (
+                        <OrientationControls
+                          position={position}
+                          orientation={entry.orientation}
+                          onCommit={(orientation) => onSetEntryOrientation(entry.id, orientation)}
+                        />
+                      ),
+                    },
+                    {
+                      name: 'Crop',
+                      applied: entry.crop !== undefined,
+                      controls: cropGroupControls(`entry:${entry.id}`, entry, position, (crop) =>
+                        onSetEntryCrop(entry.id, crop),
+                      ),
+                    },
+                    {
+                      name: 'Background',
+                      applied: entry.backgroundFill !== undefined,
+                      controls: (
+                        <BackgroundFillControls
+                          position={position}
+                          fill={entry.backgroundFill}
+                          onCommit={(fill) => onSetEntryBackgroundFill(entry.id, fill)}
+                        />
+                      ),
+                    },
+                    {
+                      name: 'Spotlight',
+                      applied: entry.spotlights !== undefined,
+                      controls: (
+                        <SpotlightControls
+                          position={position}
+                          regions={entry.spotlights}
+                          subject={entry}
+                          visualEditors={visualEditors}
+                          inPoint={entry.inPoint}
+                          outPoint={entry.outPoint}
+                          duration={entry.duration}
+                          onCommit={(regions) => onSetEntrySpotlights(entry.id, regions)}
+                        />
+                      ),
+                    },
+                    {
+                      name: 'Redact',
+                      applied: entry.redactions !== undefined,
+                      controls: (
+                        <RedactionControls
+                          position={position}
+                          regions={entry.redactions}
+                          subject={entry}
+                          visualEditors={visualEditors}
+                          inPoint={entry.inPoint}
+                          outPoint={entry.outPoint}
+                          duration={entry.duration}
+                          onCommit={(regions) => onSetEntryRedactions(entry.id, regions)}
+                        />
+                      ),
+                    },
+                  ], 'entry')}
+                {inspectorGroup('entry', 'Effects', <>
+                {(() => {
+                  // An entry carries any number of non-overlapping zooms
+                  // (#129), each independently editable; the accessible
+                  // names number them per entry, in window (start) order —
+                  // the order the normalized state stores them in.
+                  const entryZooms = zoomsForEntry(timeline, entry.id)
+                  return (
+                    <>
+                      {entryZooms.map((entryZoom, zoomIndex) => {
+                        const zoomName = `Zoom ${zoomIndex + 1}`
+                        const editing = editingZoomId === entryZoom.id
+                        return (
+                          <Fragment key={entryZoom.id}>
+                            <ZoomFieldsRow
+                              zoom={entryZoom}
+                              zoomIndex={zoomIndex}
+                              position={position}
+                              maxStart={effectiveDuration(entry)}
+                              onUpdate={(spec) => onUpdateZoom(entryZoom.id, spec)}
+                              onRemove={() => onRemoveZoom(entryZoom.id)}
+                            >
+                              {visualEditors && (
+                                // The visual editor (#413): a toggle, so the
+                                // same button closes what it opened.
+                                <button
+                                  type="button"
+                                  className="timeline-adjust-button"
+                                  aria-label={`Adjust ${zoomName} of ${position} visually`}
+                                  aria-expanded={editing}
+                                  title="Drag the zoom's region on a still of the frame"
+                                  onClick={() => setEditingZoomId(editing ? null : entryZoom.id)}
+                                >
+                                  Adjust visually…
+                                </button>
+                              )}
+                            </ZoomFieldsRow>
+                            {visualEditors && editing && (
+                              <ZoomEditor
+                                timeline={timeline}
+                                entryIndex={index}
+                                zoom={entryZoom}
+                                zoomName={zoomName}
+                                position={position}
+                                onUpdate={(spec) => onUpdateZoom(entryZoom.id, spec)}
+                                onClose={() => setEditingZoomId(null)}
+                              />
+                            )}
+                          </Fragment>
+                        )
+                      })}
+                    </>
+                  )
+                })()}
+                {!isStillEntry(entry) && (
+                  // Time-remap effects (#141): speed segments and pauses,
+                  // each independently editable like a zoom. Stills carry
+                  // none — their one duration already sets their timing
+                  // (#138).
+                  <RemapFieldRows
+                    position={position}
+                    effects={remapsForEntry(timeline, entry.id)}
+                    trimmed={effectiveDuration(entry)}
+                    onUpdate={onUpdateRemap}
+                    onRemove={onRemoveRemap}
+                  />
+                )}
+                {onUpdatePictureEffect && onRemovePictureEffect && (
+                  // Picture effects (#862): stills and slates carry them as
+                  // clips do, since they change the picture, not its timing.
+                  <PictureEffectRows
+                    position={position}
+                    effects={pictureEffectsForEntry(timeline, entry.id)}
+                    trimmed={effectiveDuration(entry)}
+                    onUpdate={onUpdatePictureEffect}
+                    onRemove={onRemovePictureEffect}
+                  />
+                )}
+                {/* Volume changes (#1026), after the zoom, remap and
+                    picture-effect rows, in the track's row idiom (#1025):
+                    numbered in time order, the order the normalized entry
+                    stores them in, with times in seconds into its trimmed
+                    range. A still or a slate carries none. */}
+                {!isStillEntry(entry) &&
+                  (entry.volumeChanges ?? []).map((change, changeIndex) => (
+                    <VolumeChangeFieldsRow
+                      key={change.id}
+                      change={change}
+                      changeIndex={changeIndex}
+                      position={position}
+                      maxStart={effectiveDuration(entry)}
+                      testId="entry-volume-change"
+                      onUpdate={(spec) => onUpdateEntryVolumeChange?.(entry.id, change.id, spec)}
+                      onRemove={() => onRemoveEntryVolumeChange?.(entry.id, change.id)}
+                    />
+                  ))}
+                {/* + Effect ▾ (#419, from the approved redesign #401 /
+                    feedback #395): the three things an expanded entry can
+                    grow — a zoom (#129), a speed segment and a pause (#141)
+                    — behind one menu, below the lists of the ones it
+                    already has. Each item does exactly what its button did
+                    and is enabled under exactly the same condition: the
+                    default the library offers for the next one, or nothing
+                    if there is no room left for it. A still carries no time
+                    remapping at all (#138, its one duration is its timing),
+                    so its menu offers Zoom alone rather than two items
+                    permanently disabled. */}
+                {(() => {
+                  const addableZoom = defaultZoomFor(
+                    zoomsForEntry(timeline, entry.id),
+                    effectiveDuration(entry),
+                  )
+                  const items: MenuItem[] = [
+                    {
+                      kind: 'action',
+                      label: 'Zoom',
+                      disabled: addableZoom === null,
+                      onSelect: () => addableZoom !== null && onAddZoom(entry.id, addableZoom),
+                    },
+                  ]
+                  if (!isStillEntry(entry)) {
+                    const entryRemaps = remapsForEntry(timeline, entry.id)
+                    const trimmed = effectiveDuration(entry)
+                    const addableSpeed = defaultSpeedFor(entryRemaps, trimmed)
+                    const addablePause = defaultPauseFor(entryRemaps, trimmed)
+                    items.push(
+                      {
+                        kind: 'action',
+                        label: 'Speed segment',
+                        disabled: addableSpeed === null,
+                        onSelect: () => addableSpeed !== null && onAddRemap(entry.id, addableSpeed),
+                      },
+                      {
+                        kind: 'action',
+                        label: 'Pause',
+                        disabled: addablePause === null,
+                        onSelect: () => addablePause !== null && onAddRemap(entry.id, addablePause),
+                      },
+                    )
+                    if (onAddEntryVolumeChange !== undefined) {
+                      // Volume change (#1026), after the remap items: the
+                      // track's default (#1025), 2 s at Level 0.5 after the
+                      // last change, greyed when no room is left.
+                      const addableChange = defaultVolumeChangeFor(entry.volumeChanges, trimmed)
+                      items.push({
+                        kind: 'action',
+                        label: 'Volume change',
+                        disabled: addableChange === null,
+                        onSelect: () =>
+                          addableChange !== null && onAddEntryVolumeChange(entry.id, addableChange),
+                      })
+                    }
+                  }
+                  if (onAddPictureEffect) {
+                    // One item per registered picture effect (#862), after
+                    // the built-in three, in registration order: none at all
+                    // until a plugin such as Visual effects registers some.
+                    const entryEffects = pictureEffectsForEntry(timeline, entry.id)
+                    for (const definition of pictureEffectRegistry.list()) {
+                      const addable = defaultPictureEffectWindow(
+                        entryEffects.filter((effect) => effect.type === definition.id),
+                        effectiveDuration(entry),
+                      )
+                      items.push({
+                        kind: 'action',
+                        label: definition.name,
+                        disabled: addable === null,
+                        onSelect: () =>
+                          addable !== null &&
+                          onAddPictureEffect(entry.id, definition.id, {
+                            ...addable,
+                            params: pictureEffectParamsFor(definition),
+                          }),
+                      })
+                    }
+                  }
+                  return (
+                    <div className="timeline-entry-effects">
+                      <Menu
+                        label="+ Effect"
+                        ariaLabel={`+ Effect on ${position}`}
+                        menuLabel={`+ Effect on ${position}`}
+                        triggerClassName="timeline-effect-add"
+                        items={items}
+                      />
+                    </div>
+                  )
+                })()}
+                </>)}
+                {index < entries.length - 1 &&
+                  inspectorGroup('entry', 'Transition', (() => {
+                    const next = entries[index + 1]
+                    const boundary = `between position ${index + 1} and ${index + 2}`
+                    const transition = transitions[index]
+                    return transition === undefined ? (
+                      <div className="timeline-transition">
+                        <button
+                          type="button"
+                          className="timeline-transition-add"
+                          aria-label={`Add transition ${boundary}`}
+                          onClick={() =>
+                            onSetTransition(entry.id, next.id, {
+                              type: 'crossfade',
+                              duration: DEFAULT_TRANSITION_DURATION,
+                            })
+                          }
+                        >
+                          + Transition
+                        </button>
+                      </div>
+                    ) : (
+                      <div className="timeline-transition">
+                        <select
+                          aria-label={`Transition type ${boundary}`}
+                          value={transition.type}
+                          onChange={(event) =>
+                            onSetTransition(entry.id, next.id, {
+                              type: event.target.value as TransitionType,
+                              duration: transition.duration,
+                            })
+                          }
+                        >
+                          {transitionOptions.map((definition) => (
+                            <option key={definition.id} value={definition.id}>
+                              {definition.name}
+                            </option>
+                          ))}
+                          {!transitionRegistry.has(transition.type) && (
+                            // A type whose plugin is disabled (#199): keep the
+                            // stored value selectable and name it, instead of
+                            // the select silently showing the first option.
+                            <option value={transition.type}>
+                              {transition.type} (unavailable)
+                            </option>
+                          )}
+                        </select>
+                        <SecondsField
+                          label={`Transition duration ${boundary} in seconds`}
+                          value={transition.duration}
+                          max={Math.min(effectiveDuration(entry), effectiveDuration(next))}
+                          onCommit={(duration) =>
+                            onSetTransition(entry.id, next.id, {
+                              type: transition.type,
+                              duration,
+                            })
+                          }
+                          unit="s"
+                        />
+                        {onSetTransitionEverywhere !== undefined &&
+                          (() => {
+                            const spec = { type: transition.type, duration: transition.duration }
+                            // Greyed when it would change nothing, compared
+                            // after the clamp, or when this type's plugin is
+                            // disabled: spreading an "(unavailable)" type
+                            // would only multiply what cannot play (#1059).
+                            const usable =
+                              transitionRegistry.has(transition.type) &&
+                              transitionEverywhereChanges(timeline, spec)
+                            return (
+                              <button
+                                type="button"
+                                className="timeline-transition-everywhere"
+                                aria-label={`Use transition ${boundary} on every boundary`}
+                                title="Set this transition's type and duration on every boundary, replacing any other transition there"
+                                disabled={!usable}
+                                onClick={() => onSetTransitionEverywhere(spec)}
+                              >
+                                Use on every boundary
+                              </button>
+                            )
+                          })()}
+                        <button
+                          type="button"
+                          aria-label={`Remove transition ${boundary}`}
+                          onClick={() => onRemoveTransition(entry.id, next.id)}
+                        >
+                          ✕
+                        </button>
+                      </div>
+                    )
+                  })())}
+                  </>
+  )
+
+  // Cut…'s ripple confirmation (#827), which a row's or the Inspector's
+  // Cut window asks through.
+  const entryCutConfirmation = pendingEntryCut !== null && (
+    <ConfirmDialog
+      title="Cut out this part?"
+      body={pendingEntryCut.summary}
+      confirmLabel="Cut out"
+      onCancel={() => setPendingEntryCut(null)}
+      onConfirm={() => {
+        setPendingEntryCut(null)
+        onCutRange?.(pendingEntryCut.from, pendingEntryCut.to)
+      }}
+    />
+  )
+
+  // The Inspector (#1140): the selected element's settings, headed by its
+  // name and kind, in the groups `inspectorGroup` draws. Keyed by the
+  // element, so a field part-typed for one element is not carried to the
+  // next. This part shows sequence entries; the other kinds follow in
+  // #1140's next part, and until then say where their settings are.
+  if (variant === 'inspector') {
+    const inspectedIndex =
+      selection?.kind === 'entry' ? entries.findIndex((entry) => entry.id === selection.id) : -1
+    const inspected = inspectedIndex === -1 ? undefined : entries[inspectedIndex]
+    return (
+      <section className="panel inspector" aria-label="Inspector">
+        <h2 className="inspector-title">Inspector</h2>
+        {selection === null ? (
+          <p className="placeholder">Select an element in the Timeline or the Timeline List to see its settings.</p>
+        ) : inspected === undefined ? (
+          <p className="placeholder">
+            The Inspector shows sequence clips, stills and color slates so far. This element&apos;s settings are
+            in its row in the Timeline List.
+          </p>
+        ) : (
+          <div className="inspector-element" key={inspected.id}>
+            <h3 className="inspector-heading">
+              <span className="inspector-name">{inspected.name}</span>
+              <span className="inspector-kind">{inspectedKindLabel(inspected)}</span>
+            </h3>
+            {entryBody(inspected, inspectedIndex, `${inspected.name} at position ${inspectedIndex + 1}`)}
+          </div>
+        )}
+        {entryCutConfirmation}
+      </section>
     )
   }
 
@@ -4273,567 +4983,7 @@ export function Timeline({
                     </button>
                   </span>
                 </div>
-                {!isCollapsed(entry.id) && (
-                  <>
-                {isStillEntry(entry) ? (
-                  /* A still has no source material (#140): no trim window to
-                     edit, just the one duration, and no audio to control. A
-                     slate (#143) adds its color, pickable in full 24-bit. */
-                  <div className="timeline-entry-trim">
-                    {isSlateEntry(entry) && (
-                      <>
-                        <span>Color</span>
-                        <input
-                          type="color"
-                          aria-label={`Color of ${position}`}
-                          value={entry.color}
-                          onChange={(event) => onSetSlateColor(entry.id, event.target.value)}
-                        />
-                      </>
-                    )}
-                    <LabelledField text="Shows for">
-                      <SecondsField
-                        label={`Duration of ${position} in seconds`}
-                        value={effectiveDuration(entry)}
-                        min={0.1}
-                        max={86400}
-                        onCommit={(duration) => onSetStillDuration(entry.id, duration)}
-                        unit="s"
-                      />
-                    </LabelledField>
-                  </div>
-                ) : (
-                  <>
-                    <div className="timeline-entry-trim">
-                      <span>In</span>
-                      <SecondsField
-                        label={`Trim in point of ${position} in seconds`}
-                        value={entry.inPoint}
-                        max={entry.duration}
-                        onCommit={(inPoint) => onTrimEntry(entry.id, inPoint, entry.outPoint)}
-                        unit="s"
-                      />
-                      <span>Out</span>
-                      <SecondsField
-                        label={`Trim out point of ${position} in seconds`}
-                        value={entry.outPoint}
-                        max={entry.duration}
-                        onCommit={(outPoint) => onTrimEntry(entry.id, entry.inPoint, outPoint)}
-                        unit="s"
-                      />
-                      {/* Trim… Cut… Split… wrap as one group, as an
-                          overlay's and a track's do (#828): in a row a
-                          little wider than a 360px column, In and Out took
-                          Trim… onto their line and left Cut… and Split…
-                          alone on the next (#1103's panels). */}
-                      <span className="timeline-trim-group">
-                      {/* The Trim window (#707): a second way to set the
-                          same two numbers, watching the clip. */}
-                      <button
-                        type="button"
-                        className="timeline-trim-open"
-                        aria-label={`Trim ${position} in the Trim window`}
-                        aria-haspopup="dialog"
-                        title="Trim in a window: watch the clip and drag In and Out on it"
-                        onClick={() => setTrimmingId(entry.id)}
-                      >
-                        Trim…
-                      </button>
-                      {trimmingId === entry.id && (
-                        <TrimDialog
-                          entry={entry}
-                          position={position}
-                          stepSeconds={stepSeconds}
-                          largeStepSeconds={largeStepSeconds}
-                          onOpen={onPausePreview}
-                          onApply={(inPoint, outPoint) => {
-                            setTrimmingId(null)
-                            onTrimEntry(entry.id, inPoint, outPoint)
-                          }}
-                          onClose={() => setTrimmingId(null)}
-                          effectsFor={(range) => trimEffectsPreview(timeline, entry.id, range)}
-                        />
-                      )}
-                      {/* Cut… (#827): Trim…'s inverse, the part between two
-                          clamps removed and the rest closing up — Cut out
-                          marked range over the entry's span. Between Trim…
-                          and Split…, in the order the customer named. */}
-                      {onCutRange !== undefined && (
-                        <button
-                          type="button"
-                          className="timeline-trim-open"
-                          aria-label={`Cut a part out of ${position} in the Cut window`}
-                          aria-haspopup="dialog"
-                          title="Cut in a window: mark a part of the clip and remove it, the rest closing up"
-                          onClick={() => setCuttingId(entry.id)}
-                        >
-                          Cut…
-                        </button>
-                      )}
-                      {onCutRange !== undefined && cuttingId === entry.id && (
-                        <CutDialog
-                          entry={entry}
-                          position={position}
-                          stepSeconds={stepSeconds}
-                          largeStepSeconds={largeStepSeconds}
-                          onOpen={onPausePreview}
-                          refusalFor={(clamps) => entryCutRefusal(timeline, entry.id, clamps)}
-                          onApply={(clamps) => cutEntryPart(entry.id, clamps)}
-                          onClose={() => setCuttingId(null)}
-                        />
-                      )}
-                      {/* Split… (#825): the moment picked on the clip's own
-                          strip, then Split at playhead's razor. After
-                          Trim…, in the order the customer named (Trim…,
-                          Cut…, Split…). */}
-                      {onSplitEntry !== undefined && (
-                        <button
-                          type="button"
-                          className="timeline-trim-open"
-                          aria-label={`Split ${position} in the Split window`}
-                          aria-haspopup="dialog"
-                          title="Split in a window: pick the moment on the clip and split it into two there"
-                          onClick={() => setSplittingId(entry.id)}
-                        >
-                          Split…
-                        </button>
-                      )}
-                      {onSplitEntry !== undefined && splittingId === entry.id && (
-                        <SplitDialog
-                          entry={entry}
-                          position={position}
-                          stepSeconds={stepSeconds}
-                          largeStepSeconds={largeStepSeconds}
-                          onOpen={onPausePreview}
-                          refusalAt={(atSourceTime) => entrySplitRefusal(timeline, entry.id, atSourceTime)}
-                          onApply={(atSourceTime) => {
-                            setSplittingId(null)
-                            onSplitEntry(entry.id, atSourceTime)
-                          }}
-                          onClose={() => setSplittingId(null)}
-                        />
-                      )}
-                      </span>
-                      <span className="timeline-entry-effective">
-                        plays {summaryTime(effectiveDuration(entry))} of{' '}
-                        {summaryTime(entry.duration)}
-                        {/* Time-remap effects (#141) change what the entry
-                            occupies in the sequence — say so where the trim
-                            math is shown. */}
-                        {entryOutputDuration(entry, remapsOf(timeline)) !==
-                          effectiveDuration(entry) &&
-                          ` — ${summaryTime(entryOutputDuration(entry, remapsOf(timeline)))} remapped`}
-                      </span>
-                    </div>
-                    <div className="timeline-entry-audio">
-                      <span>Volume</span>
-                      <SecondsField
-                        label={`Volume of ${position} (0 to ${MAX_VOLUME})`}
-                        value={entry.volume ?? 1}
-                        max={MAX_VOLUME}
-                        mark={1}
-                        step={0.05}
-                        slider
-                        onCommit={(volume) => onSetEntryVolume(entry.id, volume)}
-                      />
-                      <label className="timeline-mute">
-                        <input
-                          type="checkbox"
-                          aria-label={`Mute ${position}`}
-                          checked={entry.muted ?? false}
-                          onChange={(event) => onSetEntryMuted(entry.id, event.target.checked)}
-                        />
-                        Mute
-                      </label>
-                      {/* Audio fades (#220), in the audio-track fade-fields
-                          idiom (#104) — over the entry's output window, so
-                          the max is the remapped duration when remaps exist. */}
-                      <LabelledField text="Fade in">
-                        <SecondsField
-                          label={`Audio fade-in of ${position} in seconds`}
-                          value={entry.fadeIn ?? 0}
-                          max={entryOutputDuration(entry, remapsOf(timeline))}
-                          slider
-                          onCommit={(fadeIn) => onSetEntryFades(entry.id, fadeIn, entry.fadeOut ?? 0)}
-                          unit="s"
-                        />
-                      </LabelledField>
-                      <LabelledField text="out">
-                        <SecondsField
-                          label={`Audio fade-out of ${position} in seconds`}
-                          value={entry.fadeOut ?? 0}
-                          max={entryOutputDuration(entry, remapsOf(timeline))}
-                          slider
-                          onCommit={(fadeOut) => onSetEntryFades(entry.id, entry.fadeIn ?? 0, fadeOut)}
-                          unit="s"
-                        />
-                      </LabelledField>
-                    </div>
-                  </>
-                )}
-                {/* The entry's picture treatments (#420), under one
-                    disclosure. Each was its own always-visible row until
-                    then, and each still renders only for video and image
-                    entries — a slate's color is set directly above (#143),
-                    and a flat color has no sideways (#232), nothing to trim
-                    (#255) and no bars to fill behind it (#259) — so a slate
-                    has no picture group at all rather than an empty one. */}
-                {!isSlateEntry(entry) &&
-                  pictureDisclosure(entry.id, position, [
-                    {
-                      name: 'Color',
-                      applied: entry.colorAdjustments !== undefined,
-                      controls: (
-                        <ColorAdjustmentControls
-                          position={position}
-                          adjustments={entry.colorAdjustments}
-                          onCommit={(adjustments) => onSetEntryColor(entry.id, adjustments)}
-                        />
-                      ),
-                    },
-                    {
-                      name: 'Orientation',
-                      applied: entry.orientation !== undefined,
-                      controls: (
-                        <OrientationControls
-                          position={position}
-                          orientation={entry.orientation}
-                          onCommit={(orientation) => onSetEntryOrientation(entry.id, orientation)}
-                        />
-                      ),
-                    },
-                    {
-                      name: 'Crop',
-                      applied: entry.crop !== undefined,
-                      controls: cropGroupControls(`entry:${entry.id}`, entry, position, (crop) =>
-                        onSetEntryCrop(entry.id, crop),
-                      ),
-                    },
-                    {
-                      name: 'Background',
-                      applied: entry.backgroundFill !== undefined,
-                      controls: (
-                        <BackgroundFillControls
-                          position={position}
-                          fill={entry.backgroundFill}
-                          onCommit={(fill) => onSetEntryBackgroundFill(entry.id, fill)}
-                        />
-                      ),
-                    },
-                    {
-                      name: 'Spotlight',
-                      applied: entry.spotlights !== undefined,
-                      controls: (
-                        <SpotlightControls
-                          position={position}
-                          regions={entry.spotlights}
-                          subject={entry}
-                          visualEditors={visualEditors}
-                          inPoint={entry.inPoint}
-                          outPoint={entry.outPoint}
-                          duration={entry.duration}
-                          onCommit={(regions) => onSetEntrySpotlights(entry.id, regions)}
-                        />
-                      ),
-                    },
-                    {
-                      name: 'Redact',
-                      applied: entry.redactions !== undefined,
-                      controls: (
-                        <RedactionControls
-                          position={position}
-                          regions={entry.redactions}
-                          subject={entry}
-                          visualEditors={visualEditors}
-                          inPoint={entry.inPoint}
-                          outPoint={entry.outPoint}
-                          duration={entry.duration}
-                          onCommit={(regions) => onSetEntryRedactions(entry.id, regions)}
-                        />
-                      ),
-                    },
-                  ])}
-                {(() => {
-                  // An entry carries any number of non-overlapping zooms
-                  // (#129), each independently editable; the accessible
-                  // names number them per entry, in window (start) order —
-                  // the order the normalized state stores them in.
-                  const entryZooms = zoomsForEntry(timeline, entry.id)
-                  return (
-                    <>
-                      {entryZooms.map((entryZoom, zoomIndex) => {
-                        const zoomName = `Zoom ${zoomIndex + 1}`
-                        const editing = editingZoomId === entryZoom.id
-                        return (
-                          <Fragment key={entryZoom.id}>
-                            <ZoomFieldsRow
-                              zoom={entryZoom}
-                              zoomIndex={zoomIndex}
-                              position={position}
-                              maxStart={effectiveDuration(entry)}
-                              onUpdate={(spec) => onUpdateZoom(entryZoom.id, spec)}
-                              onRemove={() => onRemoveZoom(entryZoom.id)}
-                            >
-                              {visualEditors && (
-                                // The visual editor (#413): a toggle, so the
-                                // same button closes what it opened.
-                                <button
-                                  type="button"
-                                  className="timeline-adjust-button"
-                                  aria-label={`Adjust ${zoomName} of ${position} visually`}
-                                  aria-expanded={editing}
-                                  title="Drag the zoom's region on a still of the frame"
-                                  onClick={() => setEditingZoomId(editing ? null : entryZoom.id)}
-                                >
-                                  Adjust visually…
-                                </button>
-                              )}
-                            </ZoomFieldsRow>
-                            {visualEditors && editing && (
-                              <ZoomEditor
-                                timeline={timeline}
-                                entryIndex={index}
-                                zoom={entryZoom}
-                                zoomName={zoomName}
-                                position={position}
-                                onUpdate={(spec) => onUpdateZoom(entryZoom.id, spec)}
-                                onClose={() => setEditingZoomId(null)}
-                              />
-                            )}
-                          </Fragment>
-                        )
-                      })}
-                    </>
-                  )
-                })()}
-                {!isStillEntry(entry) && (
-                  // Time-remap effects (#141): speed segments and pauses,
-                  // each independently editable like a zoom. Stills carry
-                  // none — their one duration already sets their timing
-                  // (#138).
-                  <RemapFieldRows
-                    position={position}
-                    effects={remapsForEntry(timeline, entry.id)}
-                    trimmed={effectiveDuration(entry)}
-                    onUpdate={onUpdateRemap}
-                    onRemove={onRemoveRemap}
-                  />
-                )}
-                {onUpdatePictureEffect && onRemovePictureEffect && (
-                  // Picture effects (#862): stills and slates carry them as
-                  // clips do, since they change the picture, not its timing.
-                  <PictureEffectRows
-                    position={position}
-                    effects={pictureEffectsForEntry(timeline, entry.id)}
-                    trimmed={effectiveDuration(entry)}
-                    onUpdate={onUpdatePictureEffect}
-                    onRemove={onRemovePictureEffect}
-                  />
-                )}
-                {/* Volume changes (#1026), after the zoom, remap and
-                    picture-effect rows, in the track's row idiom (#1025):
-                    numbered in time order, the order the normalized entry
-                    stores them in, with times in seconds into its trimmed
-                    range. A still or a slate carries none. */}
-                {!isStillEntry(entry) &&
-                  (entry.volumeChanges ?? []).map((change, changeIndex) => (
-                    <VolumeChangeFieldsRow
-                      key={change.id}
-                      change={change}
-                      changeIndex={changeIndex}
-                      position={position}
-                      maxStart={effectiveDuration(entry)}
-                      testId="entry-volume-change"
-                      onUpdate={(spec) => onUpdateEntryVolumeChange?.(entry.id, change.id, spec)}
-                      onRemove={() => onRemoveEntryVolumeChange?.(entry.id, change.id)}
-                    />
-                  ))}
-                {/* + Effect ▾ (#419, from the approved redesign #401 /
-                    feedback #395): the three things an expanded entry can
-                    grow — a zoom (#129), a speed segment and a pause (#141)
-                    — behind one menu, below the lists of the ones it
-                    already has. Each item does exactly what its button did
-                    and is enabled under exactly the same condition: the
-                    default the library offers for the next one, or nothing
-                    if there is no room left for it. A still carries no time
-                    remapping at all (#138, its one duration is its timing),
-                    so its menu offers Zoom alone rather than two items
-                    permanently disabled. */}
-                {(() => {
-                  const addableZoom = defaultZoomFor(
-                    zoomsForEntry(timeline, entry.id),
-                    effectiveDuration(entry),
-                  )
-                  const items: MenuItem[] = [
-                    {
-                      kind: 'action',
-                      label: 'Zoom',
-                      disabled: addableZoom === null,
-                      onSelect: () => addableZoom !== null && onAddZoom(entry.id, addableZoom),
-                    },
-                  ]
-                  if (!isStillEntry(entry)) {
-                    const entryRemaps = remapsForEntry(timeline, entry.id)
-                    const trimmed = effectiveDuration(entry)
-                    const addableSpeed = defaultSpeedFor(entryRemaps, trimmed)
-                    const addablePause = defaultPauseFor(entryRemaps, trimmed)
-                    items.push(
-                      {
-                        kind: 'action',
-                        label: 'Speed segment',
-                        disabled: addableSpeed === null,
-                        onSelect: () => addableSpeed !== null && onAddRemap(entry.id, addableSpeed),
-                      },
-                      {
-                        kind: 'action',
-                        label: 'Pause',
-                        disabled: addablePause === null,
-                        onSelect: () => addablePause !== null && onAddRemap(entry.id, addablePause),
-                      },
-                    )
-                    if (onAddEntryVolumeChange !== undefined) {
-                      // Volume change (#1026), after the remap items: the
-                      // track's default (#1025), 2 s at Level 0.5 after the
-                      // last change, greyed when no room is left.
-                      const addableChange = defaultVolumeChangeFor(entry.volumeChanges, trimmed)
-                      items.push({
-                        kind: 'action',
-                        label: 'Volume change',
-                        disabled: addableChange === null,
-                        onSelect: () =>
-                          addableChange !== null && onAddEntryVolumeChange(entry.id, addableChange),
-                      })
-                    }
-                  }
-                  if (onAddPictureEffect) {
-                    // One item per registered picture effect (#862), after
-                    // the built-in three, in registration order: none at all
-                    // until a plugin such as Visual effects registers some.
-                    const entryEffects = pictureEffectsForEntry(timeline, entry.id)
-                    for (const definition of pictureEffectRegistry.list()) {
-                      const addable = defaultPictureEffectWindow(
-                        entryEffects.filter((effect) => effect.type === definition.id),
-                        effectiveDuration(entry),
-                      )
-                      items.push({
-                        kind: 'action',
-                        label: definition.name,
-                        disabled: addable === null,
-                        onSelect: () =>
-                          addable !== null &&
-                          onAddPictureEffect(entry.id, definition.id, {
-                            ...addable,
-                            params: pictureEffectParamsFor(definition),
-                          }),
-                      })
-                    }
-                  }
-                  return (
-                    <div className="timeline-entry-effects">
-                      <Menu
-                        label="+ Effect"
-                        ariaLabel={`+ Effect on ${position}`}
-                        menuLabel={`+ Effect on ${position}`}
-                        triggerClassName="timeline-effect-add"
-                        items={items}
-                      />
-                    </div>
-                  )
-                })()}
-                {index < entries.length - 1 &&
-                  (() => {
-                    const next = entries[index + 1]
-                    const boundary = `between position ${index + 1} and ${index + 2}`
-                    const transition = transitions[index]
-                    return transition === undefined ? (
-                      <div className="timeline-transition">
-                        <button
-                          type="button"
-                          className="timeline-transition-add"
-                          aria-label={`Add transition ${boundary}`}
-                          onClick={() =>
-                            onSetTransition(entry.id, next.id, {
-                              type: 'crossfade',
-                              duration: DEFAULT_TRANSITION_DURATION,
-                            })
-                          }
-                        >
-                          + Transition
-                        </button>
-                      </div>
-                    ) : (
-                      <div className="timeline-transition">
-                        <select
-                          aria-label={`Transition type ${boundary}`}
-                          value={transition.type}
-                          onChange={(event) =>
-                            onSetTransition(entry.id, next.id, {
-                              type: event.target.value as TransitionType,
-                              duration: transition.duration,
-                            })
-                          }
-                        >
-                          {transitionOptions.map((definition) => (
-                            <option key={definition.id} value={definition.id}>
-                              {definition.name}
-                            </option>
-                          ))}
-                          {!transitionRegistry.has(transition.type) && (
-                            // A type whose plugin is disabled (#199): keep the
-                            // stored value selectable and name it, instead of
-                            // the select silently showing the first option.
-                            <option value={transition.type}>
-                              {transition.type} (unavailable)
-                            </option>
-                          )}
-                        </select>
-                        <SecondsField
-                          label={`Transition duration ${boundary} in seconds`}
-                          value={transition.duration}
-                          max={Math.min(effectiveDuration(entry), effectiveDuration(next))}
-                          onCommit={(duration) =>
-                            onSetTransition(entry.id, next.id, {
-                              type: transition.type,
-                              duration,
-                            })
-                          }
-                          unit="s"
-                        />
-                        {onSetTransitionEverywhere !== undefined &&
-                          (() => {
-                            const spec = { type: transition.type, duration: transition.duration }
-                            // Greyed when it would change nothing, compared
-                            // after the clamp, or when this type's plugin is
-                            // disabled: spreading an "(unavailable)" type
-                            // would only multiply what cannot play (#1059).
-                            const usable =
-                              transitionRegistry.has(transition.type) &&
-                              transitionEverywhereChanges(timeline, spec)
-                            return (
-                              <button
-                                type="button"
-                                className="timeline-transition-everywhere"
-                                aria-label={`Use transition ${boundary} on every boundary`}
-                                title="Set this transition's type and duration on every boundary, replacing any other transition there"
-                                disabled={!usable}
-                                onClick={() => onSetTransitionEverywhere(spec)}
-                              >
-                                Use on every boundary
-                              </button>
-                            )
-                          })()}
-                        <button
-                          type="button"
-                          aria-label={`Remove transition ${boundary}`}
-                          onClick={() => onRemoveTransition(entry.id, next.id)}
-                        >
-                          ✕
-                        </button>
-                      </div>
-                    )
-                  })()}
-                  </>
-                )}
+                {!isCollapsed(entry.id) && entryBody(entry, index, position)}
               </li>
             )
           })}
@@ -5682,7 +5832,7 @@ export function Timeline({
                         />
                       ),
                     },
-                  ])}
+                  ], 'video-overlay')}
                   {/* The overlay's zooms (#699), in the entry's zoom-row
                       idiom: numbered in window order, the order the
                       normalized overlay stores them in. Their centre is a
@@ -6346,18 +6496,7 @@ export function Timeline({
           }}
         />
       )}
-      {pendingEntryCut !== null && (
-        <ConfirmDialog
-          title="Cut out this part?"
-          body={pendingEntryCut.summary}
-          confirmLabel="Cut out"
-          onCancel={() => setPendingEntryCut(null)}
-          onConfirm={() => {
-            setPendingEntryCut(null)
-            onCutRange?.(pendingEntryCut.from, pendingEntryCut.to)
-          }}
-        />
-      )}
+      {entryCutConfirmation}
       {pendingRemoval && (
         <ConfirmDialog
           title={`Remove ${pendingRemoval.name}?`}

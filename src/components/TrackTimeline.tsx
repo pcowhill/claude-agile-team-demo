@@ -69,6 +69,8 @@ interface TrackTimelineProps {
   selection?: Selection | null
   /** Selects an element, or clears the selection with null (#1139). */
   onSelect?: (selection: Selection | null) => void
+  /** Opens the Inspector on an element (#1140): a double-click on its block. */
+  onOpenProperties?: (selection: Selection) => void
 }
 
 const subscribeNowhere = () => () => {}
@@ -81,6 +83,7 @@ export function TrackTimeline({
   largeStepSeconds = LARGE_STEP_SECONDS,
   selection = null,
   onSelect,
+  onOpenProperties,
 }: TrackTimelineProps) {
   const format = useTimeFormat()
   const model = useMemo(() => trackModel(timeline), [timeline])
@@ -256,6 +259,15 @@ export function TrackTimeline({
     if (event.target.closest('.tt-ruler, .tt-corner, .tt-header, .tt-transition') !== null) return
     onSelect(null)
   }
+  // A double-click on a block opens the Inspector on its element (#1140),
+  // the explicit request #1135 asks for. Its first click has already
+  // selected the element.
+  const handleGridDoubleClick = (event: MouseEvent<HTMLDivElement>) => {
+    if (onOpenProperties === undefined || !(event.target instanceof Element)) return
+    const id = event.target.closest<HTMLElement>('.tt-block')?.dataset.id
+    const kind = id === undefined ? undefined : blockKinds.get(id)
+    if (id !== undefined && kind !== undefined) onOpenProperties(selectionOfBlock(kind, id))
+  }
   // Escape with the focus anywhere in the panel clears the selection, as a
   // click on empty track space does. A key something inside already
   // handled is left alone. One Escape does one thing: one that clears the
@@ -341,7 +353,12 @@ export function TrackTimeline({
       onKeyDown={handleSectionKeyDown}
     >
       <h2 className="track-timeline-heading">Timeline</h2>
-      <div className="tt-grid" style={{ width: HEADER_PX + contentWidth }} onClick={handleGridClick}>
+      <div
+        className="tt-grid"
+        style={{ width: HEADER_PX + contentWidth }}
+        onClick={handleGridClick}
+        onDoubleClick={handleGridDoubleClick}
+      >
         <div className="tt-corner" role="toolbar" aria-label="Timeline zoom">
           <button
             type="button"

@@ -23,6 +23,7 @@ const panels = {
   preview: <Counter id="preview" />,
   tracks: <Counter id="tracks" />,
   timeline: <Counter id="timeline" />,
+  inspector: <Counter id="inspector" />,
   guide: <Counter id="guide" />,
 }
 

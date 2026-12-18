@@ -61,9 +61,9 @@ The **thumbnail** on a video entry or video overlay is the first frame of its tr
 
 **What it does.** Selects that element. Its row is outlined and tinted, and its block in the graphical [Timeline](graphical-timeline.md#selecting) is ringed, since the two panels share one selection. Selecting a block there highlights the row here, and scrolls the list to it when the list is showing.
 
-**Details.** The controls on the main line do what they always did and select nothing: **▾**, **↑**, **↓**, **✕** and **⋯**, and double-clicking the name still renames it. Opening a row's [visual editor](visual-editors.md) with **Adjust visually…** or **Draw shapes…** selects the row too. One element is selected at a time. **Esc** while the focus is in the list clears the selection, except in a field, a menu or a dialog, which keep their own Escape. Removing the selected element clears it. Selecting is not an edit: it is not saved with the project, and **Undo** skips it, undoing your last edit instead.
+**Details.** The controls on the main line do what they always did and select nothing: **▾**, **↑**, **↓**, **✕** and **⋯**, and double-clicking the name still renames it. Opening a row's [visual editor](visual-editors.md) with **Adjust visually…** or **Draw shapes…** selects the row too. One element is selected at a time. **Esc** while the focus is in the list clears the selection, except in a field, a menu or a dialog, which keep their own Escape. Removing the selected element clears it. Selecting is not an edit: it is not saved with the project, and **Undo** skips it, undoing your last edit instead. An open [Inspector](inspector.md) shows the selected element's settings. Selecting does not open a closed Inspector: **Properties** in the row's **⋯** menu does.
 
-**Related.** [Selecting in the Timeline](graphical-timeline.md#selecting) · [A row](#a-row)
+**Related.** [Selecting in the Timeline](graphical-timeline.md#selecting) · [A row](#a-row) · [Inspector](inspector.md)
 
 ## The ⋯ menu
 
@@ -79,11 +79,12 @@ The **thumbnail** on a video entry or video overlay is the first frame of its tr
 - **Repeat to end of video** (audio tracks) plays a track shorter than the video again, back to back, until the video ends ([Repeat to end of video](audio.md#repeat-to-end-of-video)). It is greyed when there is nothing to fill.
 - **Duplicate**, **Copy settings**, **Paste settings** and **Paste settings to all…** (the two pastes are shown while something is copied). Copy and the pastes appear only on rows that hold a group the clipboard can carry.
 - **Rename…** on sequence entries, slates, audio tracks, overlays and shape groups.
+- **Properties** on sequence entries (video clips, stills and slates) selects the element and opens the [Inspector](inspector.md#opening-the-inspector) on it, or brings the Inspector's tab to the front.
 - **Remove** on every row: it asks the same confirmation as the row's **✕**, and removes the element the same way.
 
 A move or a removal from the menu is one undo step, as it is from the button.
 
-**Related.** [A row](#a-row) · [Duplicate](#duplicate) · [Copy settings and Paste settings](#copy-settings-and-paste-settings) · [Rename…](#rename)
+**Related.** [A row](#a-row) · [Duplicate](#duplicate) · [Copy settings and Paste settings](#copy-settings-and-paste-settings) · [Rename…](#rename) · [Opening the Inspector](inspector.md#opening-the-inspector)
 
 ## Duplicate
 
