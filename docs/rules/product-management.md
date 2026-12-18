@@ -20,6 +20,19 @@ Detail proportional to the work — do not make tickets bureaucratic. Use
 sub-issues only when they genuinely improve decomposition. Search existing
 issues before creating new ones; avoid duplicates.
 
+### Splitting a request into several issues
+
+When one request becomes several issues, as #1135 became #1136 to #1147,
+each issue's `## Dependencies` section names the open issues it must wait
+for, in the words "Longest chain first" in `operating-model.md` reads
+("Depends on #N", "after #N", "serialized behind #N"), and names an issue
+it only shares a file with as "independent of #N". The triage comment on
+the request then says which issues **can run side by side** — the
+separate chains, and which one is longest — rather than only that "most
+build on the one before" (#1135's comment, which left the order to be
+inferred; #1176, #1178 item E). A later session can then start the
+longest chain's head and work on the others alongside it.
+
 ### Verifiable acceptance criteria
 
 Every acceptance criterion must pass a capability test when written: **can a

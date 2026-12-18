@@ -53,7 +53,8 @@ highest-priority applicable action. Approximate order:
 Priority signals, in order of authority: the customer's explicit statements >
 GitHub Project `Priority` field (P0 critical → P3 nice-to-have) > labels
 (`process` before `bug`, which generally comes before `feature`; `blocked`
-is not actionable) > issue age.
+is not actionable) > the length of the dependency chain an issue heads
+(longest first; "Longest chain first" below) > issue age.
 
 **How the customer's ordering was read** (#1181). The customer asked for
 process improvements to rank "highest amongst the ready tickets … above
@@ -62,6 +63,60 @@ read as ordering implementation work, priority 6, since reviews and
 answers to the customer are not tickets. If the customer means process
 implementation to come ahead of reviews too, moving it is a one-line
 change to the list above.
+
+### Longest chain first
+
+When issues of equal standing above are Ready, take the one that **heads
+the longest chain** of open issues waiting on it (#1178, item E). A chain
+run one review at a time is what sets how long a backlog takes; taking
+its head first lets later sessions work on other chains alongside the
+rest of it (#1176). The customer's explicit priority still comes first,
+and labels still order the classes: chain length orders issues within a
+class, so a Ready `process` issue still comes before every other, and a
+`bug` before a `feature`. That is the conservative reading of #1185's
+"issues of equal standing": the customer accepted that "small issues
+outside any chain may wait longer" (#1178), and if they want chain length
+to outrank `bug` before `feature` too, it moves one place in the list
+above.
+
+**What counts as waiting.** Issue B waits on issue A when B's
+`## Dependencies` section names A, while A is open, after one of "depends
+on", "after", "serialized behind", "blocked on", "blocked by", "waits
+for" or "waits on" (any case; "wait" without the s too). Nothing outside that section counts, and a closed issue
+ends the wait. A serialization to avoid a clash counts too, since B waits
+either way. An issue's **chain** is the number of open issues on the
+longest path of issues waiting on it, counting itself: 1 when nothing
+waits on it. A session that changes what an issue waits on edits that
+issue's Dependencies section, and says so in a comment, so the section
+stays the one source. This command prints every open issue's chain,
+longest first, with what it waits on and its labels:
+
+```sh
+R=repos/pcowhill/claude-agile-team-demo
+gh api "$R/issues?state=open&per_page=100" --paginate --slurp | jq -r '
+  add | map(select(.pull_request == null)) as $open | ($open | map(.number)) as $nums
+  | ($open | map({n: .number, labels: [.labels[].name], deps: [(.body // "")
+      | (capture("(?<d>## Dependencies[^\n]*\n(?:(?!## )[^\n]*\n?)*)").d // "")
+      | scan("(?i)(?:depends on|after|serialized behind|blocked (?:on|by)|waits? (?:for|on))[^.\n]*")
+      | scan("#([0-9]+)")[0] | tonumber | select(. as $d | $nums | index($d))] | unique})) as $g
+  | def chain($n; $seen): if ($seen | index($n)) then 0 else
+      1 + ([$g[] | select(.deps | index($n)) | chain(.n; $seen + [$n])] | max // 0) end;
+  [$g[] | . + {c: chain(.n; [])}] | sort_by(-.c, -.n)[]
+  | "#\(.n)  chain \(.c)  waits on: \(.deps | map("#\(.)") | join(" ") | if . == "" then "-" else . end)  [\(.labels | join(","))]"'
+```
+
+It lists every open issue, so readiness is still read as before: an
+issue that waits on an open one is not Ready, nor is a `blocked` one or
+an unapproved `idea`. A cycle in the output is a defect in the issues;
+fix their Dependencies sections. The command matches keywords, so a
+sentence in that section saying an issue is *not* a dependency ("not
+after #N") reads as one: write it as "independent of #N" instead.
+
+**The second implementation comes from another chain.** The WIP limit
+and the independence test below are unchanged. When a session starts a
+second implementation alongside a chain's head, it takes the next Ready
+issue by this same order that does not wait on the first, directly or
+through others, and that passes the independence test.
 
 ### Finding new customer input
 
@@ -154,8 +209,8 @@ starting a new implementation (see "Work selection priority"). Prefer small,
 coherent PRs over large bundles of unrelated changes.
 
 **Take the top issue first.** When a session reaches priority 6 and intends
-to implement, it starts with the highest-priority Ready issue rather than a
-smaller one, because that is when its budget is largest. Do not fill the WIP
+to implement, it starts with the highest-priority Ready issue (by the order
+above, chain length included) rather than a smaller one, because that is when its budget is largest. Do not fill the WIP
 cap with smaller items ahead of it: a cap filled with small work is a cap
 that excludes the big work. If the top issue is genuinely too large for the
 budget that remains, comment on it saying so — naming what a later session
