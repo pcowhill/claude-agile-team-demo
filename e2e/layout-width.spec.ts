@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { expectNoHorizontalScroll, expectWithin } from './layout'
+import { expectDefaultArrangement } from './panelDividers'
 import { chooseClipAction, chooseView, openClipMenu } from './clipMenu'
 import { sineWav } from './sineWav'
 import { ADD_SLATE, ADD_TEXT, chooseFromAddMenu } from './timelineMenu'
@@ -143,6 +144,8 @@ test('the editor column lays out within a 360px window with a transition between
   // The row wraps only when it must: with room, select, duration, Use on
   // every boundary (#1059) and ✕ still share one line, as before the fix.
   await page.setViewportSize({ width: 1280, height: 740 })
+  // The desktop arrangement comes a render after the resize (#1150).
+  await expectDefaultArrangement(page, 1280)
   const tops = await page.locator('.timeline-transition').evaluate((row) =>
     Array.from(row.children, (child) => Math.round(child.getBoundingClientRect().top + child.getBoundingClientRect().height / 2)),
   )

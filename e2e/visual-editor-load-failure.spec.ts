@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { expectNoHorizontalScroll, expectWithin } from './layout'
+import { expectDefaultArrangement } from './panelDividers'
 import { openPicture } from './pictureDisclosure'
 
 type Page = import('@playwright/test').Page
@@ -152,6 +153,9 @@ test('a visual editor whose chunk fails to load says so, instead of nothing (#56
   // the span's box can stay clear of a button while its words overflow it.
   for (const width of [360, 1280]) {
     await page.setViewportSize({ width, height: 800 })
+    // Each width crosses the narrow breakpoint, and the arrangement for it
+    // comes a render after the resize (#1150).
+    await expectDefaultArrangement(page, width)
     await failed.scrollIntoViewIfNeeded()
     const overlaps = await failed.evaluate((dialog) => {
       const message = dialog.querySelector('[role="alert"]')!
