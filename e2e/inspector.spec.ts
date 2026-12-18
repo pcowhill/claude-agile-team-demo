@@ -239,6 +239,36 @@ test.describe('the Inspector (#1140)', () => {
     await expect(blocks.nth(3)).toHaveAttribute('tabindex', '0')
   })
 
+  test('after a click on a block the transport keys still drive the Preview: the press leaves the focus on the panel, not the block', async ({
+    page,
+  }) => {
+    // The mouse route as it was before the blocks took the focus (#1139): a
+    // clicked block that held the focus would claim ← / → and Space, so →
+    // would walk the focus to the next block and Space would select it
+    // instead of playing (found in #1157's review).
+    await setUp(page)
+    await viewPanel(page, 'Timeline')
+    const stillBlock = timeline(page).locator('.tt-block-image')
+    const ruler = timeline(page).getByRole('slider', { name: 'Playhead' })
+    await stillBlock.click()
+    await expect(stillBlock).toHaveAttribute('aria-current', 'true')
+    await expect(timeline(page)).toBeFocused()
+    await expect(ruler).toHaveAttribute('aria-valuenow', '0')
+    // → steps the playhead, and the selection stays on the still.
+    await page.keyboard.press('ArrowRight')
+    await expect(ruler).not.toHaveAttribute('aria-valuenow', '0')
+    await expect(timeline(page)).toBeFocused()
+    await expect(stillBlock).toHaveAttribute('aria-current', 'true')
+    // Space plays.
+    await page.keyboard.press('Space')
+    await expect(page.getByRole('button', { name: 'Pause preview' })).toBeVisible()
+    await page.getByRole('button', { name: 'Pause preview' }).click()
+    // The clicked block is its lane's Tab stop: Tab from the ruler lands on it.
+    await ruler.focus()
+    await page.keyboard.press('Tab')
+    await expect(stillBlock).toBeFocused()
+  })
+
   test("a video clip's groups; an edit there is the row's edit, and Undo restores both", async ({ page }, testInfo) => {
     await setUp(page)
     await viewPanel(page, 'Inspector')

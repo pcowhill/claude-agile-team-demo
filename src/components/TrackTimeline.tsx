@@ -324,6 +324,23 @@ export function TrackTimeline({
     event.stopPropagation()
     next?.focus()
   }
+  // A press on a block leaves the focus on the panel, as it was before the
+  // blocks took the focus (#1139), and does not give it to the block. A
+  // clicked block holding the focus would claim the keys above, so "click a
+  // clip, then Space" would select instead of play, and → would walk the
+  // focus to the next block instead of stepping the playhead. Only Tab and
+  // the arrows put the focus on a block. The pressed block becomes its
+  // lane's Tab stop, so Tab from here lands on it.
+  const handleGridMouseDown = (event: MouseEvent<HTMLDivElement>) => {
+    if (!(event.target instanceof Element)) return
+    const block = event.target.closest<HTMLElement>('.tt-block')
+    const lane = block?.parentElement?.dataset.lane
+    const id = block?.dataset.id
+    if (lane === undefined || id === undefined) return
+    event.preventDefault()
+    scrollRef.current?.focus({ preventScroll: true })
+    setLaneFocus((focused) => (focused[lane] === id ? focused : { ...focused, [lane]: id }))
+  }
   const laneTabStop = (laneKey: string, lane: readonly TrackBlock[]) => {
     const remembered = laneFocus[laneKey]
     if (remembered !== undefined && lane.some((block) => block.id === remembered)) return remembered
@@ -404,8 +421,8 @@ export function TrackTimeline({
       style={{ ['--tt-header' as string]: `${HEADER_PX}px` }}
       // Focusable by a click, not by Tab (#1139), so a click on empty track
       // space, a header or the ruler's gap puts the focus in the panel and
-      // the Escape that follows reaches it. A click on a block focuses the
-      // block itself (#1140).
+      // the Escape that follows reaches it. A press on a block puts it here
+      // too, not on the block (#1140, handleGridMouseDown).
       tabIndex={-1}
       onKeyDown={handleSectionKeyDown}
     >
@@ -415,6 +432,7 @@ export function TrackTimeline({
         style={{ width: HEADER_PX + contentWidth }}
         onClick={handleGridClick}
         onDoubleClick={handleGridDoubleClick}
+        onMouseDown={handleGridMouseDown}
         onFocus={handleGridFocus}
         onKeyDown={handleGridKeyDown}
       >

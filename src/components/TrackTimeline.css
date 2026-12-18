@@ -244,8 +244,8 @@
 
 /* A block with the keyboard focus (#1140): a blue ring just outside it,
    so it reads beside the selection's white one, above its neighbours and
-   under the playhead. Keyboard focus only: a click focuses the block too,
-   and the selection's ring already marks it. */
+   under the playhead. Only the keyboard focuses a block: a press on one
+   leaves the focus on the panel, and the selection's ring marks it. */
 .tt-block:focus-visible {
   z-index: 2;
   outline: 2px solid #5fb4ff;

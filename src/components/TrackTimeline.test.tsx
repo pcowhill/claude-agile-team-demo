@@ -1,4 +1,4 @@
-import { act, fireEvent, render, screen } from '@testing-library/react'
+import { act, createEvent, fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { createPlayheadStore } from '../lib/playheadStore'
 import type { TimelineEntry, TimelineState } from '../lib/timeline'
@@ -166,6 +166,20 @@ describe("the graphical Timeline blocks' keyboard route (#1140, part 3)", () => 
       expect(onOpenProperties).toHaveBeenLastCalledWith({ kind: 'audio-track', id: 'm' })
       expect(transport).not.toHaveBeenCalled()
     })
+  })
+
+  it('a press on a block leaves the focus on the panel, not the block, and makes the block its lane\'s Tab stop', () => {
+    render(<TrackTimeline timeline={threeClips} onSelect={vi.fn()} />)
+    const press = createEvent.mouseDown(block(/^c\.webm/))
+    fireEvent(block(/^c\.webm/), press)
+    // The default would focus the block; the panel takes the focus instead.
+    expect(press.defaultPrevented).toBe(true)
+    expect(document.activeElement).toBe(screen.getByRole('region', { name: 'Timeline' }))
+    expect(tabStops()).toEqual(['c', 'm'])
+    // A press elsewhere in the grid is left alone.
+    const elsewhere = createEvent.mouseDown(screen.getByRole('slider', { name: 'Playhead' }))
+    fireEvent(screen.getByRole('slider', { name: 'Playhead' }), elsewhere)
+    expect(elsewhere.defaultPrevented).toBe(false)
   })
 
   it('a key with a modifier, ↑ / ↓ and the other keys go on to the transport; Escape still clears the selection', () => {
