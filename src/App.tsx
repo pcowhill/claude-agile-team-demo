@@ -7,6 +7,7 @@ import { ShortcutHelpDialog } from './components/ShortcutHelpDialog'
 import { Timeline } from './components/Timeline'
 import { TrackTimeline } from './components/TrackTimeline'
 import { openAutosaveStore } from './lib/autosave'
+import { blockDropAction } from './lib/blockDrag'
 import { createPlayheadStore } from './lib/playheadStore'
 import { selectionExists } from './lib/selection'
 import type { Selection } from './lib/selection'
@@ -1252,6 +1253,11 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
             selection={selected}
             onSelect={setSelection}
             onOpenProperties={openProperties}
+            onMoveBlock={(drop) => {
+              // A dropped drag (#1141): one action, so one Undo step.
+              const action = blockDropAction(timeline, drop)
+              if (action !== null) dispatchTimeline(action)
+            }}
           />
               ),
               timeline: timelineList,

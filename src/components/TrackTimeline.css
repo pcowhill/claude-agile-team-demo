@@ -252,6 +252,38 @@
   outline-offset: 1px;
 }
 
+/* Dragging a block (#1141). A block can be picked up, and one being
+   dragged follows the pointer above its neighbours, a little see-through
+   so what it passes over still shows. A touch drag sideways is the
+   block's; a vertical one still scrolls the panel. */
+.tt-block {
+  cursor: grab;
+  touch-action: pan-y;
+}
+
+.tt-block-dragging {
+  z-index: 3;
+  cursor: grabbing;
+  opacity: 0.75;
+  box-shadow: 0 2px 6px rgba(0, 0, 0, 0.6);
+}
+
+/* Where a dragged sequence block would land: a bright bar on the boundary
+   between the two blocks it would go between, taller than the lane so it
+   reads over both. */
+.tt-drop-marker {
+  position: absolute;
+  top: -2px;
+  bottom: -2px;
+  z-index: 4;
+  width: 3px;
+  margin-left: -1.5px;
+  border-radius: 1.5px;
+  background: #ffd23f;
+  box-shadow: 0 0 0 1px rgba(0, 0, 0, 0.6);
+  pointer-events: none;
+}
+
 /* The playhead (#1138): a line across every track at the Preview's time,
    over the blocks and under the track headers, and its head on the ruler.
    Neither takes the pointer, so a press on the ruler is the ruler's. */

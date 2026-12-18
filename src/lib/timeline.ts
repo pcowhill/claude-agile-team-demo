@@ -862,6 +862,14 @@ export type TimelineAction =
       clipIds: readonly string[]
     }
   | { type: 'entry-moved'; id: string; direction: 'up' | 'down' }
+  /**
+   * The same move to any place in the sequence (#1141): a block dragged
+   * along the graphical Timeline's Video track lands at index `to` of the
+   * entries, the others closing up around it. One action, so a drag past
+   * several entries is one Undo step, where the ↑ / ↓ form would be one
+   * per place. An index past either end is clamped to it.
+   */
+  | { type: 'entry-moved'; id: string; to: number }
   | { type: 'entry-trimmed'; id: string; inPoint: number; outPoint: number }
   | { type: 'still-duration-set'; id: string; duration: number }
   | { type: 'slate-color-set'; id: string; color: string }
@@ -3222,10 +3230,18 @@ function reduceTimelineCollections(
     case 'entry-moved': {
       const from = state.entries.findIndex((entry) => entry.id === action.id)
       if (from === -1) return state
-      const to = action.direction === 'up' ? from - 1 : from + 1
-      if (to < 0 || to >= state.entries.length) return state
+      let to: number
+      if ('to' in action) {
+        if (!Number.isInteger(action.to)) return state
+        to = Math.min(Math.max(action.to, 0), state.entries.length - 1)
+      } else {
+        to = action.direction === 'up' ? from - 1 : from + 1
+        if (to < 0 || to >= state.entries.length) return state
+      }
+      if (to === from) return state
       const entries = [...state.entries]
-      ;[entries[from], entries[to]] = [entries[to], entries[from]]
+      const [moved] = entries.splice(from, 1)
+      entries.splice(to, 0, moved)
       return withEffects({ ...effectListsOf(state), entries })
     }
     case 'entry-trimmed': {

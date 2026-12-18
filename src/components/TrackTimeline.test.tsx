@@ -198,6 +198,131 @@ describe("the graphical Timeline blocks' keyboard route (#1140, part 3)", () => 
   })
 })
 
+describe('dragging blocks on the graphical Timeline (#1141, part 1)', () => {
+  // Three 10 s clips (0–10, 10–20, 20–30) and a 12 s track from 0. At
+  // jsdom's 0.5 px per second, 1 px of drag is 2 s.
+  const project: TimelineState = {
+    entries: [entry('a', 10), entry('b', 10), entry('c', 10)],
+    audioTracks: [
+      { id: 'm', clipId: 'clip-m', name: 'music.wav', url: 'blob:m', duration: 30, offset: 0, inPoint: 0, outPoint: 12 },
+    ],
+  }
+  const block = (name: RegExp) => screen.getByRole('listitem', { name })
+  const marker = () => document.querySelector<HTMLElement>('.tt-drop-marker')
+  const setUp = () => {
+    const onMoveBlock = vi.fn()
+    const onSelect = vi.fn()
+    render(<TrackTimeline timeline={project} onMoveBlock={onMoveBlock} onSelect={onSelect} selection={{ kind: 'entry', id: 'b' }} />)
+    return { onMoveBlock, onSelect }
+  }
+
+  it('a press that moves less than the threshold is not a drag', () => {
+    const { onMoveBlock, onSelect } = setUp()
+    fireEvent.pointerDown(block(/^a\.webm/), { pointerId: 1, button: 0, clientX: 100 })
+    fireEvent.pointerMove(block(/^a\.webm/), { pointerId: 1, clientX: 103 })
+    expect(block(/^a\.webm/)).not.toHaveClass('tt-block-dragging')
+    fireEvent.pointerUp(block(/^a\.webm/), { pointerId: 1, clientX: 103 })
+    expect(onMoveBlock).not.toHaveBeenCalled()
+    expect(onSelect).not.toHaveBeenCalled()
+  })
+
+  it('a sequence block follows the pointer with a drop marker, and its drop asks for one reorder', () => {
+    const { onMoveBlock, onSelect } = setUp()
+    const a = block(/^a\.webm/)
+    fireEvent.pointerDown(a, { pointerId: 1, button: 0, clientX: 100 })
+    // 12 px is 24 s: a's middle (5 s) passes b's (15 s) and c's (25 s).
+    fireEvent.pointerMove(a, { pointerId: 1, clientX: 112 })
+    expect(onSelect).toHaveBeenLastCalledWith({ kind: 'entry', id: 'a' })
+    expect(a).toHaveClass('tt-block-dragging')
+    expect(a.style.transform).toBe('translateX(12px)')
+    // After c, which ends at 30 s: 15 px.
+    expect(marker()?.style.left).toBe('15px')
+    // Back to 6 px (12 s): past b's middle only, so the marker moves to b's end, 20 s.
+    fireEvent.pointerMove(a, { pointerId: 1, clientX: 106 })
+    expect(marker()?.style.left).toBe('10px')
+    fireEvent.pointerMove(a, { pointerId: 1, clientX: 112 })
+    fireEvent.pointerUp(a, { pointerId: 1, clientX: 112 })
+    // The release's click, landing on another block, does not select it.
+    fireEvent.click(block(/^c\.webm/))
+    expect(onSelect).toHaveBeenLastCalledWith({ kind: 'entry', id: 'a' })
+    expect(onMoveBlock).toHaveBeenCalledTimes(1)
+    expect(onMoveBlock).toHaveBeenCalledWith({ type: 'reorder', id: 'a', to: 2 })
+    expect(a).not.toHaveClass('tt-block-dragging')
+    expect(marker()).toBeNull()
+  })
+
+  it('a sequence block dropped short of a neighbour\'s middle shows no marker and asks for nothing', () => {
+    const { onMoveBlock } = setUp()
+    const b = block(/^b\.webm/)
+    fireEvent.pointerDown(b, { pointerId: 1, button: 0, clientX: 100 })
+    // 2 s: b's middle (15 s) to 17 s, short of c's (25 s).
+    fireEvent.pointerMove(b, { pointerId: 1, clientX: 101 })
+    fireEvent.pointerMove(b, { pointerId: 1, clientX: 105 })
+    expect(b).toHaveClass('tt-block-dragging')
+    expect(marker()).toBeNull()
+    fireEvent.pointerUp(b, { pointerId: 1, clientX: 105 })
+    expect(onMoveBlock).not.toHaveBeenCalled()
+  })
+
+  it('any other block retimes by the drag, and stops at the sequence start', () => {
+    const { onMoveBlock, onSelect } = setUp()
+    const music = block(/^music\.wav/)
+    fireEvent.pointerDown(music, { pointerId: 1, button: 0, clientX: 100 })
+    fireEvent.pointerMove(music, { pointerId: 1, clientX: 104 })
+    expect(onSelect).toHaveBeenLastCalledWith({ kind: 'audio-track', id: 'm' })
+    expect(music.style.transform).toBe('translateX(4px)')
+    expect(marker()).toBeNull()
+    fireEvent.pointerUp(music, { pointerId: 1, clientX: 104 })
+    expect(onMoveBlock).toHaveBeenLastCalledWith({ type: 'retime', id: 'm', kind: 'audio', start: 8 })
+    // Leftwards from 0 it is drawn where it is, and its drop asks for nothing.
+    fireEvent.pointerDown(music, { pointerId: 2, button: 0, clientX: 100 })
+    fireEvent.pointerMove(music, { pointerId: 2, clientX: 90 })
+    expect(music.style.transform).toBe('translateX(0px)')
+    fireEvent.pointerUp(music, { pointerId: 2, clientX: 90 })
+    expect(onMoveBlock).toHaveBeenCalledTimes(1)
+  })
+
+  it('Escape mid-drag cancels it with nothing asked for, and does not also clear the selection', () => {
+    const { onMoveBlock, onSelect } = setUp()
+    const a = block(/^a\.webm/)
+    fireEvent.pointerDown(a, { pointerId: 1, button: 0, clientX: 100 })
+    fireEvent.pointerMove(a, { pointerId: 1, clientX: 112 })
+    onSelect.mockClear()
+    fireEvent.keyDown(a, { key: 'Escape' })
+    expect(a).not.toHaveClass('tt-block-dragging')
+    expect(a.style.transform).toBe('')
+    expect(marker()).toBeNull()
+    expect(onSelect).not.toHaveBeenCalled()
+    // The rest of the gesture does nothing, and the click its release makes
+    // over empty track space does not clear the selection either.
+    fireEvent.pointerMove(a, { pointerId: 1, clientX: 120 })
+    fireEvent.pointerUp(a, { pointerId: 1, clientX: 120 })
+    fireEvent.click(screen.getByRole('list', { name: 'Video track' }))
+    expect(a).not.toHaveClass('tt-block-dragging')
+    expect(onMoveBlock).not.toHaveBeenCalled()
+    expect(onSelect).not.toHaveBeenCalled()
+    // The next click is a click again.
+    fireEvent.pointerDown(screen.getByRole('list', { name: 'Video track' }), { pointerId: 2, button: 0, clientX: 300 })
+    fireEvent.click(screen.getByRole('list', { name: 'Video track' }))
+    expect(onSelect).toHaveBeenLastCalledWith(null)
+  })
+
+  it('a cancelled pointer ends the drag with nothing asked for; a right-button press never starts one', () => {
+    const { onMoveBlock } = setUp()
+    const a = block(/^a\.webm/)
+    fireEvent.pointerDown(a, { pointerId: 1, button: 0, clientX: 100 })
+    fireEvent.pointerMove(a, { pointerId: 1, clientX: 112 })
+    fireEvent.pointerCancel(a, { pointerId: 1 })
+    expect(a).not.toHaveClass('tt-block-dragging')
+    fireEvent.pointerUp(a, { pointerId: 1, clientX: 112 })
+    fireEvent.pointerDown(a, { pointerId: 2, button: 2, clientX: 100 })
+    fireEvent.pointerMove(a, { pointerId: 2, clientX: 112 })
+    expect(a).not.toHaveClass('tt-block-dragging')
+    fireEvent.pointerUp(a, { pointerId: 2, clientX: 112 })
+    expect(onMoveBlock).not.toHaveBeenCalled()
+  })
+})
+
 describe('the graphical Timeline playhead (#1138)', () => {
   it("draws the line at the Preview's time and follows it, clamped to the sequence", () => {
     const playhead = createPlayheadStore()

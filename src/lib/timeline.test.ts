@@ -280,6 +280,21 @@ describe('timelineReducer', () => {
     expect(timelineReducer(start, { type: 'entry-moved', id: 'zz', direction: 'up' })).toBe(start)
   })
 
+  it('moves an entry to any index in one action, the others closing up (#1141)', () => {
+    const start = stateOf(['a'], ['b'], ['c'], ['d'])
+    expect(order(timelineReducer(start, { type: 'entry-moved', id: 'a', to: 2 }))).toEqual(['b', 'c', 'a', 'd'])
+    expect(order(timelineReducer(start, { type: 'entry-moved', id: 'd', to: 0 }))).toEqual(['d', 'a', 'b', 'c'])
+    expect(order(timelineReducer(start, { type: 'entry-moved', id: 'b', to: 3 }))).toEqual(['a', 'c', 'd', 'b'])
+    // Past either end clamps to it.
+    expect(order(timelineReducer(start, { type: 'entry-moved', id: 'b', to: 99 }))).toEqual(['a', 'c', 'd', 'b'])
+    expect(order(timelineReducer(start, { type: 'entry-moved', id: 'c', to: -4 }))).toEqual(['c', 'a', 'b', 'd'])
+    // Its own place, a non-integer index or an unknown id changes nothing.
+    expect(timelineReducer(start, { type: 'entry-moved', id: 'b', to: 1 })).toBe(start)
+    expect(timelineReducer(start, { type: 'entry-moved', id: 'b', to: 1.5 })).toBe(start)
+    expect(timelineReducer(start, { type: 'entry-moved', id: 'b', to: Number.NaN })).toBe(start)
+    expect(timelineReducer(start, { type: 'entry-moved', id: 'zz', to: 0 })).toBe(start)
+  })
+
   it('does not mutate the previous state', () => {
     const start = stateOf(['a'], ['b'])
     timelineReducer(start, { type: 'entry-moved', id: 'b', direction: 'up' })
@@ -627,6 +642,19 @@ describe('transitions across entry edits', () => {
     // [a,b,d,c]: a|b stays adjacent, c|d dissolved (now d before c).
     const state = timelineReducer(start, { type: 'entry-moved', id: 'd', direction: 'up' })
     expect(transitionsOf(state)).toEqual([crossfade('a', 'b', 1)])
+  })
+
+  it('a move to an index drops the transitions at dissolved boundaries only, as the ↑ / ↓ form does (#1141)', () => {
+    const start = setTransition(
+      setTransition(stateOf(['a'], ['b'], ['c'], ['d']), 'a', 'b', 1),
+      'c',
+      'd',
+      2,
+    )
+    // [b,c,d,a]: c|d stays adjacent, a|b dissolved (a now last).
+    const state = timelineReducer(start, { type: 'entry-moved', id: 'a', to: 3 })
+    expect(order(state)).toEqual(['b', 'c', 'd', 'a'])
+    expect(transitionsOf(state)).toEqual([crossfade('c', 'd', 2)])
   })
 
   it('removing an entry drops the transitions on both of its boundaries', () => {

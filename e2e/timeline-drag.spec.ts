@@ -1,0 +1,263 @@
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { expect, test } from '@playwright/test'
+import type { Page } from '@playwright/test'
+import { ADD_SLATE, ADD_TEXT, chooseFromAddMenu } from './timelineMenu'
+
+/**
+ * Dragging blocks on the graphical Timeline (#1141, part 1 of 3), with real
+ * pointer drags (`page.mouse`) on a populated project: two clips, a still
+ * and a color slate on the sequence, and a text overlay.
+ *
+ * The Timeline opens as a tab in front of the Timeline List (#1137), so it
+ * is dragged onto the Media library's area first and both views are on
+ * screen, as `timeline-selection.spec.ts` does.
+ */
+
+const CLIP = 'trim-clip.webm'
+const STILL = 'still.png'
+
+const timeline = (page: Page) => page.getByRole('region', { name: 'Timeline', exact: true })
+const list = (page: Page) => page.getByRole('region', { name: 'Timeline List', exact: true })
+const videoLane = (page: Page) => timeline(page).getByRole('list', { name: 'Video track', exact: true })
+const undo = (page: Page) => page.getByRole('button', { name: 'Undo last timeline edit' })
+
+/** A plain grey still, 640×360. */
+async function makeStill(page: Page): Promise<Buffer> {
+  const base64 = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 640
+    canvas.height = 360
+    const ctx = canvas.getContext('2d')!
+    ctx.fillStyle = '#888'
+    ctx.fillRect(0, 0, 640, 360)
+    return canvas.toDataURL('image/png').split(',')[1]
+  })
+  return Buffer.from(base64, 'base64')
+}
+
+async function setUp(page: Page) {
+  await page.setViewportSize({ width: 1280, height: 900 })
+  await page.goto('./')
+  await page.getByTestId('clip-file-input').setInputFiles([
+    { name: CLIP, mimeType: 'video/webm', buffer: await readFile(join('e2e', 'fixtures', CLIP)) },
+    { name: STILL, mimeType: 'image/png', buffer: await makeStill(page) },
+  ])
+  await page.getByRole('button', { name: `Add ${CLIP} to timeline` }).click()
+  await page.getByRole('button', { name: `Add ${CLIP} to timeline` }).click()
+  await page.getByRole('button', { name: `Add ${STILL} to timeline` }).click()
+  await chooseFromAddMenu(page, ADD_SLATE)
+  await chooseFromAddMenu(page, ADD_TEXT)
+  await expect(list(page).getByRole('list', { name: 'Sequence', exact: true }).locator(':scope > li')).toHaveCount(4)
+  await expect(list(page).getByRole('list', { name: 'Text overlays', exact: true }).locator(':scope > li')).toHaveCount(1)
+
+  await page.getByRole('button', { name: 'View', exact: true }).click()
+  await page.getByRole('menu', { name: 'View menu' }).getByRole('menuitemcheckbox', { name: 'Timeline', exact: true }).click()
+  await expect(timeline(page)).toBeVisible()
+  const tab = (await page.getByRole('tab', { name: 'Timeline', exact: true }).boundingBox())!
+  const library = (await page.locator('.panel-frame[data-panels="library"]').boundingBox())!
+  await page.mouse.move(tab.x + tab.width / 2, tab.y + tab.height / 2)
+  await page.mouse.down()
+  await page.mouse.move(library.x + library.width / 2, library.y + library.height / 2, { steps: 10 })
+  await page.mouse.up()
+  await expect(timeline(page)).toBeVisible()
+  await expect(list(page)).toBeVisible()
+  await expect(videoLane(page).locator('.tt-block')).toHaveCount(4)
+}
+
+interface Read {
+  /** The Video lane's blocks in order: id, accessible name, and left and right edges in page px. */
+  blocks: { id: string; label: string; left: number; right: number }[]
+  /** The Timeline List's sequence rows, in order, by the name each row's ⋯ button gives. */
+  rows: string[]
+  /** px per second and time zero's x, from the ruler's first and last ticks. */
+  pxPerSecond: number
+  zeroX: number
+}
+
+/** The Video lane, the Timeline List's order and the ruler's scale, in one page read. */
+async function read(page: Page): Promise<Read> {
+  return await page.evaluate(() => {
+    const section = document.querySelector<HTMLElement>('section.track-timeline')!
+    const lane = section.querySelector('ol[aria-label="Video track"]')!
+    const ticks = Array.from(section.querySelectorAll('.tt-tick'), (tick) => ({
+      seconds: Number.parseFloat(tick.textContent ?? ''),
+      x: tick.getBoundingClientRect().left,
+    }))
+    const first = ticks[0]
+    const last = ticks[ticks.length - 1]
+    const sequence = document.querySelector('[aria-label="Timeline List"] [aria-label="Sequence"]')!
+    return {
+      blocks: Array.from(lane.querySelectorAll<HTMLElement>('.tt-block'), (block) => {
+        const box = block.getBoundingClientRect()
+        return { id: block.dataset.id ?? '', label: block.getAttribute('aria-label') ?? '', left: box.left, right: box.right }
+      }),
+      rows: Array.from(sequence.querySelectorAll(':scope > li'), (row) => {
+        const name = row.querySelector('button[aria-label^="More actions for "]')?.getAttribute('aria-label') ?? ''
+        return name.replace(/^More actions for /, '')
+      }),
+      pxPerSecond: (last.x - first.x) / (last.seconds - first.seconds),
+      zeroX: first.x,
+    }
+  })
+}
+
+/** The start and end a block's name gives, in seconds (the default Time fields format). */
+function span(label: string): { start: number; end: number } {
+  const match = /([\d.]+)s to ([\d.]+)s$/.exec(label)
+  if (match === null) throw new Error(`no times in "${label}"`)
+  return { start: Number(match[1]), end: Number(match[2]) }
+}
+
+/** Each block starts where the one before it ends, within 1 px: the sequence is gapless. */
+function expectTouching(blocks: Read['blocks'], where: string) {
+  for (let index = 1; index < blocks.length; index += 1) {
+    expect(Math.abs(blocks[index].left - blocks[index - 1].right), `block ${index + 1} touches block ${index}, ${where}`).toBeLessThanOrEqual(1)
+  }
+}
+
+test.describe('dragging blocks on the Timeline (#1141, part 1)', () => {
+  test('dragging the first sequence block past the third puts it third, with a drop marker on the way; one Undo puts it back', async ({
+    page,
+  }, testInfo) => {
+    await setUp(page)
+    const before = await read(page)
+    expect(before.rows).toEqual([
+      `${CLIP} at position 1`,
+      `${CLIP} at position 2`,
+      `${STILL} at position 3`,
+      'Color slate at position 4',
+    ])
+    expectTouching(before.blocks, 'before the drag')
+    const [first, , third] = before.blocks
+    const y = (await videoLane(page).boundingBox())!.y + 10
+
+    // Press the first block's middle and move it until its middle is past
+    // the third block's middle, in steps, as a hand would.
+    const from = (first.left + first.right) / 2
+    const to = (third.left + third.right) / 2 + 6
+    await page.mouse.move(from, y)
+    await page.mouse.down()
+    await page.mouse.move(to, y, { steps: 12 })
+
+    // Mid-drag: the block is lifted, and the marker stands on the boundary
+    // it would land at, the third block's right edge, and spans the lane.
+    const marker = timeline(page).getByTestId('tt-drop-marker')
+    await expect(marker).toBeVisible()
+    const mid = await page.evaluate(() => {
+      const section = document.querySelector<HTMLElement>('section.track-timeline')!
+      const lane = section.querySelector('ol[aria-label="Video track"]')!.getBoundingClientRect()
+      const box = section.querySelector('.tt-drop-marker')!.getBoundingClientRect()
+      const blocks = Array.from(section.querySelectorAll<HTMLElement>('ol[aria-label="Video track"] .tt-block'))
+      return {
+        markerX: (box.left + box.right) / 2,
+        markerTop: box.top,
+        markerBottom: box.bottom,
+        laneTop: lane.top,
+        laneBottom: lane.bottom,
+        dragging: blocks.filter((block) => block.classList.contains('tt-block-dragging')).map((block) => block.dataset.id),
+      }
+    })
+    expect(mid.dragging).toEqual([first.id])
+    expect(Math.abs(mid.markerX - third.right), 'the marker is on the third block’s right edge').toBeLessThanOrEqual(1)
+    expect(mid.markerTop, 'the marker reaches the lane’s top').toBeLessThanOrEqual(mid.laneTop)
+    expect(mid.markerBottom, 'the marker reaches the lane’s bottom').toBeGreaterThanOrEqual(mid.laneBottom - 1)
+    await timeline(page).screenshot({ path: testInfo.outputPath('timeline-drag-marker.png') })
+    await page.mouse.up()
+
+    // The first block is now third, in both views, and the sequence is still gapless.
+    await expect(marker).toHaveCount(0)
+    await expect(list(page).getByRole('button', { name: `More actions for ${STILL} at position 2` })).toBeVisible()
+    const after = await read(page)
+    expect(after.blocks.map((block) => block.id)).toEqual([before.blocks[1].id, before.blocks[2].id, first.id, before.blocks[3].id])
+    expect(after.rows).toEqual([
+      `${CLIP} at position 1`,
+      `${STILL} at position 2`,
+      `${CLIP} at position 3`,
+      'Color slate at position 4',
+    ])
+    expectTouching(after.blocks, 'after the drop')
+    // The drag selected the block it moved.
+    await expect(videoLane(page).locator('.tt-block[aria-current="true"]')).toHaveAttribute('data-id', first.id)
+
+    // One Undo restores the old order.
+    await undo(page).click()
+    await expect(list(page).getByRole('button', { name: `More actions for ${STILL} at position 3` })).toBeVisible()
+    const undone = await read(page)
+    expect(undone.blocks.map((block) => block.id)).toEqual(before.blocks.map((block) => block.id))
+    expect(undone.rows).toEqual(before.rows)
+  })
+
+  test('dragging a text overlay block 2 s to the right moves its start by 2 s, and the Timeline List shows it', async ({ page }) => {
+    await setUp(page)
+    const textBlock = timeline(page).locator('.tt-block-text')
+    const startField = list(page).getByRole('spinbutton', { name: 'Start time of text overlay at position 1 in seconds' })
+    const { pxPerSecond } = await read(page)
+    const label = (await textBlock.getAttribute('aria-label'))!
+    const { start } = span(label)
+    const box = (await textBlock.boundingBox())!
+    const x = box.x + Math.min(box.width / 2, 20)
+    const y = box.y + box.height / 2
+
+    await page.mouse.move(x, y)
+    await page.mouse.down()
+    await page.mouse.move(x + 2 * pxPerSecond, y, { steps: 10 })
+    await page.mouse.up()
+
+    // Its start moved by 2 s, within the time of 1 px at this zoom.
+    await expect.poll(async () => span((await textBlock.getAttribute('aria-label'))!).start).not.toBe(start)
+    const moved = span((await textBlock.getAttribute('aria-label'))!).start
+    expect(Math.abs(moved - (start + 2)), `${moved} s is 2 s after ${start} s, within 1 px (${(1 / pxPerSecond).toFixed(3)} s)`).toBeLessThanOrEqual(
+      1 / pxPerSecond,
+    )
+    // The Timeline List's start field shows the new time.
+    await expect.poll(async () => Number(await startField.inputValue())).toBeCloseTo(moved, 2)
+    await expect(textBlock).toHaveAttribute('aria-current', 'true')
+  })
+
+  test('Escape mid-drag cancels it: nothing moves, and no Undo step is added', async ({ page }) => {
+    await setUp(page)
+    const before = await read(page)
+    const textBlock = timeline(page).locator('.tt-block-text')
+    const textLabel = await textBlock.getAttribute('aria-label')
+    const [first, , third] = before.blocks
+    const y = (await videoLane(page).boundingBox())!.y + 10
+
+    // A sequence block, dragged past the third, then Escape.
+    await page.mouse.move((first.left + first.right) / 2, y)
+    await page.mouse.down()
+    await page.mouse.move((third.left + third.right) / 2 + 6, y, { steps: 12 })
+    await expect(timeline(page).getByTestId('tt-drop-marker')).toBeVisible()
+    await page.keyboard.press('Escape')
+    await expect(timeline(page).getByTestId('tt-drop-marker')).toHaveCount(0)
+    await expect(timeline(page).locator('.tt-block-dragging')).toHaveCount(0)
+    // Moving on and releasing does nothing either.
+    await page.mouse.move((third.left + third.right) / 2 + 40, y, { steps: 4 })
+    await page.mouse.up()
+
+    // A text block, dragged right, then Escape.
+    const box = (await textBlock.boundingBox())!
+    await page.mouse.move(box.x + 10, box.y + box.height / 2)
+    await page.mouse.down()
+    await page.mouse.move(box.x + 10 + 80, box.y + box.height / 2, { steps: 8 })
+    await expect(textBlock).toHaveClass(/tt-block-dragging/)
+    await page.keyboard.press('Escape')
+    await page.mouse.up()
+
+    const after = await read(page)
+    expect(after.blocks.map(({ id, left, right }) => ({ id, left, right }))).toEqual(
+      before.blocks.map(({ id, left, right }) => ({ id, left, right })),
+    )
+    expect(after.rows).toEqual(before.rows)
+    await expect(textBlock).toHaveAttribute('aria-label', textLabel!)
+    // The Escape cancelled the drag and did nothing else: the block the
+    // drag selected is still selected.
+    await expect(textBlock).toHaveAttribute('aria-current', 'true')
+
+    // No step was added: one Undo takes back the last edit of the set-up,
+    // the text overlay's add, not a drag.
+    await undo(page).click()
+    await expect(list(page).getByRole('list', { name: 'Text overlays', exact: true }).locator(':scope > li')).toHaveCount(0)
+    expect((await read(page)).rows).toEqual(before.rows)
+  })
+})

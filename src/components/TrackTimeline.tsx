@@ -1,5 +1,7 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { FocusEvent, KeyboardEvent, MouseEvent, PointerEvent, ReactNode } from 'react'
+import { DRAG_THRESHOLD_PX, dropMarkerTime, isSequenceBlock, reorderIndex, retimedStart } from '../lib/blockDrag'
+import type { BlockDrop } from '../lib/blockDrag'
 import type { PlayheadStore } from '../lib/playheadStore'
 import { selectionOfBlock } from '../lib/selection'
 import type { Selection } from '../lib/selection'
@@ -32,9 +34,10 @@ import './TrackTimeline.css'
  * that overlap in time take extra lanes of their track, so none hides
  * another.
  *
- * This step is a view. It reads the same `TimelineState` the Timeline List
- * edits, so an edit there shows here at once. Editing by dragging is a
- * later step (#1141 onwards).
+ * It reads the same `TimelineState` the Timeline List edits, so an edit
+ * there shows here at once. A block dragged sideways (#1141) asks for one
+ * edit when it is dropped (`onMoveBlock`): a sequence block reorders the
+ * sequence, any other block starts at a new time.
  *
  * The playhead (#1138) is the Preview's: the line across the tracks is
  * drawn at the time the Preview publishes (`playhead`), and the ruler
@@ -71,6 +74,24 @@ interface TrackTimelineProps {
   onSelect?: (selection: Selection | null) => void
   /** Opens the Inspector on an element (#1140): a double-click on its block. */
   onOpenProperties?: (selection: Selection) => void
+  /** A dropped drag (#1141): a sequence entry moved to an index, or another element given a new start. */
+  onMoveBlock?: (drop: BlockDrop) => void
+}
+
+/** A press on a block that has not yet moved far enough to be a drag. */
+interface BlockPress {
+  id: string
+  kind: BlockKind
+  pointerId: number
+  startX: number
+  element: HTMLElement
+}
+
+/** A drag under way: which block, and how far the pointer has moved, in px. */
+interface BlockDrag {
+  id: string
+  kind: BlockKind
+  dx: number
 }
 
 const subscribeNowhere = () => () => {}
@@ -84,6 +105,7 @@ export function TrackTimeline({
   selection = null,
   onSelect,
   onOpenProperties,
+  onMoveBlock,
 }: TrackTimelineProps) {
   const format = useTimeFormat()
   const model = useMemo(() => trackModel(timeline), [timeline])
@@ -248,6 +270,13 @@ export function TrackTimeline({
     return kinds
   }, [model])
   const handleGridClick = (event: MouseEvent<HTMLDivElement>) => {
+    // The click that ends a drag (#1141) is not a click: the drag has
+    // already selected its block, and the release may be over empty space
+    // or another block, which would clear or move the selection.
+    if (dragEnded.current) {
+      dragEnded.current = false
+      return
+    }
     if (onSelect === undefined || !(event.target instanceof Element)) return
     const block = event.target.closest<HTMLElement>('.tt-block')
     if (block !== null) {
@@ -341,6 +370,91 @@ export function TrackTimeline({
     scrollRef.current?.focus({ preventScroll: true })
     setLaneFocus((focused) => (focused[lane] === id ? focused : { ...focused, [lane]: id }))
   }
+  // Dragging a block (#1141, part 1). A press on a block becomes a drag
+  // once the pointer has moved DRAG_THRESHOLD_PX sideways, so a click still
+  // selects and a double-click still opens the Inspector. The drag selects
+  // the block, which follows the pointer; a sequence block shows a marker
+  // where it would land. Releasing it asks for one edit (`onMoveBlock`), so
+  // the drag is one Undo step. Escape, a cancelled pointer or a lost
+  // capture ends it with nothing changed. Pointer events, so the
+  // `mousedown` handler above still keeps the focus off the block.
+  const press = useRef<BlockPress | null>(null)
+  // Set when a press became a drag, dropped or cancelled, so the click its
+  // release makes is skipped (handleGridClick). Cleared by the next press.
+  const dragEnded = useRef(false)
+  const [drag, setDrag] = useState<BlockDrag | null>(null)
+  const dragRef = useRef<BlockDrag | null>(null)
+  const updateDrag = (next: BlockDrag | null) => {
+    dragRef.current = next
+    setDrag(next)
+  }
+  const cancelDrag = () => {
+    const pressed = press.current
+    press.current = null
+    if (pressed !== null && pressed.element.hasPointerCapture?.(pressed.pointerId)) {
+      pressed.element.releasePointerCapture(pressed.pointerId)
+    }
+    if (dragRef.current !== null) updateDrag(null)
+  }
+  const handleGridPointerDown = (event: PointerEvent<HTMLDivElement>) => {
+    if (event.button !== 0 || onMoveBlock === undefined || !(event.target instanceof Element)) return
+    const block = event.target.closest<HTMLElement>('.tt-block')
+    const id = block?.dataset.id
+    const kind = id === undefined ? undefined : blockKinds.get(id)
+    dragEnded.current = false
+    if (block === null || id === undefined || kind === undefined) return
+    press.current = { id, kind, pointerId: event.pointerId, startX: event.clientX, element: block }
+  }
+  const handleGridPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    const pressed = press.current
+    if (pressed === null || event.pointerId !== pressed.pointerId) return
+    const dx = event.clientX - pressed.startX
+    if (dragRef.current === null) {
+      if (Math.abs(dx) < DRAG_THRESHOLD_PX) return
+      pressed.element.setPointerCapture?.(pressed.pointerId)
+      dragEnded.current = true
+      onSelect?.(selectionOfBlock(pressed.kind, pressed.id))
+    }
+    updateDrag({ id: pressed.id, kind: pressed.kind, dx })
+  }
+  const handleGridPointerUp = (event: PointerEvent<HTMLDivElement>) => {
+    const pressed = press.current
+    if (pressed === null || event.pointerId !== pressed.pointerId) return
+    const current = dragRef.current
+    cancelDrag()
+    if (current === null || onMoveBlock === undefined) return
+    const delta = current.dx / pxPerSecondRef.current
+    if (isSequenceBlock(current.kind)) {
+      const lane = model.tracks.find((track) => track.kind === 'video')?.lanes[0] ?? []
+      const to = reorderIndex(lane, current.id, delta)
+      if (to !== -1 && to !== lane.findIndex((block) => block.id === current.id)) {
+        onMoveBlock({ type: 'reorder', id: current.id, to })
+      }
+      return
+    }
+    const block = model.tracks.flatMap((track) => track.lanes.flat()).find((each) => each.id === current.id)
+    if (block === undefined) return
+    const start = retimedStart(block.start, delta)
+    if (start !== block.start) onMoveBlock({ type: 'retime', id: current.id, kind: current.kind, start })
+  }
+  const cancelDragRef = useRef(cancelDrag)
+  cancelDragRef.current = cancelDrag
+  // Escape mid-drag cancels it, and only that: caught on the window before
+  // anything else sees it, so it does not also clear the selection (the
+  // panel's Escape) or leave a library clip's preview (#403).
+  const dragging = drag !== null
+  useEffect(() => {
+    if (!dragging) return
+    const onKeyDown = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      cancelDragRef.current()
+    }
+    window.addEventListener('keydown', onKeyDown, true)
+    return () => window.removeEventListener('keydown', onKeyDown, true)
+  }, [dragging])
+
   const laneTabStop = (laneKey: string, lane: readonly TrackBlock[]) => {
     const remembered = laneFocus[laneKey]
     if (remembered !== undefined && lane.some((block) => block.id === remembered)) return remembered
@@ -360,6 +474,19 @@ export function TrackTimeline({
           {track.lanes.map((lane, laneIndex) => {
             const laneKey = `${track.kind}-${laneIndex}`
             const tabStop = laneTabStop(laneKey, lane)
+            const dragged = drag === null ? undefined : lane.find((block) => block.id === drag.id)
+            // How far the dragged block is drawn from its place, in px: a
+            // retimed block stops at the sequence's start, as its drop will.
+            const shift =
+              drag === null || dragged === undefined
+                ? 0
+                : isSequenceBlock(dragged.kind)
+                  ? drag.dx
+                  : x(retimedStart(dragged.start, drag.dx / pxPerSecond)) - x(dragged.start)
+            const markerTime =
+              drag === null || dragged === undefined || !isSequenceBlock(dragged.kind)
+                ? null
+                : dropMarkerTime(lane, dragged.id, reorderIndex(lane, dragged.id, drag.dx / pxPerSecond))
             return (
               <ol
                 key={laneIndex}
@@ -374,7 +501,7 @@ export function TrackTimeline({
                 {lane.map((block) => (
                   <li
                     key={block.id}
-                    className={`tt-block tt-block-${block.kind}${block.id === selectedId ? ' tt-block-selected' : ''}`}
+                    className={`tt-block tt-block-${block.kind}${block.id === selectedId ? ' tt-block-selected' : ''}${block === dragged ? ' tt-block-dragging' : ''}`}
                     aria-current={block.id === selectedId ? 'true' : undefined}
                     aria-label={blockLabel(block)}
                     title={blockLabel(block)}
@@ -384,6 +511,7 @@ export function TrackTimeline({
                       left: x(block.start),
                       width: Math.max(x(block.end) - x(block.start), 0),
                       ...(block.color === undefined ? {} : { background: block.color }),
+                      ...(block === dragged ? { transform: `translateX(${shift}px)` } : {}),
                     }}
                   >
                     <span className="tt-block-name" aria-hidden="true">
@@ -401,6 +529,10 @@ export function TrackTimeline({
                       style={{ left: x(transition.start), width: Math.max(x(transition.end) - x(transition.start), 0) }}
                     />
                   ))}
+                {/* Where a dragged sequence block would land (#1141). */}
+                {markerTime !== null && (
+                  <li className="tt-drop-marker" data-testid="tt-drop-marker" aria-hidden="true" style={{ left: x(markerTime) }} />
+                )}
               </ol>
             )
           })}
@@ -408,7 +540,7 @@ export function TrackTimeline({
       )),
     // `x`, `blockLabel` and `laneTabStop` are derived from these each render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [model, pxPerSecond, format, selectedId, laneFocus],
+    [model, pxPerSecond, format, selectedId, laneFocus, drag],
   )
 
   const empty = model.tracks.every((track) => track.lanes.every((lane) => lane.length === 0))
@@ -433,6 +565,11 @@ export function TrackTimeline({
         onClick={handleGridClick}
         onDoubleClick={handleGridDoubleClick}
         onMouseDown={handleGridMouseDown}
+        onPointerDown={handleGridPointerDown}
+        onPointerMove={handleGridPointerMove}
+        onPointerUp={handleGridPointerUp}
+        onPointerCancel={cancelDrag}
+        onLostPointerCapture={cancelDrag}
         onFocus={handleGridFocus}
         onKeyDown={handleGridKeyDown}
       >

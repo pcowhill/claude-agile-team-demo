@@ -1,6 +1,6 @@
 # Timeline
 
-The project on tracks, as a desktop video editor draws it: the sequence's clips end to end along one row, and the text, shapes, overlays and audio on rows above and below it. This page covers [the tracks](#the-tracks), [the blocks](#the-blocks), [selecting](#selecting), [the ruler](#the-ruler), [the playhead](#the-playhead) and [zooming and scrolling](#zooming-and-scrolling). It shows the same timeline the [Timeline List](timeline.md) edits, so an edit there shows here at once. It shares the Preview's playhead, and you can move it from the ruler, and it shares one selection with the Timeline List. Editing still happens in the Timeline List: dragging blocks comes to this panel in later versions.
+The project on tracks, as a desktop video editor draws it: the sequence's clips end to end along one row, and the text, shapes, overlays and audio on rows above and below it. This page covers [the tracks](#the-tracks), [the blocks](#the-blocks), [selecting](#selecting), [dragging blocks](#dragging-blocks), [the ruler](#the-ruler), [the playhead](#the-playhead) and [zooming and scrolling](#zooming-and-scrolling). It shows the same timeline the [Timeline List](timeline.md) edits, so an edit in either shows in the other at once. It shares the Preview's playhead, and you can move it from the ruler, and it shares one selection with the Timeline List. Dragging a block reorders the video or changes when an element starts; the Timeline List still has every other edit.
 
 ## The tracks
 
@@ -28,13 +28,25 @@ The project on tracks, as a desktop video editor draws it: the sequence's clips 
 
 **What it does.** Selects that element: its block gets a white ring, and its row in the [Timeline List](timeline.md#selecting-an-element) is highlighted too, since the two panels share one selection. Selecting a row in the Timeline List rings its block here in the same way. An open [Inspector](inspector.md) shows the selected element's settings. A double-click on a block also opens the Inspector, or brings its tab to the front, while a single click leaves a closed Inspector closed.
 
-**Details.** One element is selected at a time; clicking another block moves the selection to it. Clicking empty space on a track clears the selection, and so does **Esc** while the focus is in this panel. Clicking the ruler, a track's name or a transition leaves the selection alone. Removing the selected element clears the selection. Selecting is not an edit: it is not saved with the project, and **Undo** skips it, undoing your last edit instead. In this version selecting only marks the element; dragging blocks comes in later versions.
+**Details.** One element is selected at a time; clicking another block moves the selection to it. Clicking empty space on a track clears the selection, and so does **Esc** while the focus is in this panel. Clicking the ruler, a track's name or a transition leaves the selection alone. Removing the selected element clears the selection. Selecting is not an edit: it is not saved with the project, and **Undo** skips it, undoing your last edit instead. To move an element, [drag its block](#dragging-blocks).
 
 From the keyboard, each lane of a track is one stop for **Tab**. Tabbing into a lane lands on the block you last moved to or clicked there, or else on the selected block, or else on the lane's first block. A blue ring shows the block that has the focus. **← / →** move to the block before or after it in the same lane, and **Home / End** to the lane's first or last block. Moving the focus does not select anything. **Space** selects the focused block, as a click does, and **Enter** also opens the Inspector on it, as a double-click does. While a block has the focus, these keys act on the blocks instead of stepping the playhead or playing. **↑ / ↓**, the other shortcuts and any key held with Shift, Ctrl or Cmd still do what they do everywhere, and **Esc** still clears the selection. Clicking a block does not give it the focus, so after a click **← / →** and **Space** still step the playhead and play.
 
 **Related.** [Selecting an element](timeline.md#selecting-an-element) · [The blocks](#the-blocks) · [Inspector](inspector.md)
 
 **Shortcuts.** On a focused block: ← / → (previous / next block in the lane) · Home / End (first / last) · Space (select) · Enter (select and open the Inspector) · Esc in the panel (clear the selection).
+
+## Dragging blocks
+
+**Where to find it.** Press on a block and move it left or right.
+
+**What it does.** A block on the **Video** track changes the order of the video. Drag it along the track, and a yellow bar shows where it will go. Let go and it moves there: the other clips close up around it, so the video still plays without gaps, as moving a row with **↑** and **↓** in the [Timeline List](timeline.md#a-row) keeps it. A block on any other track changes when its element starts. Drag it to the right to start later and to the left to start earlier, and let go where you want it. It keeps its length, and goes no earlier than the start of the video.
+
+**Details.** The drag selects the block. The [Timeline List](timeline.md), an open [Inspector](inspector.md) and the [Preview](preview-and-playback.md) show the result as soon as you let go. A Video block changes places with a neighbour once its middle is past that neighbour's middle. Let go before then and the order stays as it was. A press that moves only a few pixels is a click, not a drag, so clicking and double-clicking work as before. **Esc** while you are still holding the block cancels the drag: the block goes back, and nothing changes. Each drag is one edit, which one **[Undo](undo-redo.md)** takes back. An element moved on its own track may move to another row of the track, since an element goes on the first row that is free at its new start. Blocks do not snap to each other yet, and a block cannot be dragged onto a different row of its track. Without a pointer, a clip's **↑** and **↓** in the Timeline List move it, and an element's *Starts at* or *Shows at* field sets when it starts, in the List or in the [Inspector](inspector.md).
+
+**Related.** [A row](timeline.md#a-row) · [Undo and redo](undo-redo.md) · [Selecting](#selecting)
+
+**Shortcuts.** Esc while dragging (cancel the drag).
 
 ## The ruler
 

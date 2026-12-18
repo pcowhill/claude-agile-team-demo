@@ -87,6 +87,12 @@ export const TIMELINE_SELECTION_SCOPE = 'In the Timeline or the Timeline List'
  */
 export const TIMELINE_BLOCK_SCOPE = 'On a focused Timeline block'
 
+/**
+ * Escape while a Timeline block is being dragged (#1141): the drag ends
+ * with nothing changed, and the Escape does nothing else.
+ */
+export const TIMELINE_DRAG_SCOPE = 'While dragging a Timeline block'
+
 export const shortcutsFor = (stepSeconds: number, largeStepSeconds: number): readonly Shortcut[] => [
   { keys: ['Space'], does: 'Play / pause the preview' },
   { keys: ['← / →'], does: `Step the playhead ${stepSeconds} s back / forward` },
@@ -165,6 +171,7 @@ export const shortcutsFor = (stepSeconds: number, largeStepSeconds: number): rea
   { keys: ['Home / End'], does: 'Move to the first / last block in the lane', scope: TIMELINE_BLOCK_SCOPE },
   { keys: ['Space'], does: 'Select the block', scope: TIMELINE_BLOCK_SCOPE },
   { keys: ['Enter'], does: 'Select the block and open the Inspector on it', scope: TIMELINE_BLOCK_SCOPE },
+  { keys: ['Esc'], does: 'Cancel the drag, leaving the block where it was', scope: TIMELINE_DRAG_SCOPE },
 ]
 
 /**
