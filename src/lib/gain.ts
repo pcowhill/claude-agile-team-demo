@@ -3,7 +3,8 @@ import type { RemapEffect } from './remap'
 import { sourceTimeAtOutput } from './remap'
 import type { VideoOverlay } from './videoOverlay'
 import { overlayOutputDuration } from './videoOverlay'
-import { audioTracksOf, effectiveDuration } from './timeline'
+import { audioTracksOf, effectiveDuration, totalDuration } from './timeline'
+import { sequenceFadeGainAt } from './sequenceFade'
 import { clampVolume } from './volume'
 import { changedVolumeAt } from './volumeChange'
 
@@ -253,4 +254,43 @@ export function trackDuckFactorAt(
   sequenceTime: number,
 ): number {
   return track.duck === true ? 1 : duckFactorAt(windows, sequenceTime)
+}
+
+/**
+ * The factors a renderer applies to the whole mix rather than to one
+ * source, resolved once per timeline: the duck windows (#241) and the end
+ * fades' **With sound** (#1234). Preview and export each hold one and pass
+ * it to `mixFactorAt` and `trackMixFactorAt` for every gain they set, so a
+ * sound source cannot be ducked and miss the fade, or the reverse.
+ */
+export interface MixFactors {
+  readonly ducking: readonly DuckWindow[]
+  readonly timeline: TimelineState
+  /** The sequence's length, summed once rather than for every gain. */
+  readonly total: number
+}
+
+export function mixFactors(timeline: TimelineState): MixFactors {
+  return { ducking: duckWindows(timeline), timeline, total: totalDuration(timeline) }
+}
+
+/**
+ * The whole-mix factor for every source but an audio track (#241, #1234):
+ * the duck factor times the end fades' sound gain (`sequenceFadeGainAt`).
+ * 1 in a project with neither, so its every gain is the one it was.
+ */
+export function mixFactorAt(mix: MixFactors, sequenceTime: number): number {
+  return duckFactorAt(mix.ducking, sequenceTime) * sequenceFadeGainAt(mix.timeline, sequenceTime, mix.total)
+}
+
+/**
+ * `mixFactorAt` for an audio track (#241, #1234): a duck-enabled track is
+ * exempt from the ducking (`trackDuckFactorAt`), but not from the end
+ * fades' sound, which fades the whole mix, the ducking voice included.
+ */
+export function trackMixFactorAt(track: AudioTrack, mix: MixFactors, sequenceTime: number): number {
+  return (
+    trackDuckFactorAt(track, mix.ducking, sequenceTime) *
+    sequenceFadeGainAt(mix.timeline, sequenceTime, mix.total)
+  )
 }

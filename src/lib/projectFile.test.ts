@@ -43,6 +43,7 @@ import fixtureV36VolumeChangesReferencesBase64 from './fixtures/project-v36-volu
 import fixtureV37EntryVolumeChangesReferencesBase64 from './fixtures/project-v37-entry-volume-changes-references.bvep.base64?raw'
 import fixtureV38OverlayVolumeChangesReferencesBase64 from './fixtures/project-v38-overlay-volume-changes-references.bvep.base64?raw'
 import fixtureV39SequenceFadesReferencesBase64 from './fixtures/project-v39-sequence-fades-references.bvep.base64?raw'
+import fixtureV40SequenceFadeSoundReferencesBase64 from './fixtures/project-v40-sequence-fade-sound-references.bvep.base64?raw'
 import type { MediaLibraryState } from './mediaLibrary'
 import { normalizedTimelineState, timelineReducer } from './timeline'
 import type { TimelineState } from './timeline'
@@ -75,6 +76,7 @@ import {
   ENTRY_VOLUME_CHANGES_SCHEMA_VERSION,
   OVERLAY_VOLUME_CHANGES_SCHEMA_VERSION,
   SEQUENCE_FADES_SCHEMA_VERSION,
+  SEQUENCE_FADE_SOUND_SCHEMA_VERSION,
   PICTURE_EFFECTS_SCHEMA_VERSION,
   BADGE_SHAPES_SCHEMA_VERSION,
   DRAW_ON_SCHEMA_VERSION,
@@ -1191,8 +1193,9 @@ describe('project file versioning', () => {
     // effects on overlays (#872); version 36 an audio track's volume
     // changes (#1025); version 37 a video entry's volume changes (#1026);
     // version 38 a video overlay's volume changes (#1027); version 39 the
-    // sequence's fade in from black and fade out to black (#1232).
-    expect(PROJECT_SCHEMA_VERSION).toBe(39)
+    // sequence's fade in from black and fade out to black (#1232); version
+    // 40 an end fade's With sound (#1234).
+    expect(PROJECT_SCHEMA_VERSION).toBe(40)
     expect(REFERENCES_SCHEMA_VERSION).toBe(1)
     expect(EMBEDDED_SCHEMA_VERSION).toBe(2)
     expect(IMAGES_SCHEMA_VERSION).toBe(3)
@@ -6034,6 +6037,109 @@ describe('the sequence fades in project files (#1232, schema version 39)', () =>
     expect(result.ok).toBe(true)
     if (!result.ok) return
     expect(result.project.timeline.fadeFromBlack).toEqual({ duration: 1 })
+    expect(result.project.timeline.fadeToBlack).toEqual({ duration: 0.75 })
+    expect(result.project.timeline.entries).toEqual(expectedProject.timeline.entries)
+  })
+})
+
+describe('an end fade\'s With sound in project files (#1234, schema version 40)', () => {
+  const withSound: TimelineState = {
+    ...timeline,
+    fadeFromBlack: { duration: 1, withSound: true },
+    fadeToBlack: { duration: 0.75 },
+  }
+
+  it('writes version 40 exactly when a fade has sound, and round-trips the tick', async () => {
+    const bytes = await serializeProject(library, withSound)
+    const document = await gunzipJson(bytes)
+    expect(document.schemaVersion).toBe(SEQUENCE_FADE_SOUND_SCHEMA_VERSION)
+    expect(SEQUENCE_FADE_SOUND_SCHEMA_VERSION).toBe(40)
+    const written = document.timeline as Record<string, unknown>
+    expect(written.fadeFromBlack).toEqual({ duration: 1, withSound: true })
+    expect(written.fadeToBlack).toEqual({ duration: 0.75 })
+    expect(await deserializeProject(bytes)).toEqual({
+      ok: true,
+      project: {
+        ...expectedProject,
+        timeline: {
+          ...expectedProject.timeline,
+          fadeFromBlack: { duration: 1, withSound: true },
+          fadeToBlack: { duration: 0.75 },
+        },
+      },
+    })
+    // The fade-out's sound alone forces it too.
+    const outOnly: TimelineState = { ...timeline, fadeToBlack: { duration: 2, withSound: true } }
+    expect((await gunzipJson(await serializeProject(library, outOnly))).schemaVersion).toBe(40)
+  })
+
+  it('reopens into the state with the tick kept, as the reducer stores it', async () => {
+    const result = await deserializeProject(await serializeProject(library, withSound))
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    const { timeline: stored } = result.project
+    const reopened = normalizedTimelineState(
+      stored.entries.map((entry) => ({ ...entry, url: `blob:${entry.clipId}` })),
+      stored.transitions,
+      stored.zooms,
+      [],
+      [],
+      [],
+      [],
+      undefined,
+      undefined,
+      [],
+      [],
+      [],
+      stored.fadeFromBlack,
+      stored.fadeToBlack,
+    )
+    expect(reopened.fadeFromBlack).toEqual({ duration: 1, withSound: true })
+    expect(reopened.fadeToBlack).toEqual({ duration: 0.75 })
+  })
+
+  it('picture-only fades keep version 39 and write no withSound key', async () => {
+    const pictureOnly: TimelineState = { ...timeline, fadeFromBlack: { duration: 1 }, fadeToBlack: { duration: 0.75 } }
+    const document = await gunzipJson(await serializeProject(library, pictureOnly))
+    expect(document.schemaVersion).toBe(SEQUENCE_FADES_SCHEMA_VERSION)
+    expect(JSON.stringify(document)).not.toContain('withSound')
+  })
+
+  it('refuses a withSound that is not a boolean, and opens false as unticked', async () => {
+    const withFade = (fadeToBlack: unknown) => ({
+      ...validDocument(),
+      schemaVersion: SEQUENCE_FADE_SOUND_SCHEMA_VERSION,
+      timeline: { ...validDocument().timeline, fadeToBlack },
+    })
+    await expectRefusal(
+      await gzipJson(withFade({ duration: 1, withSound: 'yes' })),
+      'timeline.fadeToBlack.withSound must be a boolean',
+    )
+    const result = await deserializeProject(await gzipJson(withFade({ duration: 1, withSound: false })))
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.project.timeline.fadeToBlack).toEqual({ duration: 1 })
+  })
+
+  it('a file at the previous version, 39, opens with its fades unticked', async () => {
+    const bytes = Uint8Array.from(atob(fixtureV39SequenceFadesReferencesBase64.trim()), (char) =>
+      char.charCodeAt(0),
+    )
+    const result = await deserializeProject(bytes)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.project.timeline.fadeFromBlack).toEqual({ duration: 1 })
+    expect(result.project.timeline.fadeToBlack).toEqual({ duration: 0.75 })
+  })
+
+  it('deserializes the committed v40 fade-sound fixture', async () => {
+    const bytes = Uint8Array.from(atob(fixtureV40SequenceFadeSoundReferencesBase64.trim()), (char) =>
+      char.charCodeAt(0),
+    )
+    const result = await deserializeProject(bytes)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.project.timeline.fadeFromBlack).toEqual({ duration: 1, withSound: true })
     expect(result.project.timeline.fadeToBlack).toEqual({ duration: 0.75 })
     expect(result.project.timeline.entries).toEqual(expectedProject.timeline.entries)
   })

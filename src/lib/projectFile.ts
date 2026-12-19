@@ -122,8 +122,8 @@ import type { VolumeChange } from './volumeChange'
  *       "subtitleStyle": { x, y, font, size, color, bold, italic }, // (#250)
  *       "canvasPreset": "16:9" | "9:16" | "1:1" | "4:5",          // (#273)
  *       "markers": [{ id, time, name }],                          // (#487)
- *       "fadeFromBlack": { duration },                            // (#1232)
- *       "fadeToBlack": { duration },                              // (#1232)
+ *       "fadeFromBlack": { duration, withSound? },                // (#1232; withSound: #1234)
+ *       "fadeToBlack": { duration, withSound? },                  // (#1232; withSound: #1234)
  *       "shapeGroups": [{ id, name?, offset, duration, fadeIn?, fadeOut?,   // name: #687
  *                         drawOn?,                               // (#690)
  *                         shapes: [{ id, kind, x, y, width, height,
@@ -321,7 +321,7 @@ import type { VolumeChange } from './volumeChange'
  */
 export const PROJECT_FORMAT = 'browser-video-editor-project'
 /** The newest schema version this build understands. */
-export const PROJECT_SCHEMA_VERSION = 39
+export const PROJECT_SCHEMA_VERSION = 40
 /** The version written for references-only files, openable by older builds. */
 export const REFERENCES_SCHEMA_VERSION = 1
 /** The version written when embedding media and the library has no images. */
@@ -488,6 +488,13 @@ export const OVERLAY_VOLUME_CHANGES_SCHEMA_VERSION = 38
  * fade-free file keeps its version and its bytes.
  */
 export const SEQUENCE_FADES_SCHEMA_VERSION = 39
+/**
+ * The version an end fade's **With sound** forces (#1234). Version 39 would
+ * ignore the key and fade the picture alone, playing the sound the user
+ * asked to fade at full level, so a file holding one refuses it by version;
+ * a picture-only fade keeps version 39 and its bytes.
+ */
+export const SEQUENCE_FADE_SOUND_SCHEMA_VERSION = 40
 
 /**
  * A library clip as stored in a project file: metadata for re-linking, not
@@ -981,9 +988,14 @@ export async function serializeProject(
   )
   // Either end fade (#1232), at its own version.
   const hasSequenceFades = timeline.fadeFromBlack !== undefined || timeline.fadeToBlack !== undefined
+  // An end fade with sound (#1234), above that.
+  const hasSequenceFadeSound =
+    timeline.fadeFromBlack?.withSound === true || timeline.fadeToBlack?.withSound === true
   const document = {
     format: PROJECT_FORMAT,
-    schemaVersion: hasSequenceFades
+    schemaVersion: hasSequenceFadeSound
+      ? SEQUENCE_FADE_SOUND_SCHEMA_VERSION
+      : hasSequenceFades
       ? SEQUENCE_FADES_SCHEMA_VERSION
       : hasOverlayVolumeChanges
       ? OVERLAY_VOLUME_CHANGES_SCHEMA_VERSION
@@ -1261,10 +1273,9 @@ export async function serializeProject(
       // The end fades (#1232) are written only while set, at schema version
       // 39, so fade-free projects stay byte-identical. The field is listed,
       // not spread, so a state-only key can never leak into a file.
-      ...(timeline.fadeFromBlack === undefined
-        ? {}
-        : { fadeFromBlack: { duration: timeline.fadeFromBlack.duration } }),
-      ...(timeline.fadeToBlack === undefined ? {} : { fadeToBlack: { duration: timeline.fadeToBlack.duration } }),
+      // With sound (#1234) is written only while ticked, at version 40.
+      ...(timeline.fadeFromBlack === undefined ? {} : { fadeFromBlack: storedSequenceFade(timeline.fadeFromBlack) }),
+      ...(timeline.fadeToBlack === undefined ? {} : { fadeToBlack: storedSequenceFade(timeline.fadeToBlack) }),
       // Chapter markers (#487) are written only while any exist, so
       // marker-free projects stay byte-identical to earlier output at their
       // lower schema version. Sorted by time already (the state keeps them so).
@@ -1946,8 +1957,15 @@ const asSequenceFade = (value: unknown, path: string): SequenceFade | undefined 
   const raw = asRecord(value, path)
   const duration = asFinite(raw.duration, `${path}.duration`)
   if (duration <= 0) throw new Error(`${path}.duration must be above zero`)
-  return { duration }
+  // With sound (#1234, schema version 40): a boolean when present, kept only
+  // when true, as the state keeps it. Absent in every earlier file, which
+  // so opens with the fade picture-only.
+  const withSound = raw.withSound === undefined ? false : asBoolean(raw.withSound, `${path}.withSound`)
+  return withSound ? { duration, withSound: true } : { duration }
 }
+/** A sequence fade as written (#1232, #1234): its fields listed, so no state-only key leaks into a file. */
+const storedSequenceFade = (fade: SequenceFade): SequenceFade =>
+  fade.withSound === true ? { duration: fade.duration, withSound: true } : { duration: fade.duration }
 const asCanvasPreset = (value: unknown, path: string): CanvasPreset | undefined => {
   if (value === undefined) return undefined
   const preset = asString(value, path)

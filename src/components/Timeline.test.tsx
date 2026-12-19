@@ -603,6 +603,43 @@ describe('timeline', () => {
       expect(sequenceNames()).toEqual(['a.mp4', 'b.mp4'])
     })
 
+    it('a set fade has a With sound checkbox, unticked, that ticks and unticks one undo step each (#1234)', async () => {
+      render(<App />)
+      await addTwoClips()
+      const withSound = (name: string) => screen.getByRole('checkbox', { name: `${name} with sound` })
+      // No checkbox until the fade exists.
+      expect(screen.queryByRole('checkbox', { name: 'Fade in from black with sound' })).not.toBeInTheDocument()
+
+      await userEvent.click(fadeIn())
+      await userEvent.click(fadeOut())
+      expect(withSound('Fade in from black')).not.toBeChecked()
+      expect(withSound('Fade out to black')).not.toBeChecked()
+      // Its visible label reads With sound.
+      expect(withSound('Fade in from black').closest('label')).toHaveTextContent('With sound')
+
+      await userEvent.click(withSound('Fade in from black'))
+      expect(withSound('Fade in from black')).toBeChecked()
+      expect(withSound('Fade out to black')).not.toBeChecked()
+      // A new length keeps the tick.
+      await userEvent.clear(fadeField('Fade in from black'))
+      await userEvent.type(fadeField('Fade in from black'), '2')
+      await userEvent.tab()
+      expect(withSound('Fade in from black')).toBeChecked()
+      await userEvent.click(withSound('Fade in from black'))
+      expect(withSound('Fade in from black')).not.toBeChecked()
+
+      // Undo: the untick, the length, then the tick, one step each.
+      await userEvent.click(undoButton())
+      expect(withSound('Fade in from black')).toBeChecked()
+      expect(fadeField('Fade in from black')).toHaveValue(2)
+      await userEvent.click(undoButton())
+      expect(withSound('Fade in from black')).toBeChecked()
+      expect(fadeField('Fade in from black')).toHaveValue(1)
+      await userEvent.click(undoButton())
+      expect(withSound('Fade in from black')).not.toBeChecked()
+      expect(fadeField('Fade in from black')).toHaveValue(1)
+    })
+
     it('stays at the ends when the first or last entry is collapsed', async () => {
       render(<App />)
       await addTwoClips()

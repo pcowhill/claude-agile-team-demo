@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest'
-import { drawSequenceFade, sequenceFadeAlphaAt, sequenceFadeLevel, withoutSequenceFades } from './sequenceFade'
+import {
+  drawSequenceFade,
+  sequenceFadeAlphaAt,
+  sequenceFadeGainAt,
+  sequenceFadeLevel,
+  withoutSequenceFades,
+} from './sequenceFade'
 import { timelineHistoryReducer } from './history'
 import type { TimelineHistory } from './history'
 import type { TimelineEntry, TimelineState } from './timeline'
@@ -122,6 +128,119 @@ describe('withoutSequenceFades (#1232): the visual editors\' picture', () => {
 
   it('returns a fade-free state itself', () => {
     expect(withoutSequenceFades(three)).toBe(three)
+  })
+})
+
+describe('sequenceFadeGainAt (#1234): the sound of a fade with sound', () => {
+  const withSound = (fadeIn?: number, fadeOut?: number): TimelineState => ({
+    ...single,
+    ...(fadeIn === undefined ? {} : { fadeFromBlack: { duration: fadeIn, withSound: true as const } }),
+    ...(fadeOut === undefined ? {} : { fadeToBlack: { duration: fadeOut, withSound: true as const } }),
+  })
+
+  it('a 1 s fade-in with sound is silent at 0 s, at half gain at 0.5 s, and full from 1 s', () => {
+    const state = withSound(1)
+    expect(sequenceFadeGainAt(state, 0)).toBe(0)
+    expect(sequenceFadeGainAt(state, 0.25)).toBe(0.25)
+    expect(sequenceFadeGainAt(state, 0.5)).toBe(0.5)
+    expect(sequenceFadeGainAt(state, 1)).toBe(1)
+    expect(sequenceFadeGainAt(state, 2.5)).toBe(1)
+    expect(sequenceFadeGainAt(state, 4)).toBe(1)
+  })
+
+  it('a 1 s fade-out with sound mirrors it at the end of the 4 s sequence', () => {
+    const state = withSound(undefined, 1)
+    expect(sequenceFadeGainAt(state, 0)).toBe(1)
+    expect(sequenceFadeGainAt(state, 3)).toBe(1)
+    expect(sequenceFadeGainAt(state, 3.5)).toBe(0.5)
+    expect(sequenceFadeGainAt(state, 3.75)).toBe(0.25)
+    expect(sequenceFadeGainAt(state, 4)).toBe(0)
+  })
+
+  it('unticked, the gain is 1 throughout, while the picture still fades', () => {
+    const pictureOnly: TimelineState = { ...single, fadeFromBlack: { duration: 1 }, fadeToBlack: { duration: 1 } }
+    for (const time of [0, 0.5, 1, 2, 3.5, 4]) expect(sequenceFadeGainAt(pictureOnly, time)).toBe(1)
+    expect(sequenceFadeAlphaAt(pictureOnly, 0)).toBe(1)
+    // And with no fade at all.
+    for (const time of [0, 2, 4]) expect(sequenceFadeGainAt(single, time)).toBe(1)
+  })
+
+  it('follows only the ticked end: a fade-in with sound beside a picture-only fade-out', () => {
+    const mixed: TimelineState = {
+      ...single,
+      fadeFromBlack: { duration: 1, withSound: true },
+      fadeToBlack: { duration: 1 },
+    }
+    expect(sequenceFadeGainAt(mixed, 0.5)).toBe(0.5)
+    expect(sequenceFadeGainAt(mixed, 3.5)).toBe(1)
+    expect(sequenceFadeGainAt(mixed, 4)).toBe(1)
+  })
+
+  it('has the picture\'s shape exactly, so sound and frame rise together', () => {
+    const both = withSound(1.5, 1.5)
+    for (const time of [0, 0.3, 0.75, 1.5, 2, 2.8, 3.6, 4]) {
+      expect(sequenceFadeGainAt(both, time)).toBeCloseTo(1 - sequenceFadeAlphaAt(both, time), 12)
+    }
+  })
+
+  it('takes a precomputed length, as the renderers pass it once', () => {
+    expect(sequenceFadeGainAt(withSound(undefined, 1), 9.5, 10)).toBe(0.5)
+  })
+})
+
+describe('With sound in the reducer (#1234)', () => {
+  const faded = timelineReducer(
+    timelineReducer(three, { type: 'sequence-fade-set', end: 'in', duration: 1 }),
+    { type: 'sequence-fade-set', end: 'out', duration: 1.5 },
+  )
+
+  it('a new fade is picture-only, and ticking and unticking store and drop the key', () => {
+    expect(faded.fadeFromBlack).toEqual({ duration: 1 })
+    const ticked = timelineReducer(faded, { type: 'sequence-fade-sound-set', end: 'in', withSound: true })
+    expect(ticked.fadeFromBlack).toEqual({ duration: 1, withSound: true })
+    expect(ticked.fadeToBlack).toBe(faded.fadeToBlack)
+    const unticked = timelineReducer(ticked, { type: 'sequence-fade-sound-set', end: 'in', withSound: false })
+    expect(unticked.fadeFromBlack).toEqual({ duration: 1 })
+    expect('withSound' in unticked.fadeFromBlack!).toBe(false)
+    expect(unticked).toEqual(faded)
+  })
+
+  it('ticking a state already ticked, or a fade that is not set, is a same-reference no-op', () => {
+    const ticked = timelineReducer(faded, { type: 'sequence-fade-sound-set', end: 'out', withSound: true })
+    expect(timelineReducer(ticked, { type: 'sequence-fade-sound-set', end: 'out', withSound: true })).toBe(ticked)
+    expect(timelineReducer(faded, { type: 'sequence-fade-sound-set', end: 'out', withSound: false })).toBe(faded)
+    expect(timelineReducer(three, { type: 'sequence-fade-sound-set', end: 'in', withSound: true })).toBe(three)
+  })
+
+  it('a new length keeps the tick, a clamp keeps it, and removing the fade drops it with the fade', () => {
+    const ticked = timelineReducer(faded, { type: 'sequence-fade-sound-set', end: 'out', withSound: true })
+    const longer = timelineReducer(ticked, { type: 'sequence-fade-set', end: 'out', duration: 2 })
+    expect(longer.fadeToBlack).toEqual({ duration: 2, withSound: true })
+    // The last entry, c, retrimmed to 0.75 s: the fade shortens and keeps its sound.
+    const trimmed = timelineReducer(longer, { type: 'entry-trimmed', id: 'c', inPoint: 0, outPoint: 0.75 })
+    expect(trimmed.fadeToBlack).toEqual({ duration: 0.75, withSound: true })
+    const removed = timelineReducer(longer, { type: 'sequence-fade-removed', end: 'out' })
+    const readded = timelineReducer(removed, { type: 'sequence-fade-set', end: 'out', duration: 1 })
+    expect(readded.fadeToBlack).toEqual({ duration: 1 })
+  })
+
+  it('ticking and unticking are one Undo step each', () => {
+    let history: TimelineHistory = { past: [], present: faded, future: [] }
+    const steps = [
+      { type: 'sequence-fade-sound-set', end: 'in', withSound: true },
+      { type: 'sequence-fade-sound-set', end: 'out', withSound: true },
+      { type: 'sequence-fade-sound-set', end: 'in', withSound: false },
+    ] as const
+    const states = [faded]
+    for (const step of steps) {
+      history = timelineHistoryReducer(history, step)
+      states.push(history.present)
+    }
+    expect(history.past).toHaveLength(steps.length)
+    for (let index = steps.length - 1; index >= 0; index--) {
+      history = timelineHistoryReducer(history, { type: 'edit-undone' })
+      expect(history.present).toBe(states[index])
+    }
   })
 })
 

@@ -50,9 +50,9 @@ import {
 import type { PlaybackLocation, PlayheadTrim, TransitionOverlap } from '../lib/playback'
 import {
   audioTrackGainAt,
-  duckFactorAt,
-  duckWindows,
-  trackDuckFactorAt,
+  mixFactorAt,
+  mixFactors,
+  trackMixFactorAt,
   videoEntryGainAt,
   videoOverlayGainAt,
 } from '../lib/gain'
@@ -2079,10 +2079,11 @@ export function PreviewPlayer({
     overlayMediaRefs.current.set(id, created)
     return created
   }
-  // Duck windows (#241), resolved once per timeline change: every gain
-  // assignment below multiplies in the shared duck factor, exactly as the
-  // export mix does, so the two renders duck identically.
-  const ducking = useMemo(() => duckWindows(timeline), [timeline])
+  // Duck windows (#241) and the end fades' sound (#1234), resolved once per
+  // timeline change: every gain assignment below multiplies in the shared
+  // mix factor, exactly as the export mix does, so the two renders duck and
+  // fade identically.
+  const mixing = useMemo(() => mixFactors(timeline), [timeline])
 
   const primaryVideo = () => (primaryIsARef.current ? videoARef.current : videoBRef.current)
   const secondaryVideo = () => (primaryIsARef.current ? videoBRef.current : videoARef.current)
@@ -2115,7 +2116,7 @@ export function PreviewPlayer({
         const { shouldPlay, sourceTime } = audioTrackPlaybackAt(track, sequenceTime)
         playGain(
           element,
-          audioTrackGainAt(track, sequenceTime) * trackDuckFactorAt(track, ducking, sequenceTime),
+          audioTrackGainAt(track, sequenceTime) * trackMixFactorAt(track, mixing, sequenceTime),
         )
         // A track plays at its natural rate times the review rate (#522).
         // Without this the position it is corrected towards would advance
@@ -2148,7 +2149,7 @@ export function PreviewPlayer({
         }
       }
     },
-    [audioTracks, ducking, playedRate],
+    [audioTracks, mixing, playedRate],
   )
 
   const pauseAudioTracks = useCallback(() => {
@@ -2184,7 +2185,7 @@ export function PreviewPlayer({
         // A pause plateau (#700) holds the frame: the element stays paused
         // on it, exactly as outside the window.
         const shouldPlay = playback.shouldPlay && !playback.holding
-        playGain(element, videoOverlayGainAt(overlay, sequenceTime) * duckFactorAt(ducking, sequenceTime))
+        playGain(element, videoOverlayGainAt(overlay, sequenceTime) * mixFactorAt(mixing, sequenceTime))
         // The review rate and its rate-relative tolerance, for the same
         // reason as the audio tracks above (#522) — this function is their
         // twin, down to sharing the epsilon, so an overlay left at 1× would
@@ -2215,7 +2216,7 @@ export function PreviewPlayer({
         }
       }
     },
-    [videoOverlays, ducking, playedRate],
+    [videoOverlays, mixing, playedRate],
   )
 
   const pauseVideoOverlays = useCallback(() => {
@@ -2353,8 +2354,8 @@ export function PreviewPlayer({
       // Output seconds into the fronting entry — the position its fade
       // envelope (#220) is evaluated at, like every gain call here.
       const outputInto = sequenceTime - entryStartTime(timeline, location.index)
-      // Video-entry audio ducks with the rest of the mix (#241).
-      const duck = duckFactorAt(ducking, sequenceTime)
+      // Video-entry audio ducks (#241) and fades (#1234) with the rest of the mix.
+      const mixFactor = mixFactorAt(mixing, sequenceTime)
       const outputLength = entryOutputDuration(location.entry, remapsOf(timeline))
       if (overlap) {
         // A still layer has no audio to ramp (#140); only video elements
@@ -2362,7 +2363,7 @@ export function PreviewPlayer({
         if (!isStillEntry(location.entry)) {
           playGain(
             primary,
-            videoEntryGainAt(location.entry, remapsOf(timeline), outputInto, outputLength, 1 - overlap.progress) * duck,
+            videoEntryGainAt(location.entry, remapsOf(timeline), outputInto, outputLength, 1 - overlap.progress) * mixFactor,
           )
         }
         setEngaged(location.index)
@@ -2380,7 +2381,7 @@ export function PreviewPlayer({
               overlap.progress * duration,
               entryOutputDuration(overlap.entry, remapsOf(timeline)),
               overlap.progress,
-            ) * duck,
+            ) * mixFactor,
           )
           // The incoming entry's remap state at this point of the overlap
           // (#141): output seconds into it are the overlap's elapsed output.
@@ -2399,7 +2400,7 @@ export function PreviewPlayer({
         }
       } else {
         if (!isStillEntry(location.entry)) {
-          playGain(primary, videoEntryGainAt(location.entry, remapsOf(timeline), outputInto, outputLength) * duck)
+          playGain(primary, videoEntryGainAt(location.entry, remapsOf(timeline), outputInto, outputLength) * mixFactor)
         }
         if (engagedForRef.current !== null) {
           setEngaged(null)
@@ -2407,7 +2408,7 @@ export function PreviewPlayer({
         }
       }
     },
-    [cueElement, setEngaged, timeline, ducking],
+    [cueElement, setEngaged, timeline, mixing],
   )
 
   const stopLoop = useCallback(() => {
@@ -2501,7 +2502,7 @@ export function PreviewPlayer({
       playGain(
         incoming,
         videoEntryGainAt(cue.entry, remapsOf(timeline), cue.outputInto, entryOutputDuration(cue.entry, remapsOf(timeline))) *
-        duckFactorAt(ducking, target),
+        mixFactorAt(mixing, target),
       )
       incoming.play().catch(() => {})
       setSequenceTime(target)
@@ -2509,7 +2510,7 @@ export function PreviewPlayer({
       syncVideoOverlays(target, true)
       return true
     },
-    [timeline, ducking, playedRate, setIndex, syncAudioTracks, syncVideoOverlays],
+    [timeline, mixing, playedRate, setIndex, syncAudioTracks, syncVideoOverlays],
   )
 
   /**
@@ -2670,7 +2671,7 @@ export function PreviewPlayer({
         playGain(
           incoming,
           videoEntryGainAt(next, remapsOf(timeline), overlap.duration, entryOutputDuration(next, remapsOf(timeline))) *
-          duckFactorAt(ducking, entryStartTime(timeline, index + 1) + overlap.duration),
+          mixFactorAt(mixing, entryStartTime(timeline, index + 1) + overlap.duration),
         )
         setEngaged(null)
         setIndex(index + 1)
@@ -2713,7 +2714,7 @@ export function PreviewPlayer({
           playGain(
             video,
             videoEntryGainAt(next, remapsOf(timeline), 0, entryOutputDuration(next, remapsOf(timeline))) *
-            duckFactorAt(ducking, time),
+            mixFactorAt(mixing, time),
           )
         }
         cuePrimary({ index: index + 1, entry: next, sourceTime: next.inPoint }, 0, true)
@@ -2765,8 +2766,8 @@ export function PreviewPlayer({
       // mix (#241): its fade envelope ramps continuously, exactly as the
       // audio tracks' do. Inside a transition overlap the branch below
       // re-sets it with the crossfade ramp.
-      const duck = duckFactorAt(ducking, time)
-      if (!still) playGain(video, videoEntryGainAt(entry, remapsOf(timeline), outputInto, outDuration) * duck)
+      const mixFactor = mixFactorAt(mixing, time)
+      if (!still) playGain(video, videoEntryGainAt(entry, remapsOf(timeline), outputInto, outDuration) * mixFactor)
       if (next && overlap) {
         // The overlap plays out in output seconds (#141): it starts where
         // the entry's remaining *output* equals the transition's duration —
@@ -2780,7 +2781,7 @@ export function PreviewPlayer({
             // the outgoing side has audio to ramp.
             if (engagedForRef.current !== index) setEngaged(index)
             if (!still) {
-              playGain(video, videoEntryGainAt(entry, remapsOf(timeline), outputInto, outDuration, 1 - progress) * duck)
+              playGain(video, videoEntryGainAt(entry, remapsOf(timeline), outputInto, outDuration, 1 - progress) * mixFactor)
             }
           } else {
             const secondary = secondaryVideo()
@@ -2822,7 +2823,7 @@ export function PreviewPlayer({
                 }
               }
               if (!still) {
-                playGain(video, videoEntryGainAt(entry, remapsOf(timeline), outputInto, outDuration, 1 - progress) * duck)
+                playGain(video, videoEntryGainAt(entry, remapsOf(timeline), outputInto, outDuration, 1 - progress) * mixFactor)
               }
               playGain(
                 secondary,
@@ -2832,7 +2833,7 @@ export function PreviewPlayer({
                   outputInto - overlapStartOut,
                   entryOutputDuration(next, remapsOf(timeline)),
                   progress,
-                ) * duck,
+                ) * mixFactor,
               )
             }
           }
@@ -2842,7 +2843,7 @@ export function PreviewPlayer({
     // Last, so a frame that engaged an overlap above leaves the element to it.
     if (loopRef.current) preCueLoopTarget()
     frameRef.current = requestAnimationFrame(tick)
-  }, [timeline, total, cueElement, cuePrimary, setEngaged, setIndex, syncAudioTracks, syncVideoOverlays, pauseAudioTracks, pauseVideoOverlays, ducking, playedRate, preCueLoopTarget, wrapToLoopCue])
+  }, [timeline, total, cueElement, cuePrimary, setEngaged, setIndex, syncAudioTracks, syncVideoOverlays, pauseAudioTracks, pauseVideoOverlays, mixing, playedRate, preCueLoopTarget, wrapToLoopCue])
 
   const play = useCallback(() => {
     // Play from the end restarts the sequence; with Loop on (#459), Play

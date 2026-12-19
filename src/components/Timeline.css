@@ -438,6 +438,13 @@
   border-bottom: 1px dashed #2c2c2c;
 }
 
+/* A fade's With sound (#1234): the row's field rule below sizes text
+   inputs, and a checkbox keeps its own box. */
+.timeline-sequence-fade .timeline-sequence-fade-sound input {
+  width: auto;
+  padding: 0;
+}
+
 /* Use on every boundary (#1059): its label stays on one line; when the row
    is short of room the button wraps whole, as the row's other controls do. */
 .timeline-transition-everywhere {

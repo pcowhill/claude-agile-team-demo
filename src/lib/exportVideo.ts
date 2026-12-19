@@ -32,9 +32,9 @@ import { outputTimeAtSource, rateAtSourceTime, remapPlaybackAt } from './remap'
 import { audioTrackPlaybackAt, entryStartTime, locateInSequence, videoOverlayPlaybackAt } from './playback'
 import {
   audioTrackGainAt,
-  duckFactorAt,
-  duckWindows,
-  trackDuckFactorAt,
+  mixFactorAt,
+  mixFactors,
+  trackMixFactorAt,
   videoEntryGain,
   videoEntryGainAt,
   videoOverlayGainAt,
@@ -2827,9 +2827,10 @@ export interface TrackReplayElement {
  * and `audioTrackPlaybackAt` decides playing state
  * and source position. Elements are cued exactly when their window starts;
  * while playing they keep their own clock unless it drifts audibly.
- * `duckFactor` is the shared duck factor at this instant (#241) — 1 when no
- * ducking applies; the caller exempts duck-enabled tracks via
- * `trackDuckFactorAt`, exactly as the preview does.
+ * `duckFactor` is the shared mix factor at this instant — ducking (#241)
+ * and the end fades' sound (#1234), 1 when neither applies; the caller
+ * exempts duck-enabled tracks from the ducking via `trackMixFactorAt`,
+ * exactly as the preview does.
  */
 export function syncTrackReplay(
   track: AudioTrack,
@@ -3603,11 +3604,12 @@ export async function exportTimeline(
     overlayReplays,
   })
 
-  // Duck windows (#241), resolved once — the timeline is fixed for the
-  // export's duration. Every gain assignment below multiplies in the shared
-  // duck factor, exactly as the preview's rAF loop does, so the recording
-  // ducks identically to what the preview played.
-  const ducking = duckWindows(timeline)
+  // Duck windows (#241) and the end fades' sound (#1234), resolved once —
+  // the timeline is fixed for the export's duration. Every gain assignment
+  // below multiplies in the shared mix factor, exactly as the preview's rAF
+  // loop does, so the recording ducks and fades identically to what the
+  // preview played.
+  const mixing = mixFactors(timeline)
 
   /**
    * Starts the incoming clip mid-overlap without blocking the draw loop. The
@@ -3781,7 +3783,7 @@ export async function exportTimeline(
         // fade-in as a continuous ramp.
         setMediaGain(
           primary,
-          videoEntryGainAt(entry, remapsOf(timeline), startInto, outDuration) * duckFactorAt(ducking, startTime + startInto),
+          videoEntryGainAt(entry, remapsOf(timeline), startInto, outDuration) * mixFactorAt(mixing, startTime + startInto),
         )
         // The cue point is `startInto` output seconds into the entry.
         drawFrame(heldVideoFrame(primary), index, startTime + startInto)
@@ -3878,15 +3880,17 @@ export async function exportTimeline(
           }
           lastOutputInto = outputInto
           const sequenceTime = startTime + outputInto
-          // The shared duck factor at this frame (#241): every gain set in
-          // this tick — entry audio, the transition's incoming side, overlay
-          // layers, audio tracks — rides it, exactly as the preview does.
-          const duck = duckFactorAt(ducking, sequenceTime)
+          // The shared mix factor at this frame — ducking (#241) and the end
+          // fades' sound (#1234): every gain set in this tick — entry audio,
+          // the transition's incoming side, overlay layers — rides it, and
+          // the audio tracks their own (`trackMixFactorAt`), exactly as the
+          // preview does.
+          const mixFactor = mixFactorAt(mixing, sequenceTime)
           // The entry's own gain every frame (#220): its fade envelope
           // records as a continuous ramp, exactly as the preview renders it.
           // Inside a transition overlap the branches below re-set it with
           // the crossfade ramp.
-          if (!still) setMediaGain(primary, videoEntryGainAt(entry, remapsOf(timeline), outputInto, outDuration) * duck)
+          if (!still) setMediaGain(primary, videoEntryGainAt(entry, remapsOf(timeline), outputInto, outDuration) * mixFactor)
           let overlayFrame: OverlayFrame | null = null
           if (overlap !== undefined && next !== undefined && outputInto >= overlapStartOut) {
             const progress = Math.min((outputInto - overlapStartOut) / overlap.duration, 1)
@@ -3898,7 +3902,7 @@ export async function exportTimeline(
               if (!still) {
                 setMediaGain(
                   primary,
-                  videoEntryGainAt(entry, remapsOf(timeline), outputInto, outDuration, 1 - progress) * duck,
+                  videoEntryGainAt(entry, remapsOf(timeline), outputInto, outDuration, 1 - progress) * mixFactor,
                 )
               }
               overlayFrame = {
@@ -3953,7 +3957,7 @@ export async function exportTimeline(
                 if (!still) {
                   setMediaGain(
                   primary,
-                  videoEntryGainAt(entry, remapsOf(timeline), outputInto, outDuration, 1 - progress) * duck,
+                  videoEntryGainAt(entry, remapsOf(timeline), outputInto, outDuration, 1 - progress) * mixFactor,
                 )
                 }
                 setMediaGain(
@@ -3964,7 +3968,7 @@ export async function exportTimeline(
                     outputInto - overlapStartOut,
                     entryOutputDuration(next, remapsOf(timeline)),
                     progress,
-                  ) * duck,
+                  ) * mixFactor,
                 )
                 overlayFrame = {
                   layer: heldVideoFrame(secondary),
@@ -3981,7 +3985,7 @@ export async function exportTimeline(
           // back, and gain applies every frame. Sequence-anchored like the
           // audio tracks below, so pause holds and remaps never move them.
           for (const replay of overlayReplays) {
-            syncOverlayReplay(replay.overlay, replay.element, sequenceTime, duck)
+            syncOverlayReplay(replay.overlay, replay.element, sequenceTime, mixFactor)
           }
           // A still's layer time is its clock read above (inPoint + output
           // elapsed — stills carry no remaps); a video draws its element.
@@ -4007,7 +4011,7 @@ export async function exportTimeline(
               recorded.track,
               recorded.element,
               sequenceTime,
-              trackDuckFactorAt(recorded.track, ducking, sequenceTime),
+              trackMixFactorAt(recorded.track, mixing, sequenceTime),
             )
           }
           // The base replays' sound, where it is carried by twins (#611):
@@ -4060,7 +4064,7 @@ export async function exportTimeline(
         setMediaGain(
           secondary,
           videoEntryGainAt(next, remapsOf(timeline), overlap.duration, entryOutputDuration(next, remapsOf(timeline))) *
-            duckFactorAt(ducking, startTime + outDuration),
+            mixFactorAt(mixing, startTime + outDuration),
         )
         const incoming = secondary
         secondary = primary

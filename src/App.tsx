@@ -1004,6 +1004,9 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
               dispatchTimeline({ type: 'sequence-fade-set', end, duration })
             }
             onRemoveSequenceFade={(end) => dispatchTimeline({ type: 'sequence-fade-removed', end })}
+            onSetSequenceFadeSound={(end, withSound) =>
+              dispatchTimeline({ type: 'sequence-fade-sound-set', end, withSound })
+            }
             onAddZoom={(entryId, zoom) =>
               dispatchTimeline({
                 type: 'zoom-added',

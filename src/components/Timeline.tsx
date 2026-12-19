@@ -446,6 +446,12 @@ interface TimelineProps {
    */
   onSetSequenceFade?: (end: SequenceFadeEnd, duration: number) => void
   onRemoveSequenceFade?: (end: SequenceFadeEnd) => void
+  /**
+   * Ticks or unticks a fade's **With sound** (#1234): the whole mix fades
+   * with the picture. #1234's `sequence-fade-sound-set`, one Undo step
+   * each. Without it a set fade shows no checkbox.
+   */
+  onSetSequenceFadeSound?: (end: SequenceFadeEnd, withSound: boolean) => void
   /** Adds a new zoom to the entry (#129); the id is the caller's to mint. */
   onAddZoom: (entryId: string, zoom: ZoomSpec) => void
   onUpdateZoom: (id: string, zoom: ZoomSpec) => void
@@ -3321,6 +3327,7 @@ export function Timeline({
   onSetTransitionEverywhere,
   onSetSequenceFade,
   onRemoveSequenceFade,
+  onSetSequenceFadeSound,
   onAddZoom,
   onUpdateZoom,
   onRemoveZoom,
@@ -3764,9 +3771,10 @@ export function Timeline({
    * the last, in **+ Transition**'s idiom, since a fade is the sequence's
    * one boundary with a single side. Once added, a fade shows its length
    * in seconds, bounded by `sequenceFadeRoom` as the reducer clamps it
-   * (its end entry, and the sequence), and a ✕. Each is one Undo step,
-   * through #1232's actions. Outside the rows, so a collapsed first or
-   * last entry still shows its fade.
+   * (its end entry, and the sequence), a **With sound** checkbox (#1234)
+   * that fades the whole mix with the picture, unticked by default, and a
+   * ✕. Each is one Undo step, through #1232's and #1234's actions. Outside
+   * the rows, so a collapsed first or last entry still shows its fade.
    */
   const sequenceFadeControl = (end: SequenceFadeEnd) => {
     if (onSetSequenceFade === undefined || onRemoveSequenceFade === undefined) return null
@@ -3800,6 +3808,24 @@ export function Timeline({
               onCommit={(duration) => onSetSequenceFade(end, duration)}
               unit="s"
             />
+            {onSetSequenceFadeSound !== undefined && (
+              <label
+                className="timeline-mute timeline-sequence-fade-sound"
+                title={
+                  end === 'in'
+                    ? 'Fade the sound in with the picture: from silence at the start to its own level'
+                    : 'Fade the sound out with the picture: from its own level to silence at the end'
+                }
+              >
+                <input
+                  type="checkbox"
+                  aria-label={`${name} with sound`}
+                  checked={fade.withSound === true}
+                  onChange={(event) => onSetSequenceFadeSound(end, event.target.checked)}
+                />
+                With sound
+              </label>
+            )}
             <button
               type="button"
               aria-label={`Remove ${name.toLowerCase()}`}

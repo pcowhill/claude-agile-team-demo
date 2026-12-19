@@ -552,6 +552,14 @@ export interface TimelineState {
 export interface SequenceFade {
   /** Seconds, above zero, no longer than its end entry or the sequence. */
   duration: number
+  /**
+   * **With sound** (#1234, from the approved #1081): the whole mix fades
+   * with the picture, from silence at the black end to its own level at
+   * the fade's other end, on top of every element's own audio fades.
+   * Present only when ticked, so a picture-only fade, the default, is
+   * shaped exactly as #1232 stored it.
+   */
+  withSound?: true
 }
 
 /** Which end of the sequence a fade sits at: `in` from black at the start, `out` to black at the end. */
@@ -1080,6 +1088,11 @@ export type TimelineAction =
    */
   | { type: 'sequence-fade-set'; end: SequenceFadeEnd; duration: number }
   | { type: 'sequence-fade-removed'; end: SequenceFadeEnd }
+  /**
+   * Ticks or unticks a fade's **With sound** (#1234): one edit. A fade that
+   * is not set, or already in that state, is a same-reference no-op.
+   */
+  | { type: 'sequence-fade-sound-set'; end: SequenceFadeEnd; withSound: boolean }
   /**
    * Shape groups (#683): add, replace whole (timing, fades and shapes — one
    * field commit is one edit), remove. Each is refused when malformed and
@@ -2388,13 +2401,17 @@ function clampedSequenceFades(
 }
 
 /**
- * `sequence-fade-set` and `sequence-fade-removed` (#1232). Project-level
+ * `sequence-fade-set` and `sequence-fade-removed` (#1232), and
+ * `sequence-fade-sound-set` (#1234). Project-level
  * like the markers: answered here, and carried (and re-clamped) through
  * every other edit by `withProjectFields`.
  */
 function reduceSequenceFade(
   state: TimelineState,
-  action: Extract<TimelineAction, { type: 'sequence-fade-set' } | { type: 'sequence-fade-removed' }>,
+  action: Extract<
+    TimelineAction,
+    { type: 'sequence-fade-set' } | { type: 'sequence-fade-removed' } | { type: 'sequence-fade-sound-set' }
+  >,
 ): TimelineState {
   const key = sequenceFadeKey(action.end)
   const current = state[key]
@@ -2403,6 +2420,13 @@ function reduceSequenceFade(
     const next = { ...state }
     delete next[key]
     return next
+  }
+  if (action.type === 'sequence-fade-sound-set') {
+    // With sound (#1234) is stored only while ticked, so unticking restores
+    // the fade's #1232 shape exactly.
+    if (current === undefined || (current.withSound === true) === action.withSound) return state
+    const { withSound: _previous, ...fade } = current
+    return { ...state, [key]: action.withSound ? { ...fade, withSound: true } : fade }
   }
   if (!Number.isFinite(action.duration) || action.duration <= 0) return state
   const duration = Math.min(action.duration, sequenceFadeRoom(state, action.end))
@@ -2473,7 +2497,11 @@ export function timelineReducer(state: TimelineState, action: TimelineAction): T
     const { markers: _replaced, ...rest } = state
     return markers.length === 0 ? rest : { ...rest, markers }
   }
-  if (action.type === 'sequence-fade-set' || action.type === 'sequence-fade-removed') {
+  if (
+    action.type === 'sequence-fade-set' ||
+    action.type === 'sequence-fade-removed' ||
+    action.type === 'sequence-fade-sound-set'
+  ) {
     return reduceSequenceFade(state, action)
   }
   if (action.type === 'elements-placed') return placeElements(state, action.texts, action.shapeGroups)
@@ -3037,6 +3065,7 @@ function reduceTimelineCollections(
     | { type: 'marker-removed' }
     | { type: 'sequence-fade-set' }
     | { type: 'sequence-fade-removed' }
+    | { type: 'sequence-fade-sound-set' }
     | { type: 'shape-group-added' }
     | { type: 'shape-group-updated' }
     | { type: 'shape-group-removed' }

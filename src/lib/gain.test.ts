@@ -11,7 +11,10 @@ import {
   duckFactorAt,
   duckWindows,
   fadeRampAt,
+  mixFactorAt,
+  mixFactors,
   trackDuckFactorAt,
+  trackMixFactorAt,
   videoEntryGain,
   videoEntryGainAt,
   videoOverlayGainAt,
@@ -409,6 +412,50 @@ describe('videoOverlayGainAt with volume changes (#1027)', () => {
     expect(videoOverlayGainAt(overlay({ muted: true }), 10)).toBe(0)
     const loud = overlay({ volume: 2, volumeChanges: [{ id: 'v1', start: 4, length: 2, level: MAX_VOLUME }] })
     expect(videoOverlayGainAt(loud, 10)).toBe(MAX_VOLUME)
+  })
+})
+
+describe('the mix factors: ducking and the end fades\' sound (#1234)', () => {
+  // A 20 s sequence; the voice, a duck-enabled track, plays over [5, 17).
+  const voice = track({ id: 'voice', duck: true })
+  const music = track({ id: 'music' })
+  const base: TimelineState = { entries: [entry({ outPoint: 20, duration: 20 })], audioTracks: [voice, music] }
+  const withSound: TimelineState = {
+    ...base,
+    fadeFromBlack: { duration: 2, withSound: true },
+    fadeToBlack: { duration: 2, withSound: true },
+  }
+
+  it('is the duck factor alone without a fade with sound, so every earlier gain is unchanged', () => {
+    const pictureOnly = mixFactors({ ...base, fadeFromBlack: { duration: 2 }, fadeToBlack: { duration: 2 } })
+    const plain = mixFactors(base)
+    for (const time of [0, 1, 4.9, 10, 17.1, 19, 20]) {
+      expect(mixFactorAt(plain, time)).toBe(duckFactorAt(duckWindows(base), time))
+      expect(mixFactorAt(pictureOnly, time)).toBe(duckFactorAt(duckWindows(base), time))
+      expect(trackMixFactorAt(music, plain, time)).toBe(trackDuckFactorAt(music, duckWindows(base), time))
+      expect(trackMixFactorAt(voice, plain, time)).toBe(1)
+    }
+  })
+
+  it('multiplies in the fade with sound at both ends, for every source', () => {
+    const mix = mixFactors(withSound)
+    expect(mix.total).toBe(20)
+    expect(mixFactorAt(mix, 0)).toBe(0)
+    expect(mixFactorAt(mix, 1)).toBe(0.5)
+    expect(mixFactorAt(mix, 2)).toBe(1)
+    expect(mixFactorAt(mix, 19)).toBe(0.5)
+    expect(mixFactorAt(mix, 20)).toBe(0)
+    // Inside the voice's window the duck and the fade are independent factors.
+    expect(mixFactorAt(mix, 10)).toBe(DEFAULT_DUCK_LEVEL)
+  })
+
+  it('a duck-enabled track escapes the ducking but not the fade', () => {
+    const mix = mixFactors(withSound)
+    expect(trackMixFactorAt(voice, mix, 10)).toBe(1)
+    expect(trackMixFactorAt(music, mix, 10)).toBe(DEFAULT_DUCK_LEVEL)
+    expect(trackMixFactorAt(voice, mix, 1)).toBe(0.5)
+    expect(trackMixFactorAt(voice, mix, 19)).toBe(0.5)
+    expect(trackMixFactorAt(music, mix, 19)).toBe(0.5)
   })
 })
 

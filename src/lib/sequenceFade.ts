@@ -51,6 +51,30 @@ export function sequenceFadeAlphaAt(
 }
 
 /**
+ * The whole mix's gain at `time` for the end fades' **With sound** (#1234,
+ * from the approved #1081): 0 (silent) to 1 (each sound at its own level).
+ * The picture's rule, `sequenceFadeLevel`, over only the fades that are
+ * ticked, so the sound rises and falls exactly as the frame does: a 1 s
+ * fade-in with sound is at half gain at 0.5 s. A fade left unticked, the
+ * default, leaves the sound alone, and so does a project with no fade.
+ *
+ * The Preview's playback and the export's mix both multiply every sound
+ * they set by this one value (`mixFactorAt` in `gain.ts`), on top of the
+ * element's own volume and fades, so the two cannot drift apart, as the
+ * picture's two renderers share `sequenceFadeAlphaAt`.
+ */
+export function sequenceFadeGainAt(
+  state: TimelineState,
+  time: number,
+  total: number = totalDuration(state),
+): number {
+  const fadeIn = state.fadeFromBlack?.withSound === true ? state.fadeFromBlack.duration : 0
+  const fadeOut = state.fadeToBlack?.withSound === true ? state.fadeToBlack.duration : 0
+  if (fadeIn === 0 && fadeOut === 0) return 1
+  return sequenceFadeLevel(fadeIn, fadeOut, total, time)
+}
+
+/**
  * Paints the fade over a composed frame: a full-frame black fill at
  * `alpha`. Draws nothing at 0, so a frame outside every fade, and every
  * project without one, is drawn with exactly the calls it always was.
