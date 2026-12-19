@@ -105,6 +105,8 @@ import type {
   TransitionPolygon,
 } from '../lib/transitionRender'
 import { sequenceFadeAlphaAt } from '../lib/sequenceFade'
+import { newResyncMemory, resyncPlaying, seekWatched } from '../lib/playingResync'
+import type { ResyncMemory } from '../lib/playingResync'
 import { canvasFrameSize, frameAspect } from '../lib/frameSize'
 import type { SourceDimensions } from '../lib/frameSize'
 import { IDENTITY_ZOOM, overlayZoomAt, zoomAt } from '../lib/zoom'
@@ -2059,6 +2061,9 @@ export function PreviewPlayer({
   // One <audio> element per track, keyed by track id (#103). A ref map, not
   // state: the rAF loop reads it every frame.
   const audioRefs = useRef(new Map<string, HTMLAudioElement | null>())
+  // What the drift correction remembers about each track's element between
+  // frames: its last seek and how long its clock took to resume (#1247).
+  const audioResync = useRef(new WeakMap<HTMLAudioElement, ResyncMemory>())
   const videoOverlays = videoOverlaysOf(timeline)
   // One <video> element per overlay layer (#145), keyed by overlay id —
   // rendered inside the stage at its rectangle, synced like an audio track.
@@ -2130,16 +2135,25 @@ export function PreviewPlayer({
         // with the rate: the same sampling jitter between two frames is
         // twice as many seconds of source at 2×.
         const drift = AUDIO_DRIFT_EPSILON * rate
+        let memory = audioResync.current.get(element)
+        if (!memory) audioResync.current.set(element, (memory = newResyncMemory()))
         if (shouldPlay && running) {
+          // Seconds, as the delays `playingResync` measures are.
+          const now = performance.now() / 1000
           if (element.paused) {
-            element.currentTime = sourceTime
+            seekWatched(element, memory, sourceTime, sourceTime, rate, now)
             // play() rejects (AbortError) when interrupted by pause — an
             // expected outcome, matching the video elements.
             element.play().catch(() => {})
-          } else if (Math.abs(element.currentTime - sourceTime) > drift) {
-            element.currentTime = sourceTime
+          } else {
+            // Re-seeks a track that has strayed, but not again while its
+            // clock is still frozen on the last seek, and aimed ahead by how
+            // long that took: Firefox can take longer than the tolerance to
+            // resume after a seek, and re-seeking it then is a loop (#1247).
+            resyncPlaying(element, memory, sourceTime, rate, now, drift)
           }
         } else {
+          memory.pending = null
           if (!element.paused) element.pause()
           // Keep the paused element cued to the position (its in-point while
           // the position is before the window) so resuming starts aligned.
