@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { drawSequenceFade, sequenceFadeAlphaAt, sequenceFadeLevel } from './sequenceFade'
+import { drawSequenceFade, sequenceFadeAlphaAt, sequenceFadeLevel, withoutSequenceFades } from './sequenceFade'
 import { timelineHistoryReducer } from './history'
 import type { TimelineHistory } from './history'
 import type { TimelineEntry, TimelineState } from './timeline'
@@ -109,6 +109,19 @@ describe('drawSequenceFade (#1232)', () => {
     const { context, calls } = recorder()
     drawSequenceFade(context as unknown as CanvasRenderingContext2D, 0, 320, 180)
     expect(calls).toEqual([])
+  })
+})
+
+describe('withoutSequenceFades (#1232): the visual editors\' picture', () => {
+  it('drops both fades and keeps everything else', () => {
+    const faded: TimelineState = { ...three, fadeFromBlack: { duration: 1 }, fadeToBlack: { duration: 1 } }
+    const picture = withoutSequenceFades(faded)
+    expect(picture).toEqual(three)
+    expect(sequenceFadeAlphaAt(picture, 0)).toBe(0)
+  })
+
+  it('returns a fade-free state itself', () => {
+    expect(withoutSequenceFades(three)).toBe(three)
   })
 })
 

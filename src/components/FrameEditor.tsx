@@ -6,6 +6,7 @@ import type {
   ReactNode,
 } from 'react'
 import { createSnapshotSession, snapshotTimelineFrame } from '../lib/frameSnapshot'
+import { withoutSequenceFades } from '../lib/sequenceFade'
 import type { SnapshotSession } from '../lib/frameSnapshot'
 import { rectKeyStep } from '../lib/frameEditor'
 import type { Corner, Edge, FrameRect, RectGesture, RectHandle, RectKeyStep } from '../lib/frameEditor'
@@ -315,7 +316,9 @@ export function FrameEditor({
       const session = sessionRef.current ?? createSnapshotSession()
       sessionRef.current = session
       inFlightRef.current = true
-      snapshot(timelineRef.current, request.time, { session })
+      // The sequence's end fades (#1232) are left out: the editor shows the
+      // picture to place its rectangle on, not a frame on its way to black.
+      snapshot(withoutSequenceFades(timelineRef.current), request.time, { session })
         .then((blob) => {
           const url = typeof URL.createObjectURL === 'function' ? URL.createObjectURL(blob) : null
           if (unmountedRef.current) {

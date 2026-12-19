@@ -70,6 +70,19 @@ export function drawSequenceFade(
   context.restore()
 }
 
+/**
+ * The state without its end fades: the picture the visual editors draw
+ * behind their handles (#1232). An editor places a rectangle on the
+ * picture, and one opened near the sequence's start or end would otherwise
+ * show a black frame to place it on. The same object when there is no fade,
+ * so a fade-free editor renders exactly what it always did.
+ */
+export function withoutSequenceFades(state: TimelineState): TimelineState {
+  if (state.fadeFromBlack === undefined && state.fadeToBlack === undefined) return state
+  const { fadeFromBlack: _fadeIn, fadeToBlack: _fadeOut, ...picture } = state
+  return picture
+}
+
 function clampUnit(value: number): number {
   if (!(value > 0)) return 0
   return value >= 1 ? 1 : value
