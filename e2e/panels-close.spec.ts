@@ -254,9 +254,18 @@ test.describe('closing and reopening panels (#1104)', () => {
       expect(box.y + box.height, `${where}: bottom edge`).toBeLessThanOrEqual(size.height)
       // Every item is on screen, Reset panel layout included.
       const items = menu.locator('[role^="menuitem"]')
-      await expect(items).toHaveCount(7) // six panels, the User Guide (#1106), the Timeline (#1137) and the Inspector (#1140) among them, and Reset
+      // Six panels, the User Guide (#1106), the Timeline (#1137) and the
+      // Inspector (#1140) among them, Workspace ▸ (#1143), and Reset.
+      await expect(items).toHaveCount(8)
       for (const item of await items.all()) await expect(item).toBeInViewport({ ratio: 1 })
+      // Workspace ▸ opens its three presets inside the window too (#1143).
+      await menu.getByRole('menuitem', { name: 'Workspace', exact: true }).click()
+      const workspaces = page.getByRole('menu', { name: 'Workspace' })
+      await expect(workspaces.getByRole('menuitem')).toHaveText(['Recording', 'Basic Editing', 'Advanced Editing'])
+      for (const item of await workspaces.getByRole('menuitem').all()) await expect(item).toBeInViewport({ ratio: 1 })
       await page.keyboard.press('Escape')
+      await page.keyboard.press('Escape')
+      await expect(page.getByRole('menu')).toHaveCount(0)
     }
   })
 })
