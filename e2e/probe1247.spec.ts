@@ -60,11 +60,49 @@ test('PROBE1247', async ({ page }) => {
     const id = setInterval(() => w.__app.push([Math.round(performance.now() - w.__t0), Math.round(el.currentTime * 1000)]), 20)
     setTimeout(() => clearInterval(id), 1800)
   })
-  await page.getByRole('button', { name: 'Play preview' }).click()
+  // A bare element in the DOM, played alongside the app from the Play click,
+  // seeked while playing at 600 and 1200 ms: does it freeze too?
+  await track.evaluate(async (el: HTMLAudioElement, rate: number) => {
+    const w = window as unknown as { __bare: HTMLAudioElement; __b: number[][]; __bSeeks: number[]; __st: string[] }
+    const b = document.createElement('audio')
+    b.src = el.currentSrc
+    b.preload = 'auto'
+    document.body.appendChild(b)
+    await new Promise((r) => b.addEventListener('canplaythrough', r, { once: true }))
+    b.playbackRate = rate
+    w.__bare = b
+    w.__b = []
+    w.__bSeeks = []
+    w.__st = []
+  }, rate)
+  await page.evaluate(() => {
+    const w = window as unknown as { __bare: HTMLAudioElement; __b: number[][]; __bSeeks: number[]; __t0: number; __st: string[] }
+    const b = w.__bare
+    const el = document.querySelector<HTMLAudioElement>('[data-testid="preview-audio-0"]')!
+    const id = setInterval(() => {
+      const t = Math.round(performance.now() - w.__t0)
+      w.__b.push([t, Math.round(b.currentTime * 1000)])
+      w.__st.push(`${el.paused ? 'P' : 'p'}${el.volume.toFixed(2)}${el.muted ? 'M' : ''}`)
+    }, 20)
+    setTimeout(() => clearInterval(id), 1800)
+    setTimeout(() => {
+      w.__bSeeks.push(Math.round(performance.now() - w.__t0))
+      b.currentTime = Math.max(0, b.currentTime - 0.3)
+    }, 600)
+    setTimeout(() => {
+      w.__bSeeks.push(Math.round(performance.now() - w.__t0))
+      b.currentTime = Math.max(0, b.currentTime - 0.3)
+    }, 1200)
+  })
+  await Promise.all([
+    page.getByRole('button', { name: 'Play preview' }).click(),
+    page.evaluate(() => (window as unknown as { __bare: HTMLAudioElement }).__bare.play().catch(() => {})),
+  ])
   await page.waitForTimeout(1900)
   const app = await page.evaluate(() => {
-    const w = window as unknown as { __app: number[][]; __appSeeks: number[] }
-    return { samples: w.__app, seeks: w.__appSeeks }
+    const w = window as unknown as { __app: number[][]; __appSeeks: number[]; __b: number[][]; __bSeeks: number[]; __st: string[]; __bare: HTMLAudioElement }
+    w.__bare.pause()
+    return { samples: w.__app, seeks: w.__appSeeks, bare: w.__b, bareSeeks: w.__bSeeks, st: [...new Set(w.__st)] }
   })
   await page.getByRole('button', { name: 'Pause preview' }).click().catch(() => {})
 
@@ -120,5 +158,7 @@ test('PROBE1247', async ({ page }) => {
 
   const s = app.samples
   const steps = s.slice(1).map((x, i) => `${x[0] - s[i][0]}:${x[1] - s[i][1]}`)
-  console.log('PROBE1247', JSON.stringify({ rate, appSeeks: app.seeks.join(' '), appStart: s[0], appSteps: steps.join(' '), ...controls }))
+  const b = app.bare
+  const bareSteps = b.slice(1).map((x, i) => `${x[0] - b[i][0]}:${x[1] - b[i][1]}`)
+  console.log('PROBE1247', JSON.stringify({ rate, appSeeks: app.seeks.join(' '), appStart: s[0], appSteps: steps.join(' '), bareStart: b[0], bareSteps: bareSteps.join(' '), bareSeeks: app.bareSeeks.join(' '), appStates: app.st.join(' '), ...controls }))
 })
