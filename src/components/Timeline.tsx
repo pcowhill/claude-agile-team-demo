@@ -171,6 +171,8 @@ import type {
   SettingsElementKind,
   SettingsGroup,
 } from '../lib/settingsClipboard'
+import { isSharedFieldGroup, settingsForEach, sharedSettingsGroups, sharedValue } from '../lib/sharedSettings'
+import type { SelectedElement, SharedFieldGroup } from '../lib/sharedSettings'
 import { CANVAS_PRESETS } from '../lib/frameSize'
 import type { CanvasPreset } from '../lib/frameSize'
 import { formatDuration } from '../lib/mediaLibrary'
@@ -328,6 +330,15 @@ interface TimelineProps {
   onPasteSettingsToMany?: (
     targets: { kind: SettingsElementKind; id: string }[],
     settings: CopiedSettings,
+  ) => void
+  /**
+   * A field set in the Inspector with several elements selected (#1145,
+   * step 5): each element pasted with settings of its own, as one action,
+   * so one undo step — the reducer's `settings-pasted-to-each`. Without it
+   * the Inspector offers no fields for several elements.
+   */
+  onPasteSettingsToEach?: (
+    targets: { kind: SettingsElementKind; id: string; settings: CopiedSettings }[],
   ) => void
   onRemoveEntry: (id: string) => void
   onTrimEntry: (id: string, inPoint: number, outPoint: number) => void
@@ -979,6 +990,14 @@ interface SecondsFieldProps {
    * the range runs to `MAX_VOLUME`. Only drawn with `slider`.
    */
   mark?: number
+  /**
+   * The elements this field sets disagree (#1145, step 5): the Inspector
+   * with several selected. The box is empty, with a "Mixed" placeholder,
+   * and any value typed into it commits, even one equal to `value`, since
+   * it is new to the elements that hold another. No slider is drawn while
+   * mixed, because a slider has no position that means several values.
+   */
+  mixed?: boolean
 }
 
 /** The units a field can carry (#665). */
@@ -1357,6 +1376,12 @@ function ShapeFields({
   )
 }
 
+/** "A", "A and B", "A, B and C": the names of a short list, in a sentence. */
+function listOf(names: readonly string[]): string {
+  if (names.length < 2) return names.join('')
+  return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+}
+
 function LabelledField({ text, children }: { text: string; children: ReactNode }) {
   return (
     <span className="timeline-labelled">
@@ -1389,13 +1414,14 @@ function SecondsField({
   slider = false,
   unit,
   mark,
+  mixed = false,
 }: SecondsFieldProps) {
   // Minutes and seconds (#848): a seconds field shows and takes `m:ss.mmm`
   // in a text box, since a number box cannot hold a colon. Every other
   // unit is untouched by the setting.
   const minutes = useTimeFormat() === 'minutes' && unit === 's'
   const show = minutes ? formatMinutesField : formatSeconds
-  const [draft, setDraft] = useState(() => show(value))
+  const [draft, setDraft] = useState(() => (mixed ? '' : show(value)))
   // Whether the slider has moved since it last committed (#426). A gesture
   // ends on a pointer-up, a key-up or a blur, and those fire for far more
   // than this control's own gestures: a release over a slider nobody
@@ -1406,10 +1432,19 @@ function SecondsField({
   const slid = useRef(false)
 
   useEffect(() => {
-    setDraft(minutes ? formatMinutesField(value) : formatSeconds(value))
-  }, [value, minutes])
+    setDraft(mixed ? '' : minutes ? formatMinutesField(value) : formatSeconds(value))
+  }, [value, minutes, mixed])
 
   const commitText = (text: string) => {
+    if (mixed) {
+      // Mixed (#1145, step 5): whatever is typed is new to some element,
+      // so it commits as it stands. An empty box commits nothing, and the
+      // box empties again until the elements agree.
+      const parsed = minutes ? parseMinutesField(text) : text.trim() === '' ? null : Number(text)
+      if (parsed !== null && Number.isFinite(parsed)) onCommit(parsed)
+      setDraft('')
+      return
+    }
     if (minutes) {
       // Equal to the stored value at the millisecond the box shows is no
       // change: a focus-and-blur, or retyping what is there, must not
@@ -1442,8 +1477,8 @@ function SecondsField({
       event.preventDefault()
       const from = parseMinutesField(draft) ?? value
       const next = steppedTime(from, step, event.key === 'ArrowUp' ? 1 : -1, min, max)
-      if (next !== value) onCommit(next)
-      setDraft(formatMinutesField(value))
+      if (mixed || next !== value) onCommit(next)
+      setDraft(mixed ? '' : formatMinutesField(value))
     }
   }
 
@@ -1473,6 +1508,7 @@ function SecondsField({
           })}
       aria-label={label}
       value={draft}
+      placeholder={mixed ? 'Mixed' : undefined}
       onChange={(event) => {
         // Firefox's spinner arrows step the value without focusing the field
         // (#593): the click fires input and change but never focus or blur,
@@ -1510,7 +1546,7 @@ function SecondsField({
         )}
       </span>
     )
-  if (!slider) return field
+  if (!slider || mixed) return field
 
   // A range takes a number or nothing; a half-typed "1." or an emptied
   // field is neither, so the stored value stands in until the field commits
@@ -3209,6 +3245,7 @@ export function Timeline({
   onSetCanvasPreset,
   onPasteSettings,
   onPasteSettingsToMany,
+  onPasteSettingsToEach,
   onRemoveEntry,
   onTrimEntry,
   onSplitEntry,
@@ -3659,7 +3696,8 @@ export function Timeline({
   // and reopening the panel keeps it). By default a group is open, except
   // Picture, which starts closed for the reason it does in a row.
   const inspectorGroup = (
-    kind: SettingsElementKind,
+    // `several`: the Inspector with several elements selected (#1145, step 5).
+    kind: SettingsElementKind | 'several',
     name: string,
     controls: ReactNode,
     { summary = '', initiallyOpen = true }: { summary?: string; initiallyOpen?: boolean } = {},
@@ -5930,6 +5968,120 @@ export function Timeline({
   // next. Each kind's settings are its row's body, with the accessible
   // names its row gives them (`position`).
   if (variant === 'inspector') {
+    // Several selected (#1145, step 5): how many, and the settings they all
+    // hold. A field shows their value when they agree and "Mixed" when they
+    // do not, and setting it gives every one of them that value, as one
+    // Undo step. Keyed by the set, so a field part-typed for one set is not
+    // carried to the next.
+    const selectedElementOf = ({ kind, id }: Selection): SettingsElement | undefined => {
+      switch (kind) {
+        case 'entry':
+          return entries.find((entry) => entry.id === id)
+        case 'audio-track':
+          return audioTracks.find((track) => track.id === id)
+        case 'video-overlay':
+          return videoOverlays.find((overlay) => overlay.id === id)
+        case 'text':
+          return texts.find((text) => text.id === id)
+        case 'shape-group':
+          return shapeGroups.find((group) => group.id === id)
+      }
+    }
+    // How long an element's sound plays, which bounds its fades: the same
+    // lengths its own row's fade fields take.
+    const soundLengthOf = ({ kind, element }: SelectedElement): number => {
+      if (kind === 'entry') return entryOutputDuration(element as TimelineEntry, remapsOf(timeline))
+      if (kind === 'audio-track') return effectiveDuration(element as AudioTrack)
+      if (kind === 'video-overlay') return overlayOutputDuration(element as VideoOverlay)
+      return 0
+    }
+    const severalBody = (): ReactNode => {
+      const elements = selections.flatMap((selected): SelectedElement[] => {
+        const element = selectedElementOf(selected)
+        return element === undefined ? [] : [{ kind: selected.kind, id: selected.id, element }]
+      })
+      const who = `the ${selections.length} selected elements`
+      const shared = sharedSettingsGroups(elements)
+      const editable = onPasteSettingsToEach === undefined ? [] : shared.filter(isSharedFieldGroup)
+      const others = shared.filter((group) => !editable.includes(group as SharedFieldGroup))
+      const apply = (targets: ReturnType<typeof settingsForEach>) => {
+        if (targets.length > 0) onPasteSettingsToEach?.(targets)
+      }
+      const volume = sharedValue(elements, 'audio-volume', 'volume')
+      const muted = sharedValue(elements, 'audio-volume', 'muted')
+      const fadeIn = sharedValue(elements, 'audio-fades', 'fadeIn')
+      const fadeOut = sharedValue(elements, 'audio-fades', 'fadeOut')
+      // The longest sound among them bounds the fade fields; the reducer
+      // clamps each element's fades to its own length, as a paste does.
+      const fadeMax = Math.max(0, ...elements.map(soundLengthOf))
+      const otherNames = others.map((group) => SETTINGS_GROUPS.find(({ id }) => id === group)?.label ?? group)
+      return (
+        <div className="inspector-element" key={selections.map(({ kind, id }) => `${kind}:${id}`).join(' ')}>
+          <h3 className="inspector-heading">
+            <span className="inspector-name">{selections.length} elements</span>
+          </h3>
+          {shared.length === 0 && <p className="placeholder">These elements have no settings in common.</p>}
+          {editable.includes('audio-volume') &&
+            inspectorGroup('several', 'Volume and mute', <div className="timeline-entry-audio">
+              <span>Volume</span>
+              <SecondsField
+                label={`Volume of ${who} (0 to ${MAX_VOLUME})`}
+                value={volume.state === 'same' ? volume.value : 1}
+                mixed={volume.state === 'mixed'}
+                max={MAX_VOLUME}
+                step={0.05}
+                onCommit={(value) => apply(settingsForEach(elements, 'audio-volume', { volume: value }))}
+              />
+              {/* Only when every one of them has a mute: an audio track has none. */}
+              {muted.state !== 'absent' && (
+                <label className="timeline-mute">
+                  <input
+                    type="checkbox"
+                    aria-label={`Mute ${who}`}
+                    checked={muted.state === 'same' && muted.value}
+                    ref={(box) => {
+                      if (box !== null) box.indeterminate = muted.state === 'mixed'
+                    }}
+                    onChange={(event) =>
+                      apply(settingsForEach(elements, 'audio-volume', { muted: event.target.checked }))
+                    }
+                  />
+                  Mute
+                </label>
+              )}
+            </div>)}
+          {editable.includes('audio-fades') &&
+            inspectorGroup('several', 'Fades', <div className="timeline-entry-audio">
+              <LabelledField text="Fade in">
+                <SecondsField
+                  label={`Audio fade-in of ${who} in seconds`}
+                  value={fadeIn.state === 'same' ? fadeIn.value : 0}
+                  mixed={fadeIn.state === 'mixed'}
+                  max={fadeMax}
+                  onCommit={(value) => apply(settingsForEach(elements, 'audio-fades', { fadeIn: value }))}
+                  unit="s"
+                />
+              </LabelledField>
+              <LabelledField text="out">
+                <SecondsField
+                  label={`Audio fade-out of ${who} in seconds`}
+                  value={fadeOut.state === 'same' ? fadeOut.value : 0}
+                  mixed={fadeOut.state === 'mixed'}
+                  max={fadeMax}
+                  onCommit={(value) => apply(settingsForEach(elements, 'audio-fades', { fadeOut: value }))}
+                  unit="s"
+                />
+              </LabelledField>
+            </div>)}
+          {others.length > 0 && (
+            <p className="placeholder">
+              They also share {listOf(otherNames)}. To change {others.length === 1 ? 'it' : 'them'}, select one
+              element at a time.
+            </p>
+          )}
+        </div>
+      )
+    }
     const inspected = ((): { id: string; name: string; kind: string; body: ReactNode } | null => {
       if (selection === null) return null
       const { kind, id } = selection
@@ -5971,14 +6123,7 @@ export function Timeline({
       <section className="panel inspector" aria-label="Inspector">
         <h2 className="inspector-title">Inspector</h2>
         {selections.length > 1 ? (
-          // Several selected (#1145, step 1): how many, and no fields yet,
-          // since a field here would edit only one of them.
-          <div className="inspector-element">
-            <h3 className="inspector-heading">
-              <span className="inspector-name">{selections.length} elements</span>
-            </h3>
-            <p className="placeholder">Select one element to see and change its settings.</p>
-          </div>
+          severalBody()
         ) : inspected === null ? (
           <p className="placeholder">Select an element in the Timeline or the Timeline List to see its settings.</p>
         ) : (

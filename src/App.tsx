@@ -823,6 +823,7 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
             onPasteSettingsToMany={(targets, settings) =>
               dispatchTimeline({ type: 'settings-pasted-to-many', targets, settings })
             }
+            onPasteSettingsToEach={(targets) => dispatchTimeline({ type: 'settings-pasted-to-each', targets })}
             onRemoveEntry={(id) => dispatchTimeline({ type: 'entry-removed', id })}
             onTrimEntry={(id, inPoint, outPoint) =>
               dispatchTimeline({ type: 'entry-trimmed', id, inPoint, outPoint })

@@ -1,6 +1,6 @@
 # Inspector
 
-The selected element's settings, in a panel of their own. Select an element in the [Timeline](graphical-timeline.md#selecting) or the [Timeline List](timeline.md#selecting-an-element), and the Inspector shows its settings in collapsible groups. These are the same controls its row in the Timeline List shows when it is expanded, so a change in either place is the same edit, and it shows in both at once. This page covers [opening the Inspector](#opening-the-inspector), [what it shows](#what-the-inspector-shows) and [its groups](#the-inspector-s-groups).
+The selected element's settings, in a panel of their own. Select an element in the [Timeline](graphical-timeline.md#selecting) or the [Timeline List](timeline.md#selecting-an-element), and the Inspector shows its settings in collapsible groups. These are the same controls its row in the Timeline List shows when it is expanded, so a change in either place is the same edit, and it shows in both at once. This page covers [opening the Inspector](#opening-the-inspector), [what it shows](#what-the-inspector-shows), [its groups](#the-inspector-s-groups) and [several elements at once](#several-elements-at-once).
 
 ## Opening the Inspector
 
@@ -16,7 +16,7 @@ The selected element's settings, in a panel of their own. Select an element in t
 
 **Where to find it.** The Inspector panel.
 
-**What it does.** Shows the selected element's name and what kind of element it is (*Video clip*, *Still*, *Color slate*, *Audio track*, *Video overlay*, *Image overlay*, *Text overlay* or *Shape group*), followed by its settings. With nothing selected, it says **Select an element in the Timeline or the Timeline List to see its settings.** With several selected, it shows how many, as *2 elements*, and says **Select one element to see and change its settings.**
+**What it does.** Shows the selected element's name and what kind of element it is (*Video clip*, *Still*, *Color slate*, *Audio track*, *Video overlay*, *Image overlay*, *Text overlay* or *Shape group*), followed by its settings. With nothing selected, it says **Select an element in the Timeline or the Timeline List to see its settings.** With several selected, it shows how many, as *2 elements*, and the settings they have in common: see [Several elements at once](#several-elements-at-once).
 
 **Details.** Every kind of element on the timeline shows in the Inspector. A text overlay's name is the first line of its text, as its block in the Timeline shows it. An edit in the Inspector is an ordinary edit: [Undo](undo-redo.md) takes it back, and the Preview shows it at once. Controls that a [plugin](plugins.md) adds appear or disappear in the Inspector exactly as they do in the Timeline List row. With the Visual effects plugin turned off, for example, a picture effect's row reads *(unavailable)* in both places.
 
@@ -64,3 +64,18 @@ A **shape group**:
 **Details.** Every group starts open except **Picture**, which starts closed, as it does in a row. In a Timeline List row, an overlay's Rect fields and its audio share one line, and so do a text overlay's timing and centre. The Inspector gives each its own group, but the fields are the same. The Inspector remembers which groups you opened or closed for each kind of element until you reload the page. Video clips, stills and slates count as one kind here, and so do video and image overlays. If you close **Audio** for one video clip, it is closed for the next one you select, and it is still closed if you close the Inspector and open it again. Opening or closing a group is not an edit, and the project does not save it.
 
 **Related.** [Picture ▸](timeline.md#picture) · [+ Effect ▾](timeline.md#effect) · [Transitions](editing-video.md#transitions-crossfade-slides-wipes-pushes-fades-irises-and-cross-zoom) · [Audio tracks](audio.md#audio-tracks) · [Text and subtitles](text-and-subtitles.md) · [Shapes and annotations](shapes-and-annotations.md)
+
+## Several elements at once
+
+**Where to find it.** The Inspector, with several elements [selected](graphical-timeline.md#selecting) in the Timeline or the Timeline List.
+
+**What it does.** Shows how many are selected, as *2 elements*, and the settings they all have. Setting one gives every selected element that value, as one edit.
+
+- **Volume and mute**: Volume, and Mute when every one of them has a mute. An audio track has none, so with a track selected only Volume shows.
+- **Fades**: the sound's *Fade in* and *out*.
+
+These show when every selected element has sound: video clips, audio tracks and video overlays, in any mix. A still, a slate, an image overlay, a text overlay or a shape group has no sound, so with one of those selected neither group shows.
+
+**Details.** A field shows the value when every selected element has the same one. When they differ, the field is empty and reads *Mixed*, and Mute's box shows a dash. Typing a value and pressing **Enter**, or leaving the field, sets it on every one of them. Each keeps its other settings: setting Volume leaves each element's Mute as it was, and setting *Fade in* leaves each one's *out*. A fade longer than an element's sound is shortened to fit that element, as in its own row. The fields have no slider here. The whole change is one edit, which one [Undo](undo-redo.md) takes back on every element. Other settings that they share, such as Color or Crop on two video clips, are named under the fields. To change those, select one element at a time, or use [Paste settings to all…](timeline.md#copy-settings-and-paste-settings). When they share no settings at all, as a text overlay and an audio track do, the Inspector says **These elements have no settings in common.**
+
+**Related.** [Selecting in the Timeline](graphical-timeline.md#selecting) · [Selecting an element](timeline.md#selecting-an-element) · [Copy settings and Paste settings](timeline.md#copy-settings-and-paste-settings) · [Undo and redo](undo-redo.md)

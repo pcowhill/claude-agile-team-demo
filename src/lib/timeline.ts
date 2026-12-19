@@ -828,6 +828,22 @@ export type TimelineAction =
     }
   | {
       /**
+       * A field set in the Inspector with several elements selected (#1145,
+       * step 5): each target pasted with settings of its own, as ONE action,
+       * so one Undo restores every target. The Inspector sends each element
+       * its own group with only the edited field changed, so setting Volume
+       * keeps each element's mute and setting Fade in keeps each one's
+       * fade-out, which one shared `settings-pasted-to-many` set could not.
+       * Each target is pasted exactly as its own `settings-pasted` would
+       * paste it, the same validation and per-element skipping included. A
+       * paste that changes no target returns the same state, so it records
+       * no undo step.
+       */
+      type: 'settings-pasted-to-each'
+      targets: { kind: SettingsElementKind; id: string; settings: CopiedSettings }[]
+    }
+  | {
+      /**
        * Rename one timeline element (#405): a sequence entry (slates
        * included), an audio track, a video/image overlay, or a shape group
        * (#687), by id — one
@@ -2300,6 +2316,16 @@ export function timelineReducer(state: TimelineState, action: TimelineAction): T
     const reordered = entries === null ? state : withProjectFields(withEffects({ ...effectListsOf(state), entries }), state)
     return timelineReducer(reordered, { type: 'elements-retimed', moves: action.retimes })
   }
+  if (action.type === 'settings-pasted-to-each') {
+    // The Inspector's shared fields (#1145, step 5): the single-element
+    // paste folded over the targets, each with its own settings, as
+    // `settings-pasted-to-many` folds it with one set for all.
+    return action.targets.reduce(
+      (current, target) =>
+        timelineReducer(current, { type: 'settings-pasted', kind: target.kind, id: target.id, settings: target.settings }),
+      state,
+    )
+  }
   if (action.type === 'settings-pasted-to-many') {
     // Paste settings to all… (#1058): the single-element paste, folded over
     // the targets, so every rule it holds applies to each target unchanged.
@@ -2775,6 +2801,7 @@ function reduceTimelineCollections(
     | { type: 'elements-retimed' }
     | { type: 'entries-moved' }
     | { type: 'settings-pasted-to-many' }
+    | { type: 'settings-pasted-to-each' }
   >,
 ): TimelineState {
   const transitions = transitionsOf(state)

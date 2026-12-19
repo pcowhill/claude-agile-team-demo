@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { expectNoWrap, expectWithin } from './layout'
 import { ADD_TEXT, chooseFromAddMenu } from './timelineMenu'
 
@@ -341,6 +341,92 @@ test.describe('dragging several selected clips together (#1145, step 4b)', () =>
   })
 })
 
+test.describe("the Inspector's shared settings (#1145, step 5a)", () => {
+  test('with two clips whose volumes differ, Volume shows Mixed; setting it to 0.5 sets both, and one Undo restores both', async ({
+    page,
+  }, testInfo) => {
+    await setUp(page)
+    await page.getByRole('button', { name: 'View', exact: true }).click()
+    await page.getByRole('menu', { name: 'View menu' }).getByRole('menuitemcheckbox', { name: 'Inspector', exact: true }).click()
+    const video = blocks(page, 'Video track')
+    /** The Volume the Inspector shows for one clip, selected alone. */
+    const volumeOf = async (index: number) => {
+      await video.nth(index).click()
+      return inspector(page).getByRole('spinbutton', { name: `Volume of ${CLIP} at position ${index + 1} (0 to 4)` })
+    }
+
+    // The first clip at 2 and muted, the second left at 1 and unmuted.
+    const first = await volumeOf(0)
+    await first.fill('2')
+    await first.press('Enter')
+    await expect(first).toHaveValue('2')
+    await inspector(page).getByRole('checkbox', { name: `Mute ${CLIP} at position 1` }).check()
+
+    // Both selected: Volume and the fades, which they share, and Mute,
+    // which every clip has. Volume differs, so it is empty and says Mixed.
+    await video.nth(1).click({ modifiers: [TOGGLE] })
+    await expect(inspector(page).getByRole('heading', { name: '2 elements' })).toBeVisible()
+    const volume = inspector(page).getByRole('spinbutton', { name: 'Volume of the 2 selected elements (0 to 4)' })
+    await expect(volume).toHaveValue('')
+    await expect(volume).toHaveAttribute('placeholder', 'Mixed')
+    // Mute differs too, so its box is neither ticked nor clear.
+    const mute = inspector(page).getByRole('checkbox', { name: 'Mute the 2 selected elements' })
+    await expect(mute).toHaveJSProperty('indeterminate', true)
+    await expect(inspector(page).getByRole('spinbutton', { name: 'Audio fade-in of the 2 selected elements in seconds' })).toHaveValue('0')
+    // The picture groups they also share are named, not yet editable here.
+    await expect(inspector(page).getByText(/They also share Color, Orientation, Crop, Background fill, Spotlight and Redact\./)).toBeVisible()
+
+    // Rendered: every field sits inside the panel, the Mixed box included,
+    // and the note under them too.
+    const several = inspector(page).locator('.inspector-element')
+    const fields: [Locator, string][] = [
+      [volume, 'the Mixed Volume box'],
+      [several.locator('.timeline-mute'), 'Mute'],
+      ...['in', 'out'].map((end): [Locator, string] => [
+        several.getByRole('spinbutton', { name: `Audio fade-${end} of the 2 selected elements in seconds` }).locator('..'),
+        `the fade-${end} box`,
+      ]),
+      [several.locator('.placeholder'), 'the note naming the other groups'],
+    ]
+    for (const [field, what] of fields) await expectWithin(field, inspector(page), { axis: 'x', what })
+    await expectNoWrap(several.getByText('Volume', { exact: true }), 'the Volume label')
+    await page.screenshot({ path: testInfo.outputPath('inspector-mixed.png') })
+
+    // Setting it gives both clips 0.5, and the field now shows it.
+    await volume.fill('0.5')
+    await volume.press('Enter')
+    await expect(volume).toHaveValue('0.5')
+    await expect(volume).not.toHaveAttribute('placeholder', 'Mixed')
+    // Each kept its own mute.
+    await expect(mute).toHaveJSProperty('indeterminate', true)
+
+    // One Undo puts both back: Mixed again.
+    await page.getByRole('button', { name: 'Undo' }).click()
+    await expect(volume).toHaveValue('')
+    await expect(volume).toHaveAttribute('placeholder', 'Mixed')
+
+    // 1, the second clip's own value, is still new to the first, so it sets
+    // both too; and one Undo takes that back as well.
+    await volume.fill('1')
+    await volume.press('Enter')
+    await expect(volume).toHaveValue('1')
+    await page.getByRole('button', { name: 'Undo' }).click()
+    await expect(volume).toHaveAttribute('placeholder', 'Mixed')
+
+    // Each clip alone: the first at 2 and muted, the second at 1.
+    await expect(await volumeOf(0)).toHaveValue('2')
+    await expect(inspector(page).getByRole('checkbox', { name: `Mute ${CLIP} at position 1` })).toBeChecked()
+    await expect(await volumeOf(1)).toHaveValue('1')
+
+    // Redo sets both to 1 again, and the first keeps its mute.
+    await page.getByRole('button', { name: 'Redo' }).click()
+    await expect(await volumeOf(0)).toHaveValue('1')
+    await expect(inspector(page).getByRole('checkbox', { name: `Mute ${CLIP} at position 1` })).toBeChecked()
+    await expect(await volumeOf(1)).toHaveValue('1')
+    await expect(inspector(page).getByRole('checkbox', { name: `Mute ${CLIP} at position 2` })).not.toBeChecked()
+  })
+})
+
 test.describe('several selected elements (#1145, step 1)', () => {
   test('Ctrl/Cmd-click on three blocks highlights all three in both views, and the Inspector counts them', async ({
     page,
@@ -364,11 +450,13 @@ test.describe('several selected elements (#1145, step 1)', () => {
     await expect(selectedRows(page)).toHaveCount(2)
     await expect(video.nth(2)).not.toHaveAttribute('aria-current', 'true')
 
-    // The Inspector, with two selected, says how many and shows no fields.
+    // The Inspector, with a clip and a text selected, says how many, and
+    // that they share no settings (#1145, step 5), so it shows no fields.
     await page.getByRole('button', { name: 'View', exact: true }).click()
     await page.getByRole('menu', { name: 'View menu' }).getByRole('menuitemcheckbox', { name: 'Inspector', exact: true }).click()
     await expect(inspector(page).getByRole('heading', { name: '2 elements' })).toBeVisible()
-    await expect(inspector(page).getByText('Select one element to see and change its settings.')).toBeVisible()
+    await expect(inspector(page).getByText('These elements have no settings in common.')).toBeVisible()
+    await expect(inspector(page).getByRole('spinbutton')).toHaveCount(0)
     await expect(inspector(page).getByRole('slider')).toHaveCount(0)
     // Its heading and note sit inside the panel, the heading on one line.
     const several = inspector(page).locator('.inspector-element')
