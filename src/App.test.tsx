@@ -12,8 +12,10 @@ import {
   COPY_SETTINGS,
   DUPLICATE,
   PASTE_SETTINGS,
+  PROPERTIES,
   chooseRowAction,
 } from './test/timelineRowMenu'
+import { ADD_SHAPES, ADD_SLATE, ADD_TEXT, chooseFromAddMenu } from './test/timelineMenu'
 
 /** Confirms the first-save mode dialog (#98), choosing references-only —
  * these tests exercise dirty tracking and open/re-link, not embedding, and
@@ -830,6 +832,236 @@ describe('the Inspector (#1140)', () => {
     await user.click(within(list()).getByRole('button', { name: /^Undo/ }))
     expect(mute(list())).not.toBeChecked()
     expect(mute(inspector()!)).not.toBeChecked()
+  })
+
+  // The field under the heading (#1190): what the row's main line edits.
+  describe("its Name and Content fields, the row's own edits (#1190)", () => {
+    // Each kind of file probes as what it is, so a still, an image overlay
+    // and an audio track can be made.
+    const probeByType = (file: File) =>
+      Promise.resolve(
+        file.type.startsWith('image/')
+          ? { duration: 0, url: `blob:probe/${file.name}`, kind: 'image' as const, width: 64, height: 36 }
+          : file.type.startsWith('audio/')
+            ? { duration: 4, url: `blob:probe/${file.name}`, kind: 'audio' as const }
+            : { duration: 5, url: `blob:probe/${file.name}`, kind: 'video' as const },
+      )
+    const heading = () => within(inspector()!).getByRole('heading', { level: 3 })
+    /**
+     * Opens the graphical Timeline, then brings the Timeline List back in
+     * front of it (#1137): the Timeline stays mounted behind it, hidden, and
+     * its blocks are read from there.
+     */
+    const openTimelineBehindList = async (user: ReturnType<typeof userEvent.setup>) => {
+      await user.click(screen.getByRole('button', { name: 'View' }))
+      await user.click(screen.getByRole('menuitemcheckbox', { name: 'Timeline' }))
+      await user.click(screen.getByRole('tab', { name: 'Timeline List' }))
+    }
+    const graphical = () => screen.getByRole('region', { name: 'Timeline', hidden: true })
+    const blockNames = () =>
+      Array.from(graphical().querySelectorAll('.tt-block-name')).map((block) => block.textContent)
+    const undo = () => within(list()).getByRole('button', { name: /^Undo/ })
+    const redo = () => within(list()).getByRole('button', { name: /^Redo/ })
+
+    it("edits a text overlay's content: the row, the block and the heading follow, as one undo step", async () => {
+      const user = userEvent.setup()
+      render(<App probeMedia={probeByType} />)
+      await user.upload(screen.getByTestId('clip-file-input'), new File(['x'], 'clip.webm', { type: 'video/webm' }))
+      await user.click(await screen.findByRole('button', { name: 'Add clip.webm to timeline' }))
+      await chooseFromAddMenu(ADD_TEXT)
+      await openTimelineBehindList(user)
+      await chooseRowAction('text overlay at position 1', PROPERTIES, user)
+
+      const label = 'Content of text overlay at position 1'
+      const inInspector = within(inspector()!).getByRole('textbox', { name: label })
+      const inRow = within(list()).getByRole('textbox', { name: label })
+      expect(inInspector).toHaveValue('Title')
+      // Multi-line, as the row's: Enter is a new line, not a commit.
+      expect(inInspector.tagName).toBe('TEXTAREA')
+      await user.clear(inInspector)
+      await user.type(inInspector, 'Welcome to my Talk!{Enter}Second line')
+      expect(inRow).toHaveValue('Title')
+      await user.tab()
+
+      expect(inRow).toHaveValue('Welcome to my Talk!\nSecond line')
+      expect(inInspector).toHaveValue('Welcome to my Talk!\nSecond line')
+      // The heading names it by its first line (`textName`), as the block does.
+      expect(heading()).toHaveTextContent('Welcome to my Talk!Text overlay')
+      expect(blockNames()).toContain('Welcome to my Talk!')
+
+      // One undo step puts the old words back everywhere.
+      await user.click(undo())
+      expect(inRow).toHaveValue('Title')
+      expect(inInspector).toHaveValue('Title')
+      expect(heading()).toHaveTextContent('TitleText overlay')
+      expect(blockNames()).toContain('Title')
+
+      // Emptied, it keeps the stored words: a text overlay needs some.
+      await user.clear(inInspector)
+      await user.tab()
+      expect(inInspector).toHaveValue('Title')
+      expect(inRow).toHaveValue('Title')
+    })
+
+    // Each kind is made on its own, with only what it needs, so each test
+    // stays well inside the default timeout.
+    const upload = (user: ReturnType<typeof userEvent.setup>, name: string, type: string) =>
+      user.upload(screen.getByTestId('clip-file-input'), new File(['x'], name, { type }))
+    const addClip = async (user: ReturnType<typeof userEvent.setup>) => {
+      await upload(user, 'clip.webm', 'video/webm')
+      await user.click(await screen.findByRole('button', { name: 'Add clip.webm to timeline' }))
+    }
+    const renamable: {
+      kind: string
+      make: (user: ReturnType<typeof userEvent.setup>) => Promise<void>
+      from: string
+      to: string
+      renamed: string
+    }[] = [
+      { kind: 'Video clip', make: addClip, from: 'clip.webm at position 1', to: 'Intro', renamed: 'Intro at position 1' },
+      {
+        kind: 'Still',
+        make: async (user) => {
+          await upload(user, 'still.png', 'image/png')
+          await user.click(await screen.findByRole('button', { name: 'Add still.png to timeline' }))
+        },
+        from: 'still.png at position 1',
+        to: 'Photo',
+        renamed: 'Photo at position 1',
+      },
+      {
+        kind: 'Color slate',
+        make: () => chooseFromAddMenu(ADD_SLATE),
+        from: 'Color slate at position 1',
+        to: 'Title card',
+        renamed: 'Title card at position 1',
+      },
+      {
+        kind: 'Audio track',
+        make: async (user) => {
+          await addClip(user)
+          await upload(user, 'tone.wav', 'audio/wav')
+          await user.click(await screen.findByRole('button', { name: 'Add tone.wav to timeline' }))
+        },
+        from: 'audio track tone.wav at position 1',
+        to: 'Music',
+        renamed: 'audio track Music at position 1',
+      },
+      {
+        kind: 'Video overlay',
+        make: async (user) => {
+          await addClip(user)
+          await chooseClipAction('clip.webm', 'Add as overlay')
+        },
+        from: 'overlay clip.webm at position 1',
+        to: 'Face',
+        renamed: 'overlay Face at position 1',
+      },
+      {
+        kind: 'Image overlay',
+        make: async (user) => {
+          await addClip(user)
+          await upload(user, 'still.png', 'image/png')
+          await screen.findByRole('button', { name: 'Add still.png to timeline' })
+          await chooseClipAction('still.png', 'Add as overlay')
+        },
+        from: 'overlay still.png at position 1',
+        to: 'Logo',
+        renamed: 'overlay Logo at position 1',
+      },
+      {
+        kind: 'Shape group',
+        make: async (user) => {
+          await addClip(user)
+          await chooseFromAddMenu(ADD_SHAPES)
+        },
+        from: 'shape group at position 1',
+        to: 'Arrows',
+        // A shape group's position does not carry its name.
+        renamed: 'shape group at position 1',
+      },
+    ]
+    it.each(renamable)('renames a $kind: trimmed, in the heading, the row and the block, as one undo step', async ({
+      kind,
+      make,
+      from,
+      to,
+      renamed,
+    }) => {
+      const user = userEvent.setup()
+      render(<App probeMedia={probeByType} />)
+      await make(user)
+      await openTimelineBehindList(user)
+      await chooseRowAction(from, PROPERTIES, user)
+      const field = within(inspector()!).getByRole('textbox', { name: `Name of ${from}` })
+      const before = (field as HTMLInputElement).value
+      expect(heading()).toHaveTextContent(`${before}${kind}`)
+      await user.clear(field)
+      await user.type(field, `  ${to} {Enter}`)
+      expect(heading()).toHaveTextContent(`${to}${kind}`)
+      expect(within(inspector()!).getByRole('textbox', { name: `Name of ${renamed}` })).toHaveValue(to)
+      expect(within(list()).getByRole('button', { name: `More actions for ${renamed}` })).toBeInTheDocument()
+      expect(blockNames()).toContain(to)
+      // One undo step, and Redo puts it back.
+      await user.click(undo())
+      expect(heading()).toHaveTextContent(`${before}${kind}`)
+      expect(within(inspector()!).getByRole('textbox', { name: `Name of ${from}` })).toHaveValue(before)
+      expect(blockNames()).not.toContain(to)
+      await user.click(redo())
+      expect(heading()).toHaveTextContent(`${to}${kind}`)
+    })
+
+    it('offers a text overlay no Name: its content names it, as in the row', async () => {
+      const user = userEvent.setup()
+      render(<App probeMedia={probeByType} />)
+      await addClip(user)
+      await chooseFromAddMenu(ADD_TEXT)
+      await chooseRowAction('text overlay at position 1', PROPERTIES, user)
+      expect(within(inspector()!).queryByRole('textbox', { name: /^Name of/ })).toBeNull()
+      expect(within(inspector()!).getByRole('textbox', { name: 'Content of text overlay at position 1' })).toBeInTheDocument()
+    })
+
+    it("Escape and an empty name revert; a shape group's empty name returns to the one from its shapes", async () => {
+      const user = userEvent.setup()
+      render(<App probeMedia={probeByType} />)
+      await user.upload(screen.getByTestId('clip-file-input'), new File(['x'], 'clip.webm', { type: 'video/webm' }))
+      await user.click(await screen.findByRole('button', { name: 'Add clip.webm to timeline' }))
+      await openTimelineBehindList(user)
+      await chooseRowAction('clip.webm at position 1', PROPERTIES, user)
+      const clipField = () => within(inspector()!).getByRole('textbox', { name: /^Name of .* at position 1$/ })
+
+      // Escape puts the stored name back, and nothing was edited.
+      await user.clear(clipField())
+      await user.type(clipField(), 'Draft{Escape}')
+      expect(clipField()).toHaveValue('clip.webm')
+      await user.tab()
+      expect(clipField()).toHaveValue('clip.webm')
+      // Emptied, or only spaces, it reverts too.
+      await user.clear(clipField())
+      await user.type(clipField(), '   {Enter}')
+      expect(clipField()).toHaveValue('clip.webm')
+      // Neither was an edit: the one undo step left is the add.
+      await user.click(undo())
+      expect(within(list()).queryByRole('list', { name: 'Sequence' })).toBeNull()
+      await user.click(redo())
+
+      // A shape group named, then emptied, takes its shapes' name again.
+      await chooseFromAddMenu(ADD_SHAPES)
+      await chooseRowAction('shape group at position 1', PROPERTIES, user)
+      const groupField = () => within(inspector()!).getByRole('textbox', { name: 'Name of shape group at position 1' })
+      const derived = (groupField() as HTMLInputElement).value
+      await user.clear(groupField())
+      await user.type(groupField(), 'Arrows{Enter}')
+      expect(heading()).toHaveTextContent('ArrowsShape group')
+      await user.clear(groupField())
+      await user.tab()
+      expect(groupField()).toHaveValue(derived)
+      expect(heading()).toHaveTextContent(`${derived}Shape group`)
+      expect(blockNames()).toContain(derived)
+      // That was one step: Undo names it Arrows again.
+      await user.click(undo())
+      expect(groupField()).toHaveValue('Arrows')
+    })
   })
 })
 

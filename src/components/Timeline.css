@@ -1207,6 +1207,39 @@
   font-weight: normal;
 }
 
+/* The field under the heading (#1190): a text overlay's content, or the
+   element's name. Its label above it and the field the panel's width, so a
+   long name or a paragraph of text wraps or scrolls inside the field rather
+   than widening the panel. */
+.inspector-identity {
+  display: flex;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.inspector-identity-label {
+  color: #999;
+  font-size: 0.8rem;
+}
+
+.inspector-identity input,
+.inspector-identity textarea {
+  box-sizing: border-box;
+  width: 100%;
+  min-width: 0;
+  padding: 0.15rem 0.3rem;
+  border: 1px solid #2c2c2c;
+  border-radius: 4px;
+  background: #1a1a1a;
+  color: inherit;
+  font: inherit;
+}
+
+.inspector-identity textarea {
+  resize: vertical;
+}
+
 /* "Mixed" beside a control that cannot show it itself, a colour box, with
    several elements selected (#1145, step 5b): the placeholder's grey. */
 .inspector-mixed {

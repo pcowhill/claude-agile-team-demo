@@ -14,7 +14,7 @@ Words on the picture: titles, captions, labels and imported subtitles, each a **
 
 ## The properties
 
-**Where to find it.** The expanded text row in the Text section.
+**Where to find it.** The expanded text row in the Text section. The [Inspector](inspector.md) shows the same properties for a selected text overlay: **Content** at the top, and the rest in its groups.
 
 **What it does.** Holds every property of the overlay; each committed change is one undo step.
 

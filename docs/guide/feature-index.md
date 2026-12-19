@@ -116,7 +116,7 @@ This list is checked against the running editor in CI: a control the app shows a
 - **Closing line** — the Title template gallery, the three end cards; the large line. [Plugins › Title templates](plugins.md#title-templates)
 - **Color** — an expanded text row, and a colour slate's row. [Text and subtitles › The properties](text-and-subtitles.md#the-properties) · [Timeline List › The header](timeline.md#the-header)
 - **Color slate** — Add ▾; a solid colour of any shade, with a duration. [Timeline List › The header](timeline.md#the-header)
-- **Content** — an expanded text row; the words the overlay shows. [Text and subtitles › The properties](text-and-subtitles.md#the-properties)
+- **Content** — an expanded text row, and the Inspector with a text overlay selected; the words the overlay shows. [Text and subtitles › The properties](text-and-subtitles.md#the-properties) · [Inspector › The Name and Content fields](inspector.md#the-name-and-content-fields)
 - **Contrast** — an expanded video or image row › Picture ▸. [Editing video › Colour adjustments](editing-video.md#colour-adjustments)
 - **Copy chapter list** — the export dialog's Range group; the markers in the exported span, as text. [Export › Copying a chapter list](export.md#copying-a-chapter-list)
 - **Copy settings** — a timeline row's ⋯ menu. [Timeline List › Copy settings and Paste settings](timeline.md#copy-settings-and-paste-settings)
@@ -304,7 +304,7 @@ This list is checked against the running editor in CI: a control the app shows a
 
 ## N
 
-- **Name** — the media library's View ▾ › Sort by. Also the Title template gallery, the four lower thirds; the larger line. [Media library › View ▾](media-library.md#view-layout-and-sorting) · [Plugins › Title templates](plugins.md#title-templates)
+- **Name** — the media library's View ▾ › Sort by. Also the Title template gallery, the four lower thirds; the larger line. Also the Inspector, under the heading, for every element but a text overlay; renames it. [Media library › View ▾](media-library.md#view-layout-and-sorting) · [Plugins › Title templates](plugins.md#title-templates) · [Inspector › The Name and Content fields](inspector.md#the-name-and-content-fields)
 - **Name of chapter marker** — the preview, while a marker's name is being edited — a new marker opens on it, and Rename… reopens it; Enter commits, Escape keeps what it had. [Preview and playback › Chapter markers](preview-and-playback.md#chapter-markers)
 - **New Project** — File ▾. [Projects › New Project](projects.md#new-project)
 - **New still or slate duration** — Settings. [Settings › New still or slate duration](settings.md#new-still-or-slate-duration)

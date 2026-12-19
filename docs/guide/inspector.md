@@ -1,6 +1,6 @@
 # Inspector
 
-The selected element's settings, in a panel of their own. Select an element in the [Timeline](graphical-timeline.md#selecting) or the [Timeline List](timeline.md#selecting-an-element), and the Inspector shows its settings in collapsible groups. These are the same controls its row in the Timeline List shows when it is expanded, so a change in either place is the same edit, and it shows in both at once. This page covers [opening the Inspector](#opening-the-inspector), [what it shows](#what-the-inspector-shows), [its groups](#the-inspector-s-groups) and [several elements at once](#several-elements-at-once).
+The selected element's settings, in a panel of their own. Select an element in the [Timeline](graphical-timeline.md#selecting) or the [Timeline List](timeline.md#selecting-an-element), and the Inspector shows its name, or a text overlay's words, in a field you can edit, and its settings in collapsible groups. These are the same controls its row in the Timeline List shows when it is expanded, so a change in either place is the same edit, and it shows in both at once. This page covers [opening the Inspector](#opening-the-inspector), [what it shows](#what-the-inspector-shows), [the Name and Content fields](#the-name-and-content-fields), [its groups](#the-inspector-s-groups) and [several elements at once](#several-elements-at-once).
 
 ## Opening the Inspector
 
@@ -16,15 +16,25 @@ The selected element's settings, in a panel of their own. Select an element in t
 
 **Where to find it.** The Inspector panel.
 
-**What it does.** Shows the selected element's name and what kind of element it is (*Video clip*, *Still*, *Color slate*, *Audio track*, *Video overlay*, *Image overlay*, *Text overlay* or *Shape group*), followed by its settings. With nothing selected, it says **Select an element in the Timeline or the Timeline List to see its settings.** With several selected, it shows how many, as *2 elements*, and the settings they have in common: see [Several elements at once](#several-elements-at-once).
+**What it does.** Shows the selected element's name and what kind of element it is (*Video clip*, *Still*, *Color slate*, *Audio track*, *Video overlay*, *Image overlay*, *Text overlay* or *Shape group*), then a [**Name** or **Content** field](#the-name-and-content-fields), followed by its settings. With nothing selected, it says **Select an element in the Timeline or the Timeline List to see its settings.** With several selected, it shows how many, as *2 elements*, and the settings they have in common: see [Several elements at once](#several-elements-at-once).
 
 **Details.** Every kind of element on the timeline shows in the Inspector. A text overlay's name is the first line of its text, as its block in the Timeline shows it. An edit in the Inspector is an ordinary edit: [Undo](undo-redo.md) takes it back, and the Preview shows it at once. Controls that a [plugin](plugins.md) adds appear or disappear in the Inspector exactly as they do in the Timeline List row. With the Visual effects plugin turned off, for example, a picture effect's row reads *(unavailable)* in both places.
 
 **Related.** [A row](timeline.md#a-row) · [Undo and redo](undo-redo.md)
 
+## The Name and Content fields
+
+**Where to find it.** The Inspector, under the element's name and kind, above its groups.
+
+**What it does.** Edits what the main line of the element's Timeline List row edits. A text overlay shows **Content**: the words it shows. Every other kind shows **Name**: its name on the timeline.
+
+**Details.** **Content** is the text row's own multi-line field: **Enter** starts a new line, and leaving the field commits, as described in [The properties](text-and-subtitles.md#the-properties). An emptied field keeps the words it had, since an overlay is never empty. The Inspector's heading names a text overlay by the first line of its words, as its block does, so the heading follows the change. **Name** follows the rules of the row's [Rename…](timeline.md#rename): **Enter** or leaving the field commits, **Esc** puts the name back, spaces at either end are dropped, and an empty name keeps the old one. A shape group is the exception: empty its name and leave the field, and it goes back to the name taken from its shapes. A text overlay has no Name field, because its words are its name, as in its row. Either change is one edit, which one [Undo](undo-redo.md) takes back, and the new name or words show at once in the heading, the Timeline List row, the Timeline's block and the Preview. A long name or a long paragraph scrolls or wraps inside the field rather than widening the panel. With several elements selected there is no Name or Content field.
+
+**Related.** [Rename…](timeline.md#rename) · [The properties of a text overlay](text-and-subtitles.md#the-properties)
+
 ## The Inspector's groups
 
-**Where to find it.** The Inspector, under the element's name.
+**Where to find it.** The Inspector, under the Name or Content field.
 
 **What it does.** Arranges the element's settings in groups, each with a **▾** / **▸** to open or close it. Which groups an element has depends on its kind.
 
