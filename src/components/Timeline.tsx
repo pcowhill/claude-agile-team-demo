@@ -3774,13 +3774,13 @@ export function Timeline({
     const fade = sequenceFadeOf(timeline, end)
     return (
       <div
-        className={`timeline-transition timeline-sequence-fade timeline-sequence-fade-${end}`}
+        className={`timeline-sequence-fade timeline-sequence-fade-${end}`}
         data-testid={`timeline-sequence-fade-${end}`}
       >
         {fade === undefined ? (
           <button
             type="button"
-            className="timeline-transition-add"
+            className="timeline-sequence-fade-add"
             title={
               end === 'in'
                 ? 'Start the video from black: the picture rises to full over the fade\'s length'
