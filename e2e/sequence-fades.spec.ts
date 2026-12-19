@@ -147,7 +147,8 @@ const NEAR_BLACK = 30
  * first frame is drawn at 0 s exactly, but the last is drawn a frame
  * period or more before the sequence's end, and a 1 s fade-out still lets
  * 8.5 through per frame at 30 fps. Measured 16, 17, 22 and 23 in four
- * runs of this spec alone, and 30 in a loaded 30-spec run. 51 is 20% of
+ * runs of this spec alone, 30 in a loaded 30-spec run, and 30 again in
+ * CI's Chromium shard of #1236, whose file ran 3.945 s of the 4. 51 is 20% of
  * full, the frame 0.2 s before the end, and still far below the 255 a
  * missing fade-out would leave.
  */
