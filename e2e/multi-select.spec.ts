@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
 import { expectNoWrap, expectWithin } from './layout'
-import { ADD_TEXT, chooseFromAddMenu } from './timelineMenu'
+import { ADD_SHAPES, ADD_TEXT, chooseFromAddMenu } from './timelineMenu'
 
 /**
  * Several selected elements (#1145, step 1, from the customer's #1135:
@@ -424,6 +424,116 @@ test.describe("the Inspector's shared settings (#1145, step 5a)", () => {
     await expect(inspector(page).getByRole('checkbox', { name: `Mute ${CLIP} at position 1` })).toBeChecked()
     await expect(await volumeOf(1)).toHaveValue('1')
     await expect(inspector(page).getByRole('checkbox', { name: `Mute ${CLIP} at position 2` })).not.toBeChecked()
+  })
+})
+
+test.describe("the Inspector's shared text style and shape timing (#1145, step 5b)", () => {
+  test('two texts show their style, Mixed where it differs, and set Size and Font on both; two shape groups switch entrance each with its own length', async ({
+    page,
+  }, testInfo) => {
+    await setUp(page)
+    await page.getByRole('button', { name: 'View', exact: true }).click()
+    await page.getByRole('menu', { name: 'View menu' }).getByRole('menuitemcheckbox', { name: 'Inspector', exact: true }).click()
+    const texts = blocks(page, 'Text track')
+    await expect(texts).toHaveCount(2)
+
+    // The first text alone: bold, Serif, red, size 0.12. The second stays as added.
+    await texts.nth(0).click()
+    await inspector(page).getByRole('checkbox', { name: 'Bold text overlay at position 1' }).check()
+    await inspector(page).getByLabel('Color of text overlay at position 1').fill('#ff0000')
+    await inspector(page).getByRole('combobox', { name: 'Font of text overlay at position 1' }).selectOption('serif')
+    const size1 = inspector(page).getByRole('spinbutton', { name: 'Size of text overlay at position 1 (fraction of frame height)' })
+    await size1.fill('0.12')
+    await size1.press('Enter')
+    await expect(size1).toHaveValue('0.12')
+
+    // Both: Size, Font, Color and Bold differ, Italic agrees.
+    await texts.nth(1).click({ modifiers: [TOGGLE] })
+    await expect(inspector(page).getByRole('heading', { name: '2 elements' })).toBeVisible()
+    const who = 'the 2 selected elements'
+    const size = inspector(page).getByRole('spinbutton', { name: `Size of ${who} (fraction of frame height)` })
+    const font = inspector(page).getByRole('combobox', { name: `Font of ${who}` })
+    const bold = inspector(page).getByRole('checkbox', { name: `Bold ${who}` })
+    const italic = inspector(page).getByRole('checkbox', { name: `Italic ${who}` })
+    await expect(size).toHaveValue('')
+    await expect(size).toHaveAttribute('placeholder', 'Mixed')
+    await expect(font).toHaveValue('')
+    await expect(font.locator('option:checked')).toHaveText('Mixed')
+    await expect(bold).toHaveJSProperty('indeterminate', true)
+    await expect(italic).toHaveJSProperty('indeterminate', false)
+    await expect(italic).not.toBeChecked()
+    await expect(inspector(page).getByRole('spinbutton', { name: `Centre X of ${who} (0 to 1)` })).toHaveValue('0.5')
+    await expect(inspector(page).getByRole('spinbutton', { name: `Fade-in of ${who} in seconds` })).toHaveValue('0')
+    // A colour box cannot be empty, so the word stands beside it.
+    await expect(inspector(page).locator('.inspector-mixed')).toHaveText('Mixed')
+    // Text style is the only group texts hold, so nothing is left to name.
+    await expect(inspector(page).getByText(/They also share/)).toHaveCount(0)
+
+    // Rendered: the Style group's controls sit inside the panel, the Mixed
+    // Font among them, and the Size label is on one line.
+    const several = inspector(page).locator('.inspector-element')
+    const fields: [Locator, string][] = [
+      [font, 'the Mixed Font menu'],
+      [size, 'the Mixed Size box'],
+      [several.getByLabel(`Color of ${who}`), 'the Color box'],
+      [several.locator('.inspector-mixed'), 'the Mixed beside Color'],
+      [bold.locator('..'), 'Bold'],
+      [italic.locator('..'), 'Italic'],
+    ]
+    for (const [field, what] of fields) await expectWithin(field, inspector(page), { axis: 'x', what })
+    await expectNoWrap(several.getByText('Size', { exact: true }), 'the Size label')
+    await page.screenshot({ path: testInfo.outputPath('inspector-text-mixed.png') })
+
+    // Size 0.1 on both; each keeps its own Bold.
+    await size.fill('0.1')
+    await size.press('Enter')
+    await expect(size).toHaveValue('0.1')
+    await expect(bold).toHaveJSProperty('indeterminate', true)
+    // Sans, the second text's own font, is new to the first, so it sets both.
+    await font.selectOption('sans')
+    await expect(font).toHaveValue('sans')
+    // One Undo takes back the font on both, and leaves the size.
+    await page.getByRole('button', { name: 'Undo' }).click()
+    await expect(font).toHaveValue('')
+    await expect(size).toHaveValue('0.1')
+
+    // Two shape groups: the first draws on, the second fades.
+    await chooseFromAddMenu(page, ADD_SHAPES)
+    await chooseFromAddMenu(page, ADD_SHAPES)
+    const groups = blocks(page, 'Shapes track')
+    await expect(groups).toHaveCount(2)
+    await groups.nth(0).click()
+    await inspector(page).getByRole('combobox', { name: 'Entrance of shape group at position 1' }).selectOption('draw-on')
+    await expect(inspector(page).getByRole('spinbutton', { name: 'Draw-on time of shape group at position 1 in seconds' })).toHaveValue('1')
+    await groups.nth(1).click({ modifiers: [TOGGLE] })
+    await expect(inspector(page).getByRole('heading', { name: '2 elements' })).toBeVisible()
+
+    // The entrances differ: Entrance reads Mixed and no length is offered.
+    const entrance = inspector(page).getByRole('combobox', { name: `Entrance of ${who}` })
+    await expect(entrance).toHaveValue('')
+    await expect(entrance.locator('option:checked')).toHaveText('Mixed')
+    await expect(inspector(page).getByRole('spinbutton', { name: `Fade-in of ${who} in seconds` })).toHaveCount(0)
+    await expect(inspector(page).getByRole('spinbutton', { name: `Draw-on time of ${who} in seconds` })).toHaveCount(0)
+    await expectWithin(entrance, inspector(page), { axis: 'x', what: 'the Mixed Entrance menu' })
+    await page.screenshot({ path: testInfo.outputPath('inspector-shapes-mixed.png') })
+
+    // Fade on both: the first's draw-on of 1 s becomes a fade-in of 1 s, the
+    // second keeps none, so the Fade in field reads Mixed.
+    await entrance.selectOption('fade')
+    await expect(entrance).toHaveValue('fade')
+    const fadeIn = inspector(page).getByRole('spinbutton', { name: `Fade-in of ${who} in seconds` })
+    await expect(fadeIn).toHaveAttribute('placeholder', 'Mixed')
+
+    // Shows at 2 on both, then one Undo puts both back where they were.
+    const start = inspector(page).getByRole('spinbutton', { name: `Start time of ${who} in seconds` })
+    await expect(start).toHaveValue('0')
+    await start.fill('2')
+    await start.press('Enter')
+    await expect(start).toHaveValue('2')
+    await page.getByRole('button', { name: 'Undo' }).click()
+    await expect(start).toHaveValue('0')
+    await page.getByRole('button', { name: 'Undo' }).click()
+    await expect(entrance).toHaveValue('')
   })
 })
 

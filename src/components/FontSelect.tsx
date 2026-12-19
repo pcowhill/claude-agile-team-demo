@@ -53,14 +53,24 @@ export function FontSelect({
   label,
   value,
   onChange,
+  mixed = false,
 }: {
   label: string
   value: TextFontId
   onChange: (font: TextFontId) => void
+  /**
+   * The texts this menu sets have different fonts (#1145, step 5b): the
+   * Inspector with several selected. The select shows *Mixed*, an entry
+   * that cannot be chosen, and choosing any font sets it, `value` included,
+   * since it is new to the texts that have another.
+   */
+  mixed?: boolean
 }) {
   useSyncExternalStore(fontRegistry.subscribe, () => fontRegistry.version)
   const entries: FontEntry[] = fontRegistry.list().map((font) => ({ id: font.id, label: font.label, stack: font.stack }))
-  if (!fontRegistry.has(value)) entries.push({ id: value, label: `${value} (unavailable)`, stack: null })
+  if (!mixed && !fontRegistry.has(value)) entries.push({ id: value, label: `${value} (unavailable)`, stack: null })
+  // The value the select and its list show: none of the fonts while mixed.
+  const shown = mixed ? '' : value
   const selectRef = useRef<HTMLSelectElement>(null)
   const [open, setOpen] = useState(false)
 
@@ -72,7 +82,7 @@ export function FontSelect({
   }, [])
   const choose = (id: TextFontId) => {
     close(true)
-    if (id !== value) onChange(id)
+    if (id !== shown) onChange(id)
   }
 
   const handleMouseDown = (event: ReactMouseEvent<HTMLSelectElement>) => {
@@ -107,11 +117,16 @@ export function FontSelect({
       <select
         ref={selectRef}
         aria-label={label}
-        value={value}
+        value={shown}
         onChange={(event) => onChange(event.target.value)}
         onMouseDown={handleMouseDown}
         onKeyDown={handleKeyDown}
       >
+        {mixed && (
+          <option value="" disabled>
+            Mixed
+          </option>
+        )}
         {entries.map((entry) => (
           <option key={entry.stack === null ? `unavailable:${entry.id}` : entry.id} value={entry.id}>
             {entry.label}
@@ -122,7 +137,7 @@ export function FontSelect({
         <FontList
           label={label}
           entries={entries}
-          value={value}
+          value={shown}
           anchor={selectRef}
           onChoose={choose}
           onClose={close}

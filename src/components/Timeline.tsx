@@ -170,9 +170,19 @@ import type {
   SettingsElement,
   SettingsElementKind,
   SettingsGroup,
+  ShapeTimingSettings,
+  TextStyleSettings,
 } from '../lib/settingsClipboard'
-import { isSharedFieldGroup, settingsForEach, sharedSettingsGroups, sharedValue } from '../lib/sharedSettings'
-import type { SelectedElement, SharedFieldGroup } from '../lib/sharedSettings'
+import {
+  isSharedFieldGroup,
+  settingsForEach,
+  sharedReading,
+  sharedSettingsGroups,
+  sharedValue,
+  timingEntrance,
+  timingWithEntrance,
+} from '../lib/sharedSettings'
+import type { SelectedElement, SharedFieldGroup, SharedValue } from '../lib/sharedSettings'
 import { CANVAS_PRESETS } from '../lib/frameSize'
 import type { CanvasPreset } from '../lib/frameSize'
 import { formatDuration } from '../lib/mediaLibrary'
@@ -6014,6 +6024,43 @@ export function Timeline({
       // The longest sound among them bounds the fade fields; the reducer
       // clamps each element's fades to its own length, as a paste does.
       const fadeMax = Math.max(0, ...elements.map(soundLengthOf))
+      // Text style and a shape group's timing (#1145, step 5b): the same
+      // rule, field by field. The longest window among them bounds a fade,
+      // and each element is clamped to its own, as its paste clamps it.
+      const longestWindow = Math.max(
+        0,
+        ...elements.map(({ kind, element }) =>
+          kind === 'text' ? (element as TextOverlay).duration : kind === 'shape-group' ? (element as ShapeGroup).duration : 0,
+        ),
+      )
+      const setStyle = (change: Partial<TextStyleSettings>) => apply(settingsForEach(elements, 'text-style', change))
+      const setTiming = (change: Partial<ShapeTimingSettings>) => apply(settingsForEach(elements, 'shape-timing', change))
+      const style = <F extends keyof TextStyleSettings>(field: F) => sharedValue(elements, 'text-style', field)
+      const timing = <F extends keyof ShapeTimingSettings>(field: F) => sharedValue(elements, 'shape-timing', field)
+      /** A number field that reads Mixed where the elements differ. */
+      const sharedNumber = (
+        shared: SharedValue<number>,
+        fallback: number,
+        props: Omit<SecondsFieldProps, 'value' | 'mixed'>,
+      ) => <SecondsField {...props} value={shared.state === 'same' ? shared.value : fallback} mixed={shared.state === 'mixed'} />
+      /** A checkbox that shows a dash where the elements differ, as Mute does. */
+      const sharedCheckbox = (text: string, shared: SharedValue<boolean>, onChange: (checked: boolean) => void) => (
+        <label className="timeline-mute">
+          <input
+            type="checkbox"
+            aria-label={`${text} ${who}`}
+            checked={shared.state === 'same' && shared.value}
+            ref={(box) => {
+              if (box !== null) box.indeterminate = shared.state === 'mixed'
+            }}
+            onChange={(event) => onChange(event.target.checked)}
+          />
+          {text}
+        </label>
+      )
+      const font = style('font')
+      const color = style('color')
+      const entrance = sharedReading(elements, 'shape-timing', timingEntrance)
       const otherNames = others.map((group) => SETTINGS_GROUPS.find(({ id }) => id === group)?.label ?? group)
       return (
         <div className="inspector-element" key={selections.map(({ kind, id }) => `${kind}:${id}`).join(' ')}>
@@ -6071,6 +6118,151 @@ export function Timeline({
                   onCommit={(value) => apply(settingsForEach(elements, 'audio-fades', { fadeOut: value }))}
                   unit="s"
                 />
+              </LabelledField>
+            </div>)}
+          {editable.includes('text-style') && (
+            <>
+              {inspectorGroup('several', 'Placement', <div className="text-overlay-controls">
+                <span>centre</span>
+                <LabelledField text="x">
+                  {sharedNumber(style('x'), 0.5, {
+                    label: `Centre X of ${who} (0 to 1)`,
+                    max: 1,
+                    step: 0.05,
+                    onCommit: (x) => setStyle({ x }),
+                  })}
+                </LabelledField>
+                <LabelledField text="y">
+                  {sharedNumber(style('y'), 0.5, {
+                    label: `Centre Y of ${who} (0 to 1)`,
+                    max: 1,
+                    step: 0.05,
+                    onCommit: (y) => setStyle({ y }),
+                  })}
+                </LabelledField>
+              </div>)}
+              {inspectorGroup('several', 'Style', <div className="text-overlay-controls">
+                <FontSelect
+                  label={`Font of ${who}`}
+                  value={font.state === 'same' ? font.value : ''}
+                  mixed={font.state === 'mixed'}
+                  onChange={(value) => setStyle({ font: value })}
+                />
+                <span>Size</span>
+                {sharedNumber(style('size'), MIN_TEXT_SIZE, {
+                  label: `Size of ${who} (fraction of frame height)`,
+                  min: MIN_TEXT_SIZE,
+                  max: MAX_TEXT_SIZE,
+                  step: 0.01,
+                  onCommit: (size) => setStyle({ size }),
+                })}
+                {/* A colour box cannot be empty, so a mixed colour shows
+                    black with the word beside it; picking one sets all. */}
+                <input
+                  type="color"
+                  aria-label={`Color of ${who}`}
+                  value={color.state === 'same' ? color.value : '#000000'}
+                  onChange={(event) => setStyle({ color: event.target.value })}
+                />
+                {color.state === 'mixed' && <span className="inspector-mixed">Mixed</span>}
+                {sharedCheckbox('Bold', style('bold'), (bold) => setStyle({ bold }))}
+                {sharedCheckbox('Italic', style('italic'), (italic) => setStyle({ italic }))}
+              </div>)}
+              {inspectorGroup('several', 'Fades', <div className="text-overlay-controls">
+                <LabelledField text="Fade in">
+                  {sharedNumber(style('fadeIn'), 0, {
+                    label: `Fade-in of ${who} in seconds`,
+                    max: longestWindow,
+                    onCommit: (fadeIn) => setStyle({ fadeIn }),
+                    unit: 's',
+                  })}
+                </LabelledField>
+                <LabelledField text="out">
+                  {sharedNumber(style('fadeOut'), 0, {
+                    label: `Fade-out of ${who} in seconds`,
+                    max: longestWindow,
+                    onCommit: (fadeOut) => setStyle({ fadeOut }),
+                    unit: 's',
+                  })}
+                </LabelledField>
+              </div>)}
+            </>
+          )}
+          {editable.includes('shape-timing') &&
+            inspectorGroup('several', 'Timing', <div className="text-overlay-controls">
+              <LabelledField text="Shows at">
+                {sharedNumber(timing('offset'), 0, {
+                  label: `Start time of ${who} in seconds`,
+                  max: 86400,
+                  onCommit: (offset) => setTiming({ offset }),
+                  unit: 's',
+                })}
+              </LabelledField>
+              <LabelledField text="Shows for">
+                {sharedNumber(timing('duration'), 0.1, {
+                  label: `Duration of ${who} in seconds`,
+                  min: 0.1,
+                  max: 86400,
+                  onCommit: (duration) => setTiming({ duration }),
+                  unit: 's',
+                })}
+              </LabelledField>
+              {/* Each group switches its own entrance and keeps its own
+                  length (#690), so the switch is per element. */}
+              <LabelledField text="Entrance">
+                <select
+                  aria-label={`Entrance of ${who}`}
+                  value={entrance.state === 'same' ? entrance.value : ''}
+                  onChange={(event) =>
+                    apply(
+                      settingsForEach(elements, 'shape-timing', (own) =>
+                        timingWithEntrance(own, event.target.value as ShapeEntrance),
+                      ),
+                    )
+                  }
+                >
+                  {entrance.state === 'mixed' && (
+                    <option value="" disabled>
+                      Mixed
+                    </option>
+                  )}
+                  {SHAPE_ENTRANCES.map((each) => (
+                    <option key={each} value={each}>
+                      {SHAPE_ENTRANCE_LABELS[each]}
+                    </option>
+                  ))}
+                </select>
+              </LabelledField>
+              {/* The length means a fade-in on some and a draw-on on others
+                  while the entrances differ, so it shows only once they agree. */}
+              {entrance.state === 'same' && entrance.value === 'fade' && (
+                <LabelledField text="Fade in">
+                  {sharedNumber(timing('fadeIn'), 0, {
+                    label: `Fade-in of ${who} in seconds`,
+                    max: longestWindow,
+                    onCommit: (fadeIn) => setTiming({ fadeIn }),
+                    unit: 's',
+                  })}
+                </LabelledField>
+              )}
+              {entrance.state === 'same' && entrance.value === 'draw-on' && (
+                <LabelledField text="over">
+                  {sharedNumber(timing('drawOn'), 0.1, {
+                    label: `Draw-on time of ${who} in seconds`,
+                    min: 0.1,
+                    max: longestWindow,
+                    onCommit: (drawOn) => setTiming({ drawOn }),
+                    unit: 's',
+                  })}
+                </LabelledField>
+              )}
+              <LabelledField text={entrance.state === 'same' && entrance.value === 'fade' ? 'out' : 'Fade out'}>
+                {sharedNumber(timing('fadeOut'), 0, {
+                  label: `Fade-out of ${who} in seconds`,
+                  max: longestWindow,
+                  onCommit: (fadeOut) => setTiming({ fadeOut }),
+                  unit: 's',
+                })}
               </LabelledField>
             </div>)}
           {others.length > 0 && (

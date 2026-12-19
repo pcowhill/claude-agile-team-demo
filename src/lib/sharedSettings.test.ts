@@ -1,5 +1,12 @@
 import { describe, expect, it } from 'vitest'
-import { settingsForEach, sharedSettingsGroups, sharedValue } from './sharedSettings'
+import {
+  settingsForEach,
+  sharedReading,
+  sharedSettingsGroups,
+  sharedValue,
+  timingEntrance,
+  timingWithEntrance,
+} from './sharedSettings'
 import type { SelectedElement } from './sharedSettings'
 import type { AudioTrack, TimelineEntry, TimelineState } from './timeline'
 import { slateEntry, timelineReducer } from './timeline'
@@ -8,7 +15,9 @@ import type { TimelineHistory } from './history'
 import type { VideoOverlay } from './videoOverlay'
 import type { TextOverlay } from './textOverlay'
 import { DEFAULT_TEXT } from './textOverlay'
-import { defaultShapeGroup } from './shapes'
+import { defaultShapeGroup, withShapeEntrance } from './shapes'
+import type { ShapeGroup } from './shapes'
+import { copyElementSettings } from './settingsClipboard'
 
 const videoEntry = (overrides: Partial<TimelineEntry> = {}): TimelineEntry => ({
   id: 'e1',
@@ -122,6 +131,120 @@ describe('sharedValue (#1145, step 5)', () => {
     expect(sharedValue([entryOf(videoEntry()), entryOf(slateEntry('s1'))], 'audio-volume', 'volume')).toEqual({
       state: 'absent',
     })
+  })
+})
+
+describe('several texts and several shape groups (#1145, step 5b)', () => {
+  const textOf = (overlay: TextOverlay): SelectedElement => ({ kind: 'text', id: overlay.id, element: overlay })
+  const groupOf = (group: ShapeGroup): SelectedElement => ({ kind: 'shape-group', id: group.id, element: group })
+
+  it('shares Text style between texts, and Timing and fades between shape groups', () => {
+    expect(sharedSettingsGroups([textOf(text()), textOf(text({ id: 'x2' }))])).toEqual(['text-style'])
+    const second = defaultShapeGroup('g2', 's2', 4)
+    expect(sharedSettingsGroups([groupOf(shapes), groupOf(second)])).toEqual(['shape-timing'])
+  })
+
+  it('reads each style field as the same or mixed', () => {
+    const a = text({ font: 'serif', size: 0.1, bold: true })
+    const b = text({ id: 'x2', font: 'sans', size: 0.1, bold: false })
+    const both = [textOf(a), textOf(b)]
+    expect(sharedValue(both, 'text-style', 'font')).toEqual({ state: 'mixed' })
+    expect(sharedValue(both, 'text-style', 'size')).toEqual({ state: 'same', value: 0.1 })
+    expect(sharedValue(both, 'text-style', 'bold')).toEqual({ state: 'mixed' })
+    expect(sharedValue(both, 'text-style', 'color')).toEqual({ state: 'same', value: '#ffffff' })
+  })
+
+  it('sets one style field on every text and keeps each one\'s others, as one Undo step', () => {
+    const a = text({ font: 'serif', size: 0.1, bold: true, fadeIn: 0.5 })
+    const b = text({ id: 'x2', offset: 4, color: '#ff0000' })
+    const state: TimelineState = { entries: [], transitions: [], texts: [a, b] }
+    const before: TimelineHistory = { past: [], present: state, future: [] }
+    const after = timelineHistoryReducer(before, {
+      type: 'settings-pasted-to-each',
+      targets: settingsForEach([textOf(a), textOf(b)], 'text-style', { size: 0.2 }),
+    })
+    expect(after.past).toHaveLength(1)
+    const [nextA, nextB] = after.present.texts ?? []
+    expect([nextA.size, nextB.size]).toEqual([0.2, 0.2])
+    expect([nextA.font, nextA.bold, nextA.fadeIn]).toEqual(['serif', true, 0.5])
+    expect([nextB.font, nextB.color, nextB.offset]).toEqual(['sans', '#ff0000', 4])
+    expect(timelineHistoryReducer(after, { type: 'edit-undone' }).present).toBe(state)
+  })
+
+  it('clamps a text fade to each text\'s own window', () => {
+    const short = text({ duration: 2 })
+    const long = text({ id: 'x2', duration: 10 })
+    const next = timelineReducer(
+      { entries: [], transitions: [], texts: [short, long] },
+      { type: 'settings-pasted-to-each', targets: settingsForEach([textOf(short), textOf(long)], 'text-style', { fadeIn: 5 }) },
+    )
+    expect(next.texts?.map((overlay) => overlay.fadeIn)).toEqual([2, 5])
+  })
+
+  it('claims only the edited field on an imported subtitle, as its own edit would (#250)', () => {
+    const subtitle = text({ subtitle: true, content: 'Hello' })
+    const plain = text({ id: 'x2' })
+    const next = timelineReducer(
+      { entries: [], transitions: [], texts: [subtitle, plain] },
+      {
+        type: 'settings-pasted-to-each',
+        targets: settingsForEach([textOf(subtitle), textOf(plain)], 'text-style', { color: '#00ff00' }),
+      },
+    )
+    expect(next.texts?.[0].color).toBe('#00ff00')
+    expect(next.texts?.[0].styleOverrides).toEqual(['color'])
+    expect(next.texts?.[1].color).toBe('#00ff00')
+  })
+
+  it('sets one timing field on every shape group and keeps each one\'s others', () => {
+    const a: ShapeGroup = { ...defaultShapeGroup('g1', 's1', 0), fadeIn: 0.5, fadeOut: 1 }
+    const b: ShapeGroup = { ...defaultShapeGroup('g2', 's2', 6), drawOn: 1.5 }
+    const next = timelineReducer(
+      { entries: [], transitions: [], shapeGroups: [a, b] },
+      { type: 'settings-pasted-to-each', targets: settingsForEach([groupOf(a), groupOf(b)], 'shape-timing', { offset: 2 }) },
+    )
+    const [nextA, nextB] = next.shapeGroups ?? []
+    expect([nextA.offset, nextB.offset]).toEqual([2, 2])
+    expect([nextA.fadeIn, nextA.fadeOut, nextA.drawOn]).toEqual([0.5, 1, undefined])
+    expect([nextB.fadeIn, nextB.drawOn]).toEqual([undefined, 1.5])
+    expect(nextA.shapes).toBe(a.shapes)
+  })
+
+  it('reads the entrance per group, and switches each group as withShapeEntrance would', () => {
+    const fading: ShapeGroup = { ...defaultShapeGroup('g1', 's1', 0), fadeIn: 0.5 }
+    const plain: ShapeGroup = { ...defaultShapeGroup('g2', 's2', 4), duration: 0.6 }
+    const drawing: ShapeGroup = { ...defaultShapeGroup('g3', 's3', 8), drawOn: 2, fadeOut: 0.5 }
+    const groups = [fading, plain, drawing]
+    const selected = groups.map(groupOf)
+    expect(sharedReading(selected, 'shape-timing', timingEntrance)).toEqual({ state: 'mixed' })
+    expect(sharedReading(selected.slice(0, 2), 'shape-timing', timingEntrance)).toEqual({ state: 'same', value: 'fade' })
+
+    for (const entrance of ['draw-on', 'fade'] as const) {
+      const next = timelineReducer(
+        { entries: [], transitions: [], shapeGroups: groups },
+        {
+          type: 'settings-pasted-to-each',
+          targets: settingsForEach(selected, 'shape-timing', (own) => timingWithEntrance(own, entrance)),
+        },
+      )
+      expect(next.shapeGroups).toEqual(groups.map((group) => withShapeEntrance(group, entrance)))
+    }
+  })
+
+  it('switches the settings a paste carries exactly as withShapeEntrance switches the group', () => {
+    const cases: ShapeGroup[] = [
+      { ...defaultShapeGroup('a', 's', 0), fadeIn: 0.5 },
+      { ...defaultShapeGroup('b', 's', 0), duration: 0.4 },
+      { ...defaultShapeGroup('c', 's', 0) },
+      { ...defaultShapeGroup('d', 's', 0), drawOn: 2, fadeOut: 1 },
+    ]
+    for (const group of cases) {
+      for (const entrance of ['fade', 'draw-on'] as const) {
+        const own = copyElementSettings('shape-group', group)?.['shape-timing']
+        const expected = copyElementSettings('shape-group', withShapeEntrance(group, entrance))?.['shape-timing']
+        expect(own && timingWithEntrance(own, entrance)).toEqual(expected)
+      }
+    }
   })
 })
 

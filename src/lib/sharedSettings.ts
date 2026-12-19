@@ -5,8 +5,12 @@ import type {
   SettingsElement,
   SettingsElementKind,
   SettingsGroup,
+  ShapeTimingSettings,
+  TextStyleSettings,
 } from './settingsClipboard'
 import { SETTINGS_GROUPS, copyElementSettings, heldSettingsGroups } from './settingsClipboard'
+import { DEFAULT_DRAW_ON } from './shapes'
+import type { ShapeEntrance } from './shapes'
 
 /**
  * The Inspector with several elements selected (#1145, step 5): the pure
@@ -41,8 +45,12 @@ export function sharedSettingsGroups(elements: readonly SelectedElement[]): Sett
  */
 export type SharedValue<T> = { state: 'same'; value: T } | { state: 'mixed' } | { state: 'absent' }
 
-/** The groups whose fields the Inspector edits for several elements. */
-export const SHARED_FIELD_GROUPS = ['audio-volume', 'audio-fades'] as const
+/**
+ * The groups whose fields the Inspector edits for several elements: the
+ * sound (step 5a), and Text style and a shape group's Timing and fades
+ * (step 5b). The picture groups are named, not edited (step 5c).
+ */
+export const SHARED_FIELD_GROUPS = ['audio-volume', 'audio-fades', 'text-style', 'shape-timing'] as const
 export type SharedFieldGroup = (typeof SHARED_FIELD_GROUPS)[number]
 
 /** Whether the Inspector edits this group's fields for several elements. */
@@ -51,9 +59,11 @@ export function isSharedFieldGroup(group: SettingsGroup): group is SharedFieldGr
 }
 
 /** The settings each of these groups holds. */
-interface SharedFieldSettings {
+export interface SharedFieldSettings {
   'audio-volume': AudioVolumeSettings
   'audio-fades': AudioFadesSettings
+  'text-style': TextStyleSettings
+  'shape-timing': ShapeTimingSettings
 }
 
 /** Each element's settings in `group`, or undefined where it holds none. */
@@ -64,21 +74,34 @@ function groupSettingsOf<G extends SharedFieldGroup>(
   return copyElementSettings(kind, element)?.[group] as SharedFieldSettings[G] | undefined
 }
 
+/**
+ * What one reading of a shared group shows across the selected elements:
+ * `read` gives each element's value from its own settings in `group`, or
+ * undefined where it has none, which makes the whole reading `absent`.
+ */
+export function sharedReading<G extends SharedFieldGroup, T>(
+  elements: readonly SelectedElement[],
+  group: G,
+  read: (settings: SharedFieldSettings[G]) => T | undefined,
+): SharedValue<T> {
+  const values: T[] = []
+  for (const selected of elements) {
+    const settings = groupSettingsOf(selected, group)
+    const value = settings === undefined ? undefined : read(settings)
+    if (value === undefined || value === null) return { state: 'absent' }
+    values.push(value)
+  }
+  if (values.length === 0) return { state: 'absent' }
+  return values.every((value) => value === values[0]) ? { state: 'same', value: values[0] } : { state: 'mixed' }
+}
+
 /** What one field of a shared group shows across the selected elements. */
 export function sharedValue<G extends SharedFieldGroup, F extends keyof SharedFieldSettings[G]>(
   elements: readonly SelectedElement[],
   group: G,
   field: F,
 ): SharedValue<NonNullable<SharedFieldSettings[G][F]>> {
-  type Value = NonNullable<SharedFieldSettings[G][F]>
-  const values: Value[] = []
-  for (const selected of elements) {
-    const value = groupSettingsOf(selected, group)?.[field]
-    if (value === undefined || value === null) return { state: 'absent' }
-    values.push(value as Value)
-  }
-  if (values.length === 0) return { state: 'absent' }
-  return values.every((value) => value === values[0]) ? { state: 'same', value: values[0] } : { state: 'mixed' }
+  return sharedReading(elements, group, (settings) => settings[field] as NonNullable<SharedFieldSettings[G][F]> | undefined)
 }
 
 /**
@@ -86,16 +109,43 @@ export function sharedValue<G extends SharedFieldGroup, F extends keyof SharedFi
  * selected element: each element's own group with that field replaced, so
  * every other value in the group stays as it was on that element. An
  * element that does not hold the group is left out.
+ *
+ * `change` may also be a function of the element's own settings, for an
+ * edit whose result differs per element: a shape group's entrance (#690)
+ * carries each group's own fade-in or draw-on length over to the other.
  */
 export function settingsForEach<G extends SharedFieldGroup>(
   elements: readonly SelectedElement[],
   group: G,
-  change: Partial<SharedFieldSettings[G]>,
+  change: Partial<SharedFieldSettings[G]> | ((own: SharedFieldSettings[G]) => SharedFieldSettings[G]),
 ): { kind: SettingsElementKind; id: string; settings: CopiedSettings }[] {
   return elements.flatMap((selected) => {
     const own = groupSettingsOf(selected, group)
     if (own === undefined) return []
-    const settings: CopiedSettings = { [group]: { ...own, ...change } }
+    const next = typeof change === 'function' ? change(own) : { ...own, ...change }
+    const settings: CopiedSettings = { [group]: next }
     return [{ kind: selected.kind, id: selected.id, settings }]
   })
+}
+
+/** A shape group's entrance as its Timing and fades settings hold it. */
+export function timingEntrance(timing: ShapeTimingSettings): ShapeEntrance {
+  return timing.drawOn === undefined ? 'fade' : 'draw-on'
+}
+
+/**
+ * A shape group's Timing and fades with its entrance switched, for the
+ * Inspector's Entrance with several groups selected (#1145, step 5b). It is
+ * `withShapeEntrance` (#690) on the settings a paste carries: the length
+ * moves with the entrance, a fade-in becoming a draw-on of the same length
+ * and back, and a group with no fade-in draws on over `DEFAULT_DRAW_ON`, or
+ * its whole window if that is shorter. Unchanged when the entrance is
+ * already the one asked for.
+ */
+export function timingWithEntrance(timing: ShapeTimingSettings, entrance: ShapeEntrance): ShapeTimingSettings {
+  if (timingEntrance(timing) === entrance) return timing
+  const { drawOn, ...rest } = timing
+  if (entrance === 'fade') return { ...rest, fadeIn: drawOn ?? 0 }
+  const length = timing.fadeIn > 0 ? timing.fadeIn : Math.min(DEFAULT_DRAW_ON, timing.duration)
+  return { ...rest, fadeIn: 0, drawOn: length }
 }

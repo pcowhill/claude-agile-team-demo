@@ -200,6 +200,19 @@ describe('FontSelect (#949)', () => {
     act(() => fontRegistry.unregister(PACK.id))
     expect(within(list()!).queryByRole('option', { name: 'Pack script' })).toBeNull()
   })
+
+  it('mixed shows Mixed and no font selected, and choosing the value font still sets it (#1145, step 5b)', async () => {
+    const onChange = vi.fn()
+    render(<FontSelect label="Font of text" value="sans" mixed onChange={onChange} />)
+    expect(select()).toHaveValue('')
+    expect(within(select()).getByRole('option', { name: 'Mixed' })).toBeDisabled()
+    await userEvent.click(select())
+    const options = within(list()!).getAllByRole('option')
+    expect(options.filter((option) => option.getAttribute('aria-selected') === 'true')).toEqual([])
+    // Sans is `value`, but new to the texts that have another font.
+    await userEvent.click(within(list()!).getByRole('option', { name: 'Sans-serif' }))
+    expect(onChange).toHaveBeenCalledWith('sans')
+  })
 })
 
 describe('typeaheadMatch (#949)', () => {

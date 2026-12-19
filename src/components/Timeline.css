@@ -1207,6 +1207,13 @@
   font-weight: normal;
 }
 
+/* "Mixed" beside a control that cannot show it itself, a colour box, with
+   several elements selected (#1145, step 5b): the placeholder's grey. */
+.inspector-mixed {
+  color: #888;
+  font-size: 0.9rem;
+}
+
 /* A group: its disclosure, then its controls, separated from the group
    above by a rule, as the panel has no row boxes to separate them. */
 .inspector-group {
