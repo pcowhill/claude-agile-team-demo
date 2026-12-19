@@ -258,6 +258,8 @@ test('the playhead keeps up with the picture at 2×, and so does an audio track 
     still = step.advance > 0 ? 0 : still + step.wall
     if (still >= 100) stalled = true
   }
+  // MEASUREMENT ONLY (#1121): never merged.
+  console.log('REPEAT1121', JSON.stringify({ stalled, seeks: steps.filter((s) => s.seeked).length, ratio: own.reduce((a, s) => a + s.advance, 0) / (own.reduce((a, s) => a + s.wall, 0) / 1000) }))
   if (stalled && browserName === 'firefox') {
     testInfo.annotations.push({
       type: 'audio-output-stalled',
