@@ -74,13 +74,17 @@ Evaluate against:
   SHA=$(gh api $R/pulls/<n> --jq .head.sha)
   RUN=$(gh api "$R/actions/runs?head_sha=$SHA" --jq '.workflow_runs[] | select(.path == ".github/workflows/ci.yml") | .id' | head -1)
   for j in $(gh api $R/actions/runs/$RUN/jobs --jq '.jobs[] | select(.name | startswith("Browser")) | .id'); do
-    gh api $R/actions/jobs/$j/logs | grep -E -A1 "^\S+Z +[0-9]+ (flaky|failed)$"
+    gh api $R/actions/jobs/$j/logs | awk '/^[^ ]+Z +[0-9]+ (flaky|failed)$/ { p = 1; print; next }
+      p && /^[^ ]+Z +\[/ { print; next } { p = 0 }'
   done
   ```
 
   It prints nothing for a clean run. For a flaky retry, it prints the count
-  line and, on the line after it, the test. Each test it names is recorded
-  under the flake-watch rule in `quality-and-ci.md`:
+  line and, under it, one line per test. A count above 1 lists that many
+  tests, so the command prints the whole list, not only the line after the
+  count: in run 50057848832's `Browser tests (Firefox)` job (before the
+  shards), `3 failed` is followed by three tests. Each test it names is
+  recorded under the flake-watch rule in `quality-and-ci.md`:
   - an open watch on that test: comment the recurrence, which restarts the
     count;
   - a watch that closed by count: reopen it, to be measured (#968);
