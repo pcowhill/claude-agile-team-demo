@@ -187,7 +187,7 @@ test('the playhead keeps up with the picture at 2×, and so does an audio track 
   await page.getByRole('button', { name: 'Add tone.wav to timeline' }).click()
   const track = page.getByTestId('preview-audio-0')
 
-  await setReviewSpeed(page, '2')
+  await setReviewSpeed(page, process.env.PROBE_RATE ?? '2')
   await page.getByRole('button', { name: 'Play preview' }).click()
 
   // The published position and the element's own clock agree — read inside
@@ -214,7 +214,7 @@ test('the playhead keeps up with the picture at 2×, and so does an audio track 
 
   // The audio track carries the rate rather than being dragged along by
   // re-seeks: its own clock advances at about twice wall time.
-  expect(await track.evaluate((el: HTMLAudioElement) => el.playbackRate)).toBe(2)
+  expect(await track.evaluate((el: HTMLAudioElement) => el.playbackRate)).toBe(Number(process.env.PROBE_RATE ?? '2'))
   // PROBE1121 (measurement only, #1121): the old node-side ratio beside an
   // in-page one, and the clock sampled in the page every 20 ms.
   await track.evaluate((el: HTMLAudioElement) => {
@@ -262,6 +262,7 @@ test('the playhead keeps up with the picture at 2×, and so does an audio track 
   console.log(
     'PROBE1121',
     JSON.stringify({
+      rate: process.env.PROBE_RATE ?? '2',
       nodeRatio: Number(((after - before) / wall).toFixed(3)),
       pageRatio: Number(((s1.ct - s0.ct) / ((s1.now - s0.now) / 1000)).toFixed(3)),
       wallMs: Math.round(wall * 1000),

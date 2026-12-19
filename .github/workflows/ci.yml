@@ -309,6 +309,8 @@ jobs:
       # already one browser's (#1047), and with shards one shard's.
       - name: Browser tests
         # MEASUREMENT ONLY (#1121): never merged. 2, 3 and 4 workers by shard.
+        env:
+          PROBE_RATE: ${{ matrix.shard < 3 && '1' || '2' }}
         run: npm run test:e2e -- --project=${{ matrix.project }} --shard=${{ matrix.shard }}/3 e2e/review-speed.spec.ts:172 --repeat-each=90 --retries=0 --reporter=line --workers=$(( ${{ matrix.shard }} + 1 ))
 
       - uses: actions/upload-artifact@v4

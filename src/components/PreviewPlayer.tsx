@@ -2136,7 +2136,7 @@ export function PreviewPlayer({
             // play() rejects (AbortError) when interrupted by pause — an
             // expected outcome, matching the video elements.
             element.play().catch(() => {})
-          } else if (!element.seeking && Math.abs(element.currentTime - sourceTime) > drift) {
+          } else if (Math.abs(element.currentTime - sourceTime) > drift) {
             element.currentTime = sourceTime
           }
         } else {
