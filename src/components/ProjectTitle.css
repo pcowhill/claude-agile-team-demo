@@ -1,13 +1,16 @@
 /* The project's title (#1256, design approved on #1252): the header's
    middle item, between the brand and the menus. It takes the room the two
-   leave and centres the title in it. `flex-basis` is what it asks for
-   before the header wraps: at 360 px the brand and the title still share
-   the first row and the menus wrap under them, as they did before (#1114).
-   `min-width: 0` lets a long title shrink to its "…" rather than push the
-   menus off the bar. */
+   leave and centres the title in it. A zero `flex-basis` and its
+   `min-width` are what it asks for before the header wraps: only 4rem, so
+   at 360 px the brand and the title still share the first row and the
+   menus wrap under them, as they did before (#1114). The brand's width
+   depends on the machine's fonts (230 px in CI against 203 px in a
+   session's container), and an 8rem basis pushed the title onto a row of
+   its own in CI. The title's "…" lets it shrink to that minimum rather
+   than push the menus off the bar. */
 .project-title {
-  flex: 1 1 8rem;
-  min-width: 0;
+  flex: 1 1 0;
+  min-width: 4rem;
   display: flex;
   justify-content: center;
 }
