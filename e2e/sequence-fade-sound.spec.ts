@@ -15,9 +15,12 @@ import { ADD_SLATE, chooseFromAddMenu } from './timelineMenu'
  *   shared fade gain, read at scrubbed positions as `audio-gain.spec.ts`
  *   reads a track's own fades.
  * - **The export**: the mix as the More export formats plugin writes it to
- *   a WAV, as `export-wav.spec.ts` does. The RMS level of the file's first
- *   and last 0.1 s is compared with the level over 1.2 to 1.8 s: at least
- *   20 dB below with sound, within 1 dB unticked.
+ *   a WAV, as `export-wav.spec.ts` does. With sound, the RMS level of the
+ *   file's first and last 0.1 s is at least 20 dB below the level over 1.2
+ *   to 1.8 s. Unticked, the first and last 0.1 s **of the tone's sound** are
+ *   within 1 dB of it (`soundSpan`): the track starts and stops a few
+ *   milliseconds inside the recording, which is not a fade. Firefox's CI
+ *   run on `0af0e21` read 24 ms of it, 1.20 dB over the file's first 0.1 s.
  */
 
 const SECONDS = 3
@@ -78,8 +81,42 @@ function rmsDb({ left, sampleRate }: { left: Int16Array; sampleRate: number }, f
   return 20 * Math.log10(Math.sqrt(sum / (end - start)))
 }
 
+/**
+ * Below this, a sample is silence: -40 dBFS, against the tone's 0.4 peak
+ * (half scale at Volume 0.8).
+ */
+const SILENCE_FLOOR = 0.01
+
+/**
+ * The seconds from the file's first sample above `SILENCE_FLOOR` to its
+ * last: where the tone sounds. The track's own start and stop latency
+ * around the recording falls outside it (#1234).
+ */
+function soundSpan({ left, sampleRate }: { left: Int16Array; sampleRate: number }): { onset: number; offset: number } {
+  const loud = (index: number) => Math.abs(left[index] / 32768) > SILENCE_FLOOR
+  let first = 0
+  while (first < left.length && !loud(first)) first++
+  let last = left.length - 1
+  while (last > first && !loud(last)) last--
+  return { onset: first / sampleRate, offset: (last + 1) / sampleRate }
+}
+
+interface WavLevels {
+  /** RMS over the file's first and last 0.1 s, and over 1.2 to 1.8 s, in dBFS. */
+  first: number
+  middle: number
+  last: number
+  /** RMS over the first and last 0.1 s of the tone's sound (`soundSpan`), in dBFS. */
+  soundFirst: number
+  soundLast: number
+  /** Seconds of silence before the sound starts, and after it stops. */
+  lead: number
+  tail: number
+  seconds: number
+}
+
 /** Exports the timeline as WAV through the enabled plugin; the file's levels at its two ends and middle. */
-async function exportWavLevels(page: Page): Promise<{ first: number; middle: number; last: number; seconds: number }> {
+async function exportWavLevels(page: Page): Promise<WavLevels> {
   const downloadPromise = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Export Project…' }).click()
   await page.getByRole('radio', { name: 'WAV audio (uncompressed)' }).check()
@@ -88,10 +125,15 @@ async function exportWavLevels(page: Page): Promise<{ first: number; middle: num
   expect(download.suggestedFilename()).toBe('sequence-export.wav')
   const wav = wavSamples(await readFile((await download.path()) as string))
   const seconds = wav.left.length / wav.sampleRate
+  const { onset, offset } = soundSpan(wav)
   return {
     first: rmsDb(wav, 0, 0.1),
     middle: rmsDb(wav, 1.2, 1.8),
     last: rmsDb(wav, seconds - 0.1, seconds),
+    soundFirst: rmsDb(wav, onset, onset + 0.1),
+    soundLast: rmsDb(wav, offset - 0.1, offset),
+    lead: onset,
+    tail: seconds - offset,
     seconds,
   }
 }
@@ -143,16 +185,24 @@ test('the WAV export fades the tone with the picture when With sound is ticked, 
   await expect(page.getByRole('button', { name: 'Disable More export formats' })).toBeVisible()
   await page.getByRole('dialog', { name: 'Plugins' }).getByRole('button', { name: 'Close' }).click()
 
-  // Unticked: the first and last 0.1 s are within 1 dB of the middle.
+  // Unticked: the first and last 0.1 s of the tone's sound are within 1 dB
+  // of the middle. Measured from where the tone starts and stops, not from
+  // the file's ends: the silence the track's start and stop latency leaves
+  // there (24 ms in one Firefox CI run) would read as a fade that is not
+  // one. That latency is bounded below, so the windows stay at the ends.
   const level = await exportWavLevels(page)
   console.log(
     `[${browserName}] without sound: ${level.seconds.toFixed(3)} s; RMS first 0.1 s ${level.first.toFixed(2)} dBFS, ` +
-      `1.2-1.8 s ${level.middle.toFixed(2)} dBFS, last 0.1 s ${level.last.toFixed(2)} dBFS`,
+      `1.2-1.8 s ${level.middle.toFixed(2)} dBFS, last 0.1 s ${level.last.toFixed(2)} dBFS; ` +
+      `sound from ${(level.lead * 1000).toFixed(1)} ms to ${(level.tail * 1000).toFixed(1)} ms before the end, ` +
+      `its first 0.1 s ${level.soundFirst.toFixed(2)} dBFS, its last 0.1 s ${level.soundLast.toFixed(2)} dBFS`,
   )
   expect(level.middle, 'the tone is audible in the middle').toBeGreaterThan(-30)
   expect(Math.abs(level.seconds - SECONDS), 'the file lasts the sequence, not the tone').toBeLessThanOrEqual(0.05)
-  expect(Math.abs(level.first - level.middle), 'first 0.1 s against the middle, unticked').toBeLessThanOrEqual(1)
-  expect(Math.abs(level.last - level.middle), 'last 0.1 s against the middle, unticked').toBeLessThanOrEqual(1)
+  expect(level.lead, 'the tone starts within 0.1 s of the file').toBeLessThanOrEqual(0.1)
+  expect(level.tail, 'the tone sounds until within 0.1 s of the end').toBeLessThanOrEqual(0.1)
+  expect(Math.abs(level.soundFirst - level.middle), 'first 0.1 s of sound against the middle, unticked').toBeLessThanOrEqual(1)
+  expect(Math.abs(level.soundLast - level.middle), 'last 0.1 s of sound against the middle, unticked').toBeLessThanOrEqual(1)
 
   // Ticked: both ends at least 20 dB below the middle.
   await withSound(page, 'in from black').check()
