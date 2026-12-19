@@ -23,7 +23,8 @@ import { showTimelineList } from './timelineListTab'
  * never opens, so the list is written here rather than left to be inferred —
  * a session that adds a new surface adds it here too:
  *
- * - the header: File ▾ (and its Export ▸ submenu), View ▾ (#1104), Help ▾,
+ * - the header: File ▾ (and its Export ▸ submenu), View ▾ (#1104, and its
+ *   Workspace ▸ submenu, #1143), Help ▾,
  *   Save, Export Project…
  * - the panel tabs and their ✕ (#1104), recorded from the editor's area;
  *   the Timeline's ≡ panel menu and its first Move … next to … submenu
@@ -920,6 +921,16 @@ test('every control in the app has a Feature Index entry (#485)', async ({ page 
   const exportSubmenu = page.getByRole('menu', { name: 'Export' })
   await expect(exportSubmenu).toBeVisible()
   await record('File ▾ › Export ▸', exportSubmenu)
+  await page.keyboard.press('Escape')
+  await page.keyboard.press('Escape')
+  await expect(page.getByRole('menu')).toHaveCount(0)
+
+  // View ▾ › Workspace ▸ (#1143): the presets.
+  await page.getByRole('button', { name: 'View', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Workspace', exact: true }).click()
+  const workspaceSubmenu = page.getByRole('menu', { name: 'Workspace' })
+  await expect(workspaceSubmenu).toBeVisible()
+  await record('View ▾ › Workspace ▸', workspaceSubmenu)
   await page.keyboard.press('Escape')
   await page.keyboard.press('Escape')
   await expect(page.getByRole('menu')).toHaveCount(0)

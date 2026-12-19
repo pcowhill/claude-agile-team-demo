@@ -204,6 +204,116 @@ export function defaultPanelLayout(narrow = false): PanelNode {
   }
 }
 
+/** The library and the preview side by side, a third and two thirds, as the default's top row. */
+const libraryBesidePreview = (sizes = [1 / 3, 2 / 3]): PanelNode => ({
+  kind: 'split',
+  direction: 'row',
+  sizes,
+  children: [
+    { kind: 'panel', id: 'library' },
+    { kind: 'panel', id: 'preview' },
+  ],
+})
+
+/** The panels one above the other, at full width, as on a narrow window. */
+const column = (sizes: number[], children: PanelNode[]): PanelNode => ({ kind: 'split', direction: 'column', sizes, children })
+
+/** A workspace's id (#1143). */
+export type WorkspaceId = 'recording' | 'basic' | 'advanced'
+
+/**
+ * A workspace (#1143, from the customer's #1135): a preset arrangement for
+ * one way of using the editor, chosen from View ▾ › Workspace ▸. "The
+ * presets should just be convenient starting points, and users should
+ * still be able to customize their layout however they want": choosing one
+ * stores it as the arrangement, which the user then changes as usual, and
+ * Reset panel layout returns to the default. Each has a shape for a
+ * desktop-width window and one for a narrow window (`NARROW_WINDOW_PX`),
+ * where the panels are one full-width column, as in the default.
+ */
+export interface Workspace {
+  id: WorkspaceId
+  label: string
+  wide: PanelNode
+  narrow: PanelNode
+}
+
+/**
+ * The workspaces, in View ▾'s order. Adding one is one entry here. A panel
+ * a workspace leaves out is closed, and opens from View ▾ where the default
+ * puts it.
+ */
+export const WORKSPACES: readonly Workspace[] = [
+  {
+    // Recording starts in the media library (Record ▾): a large preview
+    // beside it to watch the take, and the Timeline List below, short, to
+    // see it land. No Inspector or graphical Timeline.
+    id: 'recording',
+    label: 'Recording',
+    wide: column([0.75, 0.25], [libraryBesidePreview([0.3, 0.7]), { kind: 'panel', id: 'timeline' }]),
+    narrow: column(
+      [0.25, 0.5, 0.25],
+      [{ kind: 'panel', id: 'library' }, { kind: 'panel', id: 'preview' }, { kind: 'panel', id: 'timeline' }],
+    ),
+  },
+  {
+    // Arranging clips in rows: the Timeline List in front of the graphical
+    // Timeline at the bottom, as the layout was before #1143. No Inspector:
+    // a row holds its own settings.
+    id: 'basic',
+    label: 'Basic Editing',
+    wide: column([0.55, 0.45], [libraryBesidePreview(), { kind: 'stack', ids: ['timeline', 'tracks'], active: 'timeline' }]),
+    narrow: column(
+      [0.3, 0.35, 0.35],
+      [
+        { kind: 'panel', id: 'library' },
+        { kind: 'panel', id: 'preview' },
+        { kind: 'stack', ids: ['timeline', 'tracks'], active: 'timeline' },
+      ],
+    ),
+  },
+  {
+    // The default, with the timelines taller: more tracks in view, the
+    // Inspector beside them.
+    id: 'advanced',
+    label: 'Advanced Editing',
+    wide: {
+      kind: 'split',
+      direction: 'row',
+      sizes: [0.75, 0.25],
+      children: [
+        column([0.4, 0.6], [libraryBesidePreview(), { kind: 'stack', ids: ['tracks', 'timeline'], active: 'tracks' }]),
+        { kind: 'panel', id: 'inspector' },
+      ],
+    },
+    narrow: column(
+      [0.25, 0.3, 0.45],
+      [
+        { kind: 'panel', id: 'library' },
+        { kind: 'panel', id: 'preview' },
+        { kind: 'stack', ids: ['tracks', 'timeline', 'inspector'], active: 'tracks' },
+      ],
+    ),
+  },
+]
+
+/**
+ * The arrangement a workspace gives (#1143): its shape for the window's
+ * width, with nothing to restore, so a panel it leaves out reopens where
+ * the default puts it. An open User Guide panel stays open, put back where
+ * `openPanel` places it, since whether the guide is open is the URL's to
+ * say (`useGuideLocation`), not the arrangement's.
+ */
+export function workspaceArrangement(
+  workspace: Workspace,
+  current: PanelArrangement,
+  narrow = false,
+  areaWidth?: number,
+): PanelArrangement {
+  const arrangement: PanelArrangement = { root: narrow ? workspace.narrow : workspace.wide, restore: {} }
+  return isPanelOpen(current, 'guide') ? openPanel(arrangement, 'guide', narrow, areaWidth) : arrangement
+}
+
 /** The split at `path`, or undefined when the path leads elsewhere. */
 export function splitAt(root: PanelNode, path: SplitPath): PanelSplit | undefined {
   let node: PanelNode | undefined = root

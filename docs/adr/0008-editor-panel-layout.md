@@ -279,3 +279,44 @@ default), and the Inspector docked on the right".
   default puts it: the Timeline in front of the List, and the Inspector on
   the right at a quarter of the width, or beside the List on a narrow
   window.
+
+## Addendum: workspaces (#1143)
+
+The customer asked for workspaces in #1135: "some workspace presets that
+organize the available panels based on how someone intends to use the
+application", with Recording, Basic Editing and Advanced Editing as
+examples, and "The presets should just be convenient starting points, and
+users should still be able to customize their layout however they want."
+
+- **Presets are data** (`WORKSPACES` in `panelLayout.ts`, beside
+  `defaultPanelLayout`). Each is an id, a label, and two trees: one for a
+  desktop-width window and one for a narrow window. Adding a workspace is
+  one entry. They hold neither the guide, which the URL hash opens, nor
+  any panel twice. A unit test checks both, and that each tree parses back
+  from storage as `parsePanelArrangement` reads it.
+- **The three presets**, the team's proposal from the issue:
+  - **Recording**: the library beside a large preview (0.3 : 0.7) over a
+    short Timeline List (0.75 : 0.25). There is no Inspector or graphical
+    Timeline. Recording starts in the library, and the List shows the take
+    land.
+  - **Basic Editing**: the default's top row over the Timeline List in
+    front of the graphical Timeline. There is no Inspector, since a List
+    row holds its own settings.
+  - **Advanced Editing**: the default with the bottom stack at 0.6 of the
+    editor column's height, against 0.45.
+
+  Narrow windows get one full-width column for each. In Advanced Editing
+  the Inspector is a third tab of the bottom stack there, as in the narrow
+  default.
+- **Choosing one stores it** (`workspaceArrangement`, then
+  `storePanelArrangement`) as an arrangement with nothing to restore. So
+  from then on it is like any arrangement the user made: used at every
+  width, changed by dragging, remembered per browser. A panel it leaves
+  out reopens where the default puts it. An open guide stays open.
+  Choosing one is not a project edit, so it is not on the undo history.
+  Reset panel layout returns to the default as before.
+- **No "current workspace" is remembered.** The stored arrangement is the
+  only state. A workspace is a way to reach an arrangement, not a mode the
+  editor is in, so View ▾ shows no checkmark against one. That matches
+  "convenient starting points": after the first divider moves, the layout
+  is no longer the preset, and a checkmark would be wrong.

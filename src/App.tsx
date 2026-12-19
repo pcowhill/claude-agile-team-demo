@@ -50,6 +50,8 @@ import {
   savePanelLayout,
   savePanelTabs,
   showPanel,
+  WORKSPACES,
+  workspaceArrangement,
 } from './lib/panelLayout'
 import type { PanelArrangement, PanelId, PanelLayoutStorage, PanelNode } from './lib/panelLayout'
 import { PanelLayout } from './components/PanelLayout'
@@ -236,6 +238,21 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
       }),
     ),
     { kind: 'separator' },
+    // Workspaces (#1143): a preset replaces the arrangement and is stored
+    // like any other, so the user changes it from there as usual. Not a
+    // project edit, so nothing goes on the undo history.
+    {
+      kind: 'submenu',
+      label: 'Workspace',
+      items: WORKSPACES.map(
+        (workspace): MenuItem => ({
+          kind: 'action',
+          label: workspace.label,
+          onSelect: () =>
+            storePanelArrangement(workspaceArrangement(workspace, panelArrangement, narrowWindow, window.innerWidth)),
+        }),
+      ),
+    },
     { kind: 'action', label: 'Reset panel layout', onSelect: () => storePanelArrangement(null) },
   ]
   // Which layout the media library's clip list is in (#311). A view

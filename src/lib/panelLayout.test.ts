@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
+  WORKSPACES,
+  workspaceArrangement,
   canDock,
   canDockAtEdge,
   canInsertTab,
@@ -1066,6 +1068,78 @@ describe("the default's Timeline stack, before it lands (#1143, step 2b-ii-1)", 
     const inspector = openPanel(oneStack, 'inspector', false, 1280, stackedDefault())
     expect(inspector.root).toMatchObject({ kind: 'split', direction: 'row' })
     expect(panelIdsIn(inspector.root as PanelNode)).toEqual(['library', 'preview', 'tracks', 'timeline', 'inspector'])
+  })
+})
+
+describe('workspaces (#1143)', () => {
+  const shapes = WORKSPACES.flatMap((workspace) => [
+    { name: `${workspace.label}, wide`, root: workspace.wide },
+    { name: `${workspace.label}, narrow`, root: workspace.narrow },
+  ])
+
+  it('lists Recording, Basic Editing and Advanced Editing, in that order, each with its own id', () => {
+    expect(WORKSPACES.map(({ label }) => label)).toEqual(['Recording', 'Basic Editing', 'Advanced Editing'])
+    expect(new Set(WORKSPACES.map(({ id }) => id)).size).toBe(WORKSPACES.length)
+  })
+
+  it.each(shapes)('$name holds only known panels, each at most once, and parses as a stored arrangement', ({ root }) => {
+    const ids = panelIdsIn(root)
+    expect(ids.every((id) => (PANEL_IDS as readonly string[]).includes(id))).toBe(true)
+    expect(new Set(ids).size).toBe(ids.length)
+    // Neither the guide, which the URL opens, nor nothing at all.
+    expect(ids).not.toContain('guide')
+    expect(ids.length).toBeGreaterThan(0)
+    // Through JSON, as the browser stores it, and back unchanged.
+    const stored = JSON.parse(JSON.stringify({ kind: 'arrangement', root, restore: {} }))
+    // Sizes come back normalised to sum to exactly 1, so to within rounding.
+    const rounded = (node: PanelNode): unknown =>
+      node.kind === 'split' ? { ...node, sizes: node.sizes.map((size) => Math.round(size * 1e9)), children: node.children.map(rounded) } : node
+    const parsed = parsePanelArrangement(stored)
+    expect(parsed?.restore).toEqual({})
+    expect(rounded(parsed!.root!)).toEqual(rounded(root))
+  })
+
+  it('every one holds the library, the preview and the Timeline List; the Inspector only in Advanced Editing', () => {
+    for (const { root, name } of shapes) {
+      expect(panelIdsIn(root), name).toEqual(expect.arrayContaining(['library', 'preview', 'timeline']))
+    }
+    const withInspector = shapes.filter(({ root }) => panelIdsIn(root).includes('inspector')).map(({ name }) => name)
+    expect(withInspector).toEqual(['Advanced Editing, wide', 'Advanced Editing, narrow'])
+  })
+
+  it('Advanced Editing is the default with the timelines taller', () => {
+    const advanced = WORKSPACES.find(({ id }) => id === 'advanced')!
+    const wide = defaultPanelLayout()
+    // The same tree, with only the editor column's sizes changed.
+    const editor = (root: PanelNode) => (root as PanelSplit).children[0] as PanelSplit
+    expect({ ...editor(advanced.wide), sizes: editor(wide).sizes }).toEqual(editor(wide))
+    expect(editor(advanced.wide).sizes[1]).toBeGreaterThan(editor(wide).sizes[1])
+    expect(panelIdsIn(advanced.narrow)).toEqual(panelIdsIn(defaultPanelLayout(true)))
+  })
+
+  it('Basic Editing puts the Timeline List in front of the Timeline', () => {
+    const basic = WORKSPACES.find(({ id }) => id === 'basic')!
+    for (const root of [basic.wide, basic.narrow]) {
+      const stack = (root as PanelSplit).children[(root as PanelSplit).children.length - 1]
+      expect(stack).toEqual({ kind: 'stack', ids: ['timeline', 'tracks'], active: 'timeline' })
+    }
+  })
+
+  it('the arrangement is the shape for the window, with nothing to restore, and keeps an open guide open', () => {
+    const recording = WORKSPACES[0]
+    const closed = { root: defaultPanelLayout(), restore: {} }
+    expect(workspaceArrangement(recording, closed)).toEqual({ root: recording.wide, restore: {} })
+    expect(workspaceArrangement(recording, closed, true)).toEqual({ root: recording.narrow, restore: {} })
+    // A closed panel's remembered place does not carry over: the Inspector,
+    // which Recording leaves out, reopens where the default puts it.
+    const withPlace = closePanel({ root: defaultPanelLayout(), restore: {} }, 'inspector')
+    expect(withPlace.restore.inspector).toBeDefined()
+    expect(workspaceArrangement(recording, withPlace).restore).toEqual({})
+    // The guide open before is open after, beside the workspace.
+    const guideOpen = openPanel(closed, 'guide', false, 1280)
+    const chosen = workspaceArrangement(recording, guideOpen, false, 1280)
+    expect(isPanelOpen(chosen, 'guide')).toBe(true)
+    expect(panelIdsIn(chosen.root!).filter((id) => id !== 'guide').sort()).toEqual(panelIdsIn(recording.wide).sort())
   })
 })
 

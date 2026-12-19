@@ -1,6 +1,6 @@
 # Panels
 
-The editor is made of **panels** side by side and one above the other, like a desktop video editor's. In a new browser they start like this: the [Media library](media-library.md) at the top left and the [Preview](preview-and-playback.md) at the top right; along the bottom, the graphical [Timeline](graphical-timeline.md) and the [Timeline List](timeline.md) [stacked](#stacking-panels) as two tabs, with the Timeline in front; and the [Inspector](inspector.md), the selected element's settings, down the right edge of the window at its full height. Click a tab to bring that panel to the front. You can move the panels anywhere in the window and stack them in one area. This guide is a panel too, [the User Guide panel](#the-user-guide-panel), which opens when you ask for it. This page covers [the panels and their tabs](#the-panels-and-their-tabs), [the User Guide panel](#the-user-guide-panel), [resizing a panel](#resizing-a-panel), [moving a panel](#moving-a-panel), [moving a panel to an edge of the window](#moving-a-panel-to-an-edge-of-the-window), [stacking panels](#stacking-panels), [closing and reopening a panel](#closing-and-reopening-a-panel), [Reset panel layout](#reset-panel-layout) and [scrolling inside a panel](#scrolling-inside-a-panel).
+The editor is made of **panels** side by side and one above the other, like a desktop video editor's. In a new browser they start like this: the [Media library](media-library.md) at the top left and the [Preview](preview-and-playback.md) at the top right; along the bottom, the graphical [Timeline](graphical-timeline.md) and the [Timeline List](timeline.md) [stacked](#stacking-panels) as two tabs, with the Timeline in front; and the [Inspector](inspector.md), the selected element's settings, down the right edge of the window at its full height. Click a tab to bring that panel to the front. You can move the panels anywhere in the window and stack them in one area. This guide is a panel too, [the User Guide panel](#the-user-guide-panel), which opens when you ask for it. This page covers [the panels and their tabs](#the-panels-and-their-tabs), [the User Guide panel](#the-user-guide-panel), [resizing a panel](#resizing-a-panel), [moving a panel](#moving-a-panel), [moving a panel to an edge of the window](#moving-a-panel-to-an-edge-of-the-window), [stacking panels](#stacking-panels), [closing and reopening a panel](#closing-and-reopening-a-panel), [workspaces](#workspaces), [Reset panel layout](#reset-panel-layout) and [scrolling inside a panel](#scrolling-inside-a-panel).
 
 ## The panels and their tabs
 
@@ -79,6 +79,20 @@ The editor is made of **panels** side by side and one above the other, like a de
 Closing the **Preview** stops playback, and with it the preview's keys: **Space**, the arrow keys, **Home** / **End**, **I** / **O**, **M**, **Q** / **W**, **X**, **R** and **F** do nothing while it is closed, because there is no preview for them to act on. **?** and **F1** still open the cheat sheet and this guide. Reopened, the Preview shows the sequence from its start; your [export marks](preview-and-playback.md#export-marks) are kept. Previewing a clip from the library — its **▶**, or **Preview** in its ⋯ menu — opens a closed Preview panel again to show it, and brings a stacked one to the front.
 
 **Related.** [Reset panel layout](#reset-panel-layout) · [Keyboard shortcuts](keyboard-shortcuts.md#when-the-shortcuts-pause)
+
+## Workspaces
+
+**Where to find it.** **View ▾** › **Workspace ▸**.
+
+**What it does.** Arranges the panels for one way of working, in one step. Each workspace is a starting point: move, resize, stack and close panels from there as usual.
+
+- **Recording**: the Media library, where [recording](recording.md) starts, beside a large Preview, and the Timeline List along the bottom, a quarter of the height. No Inspector or Timeline.
+- **Basic Editing**: the Media library and the Preview on top, and the Timeline List and the Timeline stacked at the bottom, with the Timeline List in front. No Inspector.
+- **Advanced Editing**: the layout a new browser starts with, with the Timeline and the Timeline List taller: three fifths of the height, where they start with under half. The Inspector stays down the right edge.
+
+**Details.** On a narrow window, {{NARROW_WINDOW_PX}} px wide or less, each workspace puts its panels one above the other at full width; in Advanced Editing the Inspector is a third tab beside the Timeline and the Timeline List. A panel a workspace leaves out is closed, and **View ▾** opens it again where it starts. The [User Guide panel](#the-user-guide-panel) stays open if it was open. The editor remembers the workspace and any changes you make to it in this browser, as it remembers any arrangement, and [Reset panel layout](#reset-panel-layout) goes back to the starting layout. Choosing a workspace changes nothing in the project, and [Undo](undo-redo.md) does not take it back.
+
+**Related.** [Reset panel layout](#reset-panel-layout) · [Stacking panels](#stacking-panels) · [Closing and reopening a panel](#closing-and-reopening-a-panel)
 
 ## Reset panel layout
 
