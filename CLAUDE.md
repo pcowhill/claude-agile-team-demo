@@ -57,7 +57,8 @@ as in `Go 3.`. `Go.` is unchanged: the session does the work itself, as
 above, and so does `Go 1.`. A session that receives `Go X` with X of 2 or
 more becomes a **coordinator**. A coordinator does no repository work itself.
 It launches up to X subagents, **strictly one at a time**, and each one runs
-`Go` as an independent session.
+`Go` as an independent session. The one exception is the two-lane trial
+below, which runs two at a time on one run only (#1186).
 
 1. **Launch one fresh subagent** with the harness's subagent tool (Agent),
    general-purpose, in the foreground. Give it the prompt below. Never resume
@@ -112,8 +113,104 @@ belongs to the coordinator's session. If every subagent inherited it, a
 second subagent would find the first one's open PR on that branch and have
 to stand aside (`docs/rules/development.md`).
 
+### Two lanes: a trial on one run (#1186)
+
+The customer approved two subagents at a time as a **trial**, once
+sharded CI and targeted local runs had been measured (#1178, item F). They
+were measured on 2026-12-19 (#1186; `docs/retrospectives/2026-12-19.md`).
+**Which run is the trial:** the first `Go X` run with X of 6 or more that
+starts while #1186 is open and has no comment headed "Two-lane trial
+run". Every other run, before and after it, goes one at a time as above.
+A smaller X would yield too few merges to compare.
+
+**The lanes.** The coordinator keeps at most one subagent in each:
+- The **review lane** takes priorities 1 to 5 in
+  `docs/rules/operating-model.md`: a broken `main`, customer input, reviews,
+  fixes to open PRs and a due retrospective. It runs the "Check again before
+  a wait" for customer input. It implements nothing new.
+- The **implementation lane** takes priority 6 onward. It leaves 1 to 5 to
+  the review lane, which is running alongside it. If `main` is failing, it
+  starts nothing new; it reports and stops.
+
+So no customer input is answered twice, no PR has two reviewers, and one
+session at a time opens implementation PRs. Every claim check in
+`docs/rules/development.md` and the WIP limit still apply. A PR is
+eligible for a review-lane subagent only if it was opened before that
+subagent was launched. A PR the implementation lane opens is reviewed by a
+later review-lane subagent.
+
+**Separate copies.** Each subagent works in its own git worktree. Before
+launching one, the coordinator creates it, and links the main checkout's
+`node_modules` into it. Below, `<repo>` is the main checkout and
+`<scratch>` is the coordinator's scratch directory:
+
+```sh
+git -C <repo> fetch -q origin
+git -C <repo> worktree add -q --detach <scratch>/lane-<n> origin/main
+ln -s <repo>/node_modules <scratch>/lane-<n>/node_modules
+```
+
+The main checkout stays on `main` and is not touched. `.gitignore`'s
+`node_modules` matches the link, so `git status` stays clean. A subagent
+whose branch changes `package.json` or `package-lock.json` replaces the
+link with its own `npm ci` first. Otherwise the install would write into
+the main checkout's `node_modules`. A branch checked out in one worktree
+cannot be checked out in another. To review or fix such a branch, use
+`git checkout --detach origin/<branch>` and push with
+`git push origin HEAD:<branch>`.
+
+**One local test run at a time.** Every local test run (`vitest`,
+`playwright test`) runs under `flock <scratch>/lane-tests.lock`, and so
+does every dev or preview server a subagent starts. The server stops
+before the lock is released. CPU load is one reason: two browser suites on
+one 4-core machine overload it (#365, #370). The server is the other.
+`playwright.config.ts` serves on a fixed port and reuses a server it finds
+there, so without the lock one worktree's tests can run against the
+other's code.
+
+**Scheduling.** Steps 1 to 5 above still apply, with these changes:
+- Launch the review lane in the background and the implementation lane in
+  the foreground, or both in the background.
+- Whenever a lane is free, fill it if it has work and fewer than X
+  subagents have been launched. The review lane has work when a PR that
+  is not waiting on the customer is open, when there is new customer
+  input, when `main` is red, or when a retrospective is due. The
+  implementation lane has work when fewer than three implementation PRs
+  are open, unless its last subagent reported that no Ready issue
+  remains.
+- New customer input found in step 4 goes into the next review-lane
+  subagent's prompt, never into the implementation lane's.
+- When a subagent finishes, `git -C <worktree> status` must be clean
+  (step 3). Then remove its worktree with `git worktree remove`, without
+  `--force`, which also refuses to remove a worktree with untracked
+  files. Check that `git status` in the main checkout is still clean.
+- Stop when both lanes are free and neither has work.
+
+The prompt is the one above, with "of up to X, launched one at a time"
+replaced by "of up to X, in the review lane" (or "in the implementation
+lane") "of a two-lane trial (#1186, `CLAUDE.md`)". Add: "Work only in
+`<scratch>/lane-<n>`; start every command with `cd <scratch>/lane-<n> &&`.
+Run every local test and dev server under
+`flock <scratch>/lane-tests.lock`. Name the two-lane trial in your claim
+and review comments. In your final report, list every test failure you
+put down to load."
+
+**The measurement.** When the trial run ends, the coordinator posts one
+comment on #1186, headed "Two-lane trial run". This is the one GitHub
+write a coordinator makes. The comment gives:
+- the run's start and end, and the implementation PRs merged during it;
+- merges per hour, against the single-lane baseline on #1186 (2.0 an
+  hour);
+- every failure a subagent reported as caused by load, locally or in CI:
+  for example, a local test that failed and then passed when run alone.
+
+The rule stays a trial until a later session reads that comment and opens
+a PR. The PR either keeps the two lanes, removing "trial" and closing
+#1186, or takes this section out. If the merges per hour did not rise, or
+a failure was caused by load, it takes the section out.
+
 Every other rule binds the coordinator as it binds any session:
-- Never run two subagents at once.
+- Never run two subagents at once, except in the two-lane trial above.
 - Subagents launch no subagents of their own.
 - Arrange no PR monitoring, auto-fix, or self-resumption.
 - Ask the person running the session nothing.
