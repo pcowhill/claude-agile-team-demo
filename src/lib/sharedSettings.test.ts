@@ -1,7 +1,9 @@
 import { describe, expect, it } from 'vitest'
 import {
+  clearedForEach,
   colorDial,
   colorLook,
+  isWholeValueGroup,
   mixedColorSwatch,
   orientationFlip,
   orientationRotation,
@@ -9,8 +11,10 @@ import {
   sharedReading,
   sharedSettingsGroups,
   sharedValue,
+  sharedWhole,
   timingEntrance,
   timingWithEntrance,
+  wholeValueSummary,
   withColorChange,
   withOrientationChange,
 } from './sharedSettings'
@@ -20,6 +24,8 @@ import { slateEntry, timelineReducer } from './timeline'
 import { timelineHistoryReducer } from './history'
 import type { TimelineHistory } from './history'
 import type { VideoOverlay } from './videoOverlay'
+import type { RedactionRegion } from './redaction'
+import type { SpotlightRegion } from './spotlight'
 import type { TextOverlay } from './textOverlay'
 import { DEFAULT_TEXT } from './textOverlay'
 import { defaultShapeGroup, withShapeEntrance } from './shapes'
@@ -362,6 +368,134 @@ describe("the picture's Color and Orientation (#1145, step 5c-i)", () => {
       targets: settingsForEach(elements, 'orientation', { orientation: undefined }),
     })
     expect([...reset.entries, ...(reset.videoOverlays ?? [])].some((each) => 'orientation' in each)).toBe(false)
+  })
+})
+
+describe('the picture\'s Crop, Background fill, Spotlight and Redact, read and cleared whole (#1145, steps 5c-ii and 5c-iii)', () => {
+  const overlayOf = (each: VideoOverlay): SelectedElement => ({ kind: 'video-overlay', id: each.id, element: each })
+  const blurBox = (id: string, left = 0.1): RedactionRegion => ({
+    id,
+    left,
+    top: 0.1,
+    width: 0.2,
+    height: 0.2,
+    start: 0,
+    end: 4,
+    style: 'blur',
+    strength: 12,
+  })
+  const light = (id: string): SpotlightRegion => ({
+    id,
+    left: 0.35,
+    top: 0.4,
+    width: 0.3,
+    height: 0.2,
+    start: 1,
+    end: 3,
+    shape: 'oval',
+    dim: 0.55,
+  })
+
+  it('every picture group is shown with several selected: Color and Orientation as fields, the other four whole', () => {
+    expect(['crop', 'background-fill', 'spotlight', 'redaction'].every((group) => isWholeValueGroup(group as never))).toBe(true)
+    expect(['color', 'orientation', 'audio-volume', 'text-style'].some((group) => isWholeValueGroup(group as never))).toBe(false)
+  })
+
+  it('reads None when none has it, the value when all have an equal one, and Mixed otherwise', () => {
+    const plain = [entryOf(videoEntry({ id: 'a' })), entryOf(videoEntry({ id: 'b' }))]
+    expect(sharedWhole(plain, 'crop')).toEqual({ state: 'none' })
+    expect(sharedWhole(plain, 'background-fill')).toEqual({ state: 'none' })
+    expect(sharedWhole(plain, 'spotlight')).toEqual({ state: 'none' })
+    expect(sharedWhole(plain, 'redaction')).toEqual({ state: 'none' })
+
+    const crop = { left: 0.1, right: 0.1, top: 0.05, bottom: 0.05 }
+    const cropped = [entryOf(videoEntry({ id: 'a', crop })), overlayOf(overlay({ crop: { ...crop } }))]
+    expect(sharedWhole(cropped, 'crop')).toEqual({ state: 'same', value: crop })
+    // One cropped and one not is Mixed, and so are two different crops.
+    expect(sharedWhole([entryOf(videoEntry({ id: 'a', crop })), entryOf(videoEntry({ id: 'b' }))], 'crop')).toEqual({ state: 'mixed' })
+    expect(sharedWhole([entryOf(videoEntry({ id: 'b' })), entryOf(videoEntry({ id: 'a', crop }))], 'crop')).toEqual({ state: 'mixed' })
+    expect(
+      sharedWhole([entryOf(videoEntry({ id: 'a', crop })), entryOf(videoEntry({ id: 'b', crop: { left: 0.2 } }))], 'crop'),
+    ).toEqual({ state: 'mixed' })
+
+    const blurred = [
+      entryOf(videoEntry({ id: 'a', backgroundFill: { kind: 'blur' } })),
+      entryOf(videoEntry({ id: 'b', backgroundFill: { kind: 'blur' } })),
+    ]
+    expect(sharedWhole(blurred, 'background-fill')).toEqual({ state: 'same', value: { kind: 'blur' } })
+    expect(
+      sharedWhole(
+        [
+          entryOf(videoEntry({ id: 'a', backgroundFill: { kind: 'color', color: '#112233' } })),
+          entryOf(videoEntry({ id: 'b', backgroundFill: { kind: 'color', color: '#112234' } })),
+        ],
+        'background-fill',
+      ),
+    ).toEqual({ state: 'mixed' })
+  })
+
+  it('compares region lists without their ids, which name a region within one element only', () => {
+    // Drawn alike on each clip, each list with its own ids: the same regions.
+    const a = videoEntry({ id: 'a', redactions: [blurBox('r1'), blurBox('r2', 0.5)], spotlights: [light('s1')] })
+    const b = videoEntry({ id: 'b', redactions: [blurBox('x7'), blurBox('x8', 0.5)], spotlights: [light('s9')] })
+    const same = sharedWhole([entryOf(a), entryOf(b)], 'redaction')
+    expect(same.state).toBe('same')
+    expect(sharedWhole([entryOf(a), entryOf(b)], 'spotlight').state).toBe('same')
+    // A region moved, or one fewer, is Mixed.
+    const moved = videoEntry({ id: 'c', redactions: [blurBox('r1'), blurBox('r2', 0.6)] })
+    expect(sharedWhole([entryOf(a), entryOf(moved)], 'redaction')).toEqual({ state: 'mixed' })
+    const fewer = videoEntry({ id: 'd', redactions: [blurBox('r1')] })
+    expect(sharedWhole([entryOf(a), entryOf(fewer)], 'redaction')).toEqual({ state: 'mixed' })
+  })
+
+  it('is absent where an element does not hold the group: an overlay has no background fill', () => {
+    expect(sharedWhole([entryOf(videoEntry()), overlayOf(overlay())], 'background-fill')).toEqual({ state: 'absent' })
+    expect(sharedWhole([], 'crop')).toEqual({ state: 'absent' })
+  })
+
+  it('summarises a shared value in a few words', () => {
+    expect(wholeValueSummary('crop', { left: 0.1, right: 0.1, top: 0.05, bottom: 0.05 })).toBe('keeps 80% × 90%')
+    expect(wholeValueSummary('crop', { top: 0.25 })).toBe('keeps 100% × 75%')
+    expect(wholeValueSummary('background-fill', { kind: 'blur' })).toBe('Blurred')
+    expect(wholeValueSummary('background-fill', { kind: 'color', color: '#112233' })).toBe('Color #112233')
+    expect(wholeValueSummary('redaction', [blurBox('r1')])).toBe('1 region')
+    expect(wholeValueSummary('spotlight', [light('s1'), light('s2')])).toBe('2 regions')
+  })
+
+  it('Clear on all clears the group on every element as one Undo step, leaving no key and every other group alone', () => {
+    const a = videoEntry({
+      id: 'a',
+      crop: { left: 0.1 },
+      backgroundFill: { kind: 'blur' },
+      redactions: [blurBox('r1')],
+      spotlights: [light('s1')],
+      colorAdjustments: { brightness: 150 },
+    })
+    const b = videoEntry({ id: 'b', clipId: 'c2', crop: { top: 0.2 } })
+    const cam = overlay({ crop: { right: 0.3 }, redactions: [blurBox('r5')] })
+    const state: TimelineState = { entries: [a, b], transitions: [], videoOverlays: [cam] }
+    const elements = [entryOf(a), entryOf(b), overlayOf(cam)]
+    const before: TimelineHistory = { past: [], present: state, future: [] }
+    const cleared = timelineHistoryReducer(before, { type: 'settings-pasted-to-each', targets: clearedForEach(elements, 'crop') })
+    expect(cleared.past).toHaveLength(1)
+    expect([...cleared.present.entries, ...(cleared.present.videoOverlays ?? [])].some((each) => 'crop' in each)).toBe(false)
+    // The other groups are untouched.
+    expect(cleared.present.entries[0].backgroundFill).toEqual({ kind: 'blur' })
+    expect(cleared.present.entries[0].colorAdjustments).toEqual({ brightness: 150 })
+    expect(cleared.present.videoOverlays?.[0].redactions).toHaveLength(1)
+    expect(timelineHistoryReducer(cleared, { type: 'edit-undone' }).present).toBe(state)
+
+    const noRegions = timelineReducer(state, { type: 'settings-pasted-to-each', targets: clearedForEach(elements, 'redaction') })
+    expect([...noRegions.entries, ...(noRegions.videoOverlays ?? [])].some((each) => 'redactions' in each)).toBe(false)
+    const noLights = timelineReducer(state, { type: 'settings-pasted-to-each', targets: clearedForEach(elements, 'spotlight') })
+    expect(noLights.entries[0]).not.toHaveProperty('spotlights')
+    const noFill = timelineReducer(state, {
+      type: 'settings-pasted-to-each',
+      targets: clearedForEach([entryOf(a), entryOf(b)], 'background-fill'),
+    })
+    expect(noFill.entries[0]).not.toHaveProperty('backgroundFill')
+    // An element that does not hold the group gets no target: an overlay has no fill.
+    expect(clearedForEach(elements, 'background-fill').map(({ id }) => id)).toEqual(['a', 'b'])
   })
 })
 

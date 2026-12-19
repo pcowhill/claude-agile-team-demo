@@ -32,7 +32,7 @@ Every edit to the timeline can be taken back, and taken back again. This page co
 - [Match levels](audio.md#match-levels), however many Volumes it sets — one step;
 - **Delete** or **Backspace** in the Timeline panel, however many selected elements it [removes](graphical-timeline.md#removing-elements) — one step;
 - dragging several selected blocks together on the Timeline, however many it [moves](graphical-timeline.md#dragging-blocks) — one step;
-- a setting changed in the Inspector with [several elements selected](inspector.md#several-elements-at-once), however many it sets — one step;
+- a setting changed, or cleared with Clear on all, in the Inspector with [several elements selected](inspector.md#several-elements-at-once), however many it sets — one step;
 - a whole drag of the slider beside a number field, which commits once on release, and each drag or key press in a visual editor.
 
 An action that changes nothing — committing the value a field already had, dropping a rectangle where it was — records no step.

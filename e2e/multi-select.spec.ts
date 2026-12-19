@@ -373,12 +373,11 @@ test.describe("the Inspector's shared settings (#1145, step 5a)", () => {
     const mute = inspector(page).getByRole('checkbox', { name: 'Mute the 2 selected elements' })
     await expect(mute).toHaveJSProperty('indeterminate', true)
     await expect(inspector(page).getByRole('spinbutton', { name: 'Audio fade-in of the 2 selected elements in seconds' })).toHaveValue('0')
-    // The picture groups they also share and that are not edited here are
-    // named. Color and Orientation are, under Picture (step 5c-i).
-    await expect(inspector(page).getByText(/They also share Crop, Background fill, Spotlight and Redact\./)).toBeVisible()
+    // Every group they share is shown, the picture's under Picture (steps
+    // 5c-i to 5c-iii), so no note names groups left out.
+    await expect(inspector(page).getByText(/They also share/)).toHaveCount(0)
 
-    // Rendered: every field sits inside the panel, the Mixed box included,
-    // and the note under them too.
+    // Rendered: every field sits inside the panel, the Mixed box included.
     const several = inspector(page).locator('.inspector-element')
     const fields: [Locator, string][] = [
       [volume, 'the Mixed Volume box'],
@@ -387,7 +386,6 @@ test.describe("the Inspector's shared settings (#1145, step 5a)", () => {
         several.getByRole('spinbutton', { name: `Audio fade-${end} of the 2 selected elements in seconds` }).locator('..'),
         `the fade-${end} box`,
       ]),
-      [several.locator('.placeholder'), 'the note naming the other groups'],
     ]
     for (const [field, what] of fields) await expectWithin(field, inspector(page), { axis: 'x', what })
     await expectNoWrap(several.getByText('Volume', { exact: true }), 'the Volume label')
@@ -667,6 +665,104 @@ test.describe("the Inspector's shared Color and Orientation (#1145, step 5c-i)",
     await page.getByRole('button', { name: 'Undo' }).click()
     await expect(brightness).toHaveAttribute('placeholder', 'Mixed')
     await expect(look.locator('option:checked')).toHaveText('Mixed')
+  })
+})
+
+test.describe("the Inspector's shared Crop, Background fill, Spotlight and Redact (#1145, steps 5c-ii and 5c-iii)", () => {
+  test('two clips show each whole as None, the same value or Mixed under Picture; Clear on all clears it on both as one edit, and one Undo restores both', async ({
+    page,
+  }, testInfo) => {
+    await setUp(page)
+    await page.getByRole('button', { name: 'View', exact: true }).click()
+    await page.getByRole('menu', { name: 'View menu' }).getByRole('menuitemcheckbox', { name: 'Inspector', exact: true }).click()
+    const video = blocks(page, 'Video track')
+    /** Selects one clip alone and opens its Picture group. */
+    const pictureOf = async (index: number) => {
+      await video.nth(index).click()
+      const picture = inspector(page).getByRole('group', { name: 'Picture' })
+      const disclosure = picture.getByRole('button', { name: 'Picture' })
+      if ((await disclosure.getAttribute('aria-expanded')) === 'false') await disclosure.click()
+      return picture
+    }
+    const position = (index: number) => `${CLIP} at position ${index + 1}`
+    /** Crops 10% off the clip's left and gives it a blurred background fill. */
+    const cropAndBlur = async (index: number) => {
+      const picture = await pictureOf(index)
+      const left = picture.getByRole('spinbutton', { name: `Crop left of ${position(index)} (percent)` })
+      await left.fill('10')
+      await left.press('Enter')
+      await expect(left).toHaveValue('10')
+      await picture.getByRole('combobox', { name: `Background fill of ${position(index)}` }).selectOption('blur')
+      return picture
+    }
+
+    // Both clips cropped and blurred alike; the first also hides a region.
+    const first = await cropAndBlur(0)
+    await first.getByRole('button', { name: `Add a redaction region on ${position(0)}` }).click()
+    await cropAndBlur(1)
+
+    // Both: Picture is closed at first and names the groups set on any.
+    await video.nth(0).click({ modifiers: [TOGGLE] })
+    await expect(inspector(page).getByRole('heading', { name: '2 elements' })).toBeVisible()
+    const who = 'the 2 selected elements'
+    const picture = inspector(page).getByRole('group', { name: 'Picture' })
+    const disclosure = picture.getByRole('button', { name: 'Picture' })
+    await expect(disclosure).toHaveAttribute('aria-expanded', 'false')
+    await expect(picture).toContainText('· Crop, Background fill, Redact')
+    await disclosure.click()
+
+    const row = (name: string) => picture.getByRole('group', { name: `${name} of ${who}` })
+    const clear = (what: string) => picture.getByRole('button', { name: `Clear the ${what} of ${who}` })
+    // The same crop and fill on both read as their value; one region on one
+    // clip and none on the other is Mixed; no spotlight on either is None.
+    await expect(row('Crop')).toContainText('keeps 90% × 100% on all')
+    await expect(row('Background fill')).toContainText('Blurred on all')
+    await expect(row('Redact')).toContainText('Mixed')
+    await expect(row('Spotlight')).toContainText('None')
+    await expect(clear('spotlight regions')).toBeDisabled()
+    await expect(clear('redaction regions')).toBeEnabled()
+    await expect(picture.getByText(/To change the crop, background fill, spotlight regions and redaction regions themselves/)).toBeVisible()
+
+    // Rendered: each row's reading and button sit inside the panel, and the
+    // longest caption is on one line.
+    const fields: [Locator, string][] = []
+    for (const [name, what] of [
+      ['Crop', 'crop'],
+      ['Background fill', 'background fill'],
+      ['Spotlight', 'spotlight regions'],
+      ['Redact', 'redaction regions'],
+    ]) {
+      fields.push([row(name).locator('.inspector-whole-reading'), `the ${name} reading`], [clear(what), `Clear the ${what}`])
+    }
+    for (const [field, what] of fields) await expectWithin(field, inspector(page), { axis: 'x', what })
+    await expectNoWrap(row('Background fill').getByText('Background fill', { exact: true }), 'the Background fill caption')
+    await page.screenshot({ path: testInfo.outputPath('inspector-picture-whole.png') })
+
+    // Clear on all, the regions: None, and nothing left to clear.
+    await clear('redaction regions').click()
+    await expect(row('Redact')).toContainText('None')
+    await expect(clear('redaction regions')).toBeDisabled()
+    await expect(picture).toContainText('· Crop, Background fill')
+    // Clear on all, the crop: both clips uncropped, each keeping its fill.
+    await clear('crop').click()
+    await expect(row('Crop')).toContainText('None')
+    await expect(row('Background fill')).toContainText('Blurred on all')
+
+    for (const index of [0, 1]) {
+      const alone = await pictureOf(index)
+      await expect(alone.getByRole('spinbutton', { name: `Crop left of ${position(index)} (percent)` })).toHaveValue('0')
+      await expect(alone.getByRole('button', { name: `Reset crop of ${position(index)}` })).toBeDisabled()
+      await expect(alone.getByRole('combobox', { name: `Background fill of ${position(index)}` })).toHaveValue('blur')
+    }
+
+    // Both again: each Undo takes one Clear back on both.
+    await video.nth(0).click({ modifiers: [TOGGLE] })
+    await expect(inspector(page).getByRole('heading', { name: '2 elements' })).toBeVisible()
+    await page.getByRole('button', { name: 'Undo' }).click()
+    await expect(row('Crop')).toContainText('keeps 90% × 100% on all')
+    await expect(row('Redact')).toContainText('None')
+    await page.getByRole('button', { name: 'Undo' }).click()
+    await expect(row('Redact')).toContainText('Mixed')
   })
 })
 

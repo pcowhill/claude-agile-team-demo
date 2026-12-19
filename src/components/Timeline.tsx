@@ -176,9 +176,11 @@ import type {
   TextStyleSettings,
 } from '../lib/settingsClipboard'
 import {
+  clearedForEach,
   colorDial,
   colorLook,
   isSharedFieldGroup,
+  isWholeValueGroup,
   mixedColorSwatch,
   orientationFlip,
   orientationRotation,
@@ -188,10 +190,12 @@ import {
   sharedValue,
   timingEntrance,
   timingWithEntrance,
+  sharedWhole,
+  wholeValueSummary,
   withColorChange,
   withOrientationChange,
 } from '../lib/sharedSettings'
-import type { SelectedElement, SharedFieldGroup, SharedValue } from '../lib/sharedSettings'
+import type { SelectedElement, SharedValue, WholeValueGroup } from '../lib/sharedSettings'
 import { CANVAS_PRESETS } from '../lib/frameSize'
 import type { CanvasPreset } from '../lib/frameSize'
 import { formatDuration } from '../lib/mediaLibrary'
@@ -1393,6 +1397,18 @@ function ShapeFields({
       )}
     </li>
   )
+}
+
+/**
+ * The whole-value picture groups (#1145, steps 5c-ii and 5c-iii) as the
+ * Inspector names them with several selected: the row's caption, and what
+ * Clear on all clears, in a sentence.
+ */
+const WHOLE_GROUP_TEXT: Record<WholeValueGroup, { name: string; what: string }> = {
+  crop: { name: 'Crop', what: 'crop' },
+  'background-fill': { name: 'Background fill', what: 'background fill' },
+  spotlight: { name: 'Spotlight', what: 'spotlight regions' },
+  redaction: { name: 'Redact', what: 'redaction regions' },
 }
 
 /** "A", "A and B", "A, B and C": the names of a short list, in a sentence. */
@@ -6021,8 +6037,15 @@ export function Timeline({
       })
       const who = `the ${selections.length} selected elements`
       const shared = sharedSettingsGroups(elements)
-      const editable = onPasteSettingsToEach === undefined ? [] : shared.filter(isSharedFieldGroup)
-      const others = shared.filter((group) => !editable.includes(group as SharedFieldGroup))
+      // Every group two elements can share is shown here since step 5c-ii
+      // and 5c-iii: fields edited field by field, and the whole-value
+      // picture groups read and cleared whole. Without the paste-to-each
+      // handler nothing can be set, so nothing is offered.
+      const editable =
+        onPasteSettingsToEach === undefined
+          ? []
+          : shared.filter((group) => isSharedFieldGroup(group) || isWholeValueGroup(group))
+      const wholeGroups = editable.filter(isWholeValueGroup)
       const apply = (targets: ReturnType<typeof settingsForEach>) => {
         if (targets.length > 0) onPasteSettingsToEach?.(targets)
       }
@@ -6101,7 +6124,9 @@ export function Timeline({
           })}
         </LabelledField>
       )
-      const otherNames = others.map((group) => SETTINGS_GROUPS.find(({ id }) => id === group)?.label ?? group)
+      const wholeReadings = Object.fromEntries(wholeGroups.map((group) => [group, sharedWhole(elements, group)])) as {
+        [G in WholeValueGroup]: ReturnType<typeof sharedWhole<G>>
+      }
       return (
         <div className="inspector-element" key={selections.map(({ kind, id }) => `${kind}:${id}`).join(' ')}>
           <h3 className="inspector-heading">
@@ -6160,7 +6185,7 @@ export function Timeline({
                 />
               </LabelledField>
             </div>)}
-          {(editable.includes('color') || editable.includes('orientation')) &&
+          {(editable.includes('color') || editable.includes('orientation') || wholeGroups.length > 0) &&
             inspectorGroup(
               'several',
               'Picture',
@@ -6249,6 +6274,40 @@ export function Timeline({
                     </button>
                   </div>
                 )}
+                {/* Crop, Background fill, Spotlight and Redact are whole
+                    values, edited in a visual editor over one picture
+                    (#1145, steps 5c-ii and 5c-iii): read whole, and
+                    cleared on all as one edit. */}
+                {wholeGroups.map((group) => {
+                  const { name, what } = WHOLE_GROUP_TEXT[group]
+                  const reading = wholeReadings[group]
+                  const text =
+                    reading.state === 'same'
+                      ? `${wholeValueSummary(group, reading.value)} on all`
+                      : reading.state === 'mixed'
+                        ? 'Mixed'
+                        : 'None'
+                  return (
+                    <div className="timeline-entry-color" key={group} role="group" aria-label={`${name} of ${who}`}>
+                      <span>{name}</span>
+                      <span className="inspector-whole-reading">{text}</span>
+                      <button
+                        type="button"
+                        aria-label={`Clear the ${what} of ${who}`}
+                        disabled={reading.state === 'none'}
+                        onClick={() => apply(clearedForEach(elements, group))}
+                      >
+                        Clear on all
+                      </button>
+                    </div>
+                  )
+                })}
+                {wholeGroups.length > 0 && (
+                  <p className="placeholder">
+                    To change the {listOf(wholeGroups.map((group) => WHOLE_GROUP_TEXT[group].what))} themselves, select
+                    one element at a time, or use Paste settings to all…
+                  </p>
+                )}
               </>,
               // Closed at first, with what is set named beside it, as one
               // element's Picture group is.
@@ -6256,6 +6315,7 @@ export function Timeline({
                 summary: [
                   ...(anyColor && editable.includes('color') ? ['Color'] : []),
                   ...(anyOrientation && editable.includes('orientation') ? ['Orientation'] : []),
+                  ...wholeGroups.filter((group) => wholeReadings[group].state !== 'none').map((group) => WHOLE_GROUP_TEXT[group].name),
                 ].join(', '),
                 initiallyOpen: false,
               },
@@ -6406,12 +6466,6 @@ export function Timeline({
                 })}
               </LabelledField>
             </div>)}
-          {others.length > 0 && (
-            <p className="placeholder">
-              They also share {listOf(otherNames)}. To change {others.length === 1 ? 'it' : 'them'}, select one
-              element at a time.
-            </p>
-          )}
         </div>
       )
     }

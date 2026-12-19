@@ -12,6 +12,14 @@ import { SETTINGS_GROUPS, copyElementSettings, heldSettingsGroups } from './sett
 import { COLOR_ADJUSTMENT_IDENTITY } from './colorAdjustments'
 import type { ColorAdjustments, ColorLook } from './colorAdjustments'
 import type { Orientation, OrientationRotation } from './orientation'
+import { cropsEqual } from './crop'
+import type { Crop } from './crop'
+import { backgroundFillsEqual } from './backgroundFill'
+import type { BackgroundFill } from './backgroundFill'
+import { spotlightsEqual } from './spotlight'
+import type { SpotlightRegion } from './spotlight'
+import { redactionsEqual } from './redaction'
+import type { RedactionRegion } from './redaction'
 import { DEFAULT_DRAW_ON } from './shapes'
 import type { ShapeEntrance } from './shapes'
 
@@ -52,8 +60,8 @@ export type SharedValue<T> = { state: 'same'; value: T } | { state: 'mixed' } | 
  * The groups whose fields the Inspector edits for several elements: the
  * sound (step 5a), Text style and a shape group's Timing and fades (step
  * 5b), and the picture's Color and Orientation (step 5c-i). The other
- * picture groups (Crop, Background fill, Spotlight, Redact) are named, not
- * edited.
+ * picture groups are whole values, read and cleared as wholes
+ * (`WHOLE_VALUE_GROUPS`, steps 5c-ii and 5c-iii).
  */
 export const SHARED_FIELD_GROUPS = [
   'color',
@@ -230,3 +238,120 @@ export const orientationFlip =
 export const withOrientationChange =
   (change: Orientation) =>
   (own: OrientationSettings): OrientationSettings => ({ orientation: { ...own.orientation, ...change } })
+
+/**
+ * The picture groups that are one whole value each (#1145, steps 5c-ii and
+ * 5c-iii): a crop rectangle, a fill, or a list of regions. They are edited
+ * in a visual editor over one element's picture, so with several selected
+ * the Inspector shows each as None, the same value, or Mixed, and offers to
+ * clear it on all of them. Editing the value itself stays per element (or
+ * Paste settings to all…).
+ */
+export const WHOLE_VALUE_GROUPS = ['crop', 'background-fill', 'spotlight', 'redaction'] as const
+export type WholeValueGroup = (typeof WHOLE_VALUE_GROUPS)[number]
+
+/** Whether the Inspector shows this group whole for several elements. */
+export function isWholeValueGroup(group: SettingsGroup): group is WholeValueGroup {
+  return (WHOLE_VALUE_GROUPS as readonly SettingsGroup[]).includes(group)
+}
+
+/** Each whole-value group's value, as an element holds it. */
+export interface WholeValues {
+  crop: Crop
+  'background-fill': BackgroundFill
+  spotlight: readonly SpotlightRegion[]
+  redaction: readonly RedactionRegion[]
+}
+
+/**
+ * What a whole-value group shows across the selected elements: `none` when
+ * none of them has it set, `same` with the value when every one has an
+ * equal value, and `mixed` otherwise (some set and some not, or set
+ * differently). `absent` when some element does not hold the group.
+ */
+export type WholeReading<T> = { state: 'none' } | { state: 'same'; value: T } | { state: 'mixed' } | { state: 'absent' }
+
+/** A region list with its ids blanked, for comparing two elements' lists. */
+const withoutIds = <R extends { id: string }>(regions: readonly R[] | undefined): R[] | undefined =>
+  regions?.map((region) => ({ ...region, id: '' }))
+
+/**
+ * Each group's value from the settings a copy takes, and its equality: the
+ * one the paste uses to tell a change from a no-op. Region ids name a region
+ * within one element's list (`CopiedSettings`), so two elements whose
+ * regions were drawn alike, each with its own ids, hold the same regions.
+ */
+const WHOLE: { [G in WholeValueGroup]: {
+  value: (settings: NonNullable<CopiedSettings[G]>) => WholeValues[G] | undefined
+  equal: (a: WholeValues[G], b: WholeValues[G]) => boolean
+} } = {
+  crop: { value: (settings) => settings.crop, equal: cropsEqual },
+  'background-fill': { value: (settings) => settings.fill, equal: backgroundFillsEqual },
+  spotlight: {
+    value: (settings) => (settings.spotlights?.length ? settings.spotlights : undefined),
+    equal: (a, b) => spotlightsEqual(withoutIds(a), withoutIds(b)),
+  },
+  redaction: {
+    value: (settings) => (settings.redactions?.length ? settings.redactions : undefined),
+    equal: (a, b) => redactionsEqual(withoutIds(a), withoutIds(b)),
+  },
+}
+
+/** What one whole-value group shows across the selected elements (#1145, steps 5c-ii and 5c-iii). */
+export function sharedWhole<G extends WholeValueGroup>(
+  elements: readonly SelectedElement[],
+  group: G,
+): WholeReading<WholeValues[G]> {
+  const { value, equal } = WHOLE[group]
+  const values: (WholeValues[G] | undefined)[] = []
+  for (const { kind, element } of elements) {
+    const settings = copyElementSettings(kind, element)?.[group] as NonNullable<CopiedSettings[G]> | undefined
+    if (settings === undefined) return { state: 'absent' }
+    values.push(value(settings))
+  }
+  if (values.length === 0) return { state: 'absent' }
+  const [first, ...rest] = values
+  if (first === undefined) return rest.every((each) => each === undefined) ? { state: 'none' } : { state: 'mixed' }
+  return rest.every((each) => each !== undefined && equal(first, each)) ? { state: 'same', value: first } : { state: 'mixed' }
+}
+
+/** Each group as a paste carries it when it is cleared. */
+const CLEARED: { [G in WholeValueGroup]: NonNullable<CopiedSettings[G]> } = {
+  crop: { crop: undefined },
+  'background-fill': { fill: undefined },
+  spotlight: { spotlights: undefined },
+  redaction: { redactions: undefined },
+}
+
+/**
+ * The `settings-pasted-to-each` targets for Clear on all (#1145, steps 5c-ii
+ * and 5c-iii): no crop, no fill, or no regions, on every selected element
+ * that holds the group. The paste stores a cleared group as no key.
+ */
+export function clearedForEach(
+  elements: readonly SelectedElement[],
+  group: WholeValueGroup,
+): { kind: SettingsElementKind; id: string; settings: CopiedSettings }[] {
+  return elements.flatMap(({ kind, id, element }) =>
+    heldSettingsGroups(kind, element).includes(group) ? [{ kind, id, settings: { [group]: CLEARED[group] } }] : [],
+  )
+}
+
+/**
+ * A whole value in a few words, for the Inspector's reading when every
+ * selected element has the same one: how much of the picture a crop keeps
+ * (width × height), the fill's kind, or how many regions.
+ */
+export function wholeValueSummary<G extends WholeValueGroup>(group: G, value: WholeValues[G]): string {
+  if (group === 'crop') {
+    const crop = value as Crop
+    const percent = (kept: number) => `${Math.round(kept * 100)}%`
+    return `keeps ${percent(1 - (crop.left ?? 0) - (crop.right ?? 0))} × ${percent(1 - (crop.top ?? 0) - (crop.bottom ?? 0))}`
+  }
+  if (group === 'background-fill') {
+    const fill = value as BackgroundFill
+    return fill.kind === 'blur' ? 'Blurred' : `Color ${fill.color}`
+  }
+  const count = (value as readonly unknown[]).length
+  return `${count} region${count === 1 ? '' : 's'}`
+}
