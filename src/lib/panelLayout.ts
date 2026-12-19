@@ -336,9 +336,13 @@ export interface PanelArrangement {
   restore: Partial<Record<PanelId, PanelRestore>>
 }
 
-/** The default arrangement for the window's width (`defaultPanelLayout`), with nothing closed. */
-export function defaultArrangement(narrow = false): PanelArrangement {
-  return { root: defaultPanelLayout(narrow), restore: {} }
+/**
+ * The default arrangement for the window's width (`defaultPanelLayout`),
+ * with nothing closed, and with the tabs `front` names in front of their
+ * stacks: the tab choice made while nothing was stored (#1143).
+ */
+export function defaultArrangement(narrow = false, front: readonly PanelId[] = []): PanelArrangement {
+  return { root: withFrontTabs(defaultPanelLayout(narrow), front), restore: {} }
 }
 
 /** Whether `id` is open in the arrangement. */
@@ -491,24 +495,33 @@ export function closePanel(arrangement: PanelArrangement, id: PanelId): PanelArr
  *    it, among the panels open now — the default with every closed panel
  *    but this one taken out, and this one put back beside the neighbour it
  *    has there;
- * 3. failing both (the panels open now are arranged unlike the default),
- *    beside everything, on the side and axis the default gives it.
- * A panel the default does not hold (the user guide, #1106) has no place
- * in it. One with a home stack (`HOME_STACKS`: the graphical Timeline,
- * #1137) goes in as a tab in front of that panel, when it is open; without
- * one, or with that panel closed, it goes beside everything: to the
- * right, `OUTSIDE_DEFAULT_WIDTH_PX` wide when the area's width (`areaWidth`)
- * is known; on a narrow window, along the bottom at half the height, since
- * there the panels are one full-width column and a column to their right
- * would leave it a third of a phone's width.
+ * 3. with a home stack (`HOME_STACKS`: the graphical Timeline, #1137), as a
+ *    tab in front of that panel, when it is open. This is also the fallback
+ *    for a layout arranged unlike the default, where step 2's neighbour is
+ *    not a frame of its own: the Timeline List stacked with the preview,
+ *    say, when the default puts the graphical Timeline in a tab beside the
+ *    List alone (#1143);
+ * 4. beside everything, on the side and axis the default gives it, when it
+ *    gives one that is not a tab;
+ * 5. for a panel the default does not hold (the user guide, #1106), or one
+ *    with nowhere above to go, beside everything: to the
+ *    right, `OUTSIDE_DEFAULT_WIDTH_PX` wide when the area's width (`areaWidth`)
+ *    is known; on a narrow window, along the bottom at half the height, since
+ *    there the panels are one full-width column and a column to their right
+ *    would leave it a third of a phone's width.
  * With nothing open it simply fills the area. The same object when it was
  * already open.
+ *
+ * `defaults` is the default arrangement to place by, `defaultPanelLayout`
+ * for the window's width unless given: a test passes the shape #1143 gives
+ * the default before the default itself changes.
  */
 export function openPanel(
   arrangement: PanelArrangement,
   id: PanelId,
   narrow = false,
   areaWidth?: number,
+  defaults: PanelNode = defaultPanelLayout(narrow),
 ): PanelArrangement {
   if (isPanelOpen(arrangement, id)) return arrangement
   const rest = { ...arrangement.restore }
@@ -519,20 +532,27 @@ export function openPanel(
   const restored = stored === undefined ? undefined : insertPanel(arrangement.root, id, stored)
   if (restored !== undefined) return { root: restored, restore: rest }
   const open = panelIdsIn(arrangement.root)
-  let pruned: PanelNode | null = defaultPanelLayout(narrow)
+  let pruned: PanelNode | null = defaults
   for (const other of PANEL_IDS) {
     if (other !== id && !open.includes(other) && pruned !== null) pruned = removePanel(pruned, other).root
   }
-  const place =
-    (pruned === null ? null : removePanel(pruned, id).restore) ??
-    homeStackPlace(arrangement.root, id) ??
-    outsideDefaultPlace(open, narrow, areaWidth)
-  const placed = insertPanel(arrangement.root, id, place)
-  if (placed !== undefined) return { root: placed, restore: rest }
-  return {
-    root: insertPanel(arrangement.root, id, { ...place, anchor: open }) ?? leaf,
-    restore: rest,
+  const inDefault = pruned === null ? null : removePanel(pruned, id).restore
+  // Each place in turn, the first that fits the panels open now. Before
+  // #1143 the last resort was the default's place anchored on everything,
+  // and failing that the bare panel: a tab cannot go into a split, so a tab
+  // place whose neighbour had moved replaced the whole layout with the one
+  // panel (found by #1143's probe, 2026-12-19 00:55 on the issue).
+  const places = [
+    inDefault,
+    homeStackPlace(arrangement.root, id),
+    inDefault === null || inDefault.side === 'stack' ? null : { ...inDefault, anchor: open },
+    outsideDefaultPlace(open, narrow, areaWidth),
+  ]
+  for (const place of places) {
+    const placed = place === null ? undefined : insertPanel(arrangement.root, id, place)
+    if (placed !== undefined) return { root: placed, restore: rest }
   }
+  return { root: leaf, restore: rest }
 }
 
 /** A tab in the frame of the panel `id` belongs with (`HOME_STACKS`), when that panel is open. */
@@ -872,6 +892,75 @@ export function showPanel(
   return root === arrangement.root ? arrangement : { ...arrangement, root }
 }
 
+/** The tab in front of each stack in the tree (#1143), in document order. */
+export function frontTabs(root: PanelNode | null): PanelId[] {
+  if (root === null || root.kind === 'panel') return []
+  if (root.kind === 'stack') return [root.active]
+  return root.children.flatMap(frontTabs)
+}
+
+/**
+ * The tree with each stack showing the first of `front` it holds (#1143),
+ * and a stack that holds none of them as it was. The same tree when that
+ * changes nothing.
+ */
+export function withFrontTabs(root: PanelNode, front: readonly PanelId[]): PanelNode {
+  if (root.kind === 'panel') return root
+  if (root.kind === 'stack') {
+    const active = front.find((id) => root.ids.includes(id))
+    return active === undefined || active === root.active ? root : { ...root, active }
+  }
+  const children = root.children.map((child) => withFrontTabs(child, front))
+  return children.every((child, index) => child === root.children[index]) ? root : { ...root, children }
+}
+
+/**
+ * Whether two trees differ at most in which tab is in front of their
+ * stacks (#1143): the same splits, sizes, frames and tab order.
+ */
+export function onlyFrontTabsDiffer(a: PanelNode | null, b: PanelNode | null): boolean {
+  if (a === null || b === null) return a === b
+  if (a.kind === 'panel') return b.kind === 'panel' && a.id === b.id
+  if (a.kind === 'stack') return b.kind === 'stack' && a.ids.length === b.ids.length && a.ids.every((id, i) => id === b.ids[i])
+  return (
+    b.kind === 'split' &&
+    a.direction === b.direction &&
+    a.children.length === b.children.length &&
+    a.sizes.every((size, i) => size === b.sizes[i]) &&
+    a.children.every((child, i) => onlyFrontTabsDiffer(child, b.children[i]))
+  )
+}
+
+/**
+ * What a change to the arrangement shown is remembered as (#1143): the
+ * whole arrangement, or only which tabs were brought to the front.
+ */
+export type PanelLayoutChange =
+  | { kind: 'arrangement'; arrangement: PanelArrangement }
+  | { kind: 'tabs'; front: PanelId[] }
+
+/**
+ * What changing the arrangement shown (`shown`) to `next` stores (#1143,
+ * option 1 at 00:55 on the issue). While nothing is stored (`derived`), the
+ * default for the window's width shows and follows the window across
+ * `NARROW_WINDOW_PX` (#1103), and a change that only brings another tab to
+ * the front of a stack keeps that: it stores the tab choice, which is
+ * applied to whichever default shows (`withFrontTabs`). Storing the
+ * arrangement would pin the default of the moment at every width from the
+ * first tab click, which with the default holding a stack is likely one of
+ * a new user's first actions; the guide's derived opening (#1106) avoids
+ * pinning for the same reason. Any other change, or any change once an
+ * arrangement is stored, stores the arrangement.
+ */
+export function layoutChangeToStore(
+  derived: boolean,
+  shown: PanelArrangement,
+  next: PanelArrangement,
+): PanelLayoutChange {
+  if (derived && onlyFrontTabsDiffer(shown.root, next.root)) return { kind: 'tabs', front: frontTabs(next.root) }
+  return { kind: 'arrangement', arrangement: next }
+}
+
 function parseRestore(value: unknown): PanelRestore | null {
   if (typeof value !== 'object' || value === null) return null
   const record = value as Record<string, unknown>
@@ -944,6 +1033,36 @@ export function loadPanelLayout(storage: PanelLayoutStorage | null = defaultStor
     return stored === null ? null : parsePanelArrangement(JSON.parse(stored))
   } catch {
     return null
+  }
+}
+
+/**
+ * The remembered tab choice (#1143): the tabs brought to the front of the
+ * default arrangement's stacks while no arrangement was stored
+ * (`layoutChangeToStore`), or null when there is none. It shares the
+ * layout's key, as `{ kind: 'tabs', front }`, so storing an arrangement
+ * replaces it and Reset panel layout, which writes `null` there, forgets
+ * it. Never throws.
+ */
+export function loadPanelTabs(storage: PanelLayoutStorage | null = defaultStorage()): PanelId[] | null {
+  try {
+    const stored = storage?.getItem(PANEL_LAYOUT_KEY) ?? null
+    const value: unknown = stored === null ? null : JSON.parse(stored)
+    if (typeof value !== 'object' || value === null) return null
+    const { kind, front } = value as Record<string, unknown>
+    if (kind !== 'tabs' || !Array.isArray(front) || !front.every(isPanelId)) return null
+    return new Set(front).size === front.length ? front.slice() : null
+  } catch {
+    return null
+  }
+}
+
+/** Remembers a tab choice (#1143) in place of any arrangement. Best-effort, as `savePanelLayout`. */
+export function savePanelTabs(front: readonly PanelId[], storage: PanelLayoutStorage | null = defaultStorage()): void {
+  try {
+    storage?.setItem(PANEL_LAYOUT_KEY, JSON.stringify({ kind: 'tabs', front }))
+  } catch {
+    // Losing the preference is acceptable.
   }
 }
 

@@ -9,9 +9,13 @@ import {
   dockPanel,
   dockPanelAtEdge,
   dockZoneAt,
+  frontTabs,
   insertTab,
   isPanelOpen,
   isPanelShowing,
+  layoutChangeToStore,
+  loadPanelTabs,
+  onlyFrontTabsDiffer,
   openPanel,
   parsePanelArrangement,
   loadPanelLayout,
@@ -25,12 +29,14 @@ import {
   parsePanelLayout,
   resizeSplit,
   savePanelLayout,
+  savePanelTabs,
   showPanel,
   splitAt,
   WINDOW_EDGE_BAND_PX,
   WINDOW_EDGE_HEIGHT_SHARE,
   windowEdgeAt,
   windowEdgeShare,
+  withFrontTabs,
 } from './panelLayout'
 // Most of these tests run on the Timeline List layout (`listLayout` in
 // src/test/listLayoutTree.ts), written out so they test the same trees
@@ -832,6 +838,184 @@ describe('moving a panel to an outer edge of the window (#1165)', () => {
     // A band of another width.
     expect(windowEdgeAt(130, 300, area, 40)).toBe('left')
     expect(windowEdgeAt(130, 300, area)).toBeNull()
+  })
+})
+
+describe("the default's Timeline stack, before it lands (#1143, step 2b-ii-1)", () => {
+  /**
+   * The shape #1143 gives the default (the probe at 00:55 on the issue):
+   * library and preview over the graphical Timeline and the Timeline List
+   * stacked, the Timeline in front, and the Inspector on the right; on a
+   * narrow window, the same in one column. Written out here because the
+   * default itself changes in step 2b-ii-2.
+   */
+  function stackedDefault(narrow = false): PanelNode {
+    const timelines: PanelNode = { kind: 'stack', ids: ['tracks', 'timeline'], active: 'tracks' }
+    if (narrow) {
+      return {
+        kind: 'split',
+        direction: 'column',
+        sizes: [0.2, 0.3, 0.3, 0.2],
+        children: [{ kind: 'panel', id: 'library' }, { kind: 'panel', id: 'preview' }, timelines, { kind: 'panel', id: 'inspector' }],
+      }
+    }
+    return {
+      kind: 'split',
+      direction: 'row',
+      sizes: [0.75, 0.25],
+      children: [
+        {
+          kind: 'split',
+          direction: 'column',
+          sizes: [0.55, 0.45],
+          children: [
+            {
+              kind: 'split',
+              direction: 'row',
+              sizes: [1 / 3, 2 / 3],
+              children: [
+                { kind: 'panel', id: 'library' },
+                { kind: 'panel', id: 'preview' },
+              ],
+            },
+            timelines,
+          ],
+        },
+        { kind: 'panel', id: 'inspector' },
+      ],
+    }
+  }
+  const shown = (root: PanelNode): PanelArrangement => ({ root, restore: {} })
+  /** The tab row's click: the tree with `id` in front (`showStackedPanel` through `showPanel`). */
+  const choose = (root: PanelNode, id: PanelId) => showPanel(shown(root), id).root as PanelNode
+
+  it('reads and applies the tabs in front of the stacks', () => {
+    expect(frontTabs(stackedDefault())).toEqual(['tracks'])
+    expect(frontTabs(listLayout())).toEqual([])
+    expect(frontTabs(null)).toEqual([])
+    const listInFront = withFrontTabs(stackedDefault(), ['timeline'])
+    expect(frontTabs(listInFront)).toEqual(['timeline'])
+    // The same choice applies to the narrow default, which stacks the same two.
+    expect(frontTabs(withFrontTabs(stackedDefault(true), ['timeline']))).toEqual(['timeline'])
+    // A choice that changes nothing gives back the same tree, and so does one
+    // naming no panel of any stack.
+    const tree = stackedDefault()
+    expect(withFrontTabs(tree, ['tracks'])).toBe(tree)
+    expect(withFrontTabs(tree, ['guide'])).toBe(tree)
+    // Today's default holds no stack, so a stored choice leaves it as it is.
+    expect(defaultArrangement(false, ['timeline']).root).toEqual(defaultPanelLayout())
+  })
+
+  it('tells a tab choice apart from every other change to the tree', () => {
+    const tree = stackedDefault()
+    expect(onlyFrontTabsDiffer(tree, choose(tree, 'timeline'))).toBe(true)
+    expect(onlyFrontTabsDiffer(tree, stackedDefault())).toBe(true)
+    expect(onlyFrontTabsDiffer(null, null)).toBe(true)
+    // A divider moved, a tab moved along its row, a panel closed or docked,
+    // or the other width's default: each is a change to the layout.
+    expect(onlyFrontTabsDiffer(tree, resizeSplit(tree, [], 0, -40, 1280))).toBe(false)
+    expect(onlyFrontTabsDiffer(tree, moveTab(tree, 'timeline', -1))).toBe(false)
+    expect(onlyFrontTabsDiffer(tree, closePanel(shown(tree), 'inspector').root)).toBe(false)
+    expect(onlyFrontTabsDiffer(tree, dockPanel(tree, 'timeline', ['inspector'], 'center'))).toBe(false)
+    expect(onlyFrontTabsDiffer(tree, stackedDefault(true))).toBe(false)
+    expect(onlyFrontTabsDiffer(tree, null)).toBe(false)
+  })
+
+  it('stores a tab chosen while nothing is stored as the tab choice, and any other change as the arrangement', () => {
+    const before = shown(stackedDefault())
+    const listChosen = shown(choose(stackedDefault(), 'timeline'))
+    // Nothing stored: the choice alone, so the layout keeps following the window.
+    expect(layoutChangeToStore(true, before, listChosen)).toEqual({ kind: 'tabs', front: ['timeline'] })
+    // A stored arrangement is stored again, tab and all.
+    expect(layoutChangeToStore(false, before, listChosen)).toEqual({ kind: 'arrangement', arrangement: listChosen })
+    // A divider moved while nothing is stored pins the layout, as it always has (#1103).
+    const resized = shown(resizeSplit(stackedDefault(), [], 0, -40, 1280))
+    expect(layoutChangeToStore(true, before, resized)).toEqual({ kind: 'arrangement', arrangement: resized })
+    const closed = closePanel(before, 'inspector')
+    expect(layoutChangeToStore(true, before, closed)).toEqual({ kind: 'arrangement', arrangement: closed })
+  })
+
+  it('keeps the tab choice in the layout key, where an arrangement or a reset replaces it', () => {
+    const storage = fakeStorage()
+    savePanelTabs(['timeline'], storage)
+    expect(loadPanelTabs(storage)).toEqual(['timeline'])
+    // Read as no arrangement, so the default for the window's width shows.
+    expect(loadPanelLayout(storage)).toBeNull()
+    savePanelLayout(listArrangement(), storage)
+    expect(loadPanelTabs(storage)).toBeNull()
+    savePanelTabs(['timeline'], storage)
+    savePanelLayout(null, storage)
+    expect(loadPanelTabs(storage)).toBeNull()
+    expect(loadPanelLayout(storage)).toBeNull()
+    // Malformed: not a panel, a panel twice, not a list, not JSON.
+    for (const stored of [
+      '{"kind":"tabs","front":["nope"]}',
+      '{"kind":"tabs","front":["timeline","timeline"]}',
+      '{"kind":"tabs","front":"timeline"}',
+      '{not json',
+    ]) {
+      expect(loadPanelTabs(fakeStorage({ [PANEL_LAYOUT_KEY]: stored })), stored).toBeNull()
+    }
+    expect(loadPanelTabs(null)).toBeNull()
+  })
+
+  it("opens the graphical Timeline in front of the List when the List is stacked elsewhere, not in place of the whole layout", () => {
+    // The probe's case (00:55 on #1143): the default's place for the
+    // Timeline is a tab beside the List alone, and no frame here holds the
+    // List alone. Before, the open fell through to the bare panel.
+    const stacked: PanelArrangement = {
+      root: {
+        kind: 'split',
+        direction: 'row',
+        sizes: [0.7, 0.3],
+        children: [
+          {
+            kind: 'split',
+            direction: 'column',
+            sizes: [0.5, 0.5],
+            children: [
+              { kind: 'panel', id: 'library' },
+              { kind: 'stack', ids: ['preview', 'timeline'], active: 'preview' },
+            ],
+          },
+          { kind: 'panel', id: 'inspector' },
+        ],
+      },
+      restore: {},
+    }
+    for (const narrow of [false, true]) {
+      const opened = openPanel(stacked, 'tracks', narrow, 1280, stackedDefault(narrow))
+      expect(panelIdsIn(opened.root as PanelNode).sort(), `narrow ${narrow}`).toEqual(
+        ['inspector', 'library', 'preview', 'timeline', 'tracks'],
+      )
+      expect(((opened.root as PanelSplit).children[0] as PanelSplit).children[1], `narrow ${narrow}`).toEqual({
+        kind: 'stack',
+        ids: ['preview', 'timeline', 'tracks'],
+        active: 'tracks',
+      })
+    }
+  })
+
+  it('opens a panel where the stacked default puts it, and beside everything when its neighbour there is gone', () => {
+    // The List closed from the stacked default: it goes back as a tab
+    // beside the graphical Timeline, where the default has it.
+    const withoutList = closePanel(shown(stackedDefault()), 'timeline')
+    const fresh = { ...withoutList, restore: {} }
+    const reopened = openPanel(fresh, 'timeline', false, 1280, stackedDefault())
+    expect(((reopened.root as PanelSplit).children[0] as PanelSplit).children[1]).toEqual({
+      kind: 'stack',
+      ids: ['tracks', 'timeline'],
+      active: 'timeline',
+    })
+    // Everything else docked into one stack: the Inspector goes where the
+    // default has it, to the right of the rest.
+    const oneStack: PanelArrangement = {
+      root: { kind: 'stack', ids: ['library', 'preview', 'tracks', 'timeline'], active: 'preview' },
+      restore: {},
+    }
+    const inspector = openPanel(oneStack, 'inspector', false, 1280, stackedDefault())
+    expect(inspector.root).toMatchObject({ kind: 'split', direction: 'row' })
+    expect(panelIdsIn(inspector.root as PanelNode)).toEqual(['library', 'preview', 'tracks', 'timeline', 'inspector'])
   })
 })
 

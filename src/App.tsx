@@ -41,11 +41,14 @@ import {
   defaultArrangement,
   isPanelOpen,
   isPanelShowing,
+  layoutChangeToStore,
   loadPanelLayout,
+  loadPanelTabs,
   NARROW_WINDOW_PX,
   PANEL_IDS,
   PANEL_TITLES,
   savePanelLayout,
+  savePanelTabs,
   showPanel,
 } from './lib/panelLayout'
 import type { PanelArrangement, PanelId, PanelLayoutStorage, PanelNode } from './lib/panelLayout'
@@ -129,6 +132,10 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
   const [storedPanelLayout, setStoredPanelLayout] = useState<PanelArrangement | null>(() =>
     loadPanelLayout(layoutStorage),
   )
+  // While nothing is stored, the tabs brought to the front of the default's
+  // stacks (#1143): kept apart from the layout, so choosing a tab does not
+  // pin the default of the moment at every width (`layoutChangeToStore`).
+  const [panelTabs, setPanelTabs] = useState<PanelId[] | null>(() => loadPanelTabs(layoutStorage))
   const narrowWindow = useNarrowWindow()
   // Help (#478): the user guide's place is the URL hash (useGuideLocation),
   // opened from Help ▾, F1 or a `#guide/…` link. Since #1106 the guide is
@@ -140,18 +147,18 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
   const guide = useGuideLocation()
   const guideOpen = guide.location !== null
   const panelArrangement = useMemo(() => {
-    const base = storedPanelLayout ?? defaultArrangement(narrowWindow)
+    const base = storedPanelLayout ?? defaultArrangement(narrowWindow, panelTabs ?? [])
     if (guideOpen === isPanelOpen(base, 'guide')) return base
     return guideOpen ? showPanel(base, 'guide', narrowWindow, window.innerWidth) : closePanel(base, 'guide')
-  }, [storedPanelLayout, narrowWindow, guideOpen])
+  }, [storedPanelLayout, panelTabs, narrowWindow, guideOpen])
   const storePanelArrangement = useCallback(
     (next: PanelArrangement | null) => {
       setStoredPanelLayout(next)
+      setPanelTabs(null)
       savePanelLayout(next, layoutStorage)
     },
     [layoutStorage],
   )
-  const handleSetPanelLayout = (root: PanelNode) => storePanelArrangement({ ...panelArrangement, root })
   // Opening or closing the guide while nothing is stored stores nothing
   // either: the arrangement shown is derived from the default and the hash
   // (above), so it already opens and closes the guide, and the layout keeps
@@ -159,7 +166,21 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
   // moves (#1103). Storing here would pin a fresh profile's desktop
   // arrangement, the guide's column included, at every width from the first
   // F1 on.
+  // Choosing a tab then stores only the tab choice, for the same reason (#1143).
   const guideIsDerived = storedPanelLayout === null
+  // A change to the arrangement shown, from a divider, a tab or View ▾:
+  // stored whole, or, while nothing is stored and only a tab came to the
+  // front, as the tab choice.
+  const changePanelArrangement = useCallback(
+    (next: PanelArrangement) => {
+      const change = layoutChangeToStore(guideIsDerived, panelArrangement, next)
+      if (change.kind === 'arrangement') return storePanelArrangement(change.arrangement)
+      setPanelTabs(change.front)
+      savePanelTabs(change.front, layoutStorage)
+    },
+    [guideIsDerived, panelArrangement, storePanelArrangement, layoutStorage],
+  )
+  const handleSetPanelLayout = (root: PanelNode) => changePanelArrangement({ ...panelArrangement, root })
   // Closing the guide's panel, from its tab's ✕, its ≡ menu or View ▾, is
   // closing the guide: the hash loses its `#guide/…` (#1106).
   const closeGuide = guide.close
@@ -177,11 +198,11 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
     (id: PanelId) => {
       if (id !== 'guide' || !guideIsDerived) {
         const next = showPanel(panelArrangement, id, narrowWindow, window.innerWidth)
-        if (next !== panelArrangement) storePanelArrangement(next)
+        if (next !== panelArrangement) changePanelArrangement(next)
       }
       if (id === 'guide') openGuideAtLastPlace()
     },
-    [panelArrangement, narrowWindow, storePanelArrangement, openGuideAtLastPlace, guideIsDerived],
+    [panelArrangement, narrowWindow, changePanelArrangement, openGuideAtLastPlace, guideIsDerived],
   )
   const openGuide = useCallback(() => handleOpenPanel('guide'), [handleOpenPanel])
   // A `#guide/…` link, or Back or Forward, landing while the guide is

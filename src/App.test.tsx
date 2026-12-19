@@ -1039,6 +1039,28 @@ describe('panel layout (#1103)', () => {
     expect(screen.getAllByRole('separator')).toHaveLength(2)
   })
 
+  it('reads a stored tab choice (#1143) as no layout, so the default shows, and a divider moved stores the layout over it', async () => {
+    // A tab chosen while nothing was stored is kept apart from the layout,
+    // under the same key (`layoutChangeToStore`). Today's default holds no
+    // stack, so the choice changes nothing it shows.
+    const room = stubRoom()
+    try {
+      const storage = fakeStorage({ [LIST_LAYOUT_KEY]: '{"kind":"tabs","front":["timeline"]}' })
+      const user = userEvent.setup()
+      const { container } = render(<App layoutStorage={storage} />)
+      expect(Array.from(container.querySelectorAll('.panel-frame'), (frame) => frame.getAttribute('data-panel'))).toEqual([
+        'library',
+        'preview',
+        'timeline',
+      ])
+      screen.getByRole('separator', { name: 'Resize Media library | Preview' }).focus()
+      await user.keyboard('{ArrowRight}')
+      expect(JSON.parse(storage.values.get(LIST_LAYOUT_KEY) as string)).toMatchObject({ kind: 'arrangement' })
+    } finally {
+      room.mockRestore()
+    }
+  })
+
   it('moves a divider with the arrow keys, and remembers the sizes across mounts', async () => {
     const room = stubRoom()
     try {
