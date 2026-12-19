@@ -18,6 +18,15 @@ import { ADD_SLATE, ADD_TEXT, chooseFromAddMenu } from './timelineMenu'
 
 const CLIP = 'trim-clip.webm'
 const STILL = 'still.png'
+/**
+ * How far a block's end grab area may end from the block's own right edge,
+ * in px. The grab area is `right: 0` inside the block, so it ends at the
+ * padding box, 1 px (the block's border) short of the border box the block
+ * is measured by. The 0.01 over that is for layout rounding: Firefox lays
+ * out in 1/60 px, and with the header column at 136 px it read
+ * 1.0000152587890625 on all three attempts of #1229's first run.
+ */
+const EDGE_TOLERANCE = 1.01
 
 const timeline = (page: Page) => page.getByRole('region', { name: 'Timeline', exact: true })
 const list = (page: Page) => page.getByRole('region', { name: 'Timeline List', exact: true })
@@ -258,7 +267,7 @@ test.describe("dragging a block's edge on the Timeline (#1142)", () => {
     const endEdge = stillBlock.locator('.tt-edge-end')
     expect(await endEdge.evaluate((edge) => getComputedStyle(edge).cursor)).toBe('ew-resize')
     const grab = await endEdge.boundingBox()
-    expect(Math.abs(grab!.x + grab!.width - (box.x + box.width)), 'the grab area ends at the block’s right edge').toBeLessThanOrEqual(1)
+    expect(Math.abs(grab!.x + grab!.width - (box.x + box.width)), 'the grab area ends at the block’s right edge').toBeLessThanOrEqual(EDGE_TOLERANCE)
 
     await dragAt(page, box, box.x + box.width - 2, 1.5 * pxPerSecond, async () => {
       // Mid-drag: the readout gives the new length beside the edge, and the slate after it has moved.
@@ -365,7 +374,7 @@ test.describe("dragging a block's edge on the Timeline (#1142)", () => {
     const endEdge = clip.locator('.tt-edge-end')
     expect(await endEdge.evaluate((edge) => getComputedStyle(edge).cursor)).toBe('ew-resize')
     const grab = (await endEdge.boundingBox())!
-    expect(Math.abs(grab.x + grab.width - (box.x + box.width)), 'the grab area ends at the clip’s right edge').toBeLessThanOrEqual(1)
+    expect(Math.abs(grab.x + grab.width - (box.x + box.width)), 'the grab area ends at the clip’s right edge').toBeLessThanOrEqual(EDGE_TOLERANCE)
 
     // The right edge 1 s to the left.
     await dragAt(page, box, box.x + box.width - 2, -1 * pxPerSecond, async () => {
