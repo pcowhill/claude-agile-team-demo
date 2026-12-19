@@ -107,6 +107,13 @@ test('File ▾ is keyboard-operable into Export ▸, which opens the modal on th
   await expect(fileMenu(page)).toHaveCount(0)
   await expect(submenu).toHaveCount(0)
 
+  // The modal's opening effect focuses Export and adds its Escape listener
+  // together, so Export's focus is the sign the listener is there. Opened
+  // from the menu, the dialog renders from ExportControl's `openRequest`
+  // effect, and its own effect can run a frame after it is visible: an
+  // Escape in that gap reaches no listener and the modal stays open (#1148).
+  await expect(dialog.getByRole('button', { name: 'Export', exact: true })).toBeFocused()
+
   // Escape leaves the modal, and the trigger takes focus back when the menu
   // itself is dismissed — the menu-button contract (#412).
   await page.keyboard.press('Escape')
