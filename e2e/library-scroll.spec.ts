@@ -5,6 +5,7 @@ import { expectNoHorizontalScroll, expectWithin } from './layout'
 import { expectDefaultArrangement } from './panelDividers'
 import { sineWav } from './sineWav'
 import { FRESH_PROFILE } from '../src/test/listLayout'
+import { showTimelineList } from './timelineListTab'
 
 // This spec measures the fresh-profile default arrangement, which follows
 // the window across 700px, so it starts with nothing stored rather than
@@ -67,6 +68,7 @@ test('a large library scrolls internally and stops pushing the timeline down (#3
   page,
 }, testInfo) => {
   await page.goto('./')
+  await showTimelineList(page)
   const input = page.getByTestId('clip-file-input')
   const rows = page.getByRole('list', { name: 'Imported clips' }).getByRole('listitem')
   const list = page.getByRole('list', { name: 'Imported clips' })
@@ -187,6 +189,7 @@ test('the list stays inside its panel and scrolls there, at window heights the 5
 
   await page.setViewportSize({ width: 1280, height: 720 })
   await page.goto('./')
+  await showTimelineList(page)
   await input.setInputFiles(wavs(1, 14))
   await expect(rows).toHaveCount(14)
   await expectInsidePanel('at 1280×720 with 14 rows')
@@ -228,6 +231,7 @@ test('the list stays inside its panel and scrolls there, at window heights the 5
 
 test('a small library does not scroll and reserves no space (#308)', async ({ page }) => {
   await page.goto('./')
+  await showTimelineList(page)
   const input = page.getByTestId('clip-file-input')
   const list = page.getByRole('list', { name: 'Imported clips' })
   const rows = list.getByRole('listitem')

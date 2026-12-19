@@ -15,6 +15,7 @@ import { expectMenuUsable, scrollBox } from './menuGeometry'
 import { chooseClipAction } from './clipMenu'
 import { sineWav } from './sineWav'
 import { FRESH_PROFILE } from '../src/test/listLayout'
+import { showTimelineList } from './timelineListTab'
 
 // This spec measures the fresh-profile default arrangement, which follows
 // the window across 700px, so it starts with nothing stored rather than
@@ -53,6 +54,7 @@ test('a row is duplicated by keyboard alone, and the buttons the ⋯ replaced ar
   page,
 }) => {
   await page.goto('./')
+  await showTimelineList(page)
   await chooseFromAddMenu(page, ADD_SLATE)
   await chooseFromAddMenu(page, ADD_TEXT)
   await expect(sequenceRows(page)).toHaveCount(1)
@@ -118,6 +120,7 @@ test('+ Effect ▾ adds a zoom by keyboard, and a still is offered Zoom alone (#
   page,
 }) => {
   await page.goto('./')
+  await showTimelineList(page)
   await chooseFromAddMenu(page, ADD_SLATE)
   // Shortened to 2s, so one default zoom window fills it and the item that
   // added it goes disabled — the state that sat on + Zoom, read in a real
@@ -176,6 +179,7 @@ test("every row's ⋯ repeats its ↑ ↓ ✕, and the longer menus stay usable 
   // each panel for it to be drawn over.
   await page.setViewportSize({ width: 1280, height: 720 })
   await page.goto('./')
+  await showTimelineList(page)
   await chooseFromAddMenu(page, ADD_SLATE)
   await chooseFromAddMenu(page, ADD_SLATE)
   await chooseFromAddMenu(page, ADD_SLATE)
@@ -277,6 +281,7 @@ test('a collapsed row keeps its header on one line, and both panels are usable w
   page,
 }, testInfo) => {
   await page.goto('./')
+  await showTimelineList(page)
   await chooseFromAddMenu(page, ADD_SLATE)
   await chooseFromAddMenu(page, ADD_SLATE)
   await chooseFromAddMenu(page, ADD_TEXT)

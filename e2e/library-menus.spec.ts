@@ -14,6 +14,7 @@ import { expectNoHorizontalScroll, expectWithin } from './layout'
 import { expectDefaultArrangement } from './panelDividers'
 import { expectMenuUsable, scrollBox } from './menuGeometry'
 import { FRESH_PROFILE } from '../src/test/listLayout'
+import { showTimelineList } from './timelineListTab'
 
 // This spec measures the fresh-profile default arrangement, which follows
 // the window across 700px, so it starts with nothing stored rather than
@@ -99,6 +100,7 @@ test('⋯ offers what its buttons did, per kind, and removes a clip by keyboard 
   page,
 }) => {
   await page.goto('./')
+  await showTimelineList(page)
   await importClips(page, 1)
   const list = page.getByRole('list', { name: 'Imported clips' })
   const rows = list.getByRole('listitem')
@@ -175,6 +177,7 @@ test('View ▾ switches layout and sorts, and remembers the layout across a relo
   page,
 }) => {
   await page.goto('./')
+  await showTimelineList(page)
   await importClips(page, 2)
   const list = page.getByRole('list', { name: 'Imported clips' })
   const names = () => list.getByRole('listitem').locator('.clip-name').allTextContents()
@@ -222,6 +225,7 @@ test("the ⋯'s Preview and Add to timeline act like the row's buttons, and the 
   // of thirteen clips is the state in which a panel can be cut off.
   await page.setViewportSize({ width: 360, height: 640 })
   await page.goto('./')
+  await showTimelineList(page)
   await importClips(page, 12)
   const list = page.getByRole('list', { name: 'Imported clips' })
   await expect(list.getByRole('listitem')).toHaveCount(13)
@@ -285,6 +289,7 @@ test('the row keeps its actions together, and neither panel is clipped by the li
   page,
 }, testInfo) => {
   await page.goto('./')
+  await showTimelineList(page)
   // Enough clips that the list is scrolling at both widths, so the last
   // row's ⋯ opens near the bottom of `.clip-list`'s box — the case a
   // viewport-only containment check would pass while the panel is cut off.

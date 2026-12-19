@@ -5,6 +5,7 @@ import { chooseFromFrameMenu, closeFrameMenu, expectFrameItemEnabled, frameMenu,
 import { expectNoHorizontalScroll, expectNoWrap } from './layout'
 import { expectDefaultArrangement } from './panelDividers'
 import { FRESH_PROFILE } from '../src/test/listLayout'
+import { showTimelineList } from './timelineListTab'
 
 // This spec measures the fresh-profile default arrangement, which follows
 // the window across 700px, so it starts with nothing stored rather than
@@ -26,6 +27,7 @@ const CLIP_SECONDS = 6.008
 
 async function twoEntries(page: Page) {
   await page.goto('./')
+  await showTimelineList(page)
   const buffer = await readFile(join('e2e', 'fixtures', CLIP))
   await page.getByTestId('clip-file-input').setInputFiles([{ name: CLIP, mimeType: 'video/webm', buffer }])
   const add = page.getByRole('button', { name: `Add ${CLIP} to timeline` })

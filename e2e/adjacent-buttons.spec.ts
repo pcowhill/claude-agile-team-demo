@@ -3,6 +3,7 @@ import { chooseView } from './clipMenu'
 import { expectAlignedRow } from './layout'
 import { sineWav } from './sineWav'
 import { FRESH_PROFILE } from '../src/test/listLayout'
+import { showTimelineList } from './timelineListTab'
 
 // This spec measures the fresh-profile default arrangement, which follows
 // the window across 700px, so it starts with nothing stored rather than
@@ -80,6 +81,7 @@ async function makePng(page: Page): Promise<Buffer> {
 /** A video, an audio and an image clip in the library, each added to the timeline. */
 async function populate(page: Page) {
   await page.goto('./')
+  await showTimelineList(page)
   await page.getByTestId('clip-file-input').setInputFiles([
     { name: 'clip.webm', mimeType: 'video/webm', buffer: await recordWebm(page) },
     { name: 'tone.wav', mimeType: 'audio/wav', buffer: sineWav() },

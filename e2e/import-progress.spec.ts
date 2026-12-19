@@ -3,6 +3,7 @@ import { chooseView } from './clipMenu'
 import { expectNoHorizontalScroll, expectNoWrap, expectWithin } from './layout'
 import { sineWav } from './sineWav'
 import { FRESH_PROFILE } from '../src/test/listLayout'
+import { showTimelineList } from './timelineListTab'
 
 // This spec measures the fresh-profile default arrangement, which follows
 // the window across 700px, so it starts with nothing stored rather than
@@ -87,6 +88,7 @@ const importedClips = (page: Page) => page.getByRole('list', { name: 'Imported c
 /** Two clips imported normally, then `HELD` picked and held mid-read. */
 async function populateAndHold(page: Page) {
   await page.goto('./')
+  await showTimelineList(page)
   await page.getByTestId('clip-file-input').setInputFiles([
     { name: 'tone.wav', mimeType: 'audio/wav', buffer: sineWav() },
     { name: 'still.png', mimeType: 'image/png', buffer: await makePng(page, '#3a7') },

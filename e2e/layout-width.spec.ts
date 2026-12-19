@@ -7,6 +7,7 @@ import { chooseClipAction, chooseView, openClipMenu } from './clipMenu'
 import { sineWav } from './sineWav'
 import { ADD_SLATE, ADD_TEXT, chooseFromAddMenu } from './timelineMenu'
 import { FRESH_PROFILE } from '../src/test/listLayout'
+import { showTimelineList } from './timelineListTab'
 
 // This spec measures the fresh-profile default arrangement, which follows
 // the window across 700px, so it starts with nothing stored rather than
@@ -68,6 +69,7 @@ test('no horizontal page scroll at an 800px viewport with a video clip in play (
   page,
 }) => {
   await page.goto('./')
+  await showTimelineList(page)
 
   const webm = await recordWebm(page)
   await page
@@ -122,6 +124,7 @@ test('the editor column lays out within a 360px window with a transition between
 }) => {
   await page.setViewportSize({ width: 360, height: 740 })
   await page.goto('./')
+  await showTimelineList(page)
   const clip = 'trim-clip.webm'
   await page
     .getByTestId('clip-file-input')
@@ -173,6 +176,7 @@ test('long clip names ellipsize inside their rows at 360px, in both views, and t
 }, testInfo) => {
   await page.setViewportSize({ width: 360, height: 800 })
   await page.goto('./')
+  await showTimelineList(page)
   const imported = 'opening-shot-of-the-beach-first-take-before-the-long-walk.webm'
   const renamed = 'Opening shot of the beach, first take, before the long walk.'
   expect(renamed).toHaveLength(60)
@@ -226,6 +230,7 @@ test('the editor column lays out within a 360px window with a row of every kind 
   test.setTimeout(90_000)
   await page.setViewportSize({ width: 360, height: 640 })
   await page.goto('./')
+  await showTimelineList(page)
 
   const clip = 'my-vacation-video-part-1.webm'
   const voice = 'voice-over-take-one.wav'
