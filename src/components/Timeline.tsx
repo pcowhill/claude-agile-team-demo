@@ -23,10 +23,12 @@ import {
   COLOR_ADJUSTMENT_IDENTITY,
   COLOR_ADJUSTMENT_MAX,
   COLOR_ADJUSTMENT_MIN,
+  COLOR_LOOKS,
 } from '../lib/colorAdjustments'
 import { MAX_VOLUME } from '../lib/volume'
 import type { VolumeChange, VolumeChangeSpec } from '../lib/volumeChange'
 import { defaultVolumeChangeFor } from '../lib/volumeChange'
+import { ORIENTATION_ROTATIONS } from '../lib/orientation'
 import type { Orientation } from '../lib/orientation'
 import type { Crop } from '../lib/crop'
 import type { CropSubject } from '../lib/frameEditor'
@@ -174,14 +176,20 @@ import type {
   TextStyleSettings,
 } from '../lib/settingsClipboard'
 import {
+  colorDial,
+  colorLook,
   isSharedFieldGroup,
   mixedColorSwatch,
+  orientationFlip,
+  orientationRotation,
   settingsForEach,
   sharedReading,
   sharedSettingsGroups,
   sharedValue,
   timingEntrance,
   timingWithEntrance,
+  withColorChange,
+  withOrientationChange,
 } from '../lib/sharedSettings'
 import type { SelectedElement, SharedFieldGroup, SharedValue } from '../lib/sharedSettings'
 import { CANVAS_PRESETS } from '../lib/frameSize'
@@ -6045,11 +6053,16 @@ export function Timeline({
         props: Omit<SecondsFieldProps, 'value' | 'mixed'>,
       ) => <SecondsField {...props} value={shared.state === 'same' ? shared.value : fallback} mixed={shared.state === 'mixed'} />
       /** A checkbox that shows a dash where the elements differ, as Mute does. */
-      const sharedCheckbox = (text: string, shared: SharedValue<boolean>, onChange: (checked: boolean) => void) => (
+      const sharedCheckbox = (
+        text: string,
+        shared: SharedValue<boolean>,
+        onChange: (checked: boolean) => void,
+        label = `${text} ${who}`,
+      ) => (
         <label className="timeline-mute">
           <input
             type="checkbox"
-            aria-label={`${text} ${who}`}
+            aria-label={label}
             checked={shared.state === 'same' && shared.value}
             ref={(box) => {
               if (box !== null) box.indeterminate = shared.state === 'mixed'
@@ -6062,6 +6075,32 @@ export function Timeline({
       const font = style('font')
       const color = style('color')
       const entrance = sharedReading(elements, 'shape-timing', timingEntrance)
+      // The picture's Color and Orientation (#1145, step 5c-i), field by
+      // field: each element keeps its other dials, look, rotation and flips.
+      const setColor = (change: Partial<ColorAdjustments>) =>
+        apply(settingsForEach(elements, 'color', withColorChange(change)))
+      const setOrientation = (change: Orientation) =>
+        apply(settingsForEach(elements, 'orientation', withOrientationChange(change)))
+      const look = sharedReading(elements, 'color', colorLook)
+      const rotation = sharedReading(elements, 'orientation', orientationRotation)
+      // Reset is offered while any of them has a value set, as one
+      // element's Reset is while it has one.
+      const noColor = sharedReading(elements, 'color', (settings) => settings.adjustments === undefined)
+      const noOrientation = sharedReading(elements, 'orientation', (settings) => settings.orientation === undefined)
+      const anyColor = !(noColor.state === 'same' && noColor.value)
+      const anyOrientation = !(noOrientation.state === 'same' && noOrientation.value)
+      const colorDialField = (dial: 'brightness' | 'contrast' | 'saturation', text: string) => (
+        <LabelledField text={dial}>
+          {sharedNumber(sharedReading(elements, 'color', colorDial(dial)), COLOR_ADJUSTMENT_IDENTITY, {
+            label: `${text} of ${who} (percent)`,
+            min: COLOR_ADJUSTMENT_MIN,
+            max: COLOR_ADJUSTMENT_MAX,
+            step: 5,
+            onCommit: (value) => setColor({ [dial]: value }),
+            unit: '%',
+          })}
+        </LabelledField>
+      )
       const otherNames = others.map((group) => SETTINGS_GROUPS.find(({ id }) => id === group)?.label ?? group)
       return (
         <div className="inspector-element" key={selections.map(({ kind, id }) => `${kind}:${id}`).join(' ')}>
@@ -6121,6 +6160,106 @@ export function Timeline({
                 />
               </LabelledField>
             </div>)}
+          {(editable.includes('color') || editable.includes('orientation')) &&
+            inspectorGroup(
+              'several',
+              'Picture',
+              <>
+                {editable.includes('color') && (
+                  <div className="timeline-entry-color">
+                    <span>Color</span>
+                    {colorDialField('brightness', 'Brightness')}
+                    {colorDialField('contrast', 'Contrast')}
+                    {colorDialField('saturation', 'Saturation')}
+                    <select
+                      aria-label={`Look of ${who}`}
+                      value={look.state === 'same' ? look.value : ''}
+                      onChange={(event) =>
+                        setColor({ look: event.target.value === 'none' ? undefined : (event.target.value as ColorLook) })
+                      }
+                    >
+                      {look.state === 'mixed' && (
+                        <option value="" disabled>
+                          Mixed
+                        </option>
+                      )}
+                      <option value="none">No look</option>
+                      {COLOR_LOOKS.map((each) => (
+                        <option key={each} value={each}>
+                          {each === 'grayscale' ? 'Grayscale' : 'Sepia'}
+                        </option>
+                      ))}
+                    </select>
+                    <button
+                      type="button"
+                      aria-label={`Reset color of ${who}`}
+                      disabled={!anyColor}
+                      onClick={() => apply(settingsForEach(elements, 'color', { adjustments: undefined }))}
+                    >
+                      Reset
+                    </button>
+                  </div>
+                )}
+                {/* A rotation is set, not turned: the rotate button of one
+                    element's row turns it a quarter from where it is, which
+                    with rotations that differ would leave them differing. */}
+                {editable.includes('orientation') && (
+                  <div className="timeline-entry-color">
+                    <span>Orientation</span>
+                    <LabelledField text="rotation">
+                      <select
+                        aria-label={`Rotation of ${who} (degrees clockwise)`}
+                        value={rotation.state === 'same' ? String(rotation.value) : ''}
+                        onChange={(event) => {
+                          const turn = Number(event.target.value)
+                          setOrientation({ rotation: turn === 0 ? undefined : (turn as Orientation['rotation']) })
+                        }}
+                      >
+                        {rotation.state === 'mixed' && (
+                          <option value="" disabled>
+                            Mixed
+                          </option>
+                        )}
+                        {[0, ...ORIENTATION_ROTATIONS].map((turn) => (
+                          <option key={turn} value={String(turn)}>
+                            {turn}°
+                          </option>
+                        ))}
+                      </select>
+                    </LabelledField>
+                    {sharedCheckbox(
+                      'Flip H',
+                      sharedReading(elements, 'orientation', orientationFlip('flipH')),
+                      (flipH) => setOrientation({ flipH }),
+                      `Flip ${who} horizontally`,
+                    )}
+                    {sharedCheckbox(
+                      'Flip V',
+                      sharedReading(elements, 'orientation', orientationFlip('flipV')),
+                      (flipV) => setOrientation({ flipV }),
+                      `Flip ${who} vertically`,
+                    )}
+                    <button
+                      type="button"
+                      aria-label={`Reset orientation of ${who}`}
+                      disabled={!anyOrientation}
+                      onClick={() => apply(settingsForEach(elements, 'orientation', { orientation: undefined }))}
+                    >
+                      Reset
+                    </button>
+                  </div>
+                )}
+              </>,
+              // Closed at first, with what is set named beside it, as one
+              // element's Picture group is.
+              {
+                summary: [
+                  ...(anyColor && editable.includes('color') ? ['Color'] : []),
+                  ...(anyOrientation && editable.includes('orientation') ? ['Orientation'] : []),
+                ].join(', '),
+                initiallyOpen: false,
+              },
+            )}
           {editable.includes('text-style') && (
             <>
               {inspectorGroup('several', 'Placement', <div className="text-overlay-controls">

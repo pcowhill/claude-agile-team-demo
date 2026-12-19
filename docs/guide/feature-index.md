@@ -419,7 +419,7 @@ This list is checked against the running editor in CI: a control the app shows a
 - **Send backward** — the shape editor's style bar; moves the selected shapes one step down the group's drawing order. [Shapes and annotations › Styling and ordering shapes in the editor](shapes-and-annotations.md#styling-and-ordering-shapes-in-the-editor)
 - **Set In here (I)** — the Trim window; moves the In clamp to the playhead. [Editing video › The Trim window](editing-video.md#the-trim-window)
 - **Set Out here (O)** — the Trim window; moves the Out clamp to the playhead. [Editing video › The Trim window](editing-video.md#the-trim-window)
-- **Settings of several elements** — the Inspector, with several elements selected; the sound settings they all have, or several texts' style, or several shape groups' timing, *Mixed* where they differ, set on all of them as one edit. [Inspector › Several elements at once](inspector.md#several-elements-at-once)
+- **Settings of several elements** — the Inspector, with several elements selected; the sound settings they all have, the Color and Orientation of several clips and overlays, or several texts' style, or several shape groups' timing, *Mixed* where they differ, set on all of them as one edit. [Inspector › Several elements at once](inspector.md#several-elements-at-once)
 - **Settings…** — File ▾. [Settings › Opening Settings](settings.md#opening-settings)
 - **Shadow** — an expanded overlay row › Picture ▸; a checkbox that turns the overlay's drop shadow on and off. [Editing video › Overlay shadow](editing-video.md#overlay-shadow)
 - **Shadow blur** — an expanded overlay row › Picture ▸ › Shadow, in pixels of the output frame; 0 is a hard edge. [Editing video › Overlay shadow](editing-video.md#overlay-shadow)

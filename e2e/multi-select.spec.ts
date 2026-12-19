@@ -373,8 +373,9 @@ test.describe("the Inspector's shared settings (#1145, step 5a)", () => {
     const mute = inspector(page).getByRole('checkbox', { name: 'Mute the 2 selected elements' })
     await expect(mute).toHaveJSProperty('indeterminate', true)
     await expect(inspector(page).getByRole('spinbutton', { name: 'Audio fade-in of the 2 selected elements in seconds' })).toHaveValue('0')
-    // The picture groups they also share are named, not yet editable here.
-    await expect(inspector(page).getByText(/They also share Color, Orientation, Crop, Background fill, Spotlight and Redact\./)).toBeVisible()
+    // The picture groups they also share and that are not edited here are
+    // named. Color and Orientation are, under Picture (step 5c-i).
+    await expect(inspector(page).getByText(/They also share Crop, Background fill, Spotlight and Redact\./)).toBeVisible()
 
     // Rendered: every field sits inside the panel, the Mixed box included,
     // and the note under them too.
@@ -540,6 +541,132 @@ test.describe("the Inspector's shared text style and shape timing (#1145, step 5
     await expect(start).toHaveValue('0')
     await page.getByRole('button', { name: 'Undo' }).click()
     await expect(entrance).toHaveValue('')
+  })
+})
+
+test.describe("the Inspector's shared Color and Orientation (#1145, step 5c-i)", () => {
+  test('two clips show their Color and Orientation under Picture, Mixed where they differ; a dial, the look, the rotation and a flip set both, each keeping the rest, and one Undo restores both', async ({
+    page,
+  }, testInfo) => {
+    await setUp(page)
+    await page.getByRole('button', { name: 'View', exact: true }).click()
+    await page.getByRole('menu', { name: 'View menu' }).getByRole('menuitemcheckbox', { name: 'Inspector', exact: true }).click()
+    const video = blocks(page, 'Video track')
+    /** Selects one clip alone and opens its Picture group. */
+    const pictureOf = async (index: number) => {
+      await video.nth(index).click()
+      const picture = inspector(page).getByRole('group', { name: 'Picture' })
+      const disclosure = picture.getByRole('button', { name: 'Picture' })
+      if ((await disclosure.getAttribute('aria-expanded')) === 'false') await disclosure.click()
+      return picture
+    }
+    const position = (index: number) => `${CLIP} at position ${index + 1}`
+
+    // The first clip: brightness 150, sepia, turned 90° and flipped
+    // horizontally. The second stays as added.
+    const first = await pictureOf(0)
+    const brightness1 = first.getByRole('spinbutton', { name: `Brightness of ${position(0)} (percent)` })
+    await brightness1.fill('150')
+    await brightness1.press('Enter')
+    await expect(brightness1).toHaveValue('150')
+    await first.getByRole('combobox', { name: `Look of ${position(0)}` }).selectOption('sepia')
+    await first.getByRole('button', { name: `Rotate ${position(0)} 90 degrees clockwise (currently 0 degrees)` }).click()
+    await first.getByRole('checkbox', { name: `Flip ${position(0)} horizontally` }).check()
+
+    // Both: Picture is closed at first, as one clip's is, and names what is set.
+    await video.nth(1).click({ modifiers: [TOGGLE] })
+    await expect(inspector(page).getByRole('heading', { name: '2 elements' })).toBeVisible()
+    const who = 'the 2 selected elements'
+    const picture = inspector(page).getByRole('group', { name: 'Picture' })
+    const disclosure = picture.getByRole('button', { name: 'Picture' })
+    await expect(disclosure).toHaveAttribute('aria-expanded', 'false')
+    await expect(picture).toContainText('· Color, Orientation')
+    await disclosure.click()
+
+    const brightness = picture.getByRole('spinbutton', { name: `Brightness of ${who} (percent)` })
+    const contrast = picture.getByRole('spinbutton', { name: `Contrast of ${who} (percent)` })
+    const look = picture.getByRole('combobox', { name: `Look of ${who}` })
+    const rotation = picture.getByRole('combobox', { name: `Rotation of ${who} (degrees clockwise)` })
+    const flipH = picture.getByRole('checkbox', { name: `Flip ${who} horizontally` })
+    const flipV = picture.getByRole('checkbox', { name: `Flip ${who} vertically` })
+    await expect(brightness).toHaveValue('')
+    await expect(brightness).toHaveAttribute('placeholder', 'Mixed')
+    // Neither has a contrast set: both read 100.
+    await expect(contrast).toHaveValue('100')
+    await expect(look).toHaveValue('')
+    await expect(look.locator('option:checked')).toHaveText('Mixed')
+    await expect(rotation).toHaveValue('')
+    await expect(rotation.locator('option:checked')).toHaveText('Mixed')
+    await expect(flipH).toHaveJSProperty('indeterminate', true)
+    await expect(flipV).toHaveJSProperty('indeterminate', false)
+    await expect(flipV).not.toBeChecked()
+    await expect(picture.getByRole('button', { name: `Reset color of ${who}` })).toBeEnabled()
+
+    // Rendered: every control of both rows sits inside the panel, the Mixed
+    // ones among them, and the row captions are each on one line.
+    const fields: [Locator, string][] = [
+      [brightness, 'the Mixed Brightness box'],
+      [contrast, 'the Contrast box'],
+      [picture.getByRole('spinbutton', { name: `Saturation of ${who} (percent)` }), 'the Saturation box'],
+      [look, 'the Mixed Look menu'],
+      [picture.getByRole('button', { name: `Reset color of ${who}` }), 'Reset color'],
+      [rotation, 'the Mixed Rotation menu'],
+      [flipH.locator('..'), 'Flip H'],
+      [flipV.locator('..'), 'Flip V'],
+      [picture.getByRole('button', { name: `Reset orientation of ${who}` }), 'Reset orientation'],
+    ]
+    for (const [field, what] of fields) await expectWithin(field, inspector(page), { axis: 'x', what })
+    await expectNoWrap(picture.getByText('Orientation', { exact: true }), 'the Orientation caption')
+    await page.screenshot({ path: testInfo.outputPath('inspector-picture-mixed.png') })
+
+    // Brightness 80 on both; the look stays Mixed, since each keeps its own.
+    await brightness.fill('80')
+    await brightness.press('Enter')
+    await expect(brightness).toHaveValue('80')
+    await expect(look).toHaveValue('')
+    // 180° on both; each keeps its own flip.
+    await rotation.selectOption('180')
+    await expect(rotation).toHaveValue('180')
+    await expect(flipH).toHaveJSProperty('indeterminate', true)
+    // Flip V on both.
+    await flipV.check()
+    await expect(flipV).toBeChecked()
+
+    // Each clip alone: the first kept its sepia and its horizontal flip.
+    const firstAfter = await pictureOf(0)
+    await expect(firstAfter.getByRole('spinbutton', { name: `Brightness of ${position(0)} (percent)` })).toHaveValue('80')
+    await expect(firstAfter.getByRole('combobox', { name: `Look of ${position(0)}` })).toHaveValue('sepia')
+    await expect(firstAfter.getByRole('button', { name: `Rotate ${position(0)} 90 degrees clockwise (currently 180 degrees)` })).toBeVisible()
+    await expect(firstAfter.getByRole('checkbox', { name: `Flip ${position(0)} horizontally` })).toBeChecked()
+    await expect(firstAfter.getByRole('checkbox', { name: `Flip ${position(0)} vertically` })).toBeChecked()
+    const secondAfter = await pictureOf(1)
+    await expect(secondAfter.getByRole('spinbutton', { name: `Brightness of ${position(1)} (percent)` })).toHaveValue('80')
+    await expect(secondAfter.getByRole('combobox', { name: `Look of ${position(1)}` })).toHaveValue('none')
+    await expect(secondAfter.getByRole('button', { name: `Rotate ${position(1)} 90 degrees clockwise (currently 180 degrees)` })).toBeVisible()
+    await expect(secondAfter.getByRole('checkbox', { name: `Flip ${position(1)} horizontally` })).not.toBeChecked()
+
+    // Both again: each Undo takes one setting back on both, the flip, then
+    // the rotation, then the brightness, which reads Mixed again.
+    await video.nth(0).click({ modifiers: [TOGGLE] })
+    await expect(inspector(page).getByRole('heading', { name: '2 elements' })).toBeVisible()
+    await expect(brightness).toHaveValue('80')
+    await page.getByRole('button', { name: 'Undo' }).click()
+    await expect(flipV).not.toBeChecked()
+    await page.getByRole('button', { name: 'Undo' }).click()
+    await expect(rotation).toHaveValue('')
+    await page.getByRole('button', { name: 'Undo' }).click()
+    await expect(brightness).toHaveAttribute('placeholder', 'Mixed')
+
+    // Reset color on both is one edit: the summary no longer names Color,
+    // and one Undo brings back the first clip's brightness and sepia.
+    await picture.getByRole('button', { name: `Reset color of ${who}` }).click()
+    await expect(brightness).toHaveValue('100')
+    await expect(look).toHaveValue('none')
+    await expect(picture.getByRole('button', { name: `Reset color of ${who}` })).toBeDisabled()
+    await expect(picture).toContainText('· Orientation')
+    await page.getByRole('button', { name: 'Undo' }).click()
+    await expect(brightness).toHaveAttribute('placeholder', 'Mixed')
+    await expect(look.locator('option:checked')).toHaveText('Mixed')
   })
 })
 

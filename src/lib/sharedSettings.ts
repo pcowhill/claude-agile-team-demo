@@ -9,6 +9,9 @@ import type {
   TextStyleSettings,
 } from './settingsClipboard'
 import { SETTINGS_GROUPS, copyElementSettings, heldSettingsGroups } from './settingsClipboard'
+import { COLOR_ADJUSTMENT_IDENTITY } from './colorAdjustments'
+import type { ColorAdjustments, ColorLook } from './colorAdjustments'
+import type { Orientation, OrientationRotation } from './orientation'
 import { DEFAULT_DRAW_ON } from './shapes'
 import type { ShapeEntrance } from './shapes'
 
@@ -47,10 +50,19 @@ export type SharedValue<T> = { state: 'same'; value: T } | { state: 'mixed' } | 
 
 /**
  * The groups whose fields the Inspector edits for several elements: the
- * sound (step 5a), and Text style and a shape group's Timing and fades
- * (step 5b). The picture groups are named, not edited (step 5c).
+ * sound (step 5a), Text style and a shape group's Timing and fades (step
+ * 5b), and the picture's Color and Orientation (step 5c-i). The other
+ * picture groups (Crop, Background fill, Spotlight, Redact) are named, not
+ * edited.
  */
-export const SHARED_FIELD_GROUPS = ['audio-volume', 'audio-fades', 'text-style', 'shape-timing'] as const
+export const SHARED_FIELD_GROUPS = [
+  'color',
+  'orientation',
+  'audio-volume',
+  'audio-fades',
+  'text-style',
+  'shape-timing',
+] as const
 export type SharedFieldGroup = (typeof SHARED_FIELD_GROUPS)[number]
 
 /** Whether the Inspector edits this group's fields for several elements. */
@@ -58,8 +70,15 @@ export function isSharedFieldGroup(group: SettingsGroup): group is SharedFieldGr
   return (SHARED_FIELD_GROUPS as readonly SettingsGroup[]).includes(group)
 }
 
+/** The Color group as a paste carries it: the adjustments, or none. */
+export type ColorSettings = NonNullable<CopiedSettings['color']>
+/** The Orientation group as a paste carries it: the orientation, or none. */
+export type OrientationSettings = NonNullable<CopiedSettings['orientation']>
+
 /** The settings each of these groups holds. */
 export interface SharedFieldSettings {
+  color: ColorSettings
+  orientation: OrientationSettings
   'audio-volume': AudioVolumeSettings
   'audio-fades': AudioFadesSettings
   'text-style': TextStyleSettings
@@ -166,3 +185,48 @@ export function mixedColorSwatch(elements: readonly SelectedElement[]): string {
   }
   return '#000001'
 }
+
+/** The three Color dials (#192), each a percentage. */
+export type ColorDial = 'brightness' | 'contrast' | 'saturation'
+
+/**
+ * One Color dial's reading (#1145, step 5c-i): the element's percentage,
+ * 100 where it has none set, so an element with no adjustments reads the
+ * same as one set to 100 and the two are not Mixed.
+ */
+export const colorDial =
+  (dial: ColorDial) =>
+  (settings: ColorSettings): number =>
+    settings.adjustments?.[dial] ?? COLOR_ADJUSTMENT_IDENTITY
+
+/** The Look's reading: the element's look, or `none`. */
+export const colorLook = (settings: ColorSettings): ColorLook | 'none' => settings.adjustments?.look ?? 'none'
+
+/**
+ * An element's Color with one dial or the look changed (#1145, step 5c-i):
+ * its other dials and look stay as they were. For `settingsForEach`'s
+ * function form. The paste normalises the result, so a dial set to 100, or
+ * a look set to none, is stored as no field, as in the element's own row.
+ */
+export const withColorChange =
+  (change: Partial<ColorAdjustments>) =>
+  (own: ColorSettings): ColorSettings => ({ adjustments: { ...own.adjustments, ...change } })
+
+/** The Rotation's reading: the element's clockwise quarter turns in degrees, 0 when none. */
+export const orientationRotation = (settings: OrientationSettings): 0 | OrientationRotation =>
+  settings.orientation?.rotation ?? 0
+
+/** A flip's reading: whether the element is mirrored on that axis. */
+export const orientationFlip =
+  (flip: 'flipH' | 'flipV') =>
+  (settings: OrientationSettings): boolean =>
+    settings.orientation?.[flip] === true
+
+/**
+ * An element's Orientation with the rotation or a flip changed (#1145,
+ * step 5c-i): the rest stays as it was. A rotation of 0 is given as
+ * `rotation: undefined`. The paste normalises the result, as for Color.
+ */
+export const withOrientationChange =
+  (change: Orientation) =>
+  (own: OrientationSettings): OrientationSettings => ({ orientation: { ...own.orientation, ...change } })

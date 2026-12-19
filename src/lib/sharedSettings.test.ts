@@ -1,12 +1,18 @@
 import { describe, expect, it } from 'vitest'
 import {
+  colorDial,
+  colorLook,
   mixedColorSwatch,
+  orientationFlip,
+  orientationRotation,
   settingsForEach,
   sharedReading,
   sharedSettingsGroups,
   sharedValue,
   timingEntrance,
   timingWithEntrance,
+  withColorChange,
+  withOrientationChange,
 } from './sharedSettings'
 import type { SelectedElement } from './sharedSettings'
 import type { AudioTrack, TimelineEntry, TimelineState } from './timeline'
@@ -255,6 +261,107 @@ describe('several texts and several shape groups (#1145, step 5b)', () => {
         expect(own && timingWithEntrance(own, entrance)).toEqual(expected)
       }
     }
+  })
+})
+
+describe("the picture's Color and Orientation (#1145, step 5c-i)", () => {
+  const overlayOf = (each: VideoOverlay): SelectedElement => ({ kind: 'video-overlay', id: each.id, element: each })
+  const a = videoEntry({ id: 'a', colorAdjustments: { brightness: 150, look: 'sepia' }, orientation: { rotation: 90, flipH: true } })
+  const b = videoEntry({ id: 'b', clipId: 'c2', colorAdjustments: { brightness: 50, contrast: 120 } })
+  const cam = overlay({ orientation: { flipV: true } })
+  const state: TimelineState = { entries: [a, b], transitions: [], videoOverlays: [cam] }
+  const elements = [entryOf(a), entryOf(b), overlayOf(cam)]
+  /** The same three as they stand in `current`, for an edit made after another. */
+  const selectedIn = (current: TimelineState): SelectedElement[] => [
+    ...current.entries.map(entryOf),
+    ...(current.videoOverlays ?? []).map(overlayOf),
+  ]
+
+  it('is shared by clips and overlays, and by no text, track or slate', () => {
+    expect(sharedSettingsGroups(elements).slice(0, 2)).toEqual(['color', 'orientation'])
+    expect(sharedSettingsGroups([entryOf(a), trackOf(track())])).toEqual(['audio-volume', 'audio-fades'])
+    expect(sharedSettingsGroups([entryOf(a), entryOf(slateEntry('s', '#000000', 3))])).toEqual([])
+  })
+
+  it('reads each dial, the look, the rotation and each flip as the same or mixed, an untouched element as identity', () => {
+    expect(sharedReading(elements, 'color', colorDial('brightness'))).toEqual({ state: 'mixed' })
+    // Only b has a contrast; a and the overlay read 100, so it is mixed.
+    expect(sharedReading(elements, 'color', colorDial('contrast'))).toEqual({ state: 'mixed' })
+    // None has a saturation: all read 100.
+    expect(sharedReading(elements, 'color', colorDial('saturation'))).toEqual({ state: 'same', value: 100 })
+    expect(sharedReading(elements, 'color', colorLook)).toEqual({ state: 'mixed' })
+    expect(sharedReading([entryOf(b), overlayOf(cam)], 'color', colorLook)).toEqual({ state: 'same', value: 'none' })
+    expect(sharedReading(elements, 'orientation', orientationRotation)).toEqual({ state: 'mixed' })
+    expect(sharedReading([entryOf(b), overlayOf(cam)], 'orientation', orientationRotation)).toEqual({ state: 'same', value: 0 })
+    expect(sharedReading(elements, 'orientation', orientationFlip('flipH'))).toEqual({ state: 'mixed' })
+    expect(sharedReading([entryOf(a), entryOf(b)], 'orientation', orientationFlip('flipV'))).toEqual({ state: 'same', value: false })
+  })
+
+  it('sets one dial on every element and keeps each one\'s other dials and look, as one Undo step', () => {
+    const before: TimelineHistory = { past: [], present: state, future: [] }
+    const after = timelineHistoryReducer(before, {
+      type: 'settings-pasted-to-each',
+      targets: settingsForEach(elements, 'color', withColorChange({ brightness: 80 })),
+    })
+    expect(after.past).toHaveLength(1)
+    expect(after.present.entries.map((entry) => entry.colorAdjustments)).toEqual([
+      { brightness: 80, look: 'sepia' },
+      { brightness: 80, contrast: 120 },
+    ])
+    expect(after.present.videoOverlays?.[0].colorAdjustments).toEqual({ brightness: 80 })
+    // Orientation is another group, untouched.
+    expect(after.present.entries[0].orientation).toEqual({ rotation: 90, flipH: true })
+    expect(timelineHistoryReducer(after, { type: 'edit-undone' }).present).toBe(state)
+  })
+
+  it('stores a dial set to 100, or the look set to none, as no field, and an all-identity set as no key', () => {
+    const plain = timelineReducer(state, {
+      type: 'settings-pasted-to-each',
+      targets: settingsForEach(elements, 'color', withColorChange({ brightness: 100 })),
+    })
+    expect(plain.entries[0].colorAdjustments).toEqual({ look: 'sepia' })
+    expect(plain.entries[1].colorAdjustments).toEqual({ contrast: 120 })
+    expect(plain.videoOverlays?.[0]).not.toHaveProperty('colorAdjustments')
+    const noLook = timelineReducer(plain, {
+      type: 'settings-pasted-to-each',
+      targets: settingsForEach(selectedIn(plain), 'color', withColorChange({ look: undefined })),
+    })
+    expect(noLook.entries[0]).not.toHaveProperty('colorAdjustments')
+    expect(noLook.entries[1].colorAdjustments).toEqual({ contrast: 120 })
+    // Reset on all: every key gone.
+    const reset = timelineReducer(state, {
+      type: 'settings-pasted-to-each',
+      targets: settingsForEach(elements, 'color', { adjustments: undefined }),
+    })
+    expect(reset.entries.map((entry) => 'colorAdjustments' in entry)).toEqual([false, false])
+  })
+
+  it('sets the rotation or a flip on every element and keeps the rest of each one\'s orientation', () => {
+    const turned = timelineReducer(state, {
+      type: 'settings-pasted-to-each',
+      targets: settingsForEach(elements, 'orientation', withOrientationChange({ rotation: 180 })),
+    })
+    expect(turned.entries.map((entry) => entry.orientation)).toEqual([{ rotation: 180, flipH: true }, { rotation: 180 }])
+    expect(turned.videoOverlays?.[0].orientation).toEqual({ rotation: 180, flipV: true })
+    // 0° is no rotation stored, and an element left with no flip has no key.
+    const straight = timelineReducer(turned, {
+      type: 'settings-pasted-to-each',
+      targets: settingsForEach(selectedIn(turned), 'orientation', withOrientationChange({ rotation: undefined })),
+    })
+    expect(straight.entries[0].orientation).toEqual({ flipH: true })
+    expect(straight.entries[1]).not.toHaveProperty('orientation')
+    const mirrored = timelineReducer(state, {
+      type: 'settings-pasted-to-each',
+      targets: settingsForEach(elements, 'orientation', withOrientationChange({ flipH: false })),
+    })
+    expect(mirrored.entries[0].orientation).toEqual({ rotation: 90 })
+    expect(mirrored.videoOverlays?.[0].orientation).toEqual({ flipV: true })
+    expect(mirrored.entries[1]).not.toHaveProperty('orientation')
+    const reset = timelineReducer(state, {
+      type: 'settings-pasted-to-each',
+      targets: settingsForEach(elements, 'orientation', { orientation: undefined }),
+    })
+    expect([...reset.entries, ...(reset.videoOverlays ?? [])].some((each) => 'orientation' in each)).toBe(false)
   })
 })
 
