@@ -9,6 +9,7 @@ import {
 import type { TimelineEntry, TimelineState } from './timeline'
 import { audioTrackFromClip, videoOverlayFromClip } from './timeline'
 import type { LibraryClip } from './mediaLibrary'
+import { defaultShapeGroup } from './shapes'
 
 const entry = (id: string, clipId = `clip-${id}`): TimelineEntry => ({
   id,
@@ -451,6 +452,85 @@ describe('Match levels is one undo step (#691)', () => {
     })
     expect(matched.present.entries[0].volume).toBe(4)
     expect(matched.present.audioTracks![0].volume).toBe(0)
+  })
+})
+
+describe('Delete on the Timeline selection is one undo step (#1145, step 3)', () => {
+  const clip = (id: string, kind: 'video' | 'audio'): LibraryClip => ({
+    id: `clip-${id}`,
+    name: `${id}.webm`,
+    duration: 10,
+    url: `blob:${id}`,
+    kind,
+  })
+  // One element of every kind a Timeline block selects, and two entries
+  // that are not selected either side of the selected one.
+  const withEveryKind = (): TimelineHistory => {
+    let history = addEntry(addEntry(addEntry(emptyTimelineHistory, 'a'), 'b'), 'c')
+    for (const action of [
+      { type: 'video-overlay-added', overlay: videoOverlayFromClip(clip('pip', 'video'), 'pip') },
+      { type: 'audio-track-added', track: audioTrackFromClip(clip('music', 'audio'), 'music') },
+      {
+        type: 'text-added',
+        text: { id: 't1', content: 'Hi', offset: 0, duration: 2, x: 0.5, y: 0.5, font: 'sans', size: 0.1, color: '#ffffff', bold: false, italic: false },
+      },
+      { type: 'shape-group-added', group: defaultShapeGroup('g1', 's1', 1) },
+    ] as const) {
+      history = timelineHistoryReducer(history, action)
+    }
+    return history
+  }
+  const selected = [
+    { kind: 'entry', id: 'b' },
+    { kind: 'video-overlay', id: 'pip' },
+    { kind: 'audio-track', id: 'music' },
+    { kind: 'text', id: 't1' },
+    { kind: 'shape-group', id: 'g1' },
+  ] as const
+
+  it('removes every selected element of every kind, and one Undo restores them all', () => {
+    const before = withEveryKind()
+    const removed = timelineHistoryReducer(before, { type: 'elements-removed', elements: selected })
+    expect(removed.present.entries.map((e) => e.id)).toEqual(['a', 'c'])
+    expect(removed.present.videoOverlays ?? []).toEqual([])
+    expect(removed.present.audioTracks ?? []).toEqual([])
+    expect(removed.present.texts ?? []).toEqual([])
+    expect(removed.present.shapeGroups ?? []).toEqual([])
+    expect(removed.past).toHaveLength(before.past.length + 1)
+
+    const undone = timelineHistoryReducer(removed, { type: 'edit-undone' })
+    expect(undone.present).toBe(before.present)
+    const redone = timelineHistoryReducer(undone, { type: 'edit-redone' })
+    expect(redone.present).toBe(removed.present)
+  })
+
+  it('leaves the timeline as the same removals one by one would', () => {
+    const before = withEveryKind()
+    const batch = timelineHistoryReducer(before, { type: 'elements-removed', elements: selected })
+    const oneByOne = [
+      { type: 'entry-removed', id: 'b' },
+      { type: 'video-overlay-removed', id: 'pip' },
+      { type: 'audio-track-removed', id: 'music' },
+      { type: 'text-removed', id: 't1' },
+      { type: 'shape-group-removed', id: 'g1' },
+    ] as const
+    const single = oneByOne.reduce((history, action) => timelineHistoryReducer(history, action), before)
+    expect(batch.present).toEqual(single.present)
+    // Five steps one by one, one as a batch.
+    expect(single.past).toHaveLength(before.past.length + 5)
+  })
+
+  it('records nothing when every element is already gone, or none is given', () => {
+    const before = withEveryKind()
+    const gone = [
+      { kind: 'entry', id: 'zz' },
+      { kind: 'video-overlay', id: 'zz' },
+      { kind: 'audio-track', id: 'zz' },
+      { kind: 'text', id: 'zz' },
+      { kind: 'shape-group', id: 'zz' },
+    ] as const
+    expect(timelineHistoryReducer(before, { type: 'elements-removed', elements: gone })).toBe(before)
+    expect(timelineHistoryReducer(before, { type: 'elements-removed', elements: [] })).toBe(before)
   })
 })
 

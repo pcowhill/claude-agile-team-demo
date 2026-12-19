@@ -849,6 +849,20 @@ export type TimelineAction =
       name: string
     }
   | { type: 'entry-removed'; id: string }
+  | {
+      /**
+       * Delete with the Timeline's selection (#1145, step 3): every selected
+       * element removed as ONE action, so one Undo restores them all. Each
+       * element goes exactly as its own removal would take it
+       * (`entry-removed`, `text-removed`, `audio-track-removed`,
+       * `video-overlay-removed`, `shape-group-removed`), because the reducer
+       * folds those actions over `elements` rather than repeating their
+       * rules. An element already gone is skipped, so a batch that removes
+       * nothing returns the same state and records no undo step.
+       */
+      type: 'elements-removed'
+      elements: readonly { kind: SettingsElementKind; id: string }[]
+    }
   | { type: 'entries-removed-for-clip'; clipId: string }
   | {
       /**
@@ -2225,6 +2239,20 @@ export function timelineReducer(state: TimelineState, action: TimelineAction): T
     return markers.length === 0 ? rest : { ...rest, markers }
   }
   if (action.type === 'elements-placed') return placeElements(state, action.texts, action.shapeGroups)
+  if (action.type === 'elements-removed') {
+    // Delete on the Timeline's selection (#1145, step 3): each kind's own
+    // removal, folded over the elements, so one action is one Undo step.
+    // `entry-removed` rebuilds the state even for an id it does not hold,
+    // so an entry already gone is skipped here, keeping a batch that
+    // removes nothing a same-reference no-op.
+    return action.elements.reduce(
+      (current, element) =>
+        element.kind === 'entry' && !current.entries.some((entry) => entry.id === element.id)
+          ? current
+          : timelineReducer(current, removalOf(element)),
+      state,
+    )
+  }
   if (action.type === 'settings-pasted-to-many') {
     // Paste settings to all… (#1058): the single-element paste, folded over
     // the targets, so every rule it holds applies to each target unchanged.
@@ -2605,6 +2633,23 @@ function reduceMarkers(
   }
 }
 
+/** The single-element removal `elements-removed` folds (#1145, step 3), one per kind. */
+function removalOf(element: { kind: SettingsElementKind; id: string }): TimelineAction {
+  const { id } = element
+  switch (element.kind) {
+    case 'entry':
+      return { type: 'entry-removed', id }
+    case 'text':
+      return { type: 'text-removed', id }
+    case 'audio-track':
+      return { type: 'audio-track-removed', id }
+    case 'video-overlay':
+      return { type: 'video-overlay-removed', id }
+    case 'shape-group':
+      return { type: 'shape-group-removed', id }
+  }
+}
+
 function reduceTimelineCollections(
   state: TimelineState,
   action: Exclude<
@@ -2619,6 +2664,7 @@ function reduceTimelineCollections(
     | { type: 'shape-group-updated' }
     | { type: 'shape-group-removed' }
     | { type: 'elements-placed' }
+    | { type: 'elements-removed' }
     | { type: 'settings-pasted-to-many' }
   >,
 ): TimelineState {

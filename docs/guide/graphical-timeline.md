@@ -1,6 +1,6 @@
 # Timeline
 
-The project on tracks, as a desktop video editor draws it: the sequence's clips end to end along one row, and the text, shapes, overlays and audio on rows above and below it. This page covers [the tracks](#the-tracks), [the blocks](#the-blocks), [selecting](#selecting), [dragging blocks](#dragging-blocks), [dragging edges](#dragging-edges), [snapping](#snapping), [the ruler](#the-ruler), [the playhead](#the-playhead) and [zooming and scrolling](#zooming-and-scrolling). It shows the same timeline the [Timeline List](timeline.md) edits, so an edit in either shows in the other at once. It shares the Preview's playhead, and you can move it from the ruler, and it shares one selection with the Timeline List. Dragging a block reorders the video or changes when an element starts, and dragging its edge changes how long any of them lasts; the Timeline List still has every other edit.
+The project on tracks, as a desktop video editor draws it: the sequence's clips end to end along one row, and the text, shapes, overlays and audio on rows above and below it. This page covers [the tracks](#the-tracks), [the blocks](#the-blocks), [selecting](#selecting), [removing elements](#removing-elements), [dragging blocks](#dragging-blocks), [dragging edges](#dragging-edges), [snapping](#snapping), [the ruler](#the-ruler), [the playhead](#the-playhead) and [zooming and scrolling](#zooming-and-scrolling). It shows the same timeline the [Timeline List](timeline.md) edits, so an edit in either shows in the other at once. It shares the Preview's playhead, and you can move it from the ruler, and it shares one selection with the Timeline List. Dragging a block reorders the video or changes when an element starts, and dragging its edge changes how long any of them lasts; the Timeline List still has every other edit.
 
 ## The tracks
 
@@ -35,6 +35,18 @@ From the keyboard, each lane of a track is one stop for **Tab**. Tabbing into a 
 **Related.** [Selecting an element](timeline.md#selecting-an-element) · [The blocks](#the-blocks) · [Inspector](inspector.md)
 
 **Shortcuts.** On a focused block: ← / → (previous / next block in the lane) · Home / End (first / last) · Space (select) · Enter (select and open the Inspector) · Esc in the panel (clear the selection).
+
+## Removing elements
+
+**Where to find it.** [Select](#selecting) the blocks, then press **Delete** or **Backspace** while the focus is in this panel. A click on a block or on empty track space puts it there.
+
+**What it does.** Removes every selected element from the timeline at once: clips, stills, slates, overlays, texts, shape groups and audio tracks alike. Their blocks go, and so do their rows in the [Timeline List](timeline.md). A sequence clip takes the transitions at its edges, and any zooms or time remapping on it, with it, and the clips after it close up, exactly as when you remove it from its row.
+
+**Details.** The removal is one edit, so one **Undo** puts back everything it removed, each element where it was. Nothing is asked first. With nothing selected, the keys do nothing. They also do nothing while you are dragging a block or drawing a selection box, or while **Ctrl**, **Cmd**, **Alt** or **Shift** is held. Removing an element from the timeline leaves its clip in the [Media library](media-library.md). The keys work in this panel only. In the Timeline List, remove an element with its row's **✕** or its [⋯ menu](timeline.md#the-menu).
+
+**Related.** [Selecting](#selecting) · [Undo and redo](undo-redo.md)
+
+**Shortcuts.** Delete or Backspace in the panel (remove the selected elements).
 
 ## Dragging blocks
 

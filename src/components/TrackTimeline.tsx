@@ -17,6 +17,7 @@ import {
   transitionKey,
 } from '../lib/blockDrag'
 import type { BlockDrop, BlockEdge, ResizedBlock, SnappedStart } from '../lib/blockDrag'
+import { targetEditsText } from '../lib/history'
 import type { PlayheadStore } from '../lib/playheadStore'
 import {
   boxBetween,
@@ -120,6 +121,11 @@ interface TrackTimelineProps {
    * a new start and duration.
    */
   onMoveBlock?: (drop: BlockDrop) => void
+  /**
+   * Delete or Backspace with the focus in the panel (#1145, step 3): remove
+   * every selected element, as one edit.
+   */
+  onRemoveSelected?: (selections: Selections) => void
 }
 
 /**
@@ -188,6 +194,7 @@ export function TrackTimeline({
   onSelectMany,
   onOpenProperties,
   onMoveBlock,
+  onRemoveSelected,
 }: TrackTimelineProps) {
   const format = useTimeFormat()
   const model = useMemo(() => trackModel(timeline), [timeline])
@@ -404,6 +411,10 @@ export function TrackTimeline({
   // selection stops here, so it does not also leave a library clip's
   // preview (#403), whose Escape listens on the window.
   const handleSectionKeyDown = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key === 'Delete' || event.key === 'Backspace') {
+      removeSelected(event)
+      return
+    }
     if (event.key !== 'Escape' || event.defaultPrevented || selection === null || onSelect === undefined) return
     event.preventDefault()
     event.stopPropagation()
@@ -671,6 +682,25 @@ export function TrackTimeline({
   const handleGridPointerCancel = () => {
     cancelMarquee()
     cancelDrag()
+  }
+
+  // Delete or Backspace removes every selected element (#1145, step 3, from
+  // the customer's #1135), as one edit, so one Undo puts them all back. Only
+  // with the focus in this panel, and not while a block is dragged or a
+  // marquee drawn: the gesture is finished or cancelled first. A key held
+  // with a modifier, or typed in a field, is left alone. A focused block
+  // that goes hands the focus to the panel, so Escape and Tab still reach it.
+  const removeSelected = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey || event.shiftKey) return
+    if (onRemoveSelected === undefined || selections.length === 0 || targetEditsText(event.target)) return
+    if (dragRef.current !== null || (marquee.current?.box ?? null) !== null) return
+    event.preventDefault()
+    event.stopPropagation()
+    const focusedBlock = document.activeElement?.closest<HTMLElement>('.tt-block')
+    if (focusedBlock?.dataset.id !== undefined && selectedIds.has(focusedBlock.dataset.id)) {
+      scrollRef.current?.focus({ preventScroll: true })
+    }
+    onRemoveSelected(selections)
   }
 
   const cancelDragRef = useRef(cancelDrag)

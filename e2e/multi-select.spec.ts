@@ -140,6 +140,63 @@ test.describe('the marquee (#1145, step 2)', () => {
   })
 })
 
+test.describe('Delete on the selection (#1145, step 3)', () => {
+  test('Delete removes the selected clip and text in one edit, from both views, and one Undo puts both back where they were', async ({
+    page,
+  }) => {
+    await setUp(page)
+    const video = blocks(page, 'Video track')
+    const text = blocks(page, 'Text track')
+    const ids = async () =>
+      page.evaluate(() => {
+        const of = (selector: string) => Array.from(document.querySelectorAll<HTMLElement>(selector), (el) => el.dataset.id ?? '')
+        return {
+          video: of('section[aria-label="Timeline"] ol[aria-label^="Video track"] > .tt-block'),
+          text: of('section[aria-label="Timeline"] ol[aria-label^="Text track"] > .tt-block').sort(),
+          sequenceRows: Array.from(
+            document.querySelectorAll<HTMLElement>('section[aria-label="Timeline List"] ol[aria-label="Sequence"] > li'),
+            (el) => el.dataset.selectionId ?? '',
+          ),
+        }
+      })
+    const before = await ids()
+    expect(before.video).toHaveLength(3)
+    expect(before.text).toHaveLength(2)
+    expect(before.sequenceRows).toEqual(before.video)
+
+    // The middle clip and one text, then Delete with the focus in the panel.
+    await video.nth(1).click()
+    await text.nth(0).click({ modifiers: [TOGGLE] })
+    const gone = [await video.nth(1).getAttribute('data-id'), await text.nth(0).getAttribute('data-id')]
+    await expect.poll(() => selectedIds(page)).toEqual({ blocks: [...gone].sort(), rows: [...gone].sort() })
+    await page.keyboard.press('Delete')
+
+    // Both are gone from both views, and nothing is left selected.
+    await expect(video).toHaveCount(2)
+    await expect(text).toHaveCount(1)
+    await expect(rowsOf(page, 'Sequence')).toHaveCount(2)
+    await expect(rowsOf(page, 'Text overlays')).toHaveCount(1)
+    await expect.poll(() => selectedIds(page)).toEqual({ blocks: [], rows: [] })
+    const after = await ids()
+    expect(after.video).toEqual(before.video.filter((id) => id !== gone[0]))
+    expect(after.text).toEqual(before.text.filter((id) => id !== gone[1]))
+    // The focus is still in the Timeline, so Escape and Tab still reach it.
+    expect(await page.evaluate(() => document.activeElement?.closest('section')?.getAttribute('aria-label'))).toBe('Timeline')
+
+    // One Undo restores both, the clip in its place in the sequence.
+    await page.keyboard.press(`${TOGGLE}+z`)
+    await expect(video).toHaveCount(3)
+    await expect(text).toHaveCount(2)
+    await expect.poll(ids).toEqual(before)
+
+    // Backspace does the same, here on one selected text.
+    await text.nth(1).click()
+    await page.keyboard.press('Backspace')
+    await expect(text).toHaveCount(1)
+    await expect(rowsOf(page, 'Text overlays')).toHaveCount(1)
+  })
+})
+
 test.describe('several selected elements (#1145, step 1)', () => {
   test('Ctrl/Cmd-click on three blocks highlights all three in both views, and the Inspector counts them', async ({
     page,

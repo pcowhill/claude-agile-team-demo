@@ -884,6 +884,94 @@ describe('the marquee on the graphical Timeline (#1145, step 2)', () => {
   })
 })
 
+describe('Delete on the graphical Timeline selection (#1145, step 3)', () => {
+  /** Three clips on the video track, and a text overlay on its own track. */
+  const three: TimelineState = {
+    entries: [entry('a', 10), entry('b', 10), entry('c', 10)],
+    texts: [{ ...DEFAULT_TEXT, id: 't', content: 'Hello', offset: 2, duration: 3 }],
+  }
+  const b = { kind: 'entry', id: 'b' } as const
+  const t = { kind: 'text', id: 't' } as const
+  const panel = () => screen.getByRole('region', { name: 'Timeline' })
+  const block = (name: RegExp) => screen.getByRole('listitem', { name })
+  const setUp = (selections: Selection[]) => {
+    const onRemoveSelected = vi.fn()
+    const onMoveBlock = vi.fn()
+    const anchor = selections.length === 0 ? null : selections[selections.length - 1]
+    render(
+      <TrackTimeline
+        timeline={three}
+        onSelect={vi.fn()}
+        onSelectMany={vi.fn()}
+        selections={selections}
+        selection={anchor}
+        onMoveBlock={onMoveBlock}
+        onRemoveSelected={onRemoveSelected}
+      />,
+    )
+    return onRemoveSelected
+  }
+
+  it('Delete and Backspace in the panel ask to remove every selected element at once, and go no further', () => {
+    const onRemoveSelected = setUp([b, t])
+    const transport = vi.fn()
+    window.addEventListener('keydown', transport)
+    try {
+      act(() => panel().focus())
+      fireEvent.keyDown(panel(), { key: 'Delete' })
+      expect(onRemoveSelected).toHaveBeenCalledTimes(1)
+      expect(onRemoveSelected).toHaveBeenLastCalledWith([b, t])
+      // From a focused block, on a zoom button: still the whole selection.
+      fireEvent.keyDown(block(/^a\.webm/), { key: 'Backspace' })
+      fireEvent.keyDown(screen.getByRole('button', { name: 'Zoom out' }), { key: 'Delete' })
+      expect(onRemoveSelected).toHaveBeenCalledTimes(3)
+      expect(onRemoveSelected).toHaveBeenLastCalledWith([b, t])
+      expect(transport).not.toHaveBeenCalled()
+    } finally {
+      window.removeEventListener('keydown', transport)
+    }
+  })
+
+  it('does nothing with nothing selected, with a modifier held, or for a key already handled', () => {
+    const onRemoveSelected = setUp([b])
+    for (const modifier of ['ctrlKey', 'metaKey', 'altKey', 'shiftKey']) {
+      fireEvent.keyDown(panel(), { key: 'Delete', [modifier]: true })
+    }
+    const handled = createEvent.keyDown(panel(), { key: 'Delete' })
+    handled.preventDefault()
+    fireEvent(panel(), handled)
+    expect(onRemoveSelected).not.toHaveBeenCalled()
+    cleanup()
+    const none = setUp([])
+    fireEvent.keyDown(panel(), { key: 'Delete' })
+    expect(none).not.toHaveBeenCalled()
+  })
+
+  it('does nothing while a block is dragged; once it is dropped, Delete acts again', () => {
+    const onRemoveSelected = setUp([b])
+    const held = block(/^b\.webm/)
+    fireEvent.pointerDown(held, { pointerId: 1, button: 0, clientX: 100 })
+    fireEvent.pointerMove(held, { pointerId: 1, clientX: 140 })
+    fireEvent.keyDown(panel(), { key: 'Delete' })
+    expect(onRemoveSelected).not.toHaveBeenCalled()
+    fireEvent.pointerUp(held, { pointerId: 1, clientX: 140 })
+    fireEvent.keyDown(panel(), { key: 'Delete' })
+    expect(onRemoveSelected).toHaveBeenCalledTimes(1)
+  })
+
+  it('a focused block that is being removed hands the focus to the panel; an unselected one keeps it', () => {
+    const onRemoveSelected = setUp([b])
+    act(() => block(/^b\.webm/).focus())
+    fireEvent.keyDown(document.activeElement!, { key: 'Delete' })
+    expect(onRemoveSelected).toHaveBeenCalledTimes(1)
+    expect(document.activeElement).toBe(panel())
+    act(() => block(/^c\.webm/).focus())
+    fireEvent.keyDown(document.activeElement!, { key: 'Delete' })
+    expect(onRemoveSelected).toHaveBeenCalledTimes(2)
+    expect(document.activeElement).toBe(block(/^c\.webm/))
+  })
+})
+
 describe('the graphical Timeline playhead (#1138)', () => {
   it("draws the line at the Preview's time and follows it, clamped to the sequence", () => {
     const playhead = createPlayheadStore()

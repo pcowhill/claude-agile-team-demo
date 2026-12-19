@@ -78,6 +78,14 @@ export const PANEL_TAB_SCOPE = 'On a focused panel tab'
 export const TIMELINE_SELECTION_SCOPE = 'In the Timeline or the Timeline List'
 
 /**
+ * The graphical Timeline panel's own keys (#1145, step 3): Delete or
+ * Backspace, with the focus anywhere in the panel, removes every selected
+ * element as one edit. Not in the Timeline List, whose panel the Inspector
+ * shares, so a Backspace there can never remove what is being edited.
+ */
+export const TIMELINE_PANEL_SCOPE = 'In the Timeline'
+
+/**
  * A focused Timeline block's keys (#1140): the keyboard route to a block,
  * and to its Properties. Each lane of the graphical Timeline is one Tab
  * stop; the arrows move along it. Like a panel tab's, these keys do not
@@ -168,6 +176,7 @@ export const shortcutsFor = (stepSeconds: number, largeStepSeconds: number): rea
   { keys: ['← / →'], does: 'Show the previous / next panel stacked in the same area', scope: PANEL_TAB_SCOPE },
   { keys: ['Home / End'], does: 'Show the first / last panel stacked in the same area', scope: PANEL_TAB_SCOPE },
   { keys: ['Esc'], does: 'Clear the selection', scope: TIMELINE_SELECTION_SCOPE },
+  { keys: ['Delete', 'Backspace'], does: 'Remove the selected elements', scope: TIMELINE_PANEL_SCOPE },
   { keys: ['← / →'], does: 'Move to the previous / next block in the lane', scope: TIMELINE_BLOCK_SCOPE },
   { keys: ['Home / End'], does: 'Move to the first / last block in the lane', scope: TIMELINE_BLOCK_SCOPE },
   { keys: ['Space'], does: 'Select the block', scope: TIMELINE_BLOCK_SCOPE },

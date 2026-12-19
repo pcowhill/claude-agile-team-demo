@@ -1268,6 +1268,9 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
               const action = blockDropAction(timeline, drop)
               if (action !== null) dispatchTimeline(action)
             }}
+            // Delete / Backspace on the selection (#1145, step 3): one
+            // action, so one Undo restores every removed element.
+            onRemoveSelected={(elements) => dispatchTimeline({ type: 'elements-removed', elements })}
           />
               ),
               timeline: timelineList,

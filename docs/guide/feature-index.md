@@ -68,7 +68,7 @@ This list is checked against the running editor in CI: a control the app shows a
 ## B
 
 - **Background fill** — an expanded sequence entry › Picture ▸. [Editing video › Background fill](editing-video.md#background-fill)
-- **Backspace** — the shape editor's picture, with shapes selected; removes them, as Delete does. [Shapes and annotations › Drawing shapes on the picture](shapes-and-annotations.md#drawing-shapes-on-the-picture)
+- **Backspace** — the shape editor's picture, with shapes selected; removes them, as Delete does. In the Timeline panel, removes the selected elements, as Delete does. [Shapes and annotations › Drawing shapes on the picture](shapes-and-annotations.md#drawing-shapes-on-the-picture) · [Timeline › Removing elements](graphical-timeline.md#removing-elements)
 - **Badge** — + Add shape ▾ on a shape group; a filled circle with the group's next number in it. Also the shape editor's tool for placing one with a click. [Shapes and annotations › Numbered badges](shapes-and-annotations.md#numbered-badges) · [Shapes and annotations › Drawing shapes on the picture](shapes-and-annotations.md#drawing-shapes-on-the-picture)
 - **Before / after** — the Title template gallery; a left and a right label, each in a dark box at the top of its half of the frame, for 5 s. [Plugins › Title templates](plugins.md#title-templates)
 - **Before / after split** — the Title template gallery; a thin line down the middle, and a left and a right label centred in their halves on a dark band along the bottom, for 5 s. [Plugins › Title templates](plugins.md#title-templates)
@@ -150,7 +150,7 @@ This list is checked against the running editor in CI: a control the app shows a
 - **Default subtitle font** — the Subtitle style disclosure. [Text and subtitles › The default subtitle style](text-and-subtitles.md#the-default-subtitle-style)
 - **Default subtitle italic** — the Subtitle style disclosure. [Text and subtitles › The default subtitle style](text-and-subtitles.md#the-default-subtitle-style)
 - **Default subtitle size** — the Subtitle style disclosure. [Text and subtitles › The default subtitle style](text-and-subtitles.md#the-default-subtitle-style)
-- **Delete** — the shape editor's picture, with shapes selected; removes them. [Shapes and annotations › Drawing shapes on the picture](shapes-and-annotations.md#drawing-shapes-on-the-picture)
+- **Delete** — the shape editor's picture, with shapes selected; removes them. In the Timeline panel, removes every selected element at once, as one Undo step. [Shapes and annotations › Drawing shapes on the picture](shapes-and-annotations.md#drawing-shapes-on-the-picture) · [Timeline › Removing elements](graphical-timeline.md#removing-elements)
 - **Diameter** — a badge in an expanded shape group row › Size, in pixels of the output frame. [Shapes and annotations › Numbered badges](shapes-and-annotations.md#numbered-badges)
 - **Disable Font pack** — File ▾ › Plugins…, once it is on; the same button as Enable. If the open project uses it, it asks first, saying how many times. Text in a pack font keeps it, and draws in the core sans-serif while the plugin is off. [Plugins › Font pack](plugins.md#font-pack)
 - **Disable GIF export** — File ▾ › Plugins…, once it is on; the same button as Enable. [Plugins › GIF export](plugins.md#gif-export)
