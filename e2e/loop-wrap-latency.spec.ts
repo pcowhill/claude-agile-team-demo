@@ -255,10 +255,26 @@ for (const { name, clips, recordMs, marks, insideClip } of cases) {
     // Each whole pass, between two wraps, rises from near the mark-in to
     // near the mark-out. The edges carry a little over a frame's tolerance,
     // plus Firefox's coarser clock steps.
+    //
+    // How near the mark-out a pass got is its highest position, credited
+    // with the longest gap between two of its frames (#1201). A long task
+    // on the main thread near the end of a pass hides its last tenth of a
+    // second: the page paints nothing while it runs, and the element's
+    // clock, as the page reads it, then catches up in one step, so the
+    // next frame already wraps. Locally, a 130 ms task at 3.47 of a 3.6
+    // mark-out left the pass's highest position at 3.48–3.49, which is what
+    // both CI sightings read. The wrap itself still came at the mark-out:
+    // it is decided by that clock (`loopWrapTarget`). A wrap that comes
+    // early stops short with no such gap, and fails.
     for (let k = 0; k + 1 < wraps.length; k++) {
-      const pass = samples.slice(wraps[k], wraps[k + 1]).map((s) => s.position)
+      const passSamples = samples.slice(wraps[k], wraps[k + 1] + 1)
+      const pass = passSamples.slice(0, -1).map((s) => s.position)
+      const top = Math.max(...pass)
+      let longestGap = 0
+      for (let i = 1; i < passSamples.length; i++) longestGap = Math.max(longestGap, passSamples[i].t - passSamples[i - 1].t)
+      const reach = top + longestGap / 1000
       expect(Math.min(...pass), `pass ${k + 1} starts near the mark-in`).toBeLessThanOrEqual(markIn + 0.06)
-      expect(Math.max(...pass), `pass ${k + 1} reaches near the mark-out`).toBeGreaterThanOrEqual(markOut - 0.1)
+      expect(reach, `pass ${k + 1} reaches near the mark-out: its highest position ${top}, plus its longest frame gap, ${Math.round(longestGap)} ms`).toBeGreaterThanOrEqual(markOut - 0.1)
       expect(new Set(pass).size, `pass ${k + 1} moves through intermediate positions`).toBeGreaterThanOrEqual(4)
     }
 
