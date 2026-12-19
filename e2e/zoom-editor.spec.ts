@@ -574,6 +574,8 @@ test('scrubbing a real clip across many stops lands the last still promptly, in 
   // 21–53 ms over ten repeats here, and the bound is roughly ten times
   // that for the runner's variance. It guards the customer's 1–2 s (#458)
   // and the #465 fallback alike; the discriminating tests are the unit ones.
+  // A PNG `toBlob` once cost 1 s here, about 1 run in 10 under four workers,
+  // when Chromium found no idle time to start the encode (#893).
   expect(
     settledAfter,
     `the last still took ${settledAfter} ms to arrive after the slider was released`,

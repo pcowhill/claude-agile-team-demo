@@ -168,9 +168,8 @@ function fakeCanvas(filterSupported = true) {
     width: 0,
     height: 0,
     getContext: () => context,
-    toBlob: (callback: (blob: Blob | null) => void, type: string) => {
-      callback(new Blob(['png-bytes'], { type }))
-    },
+    // `encodePng` (#893) takes the synchronous route: a data URL, decoded.
+    toDataURL: (type: string) => `data:${type};base64,${btoa('png-bytes')}`,
   }
   return { canvas: canvas as unknown as HTMLCanvasElement, draws, fills }
 }
@@ -430,6 +429,41 @@ describe('snapshotTimelineFrame (#237)', () => {
     await snapshotTimelineFrame(timeline, 0, options)
     // Source time 0 equals the fresh element's clock: cued without a seek.
     expect(videos[0].seeks).toEqual([])
+  })
+
+  it("encodes the PNG at once, so it never waits on Chromium's idle-time toBlob (#893)", async () => {
+    const { options } = snapshotOptions()
+    const canvas = options.createCanvas()
+    // A toBlob whose encode never starts, as Chromium's does for up to 1 s
+    // when the main thread has no idle time: a snapshot that used it would
+    // hang here rather than resolve.
+    let toBlobCalls = 0
+    Object.assign(canvas, { toBlob: () => void toBlobCalls++ })
+    const blob = await snapshotTimelineFrame({ entries: [entry({ id: 'a' })] }, 0, options)
+    expect(blob.type).toBe('image/png')
+    // The bytes are the data URL's, decoded.
+    const text = await new Promise((resolve) => {
+      const reader = new FileReader()
+      reader.onload = () => resolve(reader.result)
+      reader.readAsText(blob)
+    })
+    expect(text).toBe('png-bytes')
+    expect(toBlobCalls).toBe(0)
+  })
+
+  it('refuses a canvas that cannot encode a PNG, and still releases what it loaded', async () => {
+    const { options, videos } = snapshotOptions()
+    // Chromium answers "data:," for a canvas it cannot encode; a browser
+    // without PNG would answer with another type.
+    for (const answer of ['data:,', `data:image/webp;base64,${btoa('webp')}`]) {
+      Object.assign(options.createCanvas(), { toDataURL: () => answer })
+      await expect(snapshotTimelineFrame({ entries: [entry({ id: 'a' })] }, 0, options)).rejects.toThrow(
+        ExportUnsupportedError,
+      )
+    }
+    // Released all the same: `load()` after the src is cleared, as after a draw.
+    expect(videos).toHaveLength(2)
+    expect(videos.every((video) => video.loaded)).toBe(true)
   })
 })
 

@@ -140,6 +140,33 @@ export function createSnapshotSession(): SnapshotSession {
 }
 
 /** Resolves after `arm` triggers `name` on the element; rejects on error. */
+const PNG_DATA_URL = 'data:image/png;base64,'
+
+/**
+ * The drawn frame as a PNG Blob, encoded now (#893). Not `toBlob`: Chromium
+ * starts a PNG or JPEG `toBlob` encode in an idle period, and when the main
+ * thread has none, a fallback timer starts it a full second later. Under
+ * load that second was the whole of the frame editor's late still (1316 to
+ * 1360 ms against a 500 ms bound, about 1 run in 10 with four test workers),
+ * and a user scrubbing on a busy machine waits for it too. `toDataURL`
+ * encodes synchronously, as the thumbnails (`thumbnails.ts`) and the trim
+ * filmstrip (`trimFrames.ts`) already do: about 1 ms at 320x180 and 21 ms at
+ * 1920x1080, measured in Chromium, where `toBlob` took 1 ms and 12 to 16 ms
+ * when idle and about 1,050 ms when the main thread was kept busy.
+ */
+function encodePng(canvas: HTMLCanvasElement): Blob {
+  const url = canvas.toDataURL('image/png')
+  if (!url.startsWith(PNG_DATA_URL)) {
+    // A browser that cannot encode PNG answers with another type, or with
+    // "data:," for a canvas it cannot read.
+    throw new ExportUnsupportedError('This browser could not encode the frame as a PNG.')
+  }
+  const binary = atob(url.slice(PNG_DATA_URL.length))
+  const bytes = new Uint8Array(binary.length)
+  for (let index = 0; index < binary.length; index++) bytes[index] = binary.charCodeAt(index)
+  return new Blob([bytes], { type: 'image/png' })
+}
+
 const afterEvent = (element: HTMLMediaElement | HTMLImageElement, name: string, arm: () => void) =>
   new Promise<void>((resolve, reject) => {
     const settle = (error?: Error) => {
@@ -415,15 +442,7 @@ async function renderFrame(
     }
     drawFrame(baseLayer, location.index, sequenceTime, overlayFrame)
 
-    return await new Promise<Blob>((resolve, reject) => {
-      canvas.toBlob(
-        (blob) =>
-          blob !== null
-            ? resolve(blob)
-            : reject(new ExportUnsupportedError('This browser could not encode the frame as a PNG.')),
-        'image/png',
-      )
-    })
+    return encodePng(canvas)
   } finally {
     release()
   }
