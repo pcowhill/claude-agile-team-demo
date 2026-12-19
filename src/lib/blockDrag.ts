@@ -10,6 +10,7 @@ import {
   textsOf,
   timelineReducer,
   videoOverlaysOf,
+  withRunAt,
 } from './timeline'
 import type { TimelineAction, TimelineState } from './timeline'
 import { trackModel } from './trackLayout'
@@ -53,12 +54,22 @@ export function isSequenceBlock(kind: BlockKind): boolean {
  * neighbour once it is more than halfway across it, as in Premiere's and
  * CapCut's insert drags. Its own index when it has not passed any, and -1
  * for an id the lane does not hold.
+ *
+ * When several selected blocks move with it (#1145, step 4b), `moving`
+ * holds them all, the dragged one included. The index is then among the
+ * blocks that are not moving, which is where the run of them lands
+ * (`withRunAt`).
  */
-export function reorderIndex(lane: readonly TrackBlock[], id: string, delta: number): number {
+export function reorderIndex(
+  lane: readonly TrackBlock[],
+  id: string,
+  delta: number,
+  moving: ReadonlySet<string> = new Set([id]),
+): number {
   const dragged = lane.find((block) => block.id === id)
   if (dragged === undefined) return -1
   const middle = (dragged.start + dragged.end) / 2 + delta
-  return lane.filter((block) => block.id !== id && (block.start + block.end) / 2 < middle).length
+  return lane.filter((block) => block.id !== id && !moving.has(block.id) && (block.start + block.end) / 2 < middle).length
 }
 
 /**
@@ -66,12 +77,21 @@ export function reorderIndex(lane: readonly TrackBlock[], id: string, delta: num
  * sequence as it is drawn before the drop: the boundary between the two
  * blocks the dragged one would land between. The start of the first block
  * for index 0, and otherwise the end of the block it would follow. Null
- * when `to` is the block's own index, since nothing would move.
+ * when the move would leave the order as it is, since nothing would move.
+ * With several blocks moving (`moving`, #1145, step 4b), `to` is among the
+ * blocks that stay, and the marker stands between the two of them the run
+ * lands between.
  */
-export function dropMarkerTime(lane: readonly TrackBlock[], id: string, to: number): number | null {
-  const from = lane.findIndex((block) => block.id === id)
-  if (from === -1 || to === from) return null
-  const others = lane.filter((block) => block.id !== id)
+export function dropMarkerTime(
+  lane: readonly TrackBlock[],
+  id: string,
+  to: number,
+  moving: ReadonlySet<string> = new Set([id]),
+): number | null {
+  if (!lane.some((block) => block.id === id)) return null
+  const run = lane.filter((block) => block.id === id || moving.has(block.id)).map((block) => block.id)
+  if (withRunAt(lane, run, to) === null) return null
+  const others = lane.filter((block) => !run.includes(block.id))
   if (to <= 0) return others[0]?.start ?? 0
   return others[Math.min(to, others.length) - 1].end
 }
@@ -319,6 +339,19 @@ export type BlockDrop =
   | { type: 'retime'; id: string; kind: BlockKind; start: number }
   /** Several selected blocks dragged together (#1145, step 4a): each one's new start. */
   | { type: 'retime-many'; moves: readonly { id: string; kind: BlockKind; start: number }[] }
+  /**
+   * Several selected blocks dragged by a clip (#1145, step 4b): the
+   * sequence blocks in `ids` land as one run at index `to` of the ones not
+   * moving, and the blocks in `follow` (texts, shape groups, overlays and
+   * tracks) move by as much as the dragged clip, `id`, does.
+   */
+  | {
+      type: 'reorder-many'
+      id: string
+      ids: readonly string[]
+      to: number
+      follow: readonly { id: string; kind: BlockKind }[]
+    }
   /** An edge dragged (#1142): the element's new start and duration, and which edge moved. */
   | { type: 'resize'; id: string; kind: BlockKind; edge: BlockEdge; start: number; duration: number }
 
@@ -328,11 +361,13 @@ export type BlockDrop =
  * that kind, with only the start changed (`retimeActionOf`). Null when the
  * element is gone, or when the kind is a sequence kind, which is never
  * retimed. Several blocks dragged together (#1145, step 4a) ask for one
- * `elements-retimed`, which folds those same actions. An edge drag
+ * `elements-retimed`, which folds those same actions, and several dragged
+ * by a clip (step 4b) for one `entries-moved`. An edge drag
  * (#1142) asks for the action the element's *Shows for* field uses.
  */
 export function blockDropAction(state: TimelineState, drop: BlockDrop): TimelineAction | null {
   if (drop.type === 'reorder') return { type: 'entry-moved', id: drop.id, to: drop.to }
+  if (drop.type === 'reorder-many') return reorderManyAction(state, drop)
   if (drop.type === 'resize') return resizeAction(state, drop)
   if (drop.type === 'retime-many') {
     // One action for the whole drag, so one Undo step. Sequence blocks are
@@ -344,6 +379,33 @@ export function blockDropAction(state: TimelineState, drop: BlockDrop): Timeline
   }
   if (isSequenceBlock(drop.kind)) return null
   return retimeActionOf(state, selectionOfBlock(drop.kind, drop.id).kind, drop.id, drop.start)
+}
+
+/**
+ * The one action several blocks dragged by a clip dispatch (#1145, step
+ * 4b): `entries-moved`, which puts the clips in place as one run and gives
+ * each block that follows them its new start. A follower moves by as much
+ * as the dragged clip's start does once the run is in place, and stops at
+ * the sequence's start, as a lone block does (`retimedStart`). Null when
+ * nothing would move.
+ */
+function reorderManyAction(state: TimelineState, drop: Extract<BlockDrop, { type: 'reorder-many' }>): TimelineAction | null {
+  const ids = drop.ids.filter((id) => state.entries.some((entry) => entry.id === id))
+  if (!Number.isInteger(drop.to) || withRunAt(state.entries, ids, drop.to) === null) return null
+  const before = trackModel(state)
+  const reordered = timelineReducer(state, { type: 'entries-moved', ids, to: drop.to, retimes: [] })
+  const startIn = (model: TrackModel, id: string) =>
+    model.tracks.flatMap((track) => track.lanes.flat()).find((block) => block.id === id)?.start
+  const from = startIn(before, drop.id)
+  const to = startIn(trackModel(reordered), drop.id)
+  const shift = from === undefined || to === undefined ? 0 : to - from
+  const retimes = drop.follow.flatMap((follower) => {
+    const start = isSequenceBlock(follower.kind) ? undefined : startIn(before, follower.id)
+    if (start === undefined) return []
+    const offset = retimedStart(start, shift)
+    return offset === start ? [] : [{ kind: selectionOfBlock(follower.kind, follower.id).kind, id: follower.id, offset }]
+  })
+  return { type: 'entries-moved', ids, to: drop.to, retimes }
 }
 
 /**

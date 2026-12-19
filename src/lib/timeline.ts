@@ -897,6 +897,23 @@ export type TimelineAction =
    * per place. An index past either end is clamped to it.
    */
   | { type: 'entry-moved'; id: string; to: number }
+  | {
+      /**
+       * Several sequence entries dragged together on the Timeline (#1145,
+       * step 4b): the entries named in `ids` close up into one run, in
+       * their sequence order, at index `to` of the entries that are not
+       * moving (`withRunAt`). The transitions are normalized once, against
+       * the final order, so a transition between two entries that stay
+       * side by side is kept. `retimes` gives the selected texts, shape
+       * groups, overlays and tracks dragged with them their new starts, as
+       * `elements-retimed` does. One action, so ONE Undo step. A move that
+       * changes nothing returns the same state.
+       */
+      type: 'entries-moved'
+      ids: readonly string[]
+      to: number
+      retimes: readonly { kind: SettingsElementKind; id: string; offset: number }[]
+    }
   | { type: 'entry-trimmed'; id: string; inPoint: number; outPoint: number }
   | { type: 'still-duration-set'; id: string; duration: number }
   | { type: 'slate-color-set'; id: string; color: string }
@@ -2274,6 +2291,15 @@ export function timelineReducer(state: TimelineState, action: TimelineAction): T
       return retime === null ? current : timelineReducer(current, retime)
     }, state)
   }
+  if (action.type === 'entries-moved') {
+    // Several clips dragged together (#1145, step 4b): the run is placed in
+    // one step, so the transitions are judged against the final order and
+    // not against an order on the way to it. Then the blocks dragged with
+    // them are retimed, as `elements-retimed` does, within the same action.
+    const entries = Number.isInteger(action.to) ? withRunAt(state.entries, action.ids, action.to) : null
+    const reordered = entries === null ? state : withProjectFields(withEffects({ ...effectListsOf(state), entries }), state)
+    return timelineReducer(reordered, { type: 'elements-retimed', moves: action.retimes })
+  }
   if (action.type === 'settings-pasted-to-many') {
     // Paste settings to all… (#1058): the single-element paste, folded over
     // the targets, so every rule it holds applies to each target unchanged.
@@ -2714,6 +2740,23 @@ export function retimeActionOf(
   }
 }
 
+/**
+ * `items` with the ones named in `ids` taken out and put back as one run,
+ * in the order they had, at index `to` of the items left (#1145, step 4b).
+ * `to` is clamped to that list. Null when the order would not change, or
+ * when no item is named, so a caller can tell a move from a no-op. One id
+ * is `entry-moved`'s move to an index.
+ */
+export function withRunAt<T extends { id: string }>(items: readonly T[], ids: readonly string[], to: number): T[] | null {
+  const moving = new Set(ids)
+  const run = items.filter((item) => moving.has(item.id))
+  if (run.length === 0) return null
+  const others = items.filter((item) => !moving.has(item.id))
+  const at = Math.min(Math.max(to, 0), others.length)
+  const placed = [...others.slice(0, at), ...run, ...others.slice(at)]
+  return placed.every((item, index) => item === items[index]) ? null : placed
+}
+
 function reduceTimelineCollections(
   state: TimelineState,
   action: Exclude<
@@ -2730,6 +2773,7 @@ function reduceTimelineCollections(
     | { type: 'elements-placed' }
     | { type: 'elements-removed' }
     | { type: 'elements-retimed' }
+    | { type: 'entries-moved' }
     | { type: 'settings-pasted-to-many' }
   >,
 ): TimelineState {

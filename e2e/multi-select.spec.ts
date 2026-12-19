@@ -259,6 +259,88 @@ test.describe('dragging several selected blocks together (#1145, step 4a)', () =
   })
 })
 
+test.describe('dragging several selected clips together (#1145, step 4b)', () => {
+  test('two selected clips and a selected text follow the dragged clip, land as one run with the text moved by as much, as one edit; one Undo puts all back', async ({
+    page,
+  }, testInfo) => {
+    await setUp(page)
+    const video = blocks(page, 'Video track')
+    const texts = blocks(page, 'Text track')
+    await expect(texts).toHaveCount(2)
+    /** Every block's left edge and start, by id, the Video track's ids by where they are drawn, and the marker's middle: one page read. */
+    const read = () =>
+      page.evaluate(() => {
+        const section = document.querySelector<HTMLElement>('section[aria-label="Timeline"]')!
+        const of = (track: string) => Array.from(section.querySelectorAll<HTMLElement>(`ol[aria-label^="${track}"] > .tt-block`))
+        const all = [...of('Video track'), ...of('Text track')]
+        const lefts = Object.fromEntries(all.map((el) => [el.dataset.id ?? '', el.getBoundingClientRect().left]))
+        const rights = Object.fromEntries(all.map((el) => [el.dataset.id ?? '', el.getBoundingClientRect().right]))
+        const starts = Object.fromEntries(
+          all.map((el) => [el.dataset.id ?? '', Number(/([\d.]+)s to [\d.]+s$/.exec(el.getAttribute('aria-label') ?? '')?.[1])]),
+        )
+        const order = of('Video track')
+          .sort((a, b) => a.getBoundingClientRect().left - b.getBoundingClientRect().left)
+          .map((el) => el.dataset.id ?? '')
+        const marker = section.querySelector('.tt-drop-marker')?.getBoundingClientRect()
+        return { lefts, rights, starts, order, markerX: marker === undefined ? null : (marker.left + marker.right) / 2 }
+      })
+    const [one, two, three] = (await read()).order
+    const title = await texts.nth(0).getAttribute('data-id')
+    const other = await texts.nth(1).getAttribute('data-id')
+    if (title === null || other === null) throw new Error('the texts have no ids')
+
+    // The first and third clips and the first text are selected.
+    await video.nth(0).click()
+    await video.nth(2).click({ modifiers: [TOGGLE] })
+    await texts.nth(0).click({ modifiers: [TOGGLE] })
+    const moving = [one, three, title]
+    await expect.poll(() => selectedIds(page)).toEqual({ blocks: [...moving].sort(), rows: [...moving].sort() })
+    const before = await read()
+    const length = before.starts[two] - before.starts[one]
+    expect(length).toBeGreaterThan(0)
+
+    // Held by the first clip, its middle moved just past the second clip's
+    // middle: the run will land after the second clip.
+    const box = (await video.nth(0).boundingBox())!
+    const y = box.y + box.height / 2
+    const from = box.x + box.width / 2
+    const to = (before.lefts[two] + before.rights[two]) / 2 + 8
+    await page.mouse.move(from, y)
+    await page.mouse.down()
+    await page.mouse.move(to, y, { steps: 12 })
+    await expect(timelineRegion(page).locator('.tt-block-dragging')).toHaveCount(3)
+    const held = await read()
+    // Geometry: the three moving blocks are drawn by as much as the pointer
+    // went, the second clip and the other text where they were, and the
+    // marker on the second clip's right edge, where the run will land.
+    const dx = to - from
+    for (const id of moving) {
+      expect(Math.abs(held.lefts[id] - before.lefts[id] - dx), `${id} is drawn ${dx} px on`).toBeLessThanOrEqual(1)
+    }
+    for (const id of [two, other]) expect(held.lefts[id], `${id} stays`).toBe(before.lefts[id])
+    expect(held.markerX, 'the marker is drawn').not.toBeNull()
+    expect(Math.abs(held.markerX! - before.rights[two]), 'the marker is on the second clip’s right edge').toBeLessThanOrEqual(1)
+    await timelineRegion(page).screenshot({ path: testInfo.outputPath('timeline-clip-group-drag.png') })
+    await page.mouse.up()
+
+    // Dropped: the second clip first, then the run in its order. The first
+    // clip starts one clip later, and the text with it; the other text has
+    // not moved, and all three are still selected.
+    await expect.poll(async () => (await read()).order).toEqual([two, one, three])
+    const after = await read()
+    expect(after.starts[one]).toBeCloseTo(before.starts[one] + length, 2)
+    expect(after.starts[title]).toBeCloseTo(before.starts[title] + length, 2)
+    expect(after.starts[other]).toBe(before.starts[other])
+    await expect(timelineRegion(page).locator('.tt-drop-marker')).toHaveCount(0)
+    await expect.poll(() => selectedIds(page)).toEqual({ blocks: [...moving].sort(), rows: [...moving].sort() })
+
+    // One Undo puts the order and the text back.
+    await page.keyboard.press(`${TOGGLE}+z`)
+    await expect.poll(async () => (await read()).order).toEqual([one, two, three])
+    expect((await read()).starts).toEqual(before.starts)
+  })
+})
+
 test.describe('several selected elements (#1145, step 1)', () => {
   test('Ctrl/Cmd-click on three blocks highlights all three in both views, and the Inspector counts them', async ({
     page,

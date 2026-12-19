@@ -19,7 +19,7 @@ import {
 import { defaultShapeGroup } from './shapes'
 import { DEFAULT_TEXT } from './textOverlay'
 import type { AudioTrack, TimelineEntry, TimelineState } from './timeline'
-import { timelineReducer } from './timeline'
+import { timelineReducer, withRunAt } from './timeline'
 import { SNAP_PIXELS } from './transport'
 import { trackModel } from './trackLayout'
 import type { TrackBlock } from './trackLayout'
@@ -519,6 +519,131 @@ describe('dragging several blocks together (#1145, step 4a)', () => {
       state,
     )
     expect(together).toEqual(oneByOne)
+  })
+})
+
+describe('dragging several clips together (#1145, step 4b)', () => {
+  // The fixture's sequence: e1 0–3, e2 3–7, e3 7–9, e4 9–15 (middles 1.5,
+  // 5, 8 and 12). The text t1 starts at 1 and the audio track a1 at 0.
+  const ids = (from: TimelineState) => from.entries.map((each) => each.id)
+
+  it('withRunAt closes the named items up into one run, in their order, at an index of the rest', () => {
+    const items = ['e1', 'e2', 'e3', 'e4'].map((id) => ({ id }))
+    const order = (placed: { id: string }[] | null) => placed?.map((each) => each.id) ?? null
+    expect(order(withRunAt(items, ['e3', 'e1'], 1))).toEqual(['e2', 'e1', 'e3', 'e4'])
+    expect(order(withRunAt(items, ['e1', 'e3'], 0))).toEqual(['e1', 'e3', 'e2', 'e4'])
+    // An index past the end is clamped to it.
+    expect(order(withRunAt(items, ['e1', 'e2'], 9))).toEqual(['e3', 'e4', 'e1', 'e2'])
+    // Null when nothing would move, or nothing is named.
+    expect(withRunAt(items, ['e1', 'e2'], 0)).toBeNull()
+    expect(withRunAt(items, ['e3', 'e4'], 2)).toBeNull()
+    expect(withRunAt(items, ['gone'], 0)).toBeNull()
+  })
+
+  it('entries-moved with one id is entry-moved to an index', () => {
+    for (const to of [0, 1, 2, 3]) {
+      expect(timelineReducer(state, { type: 'entries-moved', ids: ['e2'], to, retimes: [] })).toEqual(
+        timelineReducer(state, { type: 'entry-moved', id: 'e2', to }),
+      )
+    }
+    expect(timelineReducer(state, { type: 'entries-moved', ids: ['e2'], to: 1, retimes: [] })).toBe(state)
+  })
+
+  it('judges the landing place against the clips that stay, and puts the marker between two of them', () => {
+    const lane = videoLane(state)
+    const moving = new Set(['e1', 'e3'])
+    // e1 dragged 7 s: its middle, 8.5, is past e2's and e3's. Alone it
+    // lands after both; with e3 moving too, only e2 stays to be passed.
+    expect(reorderIndex(lane, 'e1', 7)).toBe(2)
+    expect(reorderIndex(lane, 'e1', 7, moving)).toBe(1)
+    // The marker: between e2 and e4, at e2's end as drawn now.
+    expect(dropMarkerTime(lane, 'e1', 1, moving)).toBe(7)
+    // e1 and e2 are already a run at index 0: no marker.
+    expect(dropMarkerTime(lane, 'e1', 0, new Set(['e1', 'e2']))).toBeNull()
+    // e1 and e3 at index 0 gather into a run, which is a move.
+    expect(dropMarkerTime(lane, 'e1', 0, moving)).toBe(3)
+  })
+
+  it('asks for one entries-moved: the clips as a run, and each follower moved by as much as the dragged clip', () => {
+    const action = blockDropAction(state, {
+      type: 'reorder-many',
+      id: 'e1',
+      ids: ['e1', 'e3'],
+      to: 1,
+      follow: [
+        { id: 't1', kind: 'text' },
+        { id: 'a1', kind: 'audio' },
+      ],
+    })
+    // e2, e1, e3, e4: e1 now starts at 4, 4 s later than it did.
+    expect(action).toEqual({
+      type: 'entries-moved',
+      ids: ['e1', 'e3'],
+      to: 1,
+      retimes: [
+        { kind: 'text', id: 't1', offset: 5 },
+        { kind: 'audio-track', id: 'a1', offset: 4 },
+      ],
+    })
+    const next = timelineReducer(state, action!)
+    expect(ids(next)).toEqual(['e2', 'e1', 'e3', 'e4'])
+    const starts = new Map(trackModel(next).tracks.flatMap((track) => track.lanes.flat()).map((block) => [block.id, block.start]))
+    expect(starts.get('e1')).toBe(4)
+    expect(starts.get('t1')).toBe(5)
+    expect(starts.get('a1')).toBe(4)
+    // Nothing else moved.
+    expect(next.shapeGroups).toEqual(state.shapeGroups)
+    expect(next.videoOverlays).toEqual(state.videoOverlays)
+  })
+
+  it('stops a follower at the start of the video, and leaves a clip that would not move alone', () => {
+    const later = { ...state, texts: [{ ...state.texts![0], offset: 12 }] }
+    // e4 (9–15) dragged to the front: 9 s earlier. The text goes from 12 to
+    // 3; the overlay at 6 would go to -3, and stops at 0.
+    expect(
+      blockDropAction(later, {
+        type: 'reorder-many',
+        id: 'e4',
+        ids: ['e4'],
+        to: 0,
+        follow: [
+          { id: 't1', kind: 'text' },
+          { id: 'o1', kind: 'video-overlay' },
+        ],
+      }),
+    ).toEqual({
+      type: 'entries-moved',
+      ids: ['e4'],
+      to: 0,
+      retimes: [
+        { kind: 'text', id: 't1', offset: 3 },
+        { kind: 'video-overlay', id: 'o1', offset: 0 },
+      ],
+    })
+    // A run already in place, and clips that are gone, ask for nothing.
+    const follow = [{ id: 't1', kind: 'text' as const }]
+    expect(blockDropAction(state, { type: 'reorder-many', id: 'e1', ids: ['e1', 'e2'], to: 0, follow })).toBeNull()
+    expect(blockDropAction(state, { type: 'reorder-many', id: 'x', ids: ['x', 'y'], to: 1, follow })).toBeNull()
+  })
+
+  it('keeps a transition between two clips that stay side by side, which one move at a time would lose', () => {
+    const withTransitions: TimelineState = {
+      ...state,
+      transitions: [
+        { beforeId: 'e1', afterId: 'e2', type: 'crossfade', duration: 1 },
+        { beforeId: 'e3', afterId: 'e4', type: 'crossfade', duration: 1 },
+      ],
+    }
+    const pairs = (from: TimelineState) => (from.transitions ?? []).map((each) => `${each.beforeId}|${each.afterId}`)
+    // e3 and e4 to the front: e3, e4, e1, e2. Both pairs are still neighbours.
+    const together = timelineReducer(withTransitions, { type: 'entries-moved', ids: ['e3', 'e4'], to: 0, retimes: [] })
+    expect(ids(together)).toEqual(['e3', 'e4', 'e1', 'e2'])
+    expect(pairs(together)).toEqual(['e3|e4', 'e1|e2'])
+    // One at a time, e3 is first taken away from e4, and their transition goes.
+    const first = timelineReducer(withTransitions, { type: 'entry-moved', id: 'e3', to: 0 })
+    const oneByOne = timelineReducer(first, { type: 'entry-moved', id: 'e4', to: 1 })
+    expect(ids(oneByOne)).toEqual(['e3', 'e4', 'e1', 'e2'])
+    expect(pairs(oneByOne)).not.toContain('e3|e4')
   })
 })
 

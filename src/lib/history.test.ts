@@ -612,6 +612,43 @@ describe('dragging several blocks together is one undo step (#1145, step 4a)', (
   })
 })
 
+describe('dragging several clips together is one undo step (#1145, step 4b)', () => {
+  const withClipsAndText = (): TimelineHistory => {
+    let history = ['a', 'b', 'c', 'd'].reduce((each, id) => addEntry(each, id), emptyTimelineHistory)
+    history = timelineHistoryReducer(history, {
+      type: 'text-added',
+      text: { id: 't1', content: 'Hi', offset: 2, duration: 2, x: 0.5, y: 0.5, font: 'sans', size: 0.1, color: '#ffffff', bold: false, italic: false },
+    })
+    return history
+  }
+
+  it('moves the run and the text in one step, and one Undo puts them all back', () => {
+    const before = withClipsAndText()
+    const moved = timelineHistoryReducer(before, {
+      type: 'entries-moved',
+      ids: ['a', 'c'],
+      to: 2,
+      retimes: [{ kind: 'text', id: 't1', offset: 7 }],
+    })
+    expect(moved.present.entries.map((e) => e.id)).toEqual(['b', 'd', 'a', 'c'])
+    expect(moved.present.texts?.map((t) => t.offset)).toEqual([7])
+    expect(moved.past).toHaveLength(before.past.length + 1)
+    const undone = timelineHistoryReducer(moved, { type: 'edit-undone' })
+    expect(undone.present).toBe(before.present)
+    const redone = timelineHistoryReducer(undone, { type: 'edit-redone' })
+    expect(redone.present).toBe(moved.present)
+  })
+
+  it('records nothing for a run already in place with no follower to move, or for clips that are gone', () => {
+    const before = withClipsAndText()
+    expect(timelineHistoryReducer(before, { type: 'entries-moved', ids: ['a', 'b'], to: 0, retimes: [] })).toBe(before)
+    expect(timelineHistoryReducer(before, { type: 'entries-moved', ids: ['zz'], to: 1, retimes: [] })).toBe(before)
+    expect(
+      timelineHistoryReducer(before, { type: 'entries-moved', ids: ['a'], to: 0, retimes: [{ kind: 'text', id: 't1', offset: 2 }] }),
+    ).toBe(before)
+  })
+})
+
 describe('batch add from a library selection (#292)', () => {
   const track = {
     id: 't1',

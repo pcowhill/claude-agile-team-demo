@@ -1046,7 +1046,7 @@ describe('dragging several selected blocks together on the graphical Timeline (#
     })
   })
 
-  it('a block outside the selection, a selected clip, and an edge still move alone', () => {
+  it('a block outside the selection and an edge still move alone', () => {
     const { onMoveBlock, onSelect } = setUp([t, a])
     // The track is not selected: it moves alone and becomes the selection.
     drag(/^music\.wav/, 104)
@@ -1054,14 +1054,6 @@ describe('dragging several selected blocks together on the graphical Timeline (#
     expect(block(/^Hello/).style.transform).toBe('')
     fireEvent.pointerUp(block(/^music\.wav/), { pointerId: 1, clientX: 104 })
     expect(onMoveBlock).toHaveBeenLastCalledWith({ type: 'retime', id: 'm', kind: 'audio', start: 16 })
-    cleanup()
-    const clip = setUp([t, a])
-    // A selected clip reorders alone.
-    drag(/^a\.webm/, 112)
-    expect(clip.onSelect).toHaveBeenLastCalledWith(a)
-    expect(block(/^Hello/).style.transform).toBe('')
-    fireEvent.pointerUp(block(/^a\.webm/), { pointerId: 1, clientX: 112 })
-    expect(clip.onMoveBlock).toHaveBeenLastCalledWith({ type: 'reorder', id: 'a', to: 1 })
     cleanup()
     const edge = setUp([t, m])
     // The text's end edge resizes the text only.
@@ -1089,6 +1081,114 @@ describe('dragging several selected blocks together on the graphical Timeline (#
     expect(block(/^Hello/).style.transform).toBe('')
     expect(block(/^music\.wav/).style.transform).toBe('')
     fireEvent.pointerUp(block(/^Hello/), { pointerId: 1, clientX: 104 })
+    expect(onMoveBlock).not.toHaveBeenCalled()
+  })
+})
+
+describe('dragging several selected clips together on the graphical Timeline (#1145, step 4b)', () => {
+  // Three 10 s clips (0–30) and a text at 12–15. At jsdom's 0.5 px per
+  // second, 1 px of drag is 2 s. The clips do not snap.
+  const project: TimelineState = {
+    entries: [entry('a', 10), entry('b', 10), entry('c', 10)],
+    texts: [{ ...DEFAULT_TEXT, id: 't', content: 'Hello', offset: 12, duration: 3 }],
+  }
+  const a = { kind: 'entry', id: 'a' } as const
+  const b = { kind: 'entry', id: 'b' } as const
+  const c = { kind: 'entry', id: 'c' } as const
+  const t = { kind: 'text', id: 't' } as const
+  const block = (name: RegExp) => screen.getByRole('listitem', { name })
+  const marker = () => document.querySelector<HTMLElement>('.tt-drop-marker')
+  const setUp = (selections: Selection[]) => {
+    const onMoveBlock = vi.fn()
+    const onSelect = vi.fn()
+    render(
+      <TrackTimeline
+        timeline={project}
+        onMoveBlock={onMoveBlock}
+        onSelect={onSelect}
+        onSelectMany={vi.fn()}
+        selections={selections}
+        selection={selections[selections.length - 1] ?? null}
+      />,
+    )
+    return { onMoveBlock, onSelect }
+  }
+  const drag = (name: RegExp, to: number) => {
+    fireEvent.pointerDown(block(name), { pointerId: 1, button: 0, clientX: 100 })
+    fireEvent.pointerMove(block(name), { pointerId: 1, clientX: to })
+  }
+
+  it('two selected clips and a selected text follow the dragged clip; the drop asks for one run, and the selection is kept', () => {
+    const { onMoveBlock, onSelect } = setUp([a, c, t])
+    // a's middle (5 s) dragged 12 px (24 s) is past b's (15 s) and not past
+    // anything else that stays, so the run lands after b: b, a, c.
+    drag(/^a\.webm/, 112)
+    expect(onSelect).not.toHaveBeenCalled()
+    for (const name of [/^a\.webm/, /^c\.webm/, /^Hello/]) {
+      expect(block(name).style.transform).toBe('translateX(12px)')
+      expect(block(name)).toHaveClass('tt-block-dragging')
+    }
+    expect(block(/^b\.webm/).style.transform).toBe('')
+    expect(block(/^b\.webm/)).not.toHaveClass('tt-block-dragging')
+    // The marker stands at b's end, 20 s: 10 px.
+    expect(marker()?.style.left).toBe('10px')
+    fireEvent.pointerUp(block(/^a\.webm/), { pointerId: 1, clientX: 112 })
+    expect(onMoveBlock).toHaveBeenCalledTimes(1)
+    expect(onMoveBlock).toHaveBeenCalledWith({
+      type: 'reorder-many',
+      id: 'a',
+      ids: ['a', 'c'],
+      to: 1,
+      follow: [{ id: 't', kind: 'text' }],
+    })
+    expect(block(/^Hello/).style.transform).toBe('')
+    expect(marker()).toBeNull()
+  })
+
+  it('a selected clip with only a text also selected takes the text with it', () => {
+    const { onMoveBlock, onSelect } = setUp([t, b])
+    // b's middle (15 s) dragged 10 px (20 s) is past c's (25 s): b goes last.
+    drag(/^b\.webm/, 110)
+    expect(onSelect).not.toHaveBeenCalled()
+    expect(block(/^Hello/).style.transform).toBe('translateX(10px)')
+    fireEvent.pointerUp(block(/^b\.webm/), { pointerId: 1, clientX: 110 })
+    expect(onMoveBlock).toHaveBeenCalledWith({
+      type: 'reorder-many',
+      id: 'b',
+      ids: ['b'],
+      to: 2,
+      follow: [{ id: 't', kind: 'text' }],
+    })
+  })
+
+  it('a run that would land where it already is draws no marker and asks for nothing', () => {
+    const { onMoveBlock } = setUp([a, b])
+    // a and b are already a run at the start. a dragged 6 px (12 s) passes
+    // b's middle, but b moves with it, and c's, which stays, is not passed.
+    drag(/^a\.webm/, 106)
+    expect(block(/^b\.webm/).style.transform).toBe('translateX(6px)')
+    expect(marker()).toBeNull()
+    fireEvent.pointerUp(block(/^a\.webm/), { pointerId: 1, clientX: 106 })
+    expect(onMoveBlock).not.toHaveBeenCalled()
+  })
+
+  it('a clip that is not selected still moves alone and becomes the selection', () => {
+    const { onMoveBlock, onSelect } = setUp([a, t])
+    drag(/^b\.webm/, 110)
+    expect(onSelect).toHaveBeenLastCalledWith(b)
+    expect(block(/^a\.webm/).style.transform).toBe('')
+    expect(block(/^Hello/).style.transform).toBe('')
+    fireEvent.pointerUp(block(/^b\.webm/), { pointerId: 1, clientX: 110 })
+    expect(onMoveBlock).toHaveBeenLastCalledWith({ type: 'reorder', id: 'b', to: 2 })
+  })
+
+  it('Escape mid-drag puts every block back with nothing asked for', () => {
+    const { onMoveBlock } = setUp([a, c, t])
+    drag(/^a\.webm/, 112)
+    fireEvent.keyDown(window, { key: 'Escape' })
+    for (const name of [/^a\.webm/, /^c\.webm/, /^Hello/]) expect(block(name).style.transform).toBe('')
+    expect(marker()).toBeNull()
+    fireEvent.pointerUp(block(/^a\.webm/), { pointerId: 1, clientX: 112 })
     expect(onMoveBlock).not.toHaveBeenCalled()
   })
 })

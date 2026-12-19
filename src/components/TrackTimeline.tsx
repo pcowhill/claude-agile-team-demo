@@ -31,7 +31,7 @@ import {
 } from '../lib/selection'
 import type { Box, Selection, Selections } from '../lib/selection'
 import type { TimelineState } from '../lib/timeline'
-import { totalDuration } from '../lib/timeline'
+import { totalDuration, withRunAt } from '../lib/timeline'
 import { LARGE_STEP_SECONDS, STEP_SECONDS } from '../lib/transport'
 import {
   BLOCK_KIND_LABELS,
@@ -572,27 +572,29 @@ export function TrackTimeline({
       pressed.element.setPointerCapture?.(pressed.pointerId)
       dragEnded.current = true
       group = draggedTogether(pressed)
-      // A selected block that retimes keeps the selection it is part of,
-      // and the selected blocks it does not move stay selected too. Any
-      // other drag makes its block the selection, as before (#1141).
+      // A selected block keeps the selection it is part of, and the
+      // selected blocks it does not move stay selected too. Any other drag
+      // makes its block the selection, as before (#1141).
       if (!keepsSelection(pressed)) onSelect?.(selectionOfBlock(pressed.kind, pressed.id))
     }
     updateDrag({ id: pressed.id, kind: pressed.kind, dx, alt: event.altKey, edge: pressed.edge, group })
   }
-  // Which blocks a press moves once it is a drag (#1145, step 4a, from the
-  // customer's #1135). A text, shape group, overlay or audio block that is
-  // one of several selected takes every selected block that retimes with
-  // it. A sequence block reorders and an edge resizes, so those move alone,
-  // as does a block that is not selected.
-  const keepsSelection = (pressed: BlockPress) =>
-    pressed.edge === null && !isSequenceBlock(pressed.kind) && selectedIds.has(pressed.id)
+  // Which blocks a press moves once it is a drag (#1145, steps 4a and 4b,
+  // from the customer's #1135). A text, shape group, overlay or audio block
+  // that is one of several selected takes every selected block that
+  // retimes with it, and leaves the selected clips where they are (4a). A
+  // selected clip takes every selected block: the selected clips land with
+  // it as one run, and the others move by as much as it does (4b). An edge
+  // resizes, so it moves its block alone, as does a block not selected.
+  const keepsSelection = (pressed: BlockPress) => pressed.edge === null && selectedIds.has(pressed.id)
   const draggedTogether = (pressed: BlockPress): readonly string[] => {
     if (!keepsSelection(pressed)) return [pressed.id]
+    const byClip = isSequenceBlock(pressed.kind)
     const together = selections
       .map((each) => each.id)
       .filter((id) => {
         const kind = blockKinds.get(id)
-        return kind !== undefined && !isSequenceBlock(kind)
+        return kind !== undefined && (byClip || !isSequenceBlock(kind))
       })
     return together.includes(pressed.id) ? together : [pressed.id]
   }
@@ -624,6 +626,22 @@ export function TrackTimeline({
     }
     if (isSequenceBlock(current.kind)) {
       const lane = model.tracks.find((track) => track.kind === 'video')?.lanes[0] ?? []
+      if (current.group.length > 1) {
+        // Several blocks dragged by a clip (#1145, step 4b): one edit for
+        // all. The selected clips land as one run where the dragged one
+        // does; the other blocks follow it.
+        const moving = new Set(current.group)
+        const ids = lane.filter((block) => moving.has(block.id)).map((block) => block.id)
+        const to = reorderIndex(lane, current.id, delta, moving)
+        const follow = current.group.flatMap((id) => {
+          const kind = blockKinds.get(id)
+          return kind === undefined || isSequenceBlock(kind) ? [] : [{ id, kind }]
+        })
+        if (to !== -1 && withRunAt(lane, ids, to) !== null) {
+          onMoveBlock({ type: 'reorder-many', id: current.id, ids, to, follow })
+        }
+        return
+      }
       const to = reorderIndex(lane, current.id, delta)
       if (to !== -1 && to !== lane.findIndex((block) => block.id === current.id)) {
         onMoveBlock({ type: 'reorder', id: current.id, to })
@@ -823,10 +841,17 @@ export function TrackTimeline({
   // The blocks dragged together while they are held (#1145, step 4a), each
   // drawn where the drop would put it. Null unless several are dragged.
   const groupMove =
-    drag === null || draggedBlock === undefined || drag.group.length < 2
+    drag === null || draggedBlock === undefined || drag.group.length < 2 || isSequenceBlock(draggedBlock.kind)
       ? null
       : groupRetimeOf(draggedBlock, drag.group, drag.dx, drag.alt)
   const groupStarts = groupMove?.starts ?? null
+  // The blocks dragged with a clip (#1145, step 4b), drawn following the
+  // pointer with it: the drop marker shows where the clips will land, and
+  // the others follow the dragged clip there. Null unless several are.
+  const runMoving =
+    drag === null || draggedBlock === undefined || drag.group.length < 2 || !isSequenceBlock(draggedBlock.kind)
+      ? null
+      : new Set(drag.group)
   // The dragged block's extent during an edge drag (#1142): drawn where the
   // drop would put its edges, with the entries after a still or a slate
   // moved by its change, as the drop will ripple them.
@@ -927,7 +952,12 @@ export function TrackTimeline({
             const markerTime =
               drag === null || dragged === undefined || resize !== null || !isSequenceBlock(dragged.kind)
                 ? null
-                : dropMarkerTime(lane, dragged.id, reorderIndex(lane, dragged.id, drag.dx / pxPerSecond))
+                : dropMarkerTime(
+                    lane,
+                    dragged.id,
+                    reorderIndex(lane, dragged.id, drag.dx / pxPerSecond, runMoving ?? undefined),
+                    runMoving ?? undefined,
+                  )
             return (
               <ol
                 key={laneIndex}
@@ -944,14 +974,17 @@ export function TrackTimeline({
                   // extent; a rippled entry after a still is drawn moved.
                   let extent: { start: number; end: number } = block === dragged && resize !== null ? resize : block
                   const groupStart = groupStarts?.get(block.id)
+                  const withClip = runMoving?.has(block.id) === true
                   let moved =
                     groupStart !== undefined
                       ? x(groupStart) - x(block.start)
                       : block === dragged
                         ? shift
-                        : rippled.has(block.id)
-                          ? x(ripple)
-                          : 0
+                        : withClip
+                          ? (drag?.dx ?? 0)
+                          : rippled.has(block.id)
+                            ? x(ripple)
+                            : 0
                   // Unless the drop puts it elsewhere, because it clamps a
                   // transition (#1174): then it is drawn where the drop puts it.
                   const after = dropped?.blocks.get(block.id)
@@ -963,7 +996,7 @@ export function TrackTimeline({
                   return (
                     <li
                       key={block.id}
-                      className={`tt-block tt-block-${block.kind}${selectedIds.has(block.id) ? ' tt-block-selected' : ''}${block === dragged || groupStart !== undefined ? ' tt-block-dragging' : ''}${block === dragged && resize !== null ? ' tt-block-resizing' : ''}`}
+                      className={`tt-block tt-block-${block.kind}${selectedIds.has(block.id) ? ' tt-block-selected' : ''}${block === dragged || groupStart !== undefined || withClip ? ' tt-block-dragging' : ''}${block === dragged && resize !== null ? ' tt-block-resizing' : ''}`}
                       aria-current={selectedIds.has(block.id) ? 'true' : undefined}
                       aria-label={blockLabel(block)}
                       title={blockLabel(block)}
@@ -1051,7 +1084,7 @@ export function TrackTimeline({
       )),
     // `x`, `blockLabel` and `laneTabStop` are derived from these each render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [model, pxPerSecond, format, selectedId, selectedIds, laneFocus, drag, retime?.start, groupStarts, resize?.start, resize?.end, rippled, dropped],
+    [model, pxPerSecond, format, selectedId, selectedIds, laneFocus, drag, retime?.start, groupStarts, runMoving, resize?.start, resize?.end, rippled, dropped],
   )
 
   const empty = model.tracks.every((track) => track.lanes.every((lane) => lane.length === 0))
