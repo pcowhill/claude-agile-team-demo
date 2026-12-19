@@ -39,12 +39,15 @@ worse than no test, because it manufactures false confidence.
 - Flaky tests are bugs: file an issue, and fix or quarantine them
   deliberately — never by deleting coverage to get green.
 - **A flake nobody can reproduce expires after five clean CI runs**
-  (customer-directed, #588). A failure seen once that will not fail again
-  on demand is filed as a `bug` labeled `flake-watch`, naming the test and
-  the CI **job** that runs it — `Build, lint, typecheck, test` for a unit
-  test, and for an e2e spec the browser it failed in, Chromium or
-  Firefox. The two browsers run as separate jobs (#1047), so a watched
-  spec counts only its own browser's runs; an issue filed before that
+  (customer-directed, #588). A sighting can be a flaky retry in a green
+  job, which the reviewer finds by reading the PR run's shard summaries
+  before merging (`review.md`, "Reviewing a PR", #1224). A failure seen
+  once that will not fail again on demand is filed as a `bug` labeled
+  `flake-watch`, naming the test and the CI **job** that runs it —
+  `Build, lint, typecheck, test` for a unit test, and for an e2e spec the
+  browser it failed in, Chromium or Firefox. The two browsers run as
+  separate jobs (#1047), so a watched spec counts only its own browser's
+  runs; an issue filed before that
   split under `Browser tests (Playwright)` counts the browser its failure
   output names. Each browser's suite runs as three shards, jobs
   `Browser tests (Chromium 1/3)` to `Browser tests (Firefox 3/3)`

@@ -64,6 +64,35 @@ Evaluate against:
 - security, where relevant
 - UX, where relevant
 - CI / check results (all required checks must pass)
+- **flaky retries in that CI run** (#1224). A Playwright test that fails
+  and then passes on retry leaves its job green. The only trace is a
+  `flaky` line in that shard's log summary. So before merging, read the
+  browser shards' summaries of the PR head's `ci.yml` run:
+
+  ```sh
+  R=repos/pcowhill/claude-agile-team-demo
+  SHA=$(gh api $R/pulls/<n> --jq .head.sha)
+  RUN=$(gh api "$R/actions/runs?head_sha=$SHA" --jq '.workflow_runs[] | select(.path == ".github/workflows/ci.yml") | .id' | head -1)
+  for j in $(gh api $R/actions/runs/$RUN/jobs --jq '.jobs[] | select(.name | startswith("Browser")) | .id'); do
+    gh api $R/actions/jobs/$j/logs | grep -E -A1 "^\S+Z +[0-9]+ (flaky|failed)$"
+  done
+  ```
+
+  It prints nothing for a clean run. For a flaky retry, it prints the count
+  line and, on the line after it, the test. Each test it names is recorded
+  under the flake-watch rule in `quality-and-ci.md`:
+  - an open watch on that test: comment the recurrence, which restarts the
+    count;
+  - a watch that closed by count: reopen it, to be measured (#968);
+  - no watch: file one.
+
+  A flaky line on its own does not block the merge: the checks are green,
+  and the flake-watch rule records the sighting. If the flaky test is one
+  the PR adds or changes, that is a review finding like any other. The
+  review comment says what the scan found, "no `flaky` lines" included. Over the
+  24 runs of the 2026-12-19 (b) retrospective, two flaky retries went
+  unseen because nobody read a green job's log. One was #1201 recurring
+  after it had closed by count.
 
 Actually read the diff and, when checks are absent or inconclusive, run the
 tests. Do not rubber-stamp.
