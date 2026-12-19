@@ -1809,6 +1809,43 @@ describe('crash-safe autosave (#194)', () => {
     expect(state.cleared).toBe(0)
   })
 
+  it('with always, a snapshot missing media shows the bar, and the re-link dialog waits for Restore (#1251)', async () => {
+    const { store, state } = fakeAutosaveStore()
+    const { serializeProject } = await import('../lib/projectFile')
+    state.structure = await serializeProject(library, timeline)
+    // No media blobs stored — the structure-only degrade.
+    const user = userEvent.setup()
+    const { onProjectReplaced } = renderWithAutosave(store, {
+      ...emptyProject,
+      settings: { ...DEFAULT_SETTINGS, sessionRestore: 'always' },
+      onSetSettings: () => {},
+    })
+
+    // The offer, not the dialog: nothing asks for files unasked.
+    expect(await screen.findByRole('button', { name: 'Restore' })).toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Open the autosaved session' })).toBeNull()
+    expect(onProjectReplaced).not.toHaveBeenCalled()
+
+    await user.click(screen.getByRole('button', { name: 'Restore' }))
+    await screen.findByRole('dialog', { name: 'Open the autosaved session' })
+  })
+
+  it('with always, a snapshot missing media can still be discarded from the bar (#1251)', async () => {
+    const { store, state } = fakeAutosaveStore()
+    const { serializeProject } = await import('../lib/projectFile')
+    state.structure = await serializeProject(library, timeline)
+    const user = userEvent.setup()
+    renderWithAutosave(store, {
+      ...emptyProject,
+      settings: { ...DEFAULT_SETTINGS, sessionRestore: 'always' },
+      onSetSettings: () => {},
+    })
+
+    await user.click(await screen.findByRole('button', { name: 'Discard' }))
+    await waitFor(() => expect(state.cleared).toBeGreaterThan(0))
+    expect(screen.queryByRole('dialog', { name: 'Open the autosaved session' })).toBeNull()
+  })
+
   it('restoring never-saved work reports it unsaved, so the indicator survives (#288)', async () => {
     const { store, state } = fakeAutosaveStore()
     const { serializeProject } = await import('../lib/projectFile')

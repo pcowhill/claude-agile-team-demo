@@ -140,6 +140,14 @@ type PendingRestore = {
 }
 
 /**
+ * Whether restoring a snapshot would land in the re-link dialog: some clip's
+ * media is not stored (the structure-only degrade, #194), so `startRestore`
+ * has no embedded media to open it with.
+ */
+const needsRelink = (pending: PendingRestore): boolean =>
+  pending.result.project.clips.some((clip) => !pending.media.has(clip.id))
+
+/**
  * Project lifecycle controls. Save and Save As… (#76): Save As… always asks
  * where the file goes; Save re-uses the established destination, or behaves
  * as Save As… when there is none yet. Ctrl+S / Cmd+S triggers Save. The Save
@@ -282,10 +290,19 @@ export function ProjectControls({
           setAutosaveGate('active')
           break
         case 'always':
+          // A snapshot missing some clip's media would restore into the
+          // re-link dialog, which asks for files the user never chose to
+          // look for (#1250). That one gets the bar instead, exactly as
+          // 'ask' does, so the dialog only ever follows a click on Restore.
+          if (needsRelink(offer)) {
+            setPendingRestore(offer)
+            setAutosaveGate('offer')
+            break
+          }
           // Straight into the same restore the Restore button runs, with no
           // bar shown. The gate stays closed until it lands, and a path that
-          // dead-ends (a declined re-link) re-offers through the usual
-          // machinery, so the choice is never silently dropped.
+          // dead-ends re-offers through the usual machinery, so the choice is
+          // never silently dropped.
           setAutosaveGate('offer')
           startRestoreRef.current(offer)
           break
@@ -644,7 +661,7 @@ export function ProjectControls({
     void (async () => {
       const project = pending.result.project
       let result = pending.result
-      if (project.clips.length > 0 && project.clips.every((clip) => pending.media.has(clip.id))) {
+      if (project.clips.length > 0 && !needsRelink(pending)) {
         const media = new Map<string, ClipMedia>()
         for (const clip of project.clips) {
           const blob = pending.media.get(clip.id) as Blob

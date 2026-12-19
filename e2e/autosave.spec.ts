@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { chooseFromFileMenu } from './fileMenu'
 import { addMenuTrigger } from './timelineMenu'
 
 type Page = import('@playwright/test').Page
@@ -226,6 +227,62 @@ test('restoring a session that was saved to a file starts clean (#288)', async (
   await trimOut.blur()
   await expect(page.getByRole('button', { name: 'Save (unsaved changes)' })).toBeVisible()
 })
+
+/**
+ * A snapshot that needs re-linking (#1251): a one-clip session whose stored
+ * media blob is then deleted, as the structure-only degrade leaves it when a
+ * clip outgrows the storage quota (#194). `mode` is the restore setting,
+ * chosen in Settings before the snapshot lands.
+ */
+async function structureOnlySnapshot(page: Page, mode: 'Ask each time' | 'Always restore') {
+  await page.goto('./')
+  await chooseFromFileMenu(page, 'Settings…')
+  const settings = page.getByRole('dialog', { name: 'Settings' })
+  await settings.getByLabel('When a previous session is found').selectOption({ label: mode })
+  await settings.getByRole('button', { name: 'Close' }).click()
+  await expect(settings).toHaveCount(0)
+
+  const webm = await recordWebm(page)
+  await page
+    .getByTestId('clip-file-input')
+    .setInputFiles([{ name: 'clip.webm', mimeType: 'video/webm', buffer: webm }])
+  await page.getByRole('button', { name: 'Add clip.webm to timeline' }).click()
+  await waitForSnapshot(page, 1)
+  await page.evaluate(async () => {
+    const db = await new Promise<IDBDatabase>((resolve, reject) => {
+      const request = indexedDB.open('bvep-autosave')
+      request.onsuccess = () => resolve(request.result)
+      request.onerror = () => reject(request.error)
+    })
+    await new Promise<void>((resolve, reject) => {
+      const tx = db.transaction('media', 'readwrite')
+      tx.objectStore('media').clear()
+      tx.oncomplete = () => resolve()
+      tx.onerror = () => reject(tx.error)
+    })
+    db.close()
+  })
+  await waitForSnapshot(page, 0)
+}
+
+for (const mode of ['Always restore', 'Ask each time'] as const) {
+  test(`with ${mode}, a session that needs its media found again waits for Restore before asking (#1251)`, async ({
+    page,
+  }) => {
+    test.setTimeout(120_000)
+    await structureOnlySnapshot(page, mode)
+
+    await page.reload()
+    const relink = page.getByRole('dialog', { name: 'Open the autosaved session' })
+    // The offer, and nothing asking for files: the page only loaded.
+    await expect(page.getByRole('button', { name: 'Restore' })).toBeVisible()
+    await expect(relink).toHaveCount(0)
+
+    await page.getByRole('button', { name: 'Restore' }).click()
+    await expect(relink).toBeVisible()
+    await expect(relink).toContainText('clip.webm')
+  })
+}
 
 test('discarding the offer clears the snapshot and starts fresh', async ({ page }) => {
   test.setTimeout(120_000)

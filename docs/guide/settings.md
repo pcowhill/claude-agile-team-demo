@@ -52,7 +52,7 @@ The times themselves are the same in both modes, so a project reads alike either
 
 **What it does.** Decides whether the *Restore last session?* offer appears when the page opens with an autosaved session waiting.
 
-**Details.** **Ask each time** (the default) shows the offer with Restore and Discard; **Always restore** restores without asking; **Never restore** shows nothing and lets the autosave take over the old snapshot. As the hint says, autosave keeps recording either way — this is only about the offer.
+**Details.** **Ask each time** (the default) shows the offer with Restore and Discard; **Always restore** restores without asking, except a session whose media has to be found again (see [Autosave](projects.md#autosave-and-restore-last-session)), which shows the offer so the files are only asked for after **Restore**; **Never restore** shows nothing and lets the autosave take over the old snapshot. As the hint says, autosave keeps recording either way — this is only about the offer.
 
 **Related.** [Autosave and Restore last session](projects.md#autosave-and-restore-last-session)
 
