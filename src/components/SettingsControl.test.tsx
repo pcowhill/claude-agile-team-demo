@@ -10,6 +10,7 @@ import type { SavePort } from '../lib/saveProject'
 import { chooseFromFileMenu } from '../test/fileMenu'
 import { chooseClipAction } from '../test/clipMenu'
 import { ADD_SLATE, chooseFromAddMenu } from '../test/timelineMenu'
+import { LIST_LAYOUT_JSON, LIST_LAYOUT_KEY } from '../test/listLayout'
 
 vi.mock('../lib/probeMedia', () => ({
   probeMediaFile: vi.fn(),
@@ -18,8 +19,13 @@ vi.mock('../lib/probeMedia', () => ({
 const probeMock = vi.mocked(probeMediaFile)
 
 /** A store that records what was written, like the other preference tests'. */
+/**
+ * A store for `App`'s preferences, seeded with the Timeline List layout
+ * every test starts from (#1143, `src/test/listLayout.ts`): `App` reads
+ * its panel layout from this store rather than from `localStorage`.
+ */
 function fakeStorage(initial: Record<string, string> = {}) {
-  const values = new Map(Object.entries(initial))
+  const values = new Map(Object.entries({ [LIST_LAYOUT_KEY]: LIST_LAYOUT_JSON, ...initial }))
   return {
     values,
     getItem: (key: string) => values.get(key) ?? null,

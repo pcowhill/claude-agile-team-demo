@@ -16,8 +16,9 @@ describe('the Timeline List layout every test starts from (#1143, step 1)', () =
     expect(isPanelShowing(arrangement!, 'inspector')).toBe(false)
   })
 
-  it("is the desktop default before #1143 changes it, so seeding it changes nothing yet (step 2 drops this test)", () => {
-    expect(parsePanelArrangement(LIST_LAYOUT)).toEqual(defaultArrangement(false))
+  it('is not the default since #1143, which shows the graphical Timeline in front of the List', () => {
+    expect(parsePanelArrangement(LIST_LAYOUT)).not.toEqual(defaultArrangement(false))
+    expect(isPanelShowing(defaultArrangement(false), 'timeline')).toBe(false)
   })
 
   it('freshProfile() leaves nothing stored, so the default for the window applies', () => {

@@ -3,9 +3,9 @@
  * profile (#1143, step 1): the Media library top-left, the Preview
  * top-right, and the Timeline List along the bottom at full width. It is
  * written out as a literal, not read from `defaultPanelLayout()`, because
- * #1143 changes the default: the graphical Timeline goes in front of the
- * Timeline List, which then becomes a hidden tab, and the Inspector docks on
- * the right. Most unit tests and e2e specs drive the Timeline List, so they
+ * #1143 changed the default (step 2): the graphical Timeline is in front of
+ * the Timeline List, which is a hidden tab, and the Inspector docks on the
+ * right. Most unit tests and e2e specs drive the Timeline List, so they
  * start from a stored arrangement that shows it, as a user whose browser
  * remembers that arrangement would see the app.
  *

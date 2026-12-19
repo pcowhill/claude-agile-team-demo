@@ -3,7 +3,9 @@ import { fireEvent, render, screen, waitFor, within } from '@testing-library/rea
 import userEvent from '@testing-library/user-event'
 import { useState } from 'react'
 import { PanelLayout } from './PanelLayout'
-import { closePanel, defaultArrangement, defaultPanelLayout, dockPanel } from '../lib/panelLayout'
+import { closePanel, dockPanel } from '../lib/panelLayout'
+// The default before #1143 (`listLayout`), so these keep testing the same trees.
+import { listArrangement, listLayout } from '../test/listLayoutTree'
 import type { PanelId, PanelNode } from '../lib/panelLayout'
 
 /** A panel with state of its own, the way the timeline's expanded rows are. */
@@ -46,7 +48,7 @@ function Controlled({ initial, onLayout }: { initial: PanelNode; onLayout?: (lay
 describe('PanelLayout (#1103)', () => {
   it('keeps each panel mounted, state and element, when the layout changes shape', () => {
     const { rerender, container } = render(
-      <PanelLayout layout={defaultPanelLayout(false)} onChange={() => {}} panels={panels} />,
+      <PanelLayout layout={listLayout(false)} onChange={() => {}} panels={panels} />,
     )
     fireEvent.click(screen.getByRole('button', { name: 'timeline 0' }))
     fireEvent.click(screen.getByRole('button', { name: 'library 0' }))
@@ -56,7 +58,7 @@ describe('PanelLayout (#1103)', () => {
     // The narrow default stacks the panels: every frame sits somewhere else
     // in the tree than it did, which remounted every panel before the
     // panels were portalled into hosts that move between frames.
-    rerender(<PanelLayout layout={defaultPanelLayout(true)} onChange={() => {}} panels={panels} />)
+    rerender(<PanelLayout layout={listLayout(true)} onChange={() => {}} panels={panels} />)
     expect(screen.getByRole('button', { name: 'timeline 1' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'library 2' })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'timeline' })).toBe(timeline)
@@ -71,14 +73,14 @@ describe('PanelLayout (#1103)', () => {
       ['timeline', 'timeline'],
     ])
 
-    rerender(<PanelLayout layout={defaultPanelLayout(false)} onChange={() => {}} panels={panels} />)
+    rerender(<PanelLayout layout={listLayout(false)} onChange={() => {}} panels={panels} />)
     expect(screen.getByRole('button', { name: 'timeline 1' })).toBeInTheDocument()
     expect(screen.getByRole('region', { name: 'timeline' })).toBe(timeline)
   })
 
   it('a stack shows one panel at a time, keeps the others mounted, and switches by tab, click or arrow keys (#1105)', async () => {
     const user = userEvent.setup()
-    const stacked = dockPanel(defaultPanelLayout(false), 'library', ['timeline'], 'center')
+    const stacked = dockPanel(listLayout(false), 'library', ['timeline'], 'center')
     const { container } = render(<Controlled initial={stacked} />)
     const stack = container.querySelector('.panel-frame[data-panels="timeline library"]') as HTMLElement
     const tabs = within(stack).getByRole('tablist', { name: 'Stacked panels: Timeline List, Media library' })
@@ -111,7 +113,7 @@ describe('PanelLayout (#1103)', () => {
   it("the ≡ panel menu moves and stacks the panel showing without a pointer: the keyboard route (#1105)", async () => {
     const user = userEvent.setup()
     const layouts: PanelNode[] = []
-    const { container } = render(<Controlled initial={defaultPanelLayout(false)} onLayout={(next) => layouts.push(next)} />)
+    const { container } = render(<Controlled initial={listLayout(false)} onLayout={(next) => layouts.push(next)} />)
     // Stack the timeline with the media library, by keyboard alone.
     screen.getByRole('button', { name: 'Timeline List panel menu' }).focus()
     await user.keyboard('{Enter}')
@@ -171,7 +173,7 @@ describe('PanelLayout (#1103)', () => {
   it('the ≡ panel menu moves a stacked tab left or right along its row, and not past either end (#1127)', async () => {
     const user = userEvent.setup()
     const layouts: PanelNode[] = []
-    const initial = dockPanel(defaultPanelLayout(false), 'library', ['timeline'], 'center')
+    const initial = dockPanel(listLayout(false), 'library', ['timeline'], 'center')
     render(<Controlled initial={initial} onLayout={(next) => layouts.push(next)} />)
     const tabs = () => screen.getAllByRole('tab').map((tab) => tab.textContent)
     expect(tabs()).toEqual(['Preview', 'Timeline List', 'Media library'])
@@ -197,7 +199,7 @@ describe('PanelLayout (#1103)', () => {
     const user = userEvent.setup()
     const layouts: PanelNode[] = []
     // The customer's case (#1163): the preview over the Timeline List on the right.
-    const initial = dockPanel(defaultPanelLayout(false), 'timeline', ['preview'], 'bottom')
+    const initial = dockPanel(listLayout(false), 'timeline', ['preview'], 'bottom')
     render(<Controlled initial={initial} onLayout={(next) => layouts.push(next)} />)
     screen.getByRole('button', { name: 'Media library panel menu' }).focus()
     await user.keyboard('{Enter}')
@@ -237,7 +239,7 @@ describe('PanelLayout (#1103)', () => {
     const closed: PanelId[] = []
     const { rerender, container } = render(
       <PanelLayout
-        layout={defaultPanelLayout(false)}
+        layout={listLayout(false)}
         onChange={() => {}}
         onClosePanel={(id) => closed.push(id)}
         panels={panels}
@@ -248,14 +250,14 @@ describe('PanelLayout (#1103)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Close Timeline List panel' }))
     expect(closed).toEqual(['timeline'])
 
-    const without = closePanel(defaultArrangement(), 'timeline').root
+    const without = closePanel(listArrangement(), 'timeline').root
     rerender(<PanelLayout layout={without} onChange={() => {}} onClosePanel={() => {}} panels={panels} />)
     expect(screen.queryByRole('region', { name: 'timeline' })).toBeNull()
     expect(screen.getByRole('button', { name: 'library 1' })).toBeInTheDocument()
     expect(container.querySelectorAll('.panel-frame')).toHaveLength(2)
 
     // Reopened, it mounts afresh: a closed panel keeps no state.
-    rerender(<PanelLayout layout={defaultPanelLayout(false)} onChange={() => {}} panels={panels} />)
+    rerender(<PanelLayout layout={listLayout(false)} onChange={() => {}} panels={panels} />)
     expect(screen.getByRole('button', { name: 'timeline 0' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: /^Close / })).toBeNull()
 

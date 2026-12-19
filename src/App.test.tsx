@@ -7,6 +7,7 @@ import type { SaveDestination, SavePort } from './lib/saveProject'
 import { chooseClipAction } from './test/clipMenu'
 import { chooseFromFileMenu } from './test/fileMenu'
 import { openPicture } from './test/pictureDisclosure'
+import { LIST_LAYOUT_JSON, LIST_LAYOUT_KEY } from './test/listLayout'
 import {
   COPY_SETTINGS,
   DUPLICATE,
@@ -833,8 +834,13 @@ describe('the Inspector (#1140)', () => {
 })
 
 describe('closing and reopening panels (#1104)', () => {
-  function fakeStorage() {
-    const values = new Map<string, string>()
+  /**
+   * `App`'s preference store, holding the Timeline List layout every test
+   * starts from (#1143, `src/test/listLayout.ts`), or nothing for a fresh
+   * profile.
+   */
+  function fakeStorage({ fresh = false } = {}) {
+    const values = new Map<string, string>(fresh ? [] : [[LIST_LAYOUT_KEY, LIST_LAYOUT_JSON]])
     return {
       values,
       getItem: (key: string) => values.get(key) ?? null,
@@ -874,10 +880,11 @@ describe('closing and reopening panels (#1104)', () => {
     ).toEqual([
       ['✓Media library', 'true'],
       ['✓Preview', 'true'],
-      // The graphical Timeline (#1137): closed until View ▾ opens it.
+      // The graphical Timeline (#1137): not in the stored layout, so closed
+      // until View ▾ opens it. A fresh profile has it open (below).
       ['Timeline', 'false'],
       ['✓Timeline List', 'true'],
-      // The Inspector (#1140): closed until View ▾, a double-click on a
+      // The Inspector (#1140): the same, until View ▾, a double-click on a
       // block or a row's Properties opens it.
       ['Inspector', 'false'],
       // The user guide (#1106): a panel, closed until Help ▾ opens it.
@@ -979,16 +986,41 @@ describe('closing and reopening panels (#1104)', () => {
     expect(screen.queryByText(/Every panel is closed/)).toBeNull()
 
     await user.click(within(await openViewMenu(user)).getByRole('menuitem', { name: 'Reset panel layout' }))
-    expect(frames(container)).toEqual(['library', 'preview', 'timeline'])
-    expect(screen.getAllByRole('separator')).toHaveLength(2)
+    // The default (#1143): the Timeline in front of the List, and the Inspector.
+    expect(frames(container)).toEqual(['library', 'preview', 'tracks', 'inspector'])
+    expect(screen.getAllByRole('separator')).toHaveLength(3)
     // Forgotten, not stored: the next load is a fresh profile's.
     expect(storage.values.get('browser-video-editor.panel-layout')).toBe('null')
+  })
+
+  it('a fresh profile has every panel but the user guide open, the Timeline in front of the Timeline List (#1143)', async () => {
+    const user = userEvent.setup()
+    render(<App layoutStorage={fakeStorage({ fresh: true })} />)
+    expect(
+      within(await openViewMenu(user))
+        .getAllByRole('menuitemcheckbox')
+        .map((item) => [item.textContent, item.getAttribute('aria-checked')]),
+    ).toEqual([
+      ['✓Media library', 'true'],
+      ['✓Preview', 'true'],
+      ['✓Timeline', 'true'],
+      ['✓Timeline List', 'true'],
+      ['✓Inspector', 'true'],
+      ['User Guide', 'false'],
+    ])
+    await user.keyboard('{Escape}')
+    const tabs = screen.getByRole('tablist', { name: /Timeline/ })
+    expect(within(tabs).getAllByRole('tab').map((tab) => [tab.textContent, tab.getAttribute('aria-selected')])).toEqual([
+      ['Timeline', 'true'],
+      ['Timeline List', 'false'],
+    ])
   })
 })
 
 describe('panel layout (#1103)', () => {
+  /** `App`'s preference store, seeded with the Timeline List layout (#1143, `src/test/listLayout.ts`). */
   function fakeStorage(initial: Record<string, string> = {}) {
-    const values = new Map(Object.entries(initial))
+    const values = new Map(Object.entries({ [LIST_LAYOUT_KEY]: LIST_LAYOUT_JSON, ...initial }))
     return {
       values,
       getItem: (key: string) => values.get(key) ?? null,
@@ -1015,21 +1047,25 @@ describe('panel layout (#1103)', () => {
 
   const frameOf = (container: HTMLElement, id: string) => container.querySelector(`.panel-frame[data-panel="${id}"]`)
 
-  it('puts each of the three panels in a frame with a tab naming it, inside the editor landmark', () => {
-    const { container } = render(<App layoutStorage={fakeStorage()} />)
+  it('puts each panel of a fresh profile in a frame with a tab naming it, inside the editor landmark', () => {
+    // A fresh profile (#1143): nothing stored, so the default arrangement.
+    const { container } = render(<App layoutStorage={fakeStorage({ [LIST_LAYOUT_KEY]: 'null' })} />)
     const main = screen.getByRole('main')
     for (const [id, name] of [
       ['library', 'Media library'],
       ['preview', 'Preview'],
-      ['timeline', 'Timeline List'],
+      ['tracks', 'Timeline'],
+      ['inspector', 'Inspector'],
     ]) {
       const frame = frameOf(container, id)
       expect(frame).not.toBeNull()
       expect(main).toContainElement(frame as HTMLElement)
       expect(frame?.querySelector('.panel-tab')).toHaveTextContent(name)
-      expect(within(frame as HTMLElement).getByRole('region', { name })).toBeInTheDocument()
+      expect(within(frame as HTMLElement).getByRole('region', { name: new RegExp(`^${name}$`) })).toBeInTheDocument()
     }
-    expect(screen.getAllByRole('separator')).toHaveLength(2)
+    // The Timeline List is the other tab of the Timeline's frame.
+    expect(frameOf(container, 'tracks')).toHaveAttribute('data-panels', 'tracks timeline')
+    expect(screen.getAllByRole('separator')).toHaveLength(3)
   })
 
   it('moves a divider with the arrow keys, and remembers the sizes across mounts', async () => {
