@@ -302,6 +302,22 @@ does. Do not write ADRs for trivial or easily reversed choices.
   and aligned the fourth in a one-line commit before merging. This is the
   `git grep` the review rule asks for on widened kinds, pointed at the
   guide instead of at `src/`.
+- **A PR that changes visible UI retakes Quick Start's screenshots**
+  (#1243). It runs `npm run guide:screenshots` (`docs/guide/README.md`,
+  "Images") on its own tree, commits each image the run reports
+  `rewritten` because of this change, and checks that the image's alt
+  text in `docs/guide/quick-start.md` still says what the picture shows.
+  The PR body quotes the run's status line for every image: `unchanged`,
+  `kept` (rasterizer noise) or `rewritten`. An image rewritten by
+  something the PR did not change is left as it was and filed as a `bug`,
+  unless an issue already covers it. The command took 5.5 s on #1240's
+  head, and it writes nothing when the pictures are current. Without it,
+  two retakes in one day each cost an issue, a PR and a review. #1217
+  changed the default layout and left the pictures to #1220, done in
+  #1221. #1229 added the Timeline's Split button and widened its track
+  headers without running the command, so the stale
+  `editor-after-import.png` surfaced only when #1238's author ran it for
+  that PR's own images. It became #1239, done in #1240.
 - **A PR for a `customer-preview` issue carries the label too.** The
   label on the PR is what makes the deploy build its preview (#1087) and
   what tells the reviewer not to merge on a passing review (`review.md`,
