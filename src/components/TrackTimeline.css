@@ -374,6 +374,18 @@
   pointer-events: none;
 }
 
+/* The marquee being drawn on empty track space (#1145, step 2): above the
+   blocks it selects, with the selection's white edge, and transparent to
+   the pointer so the drag goes on reaching the grid. */
+.tt-marquee {
+  position: absolute;
+  z-index: 4;
+  box-sizing: border-box;
+  border: 1px solid #fff;
+  background: rgb(255 255 255 / 12%);
+  pointer-events: none;
+}
+
 .tt-playhead-head {
   position: absolute;
   bottom: 0;

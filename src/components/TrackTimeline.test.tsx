@@ -1,4 +1,4 @@
-import { act, createEvent, fireEvent, render, screen } from '@testing-library/react'
+import { act, cleanup, createEvent, fireEvent, render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { blockDropAction } from '../lib/blockDrag'
 import type { BlockDrop } from '../lib/blockDrag'
@@ -6,6 +6,7 @@ import { createPlayheadStore } from '../lib/playheadStore'
 import { DEFAULT_TEXT } from '../lib/textOverlay'
 import { timelineReducer } from '../lib/timeline'
 import type { TimelineEntry, TimelineState } from '../lib/timeline'
+import type { Selection } from '../lib/selection'
 import { trackModel } from '../lib/trackLayout'
 import { TrackTimeline } from './TrackTimeline'
 
@@ -748,6 +749,138 @@ describe('an edge drag that clamps a transition draws the sequence where the dro
     expect(during.blocks.map((block) => block.id)).toEqual(video.map((block) => block.id))
     expectExtents(during.blocks, video, 'block')
     expectExtents(during.transitions, after.transitions, 'transition')
+  })
+})
+
+describe('the marquee on the graphical Timeline (#1145, step 2)', () => {
+  /** Three clips on the video track, and a text overlay on its own track. */
+  const three: TimelineState = {
+    entries: [entry('a', 10), entry('b', 10), entry('c', 10)],
+    texts: [{ ...DEFAULT_TEXT, id: 't', content: 'Hello', offset: 2, duration: 3 }],
+  }
+  const a = { kind: 'entry', id: 'a' } as const
+  const b = { kind: 'entry', id: 'b' } as const
+  const c = { kind: 'entry', id: 'c' } as const
+  const t = { kind: 'text', id: 't' } as const
+  /**
+   * jsdom has no layout, so each block is given a box: the clips side by
+   * side on one row, the text below the first. Everything else measures
+   * (0, 0), the grid's origin included. Where the boxes really fall is
+   * measured in a browser (`e2e/multi-select.spec.ts`).
+   */
+  const boxes: Record<string, [number, number, number, number]> = {
+    a: [100, 20, 200, 40],
+    b: [200, 20, 300, 40],
+    c: [300, 20, 400, 40],
+    t: [100, 42, 150, 62],
+  }
+  const laid = () =>
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const box = this.classList.contains('tt-block') ? boxes[this.dataset.id ?? ''] : undefined
+      const [left, top, right, bottom] = box ?? [0, 0, 0, 0]
+      return { left, top, right, bottom, x: left, y: top, width: right - left, height: bottom - top, toJSON: () => ({}) }
+    })
+  const lane = () => screen.getByRole('list', { name: 'Video track' })
+  const setUp = (selections: Selection[] = []) => {
+    const onSelect = vi.fn()
+    const onSelectMany = vi.fn()
+    const anchor = selections.length === 0 ? null : selections[selections.length - 1]
+    render(
+      <TrackTimeline timeline={three} onSelect={onSelect} onSelectMany={onSelectMany} selections={selections} selection={anchor} />,
+    )
+    return { onSelect, onSelectMany }
+  }
+
+  it('a drag from empty track space selects the blocks it touches as it grows, and its release does not clear them', () => {
+    const spy = laid()
+    try {
+      const { onSelect, onSelectMany } = setUp([t])
+      fireEvent.pointerDown(lane(), { pointerId: 1, button: 0, clientX: 450, clientY: 70 })
+      // Under the threshold: still a click, nothing drawn or asked for.
+      fireEvent.pointerMove(lane(), { pointerId: 1, clientX: 447, clientY: 68 })
+      expect(screen.queryByTestId('tt-marquee')).toBeNull()
+      expect(onSelectMany).not.toHaveBeenCalled()
+      // Up and left into c only: c alone, replacing the selection.
+      fireEvent.pointerMove(lane(), { pointerId: 1, clientX: 350, clientY: 30 })
+      expect(onSelectMany).toHaveBeenLastCalledWith([c])
+      const drawn = screen.getByTestId('tt-marquee')
+      expect([drawn.style.left, drawn.style.top, drawn.style.width, drawn.style.height]).toEqual(['350px', '30px', '100px', '40px'])
+      // On across b and a's row and down onto the text: left to right.
+      fireEvent.pointerMove(lane(), { pointerId: 1, clientX: 120, clientY: 30 })
+      expect(onSelectMany).toHaveBeenLastCalledWith([a, t, b, c])
+      // Back out of a and the text: they leave the selection again.
+      fireEvent.pointerMove(lane(), { pointerId: 1, clientX: 250, clientY: 30 })
+      expect(onSelectMany).toHaveBeenLastCalledWith([b, c])
+      const calls = onSelectMany.mock.calls.length
+      fireEvent.pointerUp(lane(), { pointerId: 1, clientX: 250, clientY: 30 })
+      fireEvent.click(lane())
+      expect(screen.queryByTestId('tt-marquee')).toBeNull()
+      expect(onSelectMany).toHaveBeenCalledTimes(calls)
+      expect(onSelect).not.toHaveBeenCalled()
+      // The next click on empty space is a click again, and clears.
+      fireEvent.pointerDown(lane(), { pointerId: 2, button: 0, clientX: 450, clientY: 30 })
+      fireEvent.pointerUp(lane(), { pointerId: 2, clientX: 450, clientY: 30 })
+      fireEvent.click(lane())
+      expect(onSelect).toHaveBeenLastCalledWith(null)
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('with Ctrl/Cmd or Shift held at the press, the marquee adds to the selection', () => {
+    const spy = laid()
+    try {
+      for (const modifier of [{ ctrlKey: true }, { metaKey: true }, { shiftKey: true }]) {
+        const { onSelectMany } = setUp([t])
+        fireEvent.pointerDown(lane(), { pointerId: 1, button: 0, clientX: 450, clientY: 30, ...modifier })
+        fireEvent.pointerMove(lane(), { pointerId: 1, clientX: 250, clientY: 25 })
+        expect(onSelectMany).toHaveBeenLastCalledWith([t, b, c])
+        fireEvent.pointerUp(lane(), { pointerId: 1, clientX: 250, clientY: 25 })
+        cleanup()
+      }
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('Escape, or a cancelled pointer, puts back the selection the press started with', () => {
+    const spy = laid()
+    try {
+      const { onSelectMany } = setUp([t])
+      fireEvent.pointerDown(lane(), { pointerId: 1, button: 0, clientX: 450, clientY: 30 })
+      fireEvent.pointerMove(lane(), { pointerId: 1, clientX: 250, clientY: 25 })
+      expect(onSelectMany).toHaveBeenLastCalledWith([b, c])
+      fireEvent.keyDown(lane(), { key: 'Escape' })
+      expect(onSelectMany).toHaveBeenLastCalledWith([t])
+      expect(screen.queryByTestId('tt-marquee')).toBeNull()
+      // The pointer moving on after the Escape draws nothing more.
+      fireEvent.pointerMove(lane(), { pointerId: 1, clientX: 120, clientY: 25 })
+      expect(onSelectMany).toHaveBeenLastCalledWith([t])
+
+      fireEvent.pointerDown(lane(), { pointerId: 2, button: 0, clientX: 450, clientY: 30 })
+      fireEvent.pointerMove(lane(), { pointerId: 2, clientX: 350, clientY: 25 })
+      expect(onSelectMany).toHaveBeenLastCalledWith([c])
+      fireEvent.pointerCancel(lane(), { pointerId: 2 })
+      expect(onSelectMany).toHaveBeenLastCalledWith([t])
+    } finally {
+      spy.mockRestore()
+    }
+  })
+
+  it('a press on a block, the ruler or a header never draws one', () => {
+    const spy = laid()
+    try {
+      const { onSelectMany } = setUp()
+      for (const target of [screen.getByRole('listitem', { name: /^b\.webm/ }), ruler(), screen.getByText('Video', { selector: '.tt-header' })]) {
+        fireEvent.pointerDown(target, { pointerId: 1, button: 0, clientX: 250, clientY: 30 })
+        fireEvent.pointerMove(target, { pointerId: 1, clientX: 120, clientY: 60 })
+        fireEvent.pointerUp(target, { pointerId: 1, clientX: 120, clientY: 60 })
+        expect(screen.queryByTestId('tt-marquee')).toBeNull()
+      }
+      expect(onSelectMany).not.toHaveBeenCalled()
+    } finally {
+      spy.mockRestore()
+    }
   })
 })
 

@@ -6,9 +6,13 @@ import { BLOCK_KIND_LABELS, trackModel } from './trackLayout'
 import type { BlockKind } from './trackLayout'
 import {
   anchorOf,
+  boxBetween,
   isSelected,
+  marqueeHits,
+  marqueeSelection,
   rangeSelection,
   sameSelection,
+  sameSelections,
   selectionExists,
   selectionOfBlock,
   toggledSelection,
@@ -82,6 +86,55 @@ describe('several selected elements (#1145)', () => {
   it('Shift-click with no anchor, or one outside the run, selects the element alone', () => {
     expect(rangeSelection([], order, e('e3'))).toEqual([e('e3')])
     expect(rangeSelection([{ kind: 'text', id: 't1' }], order, e('e3'))).toEqual([e('e3')])
+  })
+})
+
+describe('the marquee (#1145, step 2)', () => {
+  const a = { kind: 'entry', id: 'a' } as const
+  const b = { kind: 'entry', id: 'b' } as const
+  const t1 = { kind: 'text', id: 't1' } as const
+  const t2 = { kind: 'text', id: 't2' } as const
+  // Two sequence blocks on one lane, and two texts on two lanes below it.
+  const blocks = [
+    { selection: b, box: { left: 200, top: 0, right: 300, bottom: 20 } },
+    { selection: a, box: { left: 100, top: 0, right: 200, bottom: 20 } },
+    { selection: t2, box: { left: 100, top: 44, right: 150, bottom: 64 } },
+    { selection: t1, box: { left: 100, top: 22, right: 150, bottom: 42 } },
+  ]
+
+  it('spans its two corners whichever way the pointer went', () => {
+    expect(boxBetween(50, 60, 10, 5)).toEqual({ left: 10, top: 5, right: 50, bottom: 60 })
+  })
+
+  it('touches every block it overlaps, left to right and then top to bottom', () => {
+    // From empty space right of the texts, up and left across both text lanes.
+    expect(marqueeHits(boxBetween(170, 60, 120, 30), blocks)).toEqual([t1, t2])
+    // Across all three lanes and both sequence blocks.
+    expect(marqueeHits(boxBetween(90, 63, 250, 10), blocks)).toEqual([a, t1, t2, b])
+    expect(marqueeHits(boxBetween(400, 0, 500, 60), blocks)).toEqual([])
+  })
+
+  it('does not touch a block it only grazes along an edge', () => {
+    // In the 2px gap between the two text lanes.
+    expect(marqueeHits(boxBetween(110, 42, 140, 44), blocks)).toEqual([])
+    // Ending exactly at a's left edge.
+    expect(marqueeHits(boxBetween(50, 5, 100, 15), blocks)).toEqual([])
+  })
+
+  it('replaces the selection, or adds to it with Ctrl/Cmd or Shift held, the last block touched the anchor', () => {
+    expect(marqueeSelection([b], [t1, t2], false)).toEqual([t1, t2])
+    expect(marqueeSelection([b], [], false)).toEqual([])
+    expect(anchorOf(marqueeSelection([b], [t1, t2], true))).toEqual(t2)
+    expect(marqueeSelection([b], [t1, t2], true)).toEqual([b, t1, t2])
+    // Already selected: not added twice, and the anchor it started with stays.
+    expect(marqueeSelection([t1, b], [t1], true)).toEqual([t1, b])
+  })
+
+  it('compares selections element by element, in order', () => {
+    expect(sameSelections([a, b], [a, b])).toBe(true)
+    expect(sameSelections([a, b], [b, a])).toBe(false)
+    expect(sameSelections([a], [a, b])).toBe(false)
+    expect(sameSelections([], [])).toBe(true)
   })
 })
 

@@ -18,8 +18,16 @@ import {
 } from '../lib/blockDrag'
 import type { BlockDrop, BlockEdge, ResizedBlock, SnappedStart } from '../lib/blockDrag'
 import type { PlayheadStore } from '../lib/playheadStore'
-import { rangeSelection, selectionOfBlock, toggledSelection } from '../lib/selection'
-import type { Selection, Selections } from '../lib/selection'
+import {
+  boxBetween,
+  marqueeHits,
+  marqueeSelection,
+  rangeSelection,
+  sameSelections,
+  selectionOfBlock,
+  toggledSelection,
+} from '../lib/selection'
+import type { Box, Selection, Selections } from '../lib/selection'
 import type { TimelineState } from '../lib/timeline'
 import { totalDuration } from '../lib/timeline'
 import { LARGE_STEP_SECONDS, STEP_SECONDS } from '../lib/transport'
@@ -66,6 +74,8 @@ import './TrackTimeline.css'
  * Several can be selected (#1145): Ctrl/Cmd-click toggles a block, and
  * Shift-click selects the blocks of one track from the anchor to it
  * (`onSelectMany`); every selected block is highlighted (`selections`).
+ * A drag from empty track space draws a marquee that selects the blocks it
+ * touches (#1145, step 2).
  *
  * Plain DOM, positioned in px from one number, `pxPerSecond`: blocks are
  * elements with accessible names, so specs and screen readers find them as
@@ -110,6 +120,25 @@ interface TrackTimelineProps {
    * a new start and duration.
    */
   onMoveBlock?: (drop: BlockDrop) => void
+}
+
+/**
+ * A press on empty track space (#1145, step 2): a marquee once it has moved
+ * DRAG_THRESHOLD_PX, until then a click. Corners in px from the grid's
+ * top-left, so a scroll mid-drag does not move the corner it started at.
+ */
+interface MarqueePress {
+  pointerId: number
+  x0: number
+  y0: number
+  /** Ctrl/Cmd or Shift held at the press: add to the selection rather than replace it. */
+  additive: boolean
+  /** The selection the press started with, which Escape puts back. */
+  before: Selections
+  /** The selection the marquee last asked for. */
+  last: Selections
+  /** The marquee's box, or null while the press is still a click. */
+  box: Box | null
 }
 
 /** A press on a block that has not yet moved far enough to be a drag. */
@@ -439,6 +468,14 @@ export function TrackTimeline({
   // lane's Tab stop, so Tab from here lands on it.
   const handleGridMouseDown = (event: MouseEvent<HTMLDivElement>) => {
     if (!(event.target instanceof Element)) return
+    // A press on empty track space may become a marquee (#1145, step 2):
+    // its drag must not select the ruler's or the headers' text. The focus
+    // still goes to the panel, as a click there has put it since #1139.
+    if (event.button === 0 && onSelectMany !== undefined && isEmptyTrackSpace(event.target)) {
+      event.preventDefault()
+      scrollRef.current?.focus({ preventScroll: true })
+      return
+    }
     const block = event.target.closest<HTMLElement>('.tt-block')
     const lane = block?.parentElement?.dataset.lane
     const id = block?.dataset.id
@@ -474,11 +511,25 @@ export function TrackTimeline({
     if (dragRef.current !== null) updateDrag(null)
   }
   const handleGridPointerDown = (event: PointerEvent<HTMLDivElement>) => {
-    if (event.button !== 0 || onMoveBlock === undefined || !(event.target instanceof Element)) return
+    if (event.button !== 0 || !(event.target instanceof Element)) return
+    dragEnded.current = false
+    if (onSelectMany !== undefined && isEmptyTrackSpace(event.target) && gridRef.current !== null) {
+      const at = gridPoint(gridRef.current, event)
+      marquee.current = {
+        pointerId: event.pointerId,
+        x0: at.x,
+        y0: at.y,
+        additive: event.ctrlKey || event.metaKey || event.shiftKey,
+        before: selections,
+        last: selections,
+        box: null,
+      }
+      return
+    }
+    if (onMoveBlock === undefined) return
     const block = event.target.closest<HTMLElement>('.tt-block')
     const id = block?.dataset.id
     const kind = id === undefined ? undefined : blockKinds.get(id)
-    dragEnded.current = false
     if (block === null || id === undefined || kind === undefined) return
     // A press on an edge's grab area drags that edge (#1142).
     const edge = event.target.closest<HTMLElement>('.tt-edge')?.dataset.edge
@@ -492,6 +543,7 @@ export function TrackTimeline({
     }
   }
   const handleGridPointerMove = (event: PointerEvent<HTMLDivElement>) => {
+    if (moveMarquee(event)) return
     const pressed = press.current
     if (pressed === null || event.pointerId !== pressed.pointerId) return
     const dx = event.clientX - pressed.startX
@@ -504,6 +556,16 @@ export function TrackTimeline({
     updateDrag({ id: pressed.id, kind: pressed.kind, dx, alt: event.altKey, edge: pressed.edge })
   }
   const handleGridPointerUp = (event: PointerEvent<HTMLDivElement>) => {
+    const drawn = marquee.current
+    if (drawn !== null && event.pointerId === drawn.pointerId) {
+      // The release keeps what the marquee selected. Its click is skipped
+      // (dragEnded), so it does not clear it as a click on empty space would.
+      endMarquee()
+      if (drawn.box !== null && gridRef.current?.hasPointerCapture?.(event.pointerId)) {
+        gridRef.current.releasePointerCapture(event.pointerId)
+      }
+      return
+    }
     const pressed = press.current
     if (pressed === null || event.pointerId !== pressed.pointerId) return
     const current = dragRef.current
@@ -532,6 +594,85 @@ export function TrackTimeline({
     const { start } = retimeOf(block, current.dx, event.altKey)
     if (start !== block.start) onMoveBlock({ type: 'retime', id: current.id, kind: current.kind, start })
   }
+  // The marquee (#1145, step 2, from the customer's #1135: "Select one or
+  // multiple elements"). A press on empty track space that moves
+  // DRAG_THRESHOLD_PX either way draws a box, and the blocks it touches are
+  // selected in both views as it grows: measured from the blocks as drawn,
+  // so what is selected is what the box is seen to cover. Ctrl/Cmd or Shift
+  // at the press adds to the selection instead of replacing it. Escape, a
+  // cancelled pointer or a lost capture puts back the selection the press
+  // started with. A press that never moves stays a click, which clears.
+  const gridRef = useRef<HTMLDivElement>(null)
+  const marquee = useRef<MarqueePress | null>(null)
+  const [marqueeBox, setMarqueeBox] = useState<Box | null>(null)
+  const moveMarquee = (event: PointerEvent<HTMLDivElement>): boolean => {
+    const pressed = marquee.current
+    const grid = gridRef.current
+    if (pressed === null || event.pointerId !== pressed.pointerId) return false
+    if (grid === null || onSelectMany === undefined) return true
+    const at = gridPoint(grid, event)
+    if (pressed.box === null) {
+      if (Math.max(Math.abs(at.x - pressed.x0), Math.abs(at.y - pressed.y0)) < DRAG_THRESHOLD_PX) return true
+      grid.setPointerCapture?.(event.pointerId)
+      dragEnded.current = true
+    }
+    const box = boxBetween(pressed.x0, pressed.y0, at.x, at.y)
+    pressed.box = box
+    setMarqueeBox(box)
+    const origin = grid.getBoundingClientRect()
+    const drawn = Array.from(grid.querySelectorAll<HTMLElement>('.tt-block'), (element) => {
+      const id = element.dataset.id
+      const kind = id === undefined ? undefined : blockKinds.get(id)
+      if (id === undefined || kind === undefined) return null
+      const rect = element.getBoundingClientRect()
+      return {
+        selection: selectionOfBlock(kind, id),
+        box: {
+          left: rect.left - origin.left,
+          top: rect.top - origin.top,
+          right: rect.right - origin.left,
+          bottom: rect.bottom - origin.top,
+        },
+      }
+    }).filter((each) => each !== null)
+    const next = marqueeSelection(pressed.before, marqueeHits(box, drawn), pressed.additive)
+    if (!sameSelections(next, pressed.last)) {
+      pressed.last = next
+      onSelectMany(next)
+    }
+    return true
+  }
+  const endMarquee = () => {
+    marquee.current = null
+    setMarqueeBox(null)
+  }
+  const cancelMarquee = () => {
+    const pressed = marquee.current
+    if (pressed === null) return
+    endMarquee()
+    if (pressed.box !== null && !sameSelections(pressed.before, pressed.last)) onSelectMany?.(pressed.before)
+  }
+  const cancelMarqueeRef = useRef(cancelMarquee)
+  cancelMarqueeRef.current = cancelMarquee
+  const marqueeDrawn = marqueeBox !== null
+  // Escape mid-marquee puts the selection back, and only that, as Escape
+  // mid-drag does below.
+  useEffect(() => {
+    if (!marqueeDrawn) return
+    const onKey = (event: globalThis.KeyboardEvent) => {
+      if (event.key !== 'Escape') return
+      event.preventDefault()
+      event.stopPropagation()
+      cancelMarqueeRef.current()
+    }
+    window.addEventListener('keydown', onKey, true)
+    return () => window.removeEventListener('keydown', onKey, true)
+  }, [marqueeDrawn])
+  const handleGridPointerCancel = () => {
+    cancelMarquee()
+    cancelDrag()
+  }
+
   const cancelDragRef = useRef(cancelDrag)
   cancelDragRef.current = cancelDrag
   // Escape mid-drag cancels it, and only that: caught on the window before
@@ -838,6 +979,7 @@ export function TrackTimeline({
     >
       <h2 className="track-timeline-heading">Timeline</h2>
       <div
+        ref={gridRef}
         className="tt-grid"
         style={{ width: HEADER_PX + contentWidth }}
         onClick={handleGridClick}
@@ -846,8 +988,8 @@ export function TrackTimeline({
         onPointerDown={handleGridPointerDown}
         onPointerMove={handleGridPointerMove}
         onPointerUp={handleGridPointerUp}
-        onPointerCancel={cancelDrag}
-        onLostPointerCapture={cancelDrag}
+        onPointerCancel={handleGridPointerCancel}
+        onLostPointerCapture={handleGridPointerCancel}
         onFocus={handleGridFocus}
         onKeyDown={handleGridKeyDown}
       >
@@ -944,6 +1086,20 @@ export function TrackTimeline({
         {snappedTo !== null && (
           <div className="tt-snap-line" data-testid="tt-snap-line" aria-hidden="true" style={{ left: HEADER_PX + x(snappedTo) }} />
         )}
+        {/* The marquee being drawn (#1145, step 2). */}
+        {marqueeBox !== null && (
+          <div
+            className="tt-marquee"
+            data-testid="tt-marquee"
+            aria-hidden="true"
+            style={{
+              left: marqueeBox.left,
+              top: marqueeBox.top,
+              width: marqueeBox.right - marqueeBox.left,
+              height: marqueeBox.bottom - marqueeBox.top,
+            }}
+          />
+        )}
       </div>
     </section>
   )
@@ -959,4 +1115,19 @@ function TrackRow({ title, lanes, children }: { title: string; lanes: number; ch
       {children}
     </>
   )
+}
+
+/**
+ * Whether a press lands on empty track space (#1145, step 2): in the grid
+ * but on no block, nor the ruler, the zoom corner, a track's header or a
+ * transition. The same places a click clears the selection from.
+ */
+function isEmptyTrackSpace(target: Element): boolean {
+  return target.closest('.tt-block, .tt-ruler, .tt-corner, .tt-header, .tt-transition') === null
+}
+
+/** Where a pointer is, in px from the grid's top-left. */
+function gridPoint(grid: HTMLElement, event: { clientX: number; clientY: number }): { x: number; y: number } {
+  const origin = grid.getBoundingClientRect()
+  return { x: event.clientX - origin.left, y: event.clientY - origin.top }
 }

@@ -68,6 +68,78 @@ function selectedIds(page: Page): Promise<{ blocks: string[]; rows: string[] }> 
   })
 }
 
+test.describe('the marquee (#1145, step 2)', () => {
+  test('a marquee over the two text lanes selects both texts in both views, drawn where the pointer went; Escape puts the selection back', async ({
+    page,
+  }, testInfo) => {
+    await setUp(page)
+    const texts = blocks(page, 'Text track')
+    await expect(texts).toHaveCount(2)
+    const video = blocks(page, 'Video track')
+    await video.nth(1).click()
+    const before = await video.nth(1).getAttribute('data-id')
+    await expect.poll(() => selectedIds(page)).toEqual({ blocks: [before], rows: [before] })
+
+    // From empty space right of the texts, in the lower text lane, up and
+    // left to inside the upper one: both lanes, and no video block.
+    const [upper, lower] = await texts.evaluateAll((els) =>
+      els.map((el) => el.getBoundingClientRect()).sort((a, b) => a.top - b.top).map(({ left, top, right, bottom }) => ({ left, top, right, bottom })),
+    )
+    expect(lower.top, 'the two texts sit on two lanes').toBeGreaterThanOrEqual(upper.bottom)
+    const from = { x: Math.max(upper.right, lower.right) + 40, y: lower.bottom - 4 }
+    const to = { x: Math.min(upper.left, lower.left) + 10, y: upper.top + 4 }
+    const pressed = await page.evaluate(({ x, y }) => {
+      const element = document.elementFromPoint(x, y)
+      return element?.matches('ol.tt-lane') ? element.getAttribute('aria-label') : element?.outerHTML.slice(0, 80)
+    }, from)
+    expect(pressed, 'the press lands on empty track space').toBe('Text track, lane 2')
+
+    await page.mouse.move(from.x, from.y)
+    await page.mouse.down()
+    await page.mouse.move(to.x, to.y, { steps: 8 })
+    const textIds = await texts.evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.id ?? '').sort())
+    // Selected as it is drawn, replacing the clip: in both views.
+    await expect.poll(() => selectedIds(page)).toEqual({ blocks: textIds, rows: textIds })
+
+    // Drawn from the press to the pointer, inside the Timeline, above the blocks.
+    const marquee = timelineRegion(page).getByTestId('tt-marquee')
+    await expect(marquee).toBeVisible()
+    const box = (await marquee.boundingBox())!
+    // 1px either way: the box's corners are the pointer's sub-pixel positions.
+    for (const [what, actual, expected] of [
+      ['left', box.x, to.x],
+      ['top', box.y, to.y],
+      ['right', box.x + box.width, from.x],
+      ['bottom', box.y + box.height, from.y],
+    ] as const) {
+      expect(Math.abs(actual - expected), `the marquee's ${what} edge is where the pointer went (${actual} vs ${expected})`).toBeLessThanOrEqual(1)
+    }
+    await expectWithin(marquee, timelineRegion(page), { what: 'the marquee' })
+    await page.screenshot({ path: testInfo.outputPath('marquee.png') })
+
+    // Escape, before the release, puts the clip back as the selection.
+    await page.keyboard.press('Escape')
+    await expect(marquee).toHaveCount(0)
+    await expect.poll(() => selectedIds(page)).toEqual({ blocks: [before], rows: [before] })
+    await page.mouse.up()
+    await expect.poll(() => selectedIds(page)).toEqual({ blocks: [before], rows: [before] })
+
+    // Drawn again and released: the release keeps both texts selected.
+    await page.mouse.move(from.x, from.y)
+    await page.mouse.down()
+    await page.mouse.move(to.x, to.y, { steps: 8 })
+    await page.mouse.up()
+    await expect(marquee).toHaveCount(0)
+    await expect.poll(() => selectedIds(page)).toEqual({ blocks: textIds, rows: textIds })
+    // The drag left none of the panel's text selected.
+    expect(await page.evaluate(() => window.getSelection()?.toString() ?? '')).toBe('')
+
+    // A plain click on empty track space still clears the selection.
+    await page.mouse.click(from.x, from.y)
+    await expect.poll(() => selectedIds(page)).toEqual({ blocks: [], rows: [] })
+  })
+})
+
 test.describe('several selected elements (#1145, step 1)', () => {
   test('Ctrl/Cmd-click on three blocks highlights all three in both views, and the Inspector counts them', async ({
     page,

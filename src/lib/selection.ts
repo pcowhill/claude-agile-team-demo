@@ -112,3 +112,46 @@ export function rangeSelection(selections: Selections, order: Selections, elemen
   const range = order.slice(Math.min(from, to), Math.max(from, to) + 1)
   return [...range.filter((each) => !sameSelection(each, anchor)), anchor]
 }
+
+/** A box on screen, in px: a marquee's or a block's (#1145, step 2). */
+export interface Box {
+  left: number
+  top: number
+  right: number
+  bottom: number
+}
+
+/** The box two corners span, whichever way the pointer went. */
+export function boxBetween(x0: number, y0: number, x1: number, y1: number): Box {
+  return { left: Math.min(x0, x1), top: Math.min(y0, y1), right: Math.max(x0, x1), bottom: Math.max(y0, y1) }
+}
+
+/**
+ * The elements a marquee touches (#1145, step 2): every block whose box
+ * overlaps the marquee's by any area, ordered left to right (top to bottom
+ * where two start at one x). A block it only grazes along an edge is not
+ * touched, so a marquee drawn in the gap between two lanes takes neither.
+ */
+export function marqueeHits(marquee: Box, blocks: readonly { selection: Selection; box: Box }[]): Selections {
+  return blocks
+    .filter(({ box }) => box.left < marquee.right && box.right > marquee.left && box.top < marquee.bottom && box.bottom > marquee.top)
+    .sort((a, b) => a.box.left - b.box.left || a.box.top - b.box.top)
+    .map(({ selection }) => selection)
+}
+
+/**
+ * The selection while a marquee is drawn (#1145, step 2): what it touches,
+ * or, when the press held Ctrl/Cmd or Shift (`additive`), the selection the
+ * press started with plus what it touches. The last element touched is the
+ * anchor, so a Shift-click afterwards ranges from it; an additive marquee
+ * that touches nothing new keeps the anchor it started with.
+ */
+export function marqueeSelection(before: Selections, hits: Selections, additive: boolean): Selections {
+  if (!additive) return hits
+  return [...before, ...hits.filter((each) => !isSelected(before, each))]
+}
+
+/** Whether two selections hold the same elements in the same order. */
+export function sameSelections(a: Selections, b: Selections): boolean {
+  return a.length === b.length && a.every((each, at) => sameSelection(each, b[at]))
+}
