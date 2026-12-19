@@ -1,4 +1,5 @@
 import { expect } from '@playwright/test'
+import { LIST_LAYOUT_JSON, LIST_LAYOUT_KEY } from '../src/test/listLayout'
 
 type Page = import('@playwright/test').Page
 
@@ -76,17 +77,26 @@ export async function enlargeTimeline(page: Page): Promise<void> {
 }
 
 /**
- * Back to the default arrangement on a page already loaded: the stored
- * layout removed, and the page reloaded if there was one. A spec that loads
- * the app again in the same test after moving a divider would otherwise get
- * the moved layout back, because it is remembered per browser.
+ * Back to the arrangement the spec started from, on a page already loaded:
+ * the stored layout put back, and the page reloaded if it was not already
+ * that. A spec that loads the app again in the same test after moving a
+ * divider would otherwise get the moved layout back, because it is
+ * remembered per browser.
+ *
+ * Most specs start from the Timeline List layout the Playwright config
+ * seeds (#1143, `src/test/listLayout.ts`), and get it back. A spec on a
+ * fresh profile (`FRESH_PROFILE`) passes `{ fresh: true }` and gets the
+ * default arrangement: nothing stored.
  */
-export async function resetPanelLayout(page: Page): Promise<void> {
-  const had = await page.evaluate(() => {
-    const key = 'browser-video-editor.panel-layout'
-    const stored = localStorage.getItem(key)
-    localStorage.removeItem(key)
-    return stored !== null
-  })
-  if (had) await page.reload()
+export async function resetPanelLayout(page: Page, { fresh = false } = {}): Promise<void> {
+  const changed = await page.evaluate(
+    ({ key, seed }) => {
+      if (localStorage.getItem(key) === seed) return false
+      if (seed === null) localStorage.removeItem(key)
+      else localStorage.setItem(key, seed)
+      return true
+    },
+    { key: LIST_LAYOUT_KEY, seed: fresh ? null : LIST_LAYOUT_JSON },
+  )
+  if (changed) await page.reload()
 }
