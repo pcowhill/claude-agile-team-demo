@@ -6859,6 +6859,40 @@ describe('Use on every boundary: transition-set-everywhere (#1059)', () => {
   })
 })
 
+describe('the project title: title-set (#1256)', () => {
+  it('sets a title in its kept form, and a blank one makes the project untitled', () => {
+    const named = timelineReducer(stateOf(['a']), { type: 'title-set', title: '  Hawaii Vacation 2025 ' })
+    expect(named.title).toBe('Hawaii Vacation 2025')
+    const cleared = timelineReducer(named, { type: 'title-set', title: '   ' })
+    expect('title' in cleared).toBe(false)
+    expect(cleared.entries).toBe(named.entries)
+  })
+
+  it('is a same-reference no-op for the title already stored, or for clearing an untitled project', () => {
+    const named = timelineReducer(stateOf(['a']), { type: 'title-set', title: 'Trip' })
+    expect(timelineReducer(named, { type: 'title-set', title: 'Trip ' })).toBe(named)
+    const untitled = stateOf(['a'])
+    expect(timelineReducer(untitled, { type: 'title-set', title: '' })).toBe(untitled)
+  })
+
+  it('is carried through every other edit', () => {
+    const named = timelineReducer(stateOf(['a'], ['b']), { type: 'title-set', title: 'Trip' })
+    const trimmed = timelineReducer(named, { type: 'entry-trimmed', id: 'a', inPoint: 1, outPoint: 5 })
+    expect(trimmed).not.toBe(named)
+    expect(trimmed.title).toBe('Trip')
+    const removed = timelineReducer(trimmed, { type: 'entry-removed', id: 'b' })
+    expect(removed.title).toBe('Trip')
+    const reordered = timelineReducer(named, { type: 'entry-moved', id: 'a', direction: 'down' })
+    expect(order(reordered)).toEqual(['b', 'a'])
+    expect(reordered.title).toBe('Trip')
+  })
+
+  it('leaves an untitled state shaped as before, with no title key', () => {
+    const trimmed = timelineReducer(stateOf(['a']), { type: 'entry-trimmed', id: 'a', inPoint: 1, outPoint: 5 })
+    expect('title' in trimmed).toBe(false)
+  })
+})
+
 describe('copying a still overlay never carries audio into a paste (#332)', () => {
   // The user-visible regression: an image overlay (#294) lives in the same
   // lane as a video one, and the settings clipboard (#315) credited every

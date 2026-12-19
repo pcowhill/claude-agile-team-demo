@@ -3,6 +3,7 @@ import type { DragEvent } from 'react'
 import { MediaLibrary } from './components/MediaLibrary'
 import { PreviewPlayer } from './components/PreviewPlayer'
 import { ProjectControls } from './components/ProjectControls'
+import { ProjectTitle } from './components/ProjectTitle'
 import { ShortcutHelpDialog } from './components/ShortcutHelpDialog'
 import { Timeline } from './components/Timeline'
 import { TrackTimeline } from './components/TrackTimeline'
@@ -1256,7 +1257,8 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
         {/* One compact row, like a desktop editor's title bar (#1114, from
             the customer's #1110): the logo and the name at the left, the
             header's menus and buttons at the right, and only as tall as
-            those buttons need. The logo is the favicon, decorative here,
+            those buttons need. The project's title sits between them
+            (#1256). The logo is the favicon, decorative here,
             since the heading beside it names the app. */}
         <header className="app-header">
           <div className="app-brand">
@@ -1269,6 +1271,11 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
             />
             <h1>Browser Video Editor</h1>
           </div>
+          {/* The project's title (#1256, from the customer's #1249). */}
+          <ProjectTitle
+            title={timeline.title}
+            onRename={(title) => dispatchTimeline({ type: 'title-set', title })}
+          />
           <ProjectControls
             library={library}
             timeline={timeline}

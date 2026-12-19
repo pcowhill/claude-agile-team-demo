@@ -1224,6 +1224,126 @@ describe('closing and reopening panels (#1104)', () => {
   })
 })
 
+describe('the project title in the header (#1256)', () => {
+  function stubPort() {
+    const writes: Uint8Array<ArrayBuffer>[] = []
+    const destination: SaveDestination = {
+      name: 'project.bvep',
+      write: (bytes: Uint8Array<ArrayBuffer>) => {
+        writes.push(bytes)
+        return Promise.resolve()
+      },
+    }
+    const port: SavePort = {
+      kind: 'file-system-access',
+      pickDestination: vi.fn(() => Promise.resolve({ kind: 'picked' as const, destination })),
+    }
+    return { port, writes }
+  }
+
+  it('reads Untitled project, faded, until renamed; Enter keeps a new name, shown named', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    const untitled = screen.getByRole('button', { name: 'Untitled project' })
+    expect(untitled).toHaveAttribute('title', 'Rename project')
+    expect(untitled).not.toHaveClass('project-title-named')
+
+    await user.click(untitled)
+    const field = screen.getByRole('textbox', { name: 'Project title' })
+    expect(field).toHaveFocus()
+    expect(field).toHaveValue('')
+    await user.type(field, 'Hawaii Vacation 2025{Enter}')
+
+    const named = screen.getByRole('button', { name: 'Hawaii Vacation 2025' })
+    expect(named).toHaveClass('project-title-named')
+    expect(named).toHaveAttribute('title', 'Hawaii Vacation 2025 — Rename project')
+    // Closed by a key, the field gives focus back to the title.
+    expect(named).toHaveFocus()
+  })
+
+  it('opens the field with the title selected; Escape cancels and clearing makes it untitled again', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    await user.click(screen.getByRole('button', { name: 'Untitled project' }))
+    await user.type(screen.getByRole('textbox', { name: 'Project title' }), 'Trip{Enter}')
+
+    await user.click(screen.getByRole('button', { name: 'Trip' }))
+    const field = screen.getByRole('textbox', { name: 'Project title' }) as HTMLInputElement
+    expect(field).toHaveValue('Trip')
+    expect([field.selectionStart, field.selectionEnd]).toEqual([0, 4])
+    await user.type(field, 'Something else{Escape}')
+    expect(screen.getByRole('button', { name: 'Trip' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: 'Trip' }))
+    await user.clear(screen.getByRole('textbox', { name: 'Project title' }))
+    // Clicking elsewhere keeps the (empty) name, as Enter does.
+    await user.click(screen.getByRole('heading', { level: 1 }))
+    expect(screen.getByRole('button', { name: 'Untitled project' })).toBeInTheDocument()
+  })
+
+  it('a rename is an edit: it shows the unsaved dot, Undo reverts it and Redo reapplies it', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: 'Untitled project' }))
+    await user.type(screen.getByRole('textbox', { name: 'Project title' }), 'Trip{Enter}')
+    expect(screen.getByRole('button', { name: 'Save (unsaved changes)' })).toBeInTheDocument()
+
+    await user.click(screen.getByRole('button', { name: /^Undo/ }))
+    expect(screen.getByRole('button', { name: 'Untitled project' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument()
+    await user.click(screen.getByRole('button', { name: /^Redo/ }))
+    expect(screen.getByRole('button', { name: 'Trip' })).toBeInTheDocument()
+  })
+
+  it('is saved with the project and opened again; New Project starts untitled', async () => {
+    URL.revokeObjectURL = vi.fn()
+    const { port, writes } = stubPort()
+    const user = userEvent.setup()
+    render(<App savePort={port} />)
+    await user.click(screen.getByRole('button', { name: 'Untitled project' }))
+    await user.type(screen.getByRole('textbox', { name: 'Project title' }), 'Hawaii Vacation 2025{Enter}')
+    await chooseFromFileMenu('Save As…', user)
+    await saveAsReferences(user)
+    await waitFor(() => expect(writes).toHaveLength(1))
+
+    await chooseFromFileMenu('New Project', user)
+    expect(screen.getByRole('button', { name: 'Untitled project' })).toBeInTheDocument()
+
+    // Opened under another file name, the stored title wins over the name.
+    await user.upload(
+      screen.getByTestId('project-file-input'),
+      new File([writes[0] as unknown as BlobPart], 'other.bvep', { type: 'application/gzip' }),
+    )
+    expect(await screen.findByRole('button', { name: 'Hawaii Vacation 2025' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument()
+  })
+
+  it('a file with no title opens titled with its name, without the extension, shown named and clean', async () => {
+    URL.revokeObjectURL = vi.fn()
+    const { port, writes } = stubPort()
+    const user = userEvent.setup()
+    render(<App savePort={port} />)
+    // An untitled project's file stores no title.
+    await user.click(screen.getByRole('button', { name: /^Add$/ }))
+    await user.click(screen.getByRole('menuitem', { name: 'Color slate' }))
+    await chooseFromFileMenu('Save As…', user)
+    await saveAsReferences(user)
+    await waitFor(() => expect(writes).toHaveLength(1))
+    const saved = await deserializeProject(writes[0])
+    expect(saved.ok && 'title' in saved.project.timeline).toBe(false)
+
+    await chooseFromFileMenu('New Project', user)
+    await user.upload(
+      screen.getByTestId('project-file-input'),
+      new File([writes[0] as unknown as BlobPart], 'Trip.bvep', { type: 'application/gzip' }),
+    )
+    const named = await screen.findByRole('button', { name: 'Trip' })
+    expect(named).toHaveClass('project-title-named')
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument()
+  })
+})
+
 describe('panel layout (#1103)', () => {
   /** `App`'s preference store, seeded with the Timeline List layout (#1143, `src/test/listLayout.ts`). */
   function fakeStorage(initial: Record<string, string> = {}) {

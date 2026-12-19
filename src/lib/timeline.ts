@@ -24,6 +24,7 @@ import {
   overlayBordersEqual,
 } from './overlayBorder'
 import type { OverlayShadow } from './overlayShadow'
+import { normalizeProjectTitle } from './projectTitle'
 import {
   isValidOverlayShadowInput,
   normalizeOverlayShadow,
@@ -543,6 +544,16 @@ export interface TimelineState {
   fadeFromBlack?: SequenceFade
   /** Fade out to black at the sequence's end (#1232): `fadeFromBlack`'s twin, clamped to the last entry. */
   fadeToBlack?: SequenceFade
+  /**
+   * The project's title (#1256, from the customer's #1249), shown at the
+   * centre of the header; absent while the project is untitled. Kept here,
+   * with the rest of what is saved, so that renaming shows the unsaved dot
+   * and Undo takes it back like any other edit. Project-level like
+   * `markers`, carried across every other edit by `withProjectFields`.
+   * Present exactly while a title is set, in `normalizeProjectTitle`'s
+   * form, so every earlier state (and file) stays shaped exactly as before.
+   */
+  title?: string
 }
 
 /**
@@ -1093,6 +1104,13 @@ export type TimelineAction =
    * is not set, or already in that state, is a same-reference no-op.
    */
   | { type: 'sequence-fade-sound-set'; end: SequenceFadeEnd; withSound: boolean }
+  /**
+   * Renames the project (#1256): one edit. The title is kept in
+   * `normalizeProjectTitle`'s form, and one with nothing left clears it, so
+   * the project is untitled again. The title already stored is a
+   * same-reference no-op.
+   */
+  | { type: 'title-set'; title: string }
   /**
    * Shape groups (#683): add, replace whole (timing, fades and shapes — one
    * field commit is one edit), remove. Each is refused when malformed and
@@ -2294,6 +2312,7 @@ export function normalizedTimelineState(
   pictureEffects: PictureEffect[] = [],
   fadeFromBlack?: SequenceFade,
   fadeToBlack?: SequenceFade,
+  title?: string,
 ): TimelineState {
   const state = withEffects({
     entries,
@@ -2317,6 +2336,8 @@ export function normalizedTimelineState(
     // `withProjectFields`, as every edit clamps them.
     fadeFromBlack,
     fadeToBlack,
+    // The title (#1256), as deserialization already normalized it.
+    title,
   })
 }
 
@@ -2339,6 +2360,7 @@ function withProjectFields(
     shapeGroups?: ShapeGroup[]
     fadeFromBlack?: SequenceFade
     fadeToBlack?: SequenceFade
+    title?: string
   },
 ): TimelineState {
   // The end fades (#1232) are re-clamped against the new entries, as
@@ -2359,6 +2381,8 @@ function withProjectFields(
       ? {}
       : { shapeGroups: fields.shapeGroups }),
     ...fades,
+    // The title (#1256) likewise.
+    ...(fields.title === undefined ? {} : { title: fields.title }),
   }
   return Object.keys(carried).length === 0 ? next : { ...next, ...carried }
 }
@@ -2503,6 +2527,14 @@ export function timelineReducer(state: TimelineState, action: TimelineAction): T
     action.type === 'sequence-fade-sound-set'
   ) {
     return reduceSequenceFade(state, action)
+  }
+  if (action.type === 'title-set') {
+    // The title (#1256) is project-level like the fields above: answered
+    // here, carried through every other edit by `withProjectFields`.
+    const title = normalizeProjectTitle(action.title)
+    if (title === state.title) return state
+    const { title: _replaced, ...rest } = state
+    return title === undefined ? rest : { ...rest, title }
   }
   if (action.type === 'elements-placed') return placeElements(state, action.texts, action.shapeGroups)
   if (action.type === 'elements-removed') {
@@ -3066,6 +3098,7 @@ function reduceTimelineCollections(
     | { type: 'sequence-fade-set' }
     | { type: 'sequence-fade-removed' }
     | { type: 'sequence-fade-sound-set' }
+    | { type: 'title-set' }
     | { type: 'shape-group-added' }
     | { type: 'shape-group-updated' }
     | { type: 'shape-group-removed' }

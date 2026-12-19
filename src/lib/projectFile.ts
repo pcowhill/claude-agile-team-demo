@@ -82,6 +82,7 @@ import type { CanvasPreset } from './frameSize'
 import { isCanvasPreset } from './frameSize'
 import { MAX_VOLUME } from './volume'
 import type { VolumeChange } from './volumeChange'
+import { normalizeProjectTitle } from './projectTitle'
 
 /**
  * The project file format (#75): everything needed to reopen a project and
@@ -124,6 +125,7 @@ import type { VolumeChange } from './volumeChange'
  *       "markers": [{ id, time, name }],                          // (#487)
  *       "fadeFromBlack": { duration, withSound? },                // (#1232; withSound: #1234)
  *       "fadeToBlack": { duration, withSound? },                  // (#1232; withSound: #1234)
+ *       "title": "Hawaii Vacation 2025",                         // (#1256; no version bump)
  *       "shapeGroups": [{ id, name?, offset, duration, fadeIn?, fadeOut?,   // name: #687
  *                         drawOn?,                               // (#690)
  *                         shapes: [{ id, kind, x, y, width, height,
@@ -609,6 +611,13 @@ export interface ProjectTimeline {
    */
   fadeFromBlack?: SequenceFade
   fadeToBlack?: SequenceFade
+  /**
+   * The project's title (#1256). Present exactly when the file carries one,
+   * mirroring `TimelineState` where absence means untitled. Additive within
+   * a schema version: an older build ignores it and opens the project
+   * untitled, which loses nothing it would render.
+   */
+  title?: string
   /**
    * Overlay video layers (#145). Present exactly when the file carries any,
    * additive within a schema version exactly like `remaps`.
@@ -1276,6 +1285,12 @@ export async function serializeProject(
       // With sound (#1234) is written only while ticked, at version 40.
       ...(timeline.fadeFromBlack === undefined ? {} : { fadeFromBlack: storedSequenceFade(timeline.fadeFromBlack) }),
       ...(timeline.fadeToBlack === undefined ? {} : { fadeToBlack: storedSequenceFade(timeline.fadeToBlack) }),
+      // The title (#1256) is written only while set, so untitled projects
+      // stay byte-identical. It forces no schema version: an older build
+      // ignores the key (the contract above) and opens the project
+      // untitled, which mis-renders nothing, so refusing the whole file
+      // there would cost more than the name it protects.
+      ...(timeline.title === undefined ? {} : { title: timeline.title }),
       // Chapter markers (#487) are written only while any exist, so
       // marker-free projects stay byte-identical to earlier output at their
       // lower schema version. Sorted by time already (the state keeps them so).
@@ -2696,6 +2711,14 @@ function validateProject(document: Record<string, unknown>): Project {
   const fadeFromBlack = asSequenceFade(timelineRaw.fadeFromBlack, 'timeline.fadeFromBlack')
   const fadeToBlack = asSequenceFade(timelineRaw.fadeToBlack, 'timeline.fadeToBlack')
 
+  // The title (#1256): absent in files saved before it and in every
+  // untitled file since. Kept in `normalizeProjectTitle`'s form, as the
+  // state keeps it, so a title with nothing left opens untitled.
+  const title =
+    timelineRaw.title === undefined
+      ? undefined
+      : normalizeProjectTitle(asString(timelineRaw.title, 'timeline.title'))
+
   // Chapter markers (#487, schema version 19): absent in files saved before
   // them and in every marker-free file since. A name must be a non-empty
   // string and a time a finite non-negative number; ids are unique.
@@ -3098,6 +3121,7 @@ function validateProject(document: Record<string, unknown>): Project {
       ...(canvasPreset === undefined ? {} : { canvasPreset }),
       ...(fadeFromBlack === undefined ? {} : { fadeFromBlack }),
       ...(fadeToBlack === undefined ? {} : { fadeToBlack }),
+      ...(title === undefined ? {} : { title }),
       ...(markers.length === 0 ? {} : { markers }),
       ...(shapeGroups.length === 0 ? {} : { shapeGroups }),
       audioTracks,

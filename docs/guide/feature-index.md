@@ -357,6 +357,7 @@ This list is checked against the running editor in CI: a control the app shows a
 - **Plugins…** — File ▾; opens the plugin manager. [Plugins › The plugin manager](plugins.md#the-plugin-manager)
 - **PNG image sequence (ZIP)** — the export dialog's Format group, once the More export formats plugin is enabled. [Export › PNG image sequence](export.md#png-image-sequence-plugin)
 - **Preview** — a media library row's ⋯ menu, the same as the row's **▶**; the header's View ▾, where it shows or hides the Preview panel, or brings it to the front of its stack; the Preview panel's tab, which shows it and drags to move or stack it; and the slider under a visual editor’s still, which scrubs the zoom’s envelope, a redaction or spotlight region’s window, a shape group’s window, or the window of an overlay with Moves, choosing which of its places the overlay editor edits. [Media library › Preview a clip](media-library.md#preview-a-clip) · [Visual editors › The Preview slider](visual-editors.md#the-preview-slider) · [Editing video › Overlay move](editing-video.md#overlay-move)
+- **Project title** — the header, once its title is clicked; the text field that renames the project. Enter or clicking elsewhere keeps the name, Escape cancels. [Projects › The project title](projects.md#the-project-title)
 - **Properties** — a row's ⋯ menu in the Timeline List, on every kind of row; selects the element and opens the Inspector on it. [Timeline List › The ⋯ menu](timeline.md#the-menu) · [Inspector › Opening the Inspector](inspector.md#opening-the-inspector)
 - **Properties…** — a media library row's ⋯ menu; opens a dialog of what the clip's file is: type, size, length, dimensions, sound and placements. [Media library › A clip's properties](media-library.md#a-clip-s-properties)
 
@@ -507,6 +508,7 @@ This list is checked against the running editor in CI: a control the app shows a
 ## U
 
 - **Undo** — the timeline header. [Undo and redo](undo-redo.md#undo-and-redo)
+- **Untitled project** — the centre of the header, until the project is named; click it to name the project. Once named, it shows the name you gave. [Projects › The project title](projects.md#the-project-title)
 - **Use on every boundary** — a transition control between two entries, beside the duration; puts this transition's type and duration on every boundary, replacing the others, as one undo step. [Editing video › Transitions](editing-video.md#transitions-crossfade-slides-wipes-pushes-fades-irises-and-cross-zoom)
 - **User Guide** — the header's View ▾; shows or hides the User Guide panel, or brings it to the front of its stack. And the panel's tab: click it to show the guide, drag it to move or stack the panel. [Panels › The User Guide panel](panels.md#the-user-guide-panel) · [Panels › Closing and reopening a panel](panels.md#closing-and-reopening-a-panel)
 - **User Guide…** — Help ▾; opens this guide as a panel, or brings it to the front of its stack. Its search field stays at the top of the panel however far it scrolls, and its tab's ✕ closes it. [Panels › The User Guide panel](panels.md#the-user-guide-panel) · [Quick Start](quick-start.md)

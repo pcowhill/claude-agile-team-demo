@@ -1,6 +1,18 @@
 # Projects
 
-A project is the library's clip list and the whole timeline, kept in a {{PROJECT_FILE_EXTENSION}} file you choose where to put. This page covers [New Project](#new-project), [Save and Save As…](#save-and-save-as), the choice between [embedded media and references only](#embedded-media-or-references-only), [Open Project… and re-linking](#open-project-and-re-linking-media) the media, [a file that needs plugins](#a-file-that-needs-plugins), the [autosave](#autosave-and-restore-last-session) that protects the session between saves, and [what is never in a project file](#what-is-never-in-a-project-file). The wider map of what lives in the file, in this browser and in this session is in [Concepts](concepts.md#what-is-saved-where).
+A project is the library's clip list and the whole timeline, kept in a {{PROJECT_FILE_EXTENSION}} file you choose where to put. This page covers [the project title](#the-project-title), [New Project](#new-project), [Save and Save As…](#save-and-save-as), the choice between [embedded media and references only](#embedded-media-or-references-only), [Open Project… and re-linking](#open-project-and-re-linking-media) the media, [a file that needs plugins](#a-file-that-needs-plugins), the [autosave](#autosave-and-restore-last-session) that protects the session between saves, and [what is never in a project file](#what-is-never-in-a-project-file). The wider map of what lives in the file, in this browser and in this session is in [Concepts](concepts.md#what-is-saved-where).
+
+## The project title
+
+**Where to find it.** The centre of the header, between *Browser Video Editor* and the menus.
+
+**What it does.** Names the project. Until you name it, it reads *Untitled project* in a faded grey.
+
+**Details.** Pointing at it brightens it a little, draws a thin outline round it, and shows the tooltip *Rename project*. Click it (or Tab to it and press Enter) to turn it into a text field with the title selected. Type a name, such as *Hawaii Vacation 2025*, and press **Enter** or click elsewhere to keep it; **Escape** leaves the title as it was. Spaces at either end are dropped, and clearing the field makes the project *Untitled project* again. Once named, the title shows in white. A title too long for the header is cut short with "…", and its tooltip shows it whole.
+
+Renaming is an edit like any other: the **💾** button shows the unsaved dot, and [Undo](undo-redo.md#undo-and-redo) takes the new name back. The title is saved in the project file and in the [autosave](#autosave-and-restore-last-session), so **Open Project…** and **Restore** bring it back. A file that has no title, because it was saved before titles existed or the project was never named, opens titled with the file's name without its extension: *Trip*{{PROJECT_FILE_EXTENSION}} opens as *Trip*, shown in white as a named project. [New Project](#new-project) starts at *Untitled project* again.
+
+**Related.** [Save and Save As…](#save-and-save-as) · [Open Project… and re-linking media](#open-project-and-re-linking-media)
 
 ## New Project
 
@@ -8,7 +20,7 @@ A project is the library's clip list and the whole timeline, kept in a {{PROJECT
 
 **What it does.** Empties the library and the timeline and starts again.
 
-**Details.** With unsaved changes the app asks first — *Discard unsaved changes?* — and **Discard and start new** goes ahead. The new project has no file and no remembered save mode until its first save; the undo history starts empty. The autosave follows: an empty session clears the stored snapshot, so a reload after New Project offers nothing to restore.
+**Details.** With unsaved changes the app asks first — *Discard unsaved changes?* — and **Discard and start new** goes ahead. The new project is *Untitled project*, and has no file and no remembered save mode until its first save; the undo history starts empty. The autosave follows: an empty session clears the stored snapshot, so a reload after New Project offers nothing to restore.
 
 **Related.** [Save and Save As…](#save-and-save-as) · [Autosave and Restore last session](#autosave-and-restore-last-session)
 
@@ -37,7 +49,7 @@ The **💾** button carries a **●** while the project has unsaved changes and 
 - **Embed media in the project file** — the default. One self-contained file that opens on any computer with no re-linking. It includes the media data, so the file is large — about the size of the media plus a little.
 - **Store references only**. A small file with the edits and the clips' names, durations, kinds and — for images — pixel dimensions. Opening it asks you to re-select the original files.
 
-Either way the file holds the whole arrangement: every element, trim, transition, effect and setting on the timeline, the names you gave clips and elements, the canvas preset, the default subtitle style, [chapter markers](preview-and-playback.md#chapter-markers), and the names of any plugins the project relies on. A project opened from an embedded file re-saves embedded, and one opened from a references file re-saves with references, until Save As… says otherwise. Recordings can only travel in an embedded file; see [Recordings and project files](recording.md#recordings-and-project-files).
+Either way the file holds the whole arrangement: every element, trim, transition, effect and setting on the timeline, the [project title](#the-project-title), the names you gave clips and elements, the canvas preset, the default subtitle style, [chapter markers](preview-and-playback.md#chapter-markers), and the names of any plugins the project relies on. A project opened from an embedded file re-saves embedded, and one opened from a references file re-saves with references, until Save As… says otherwise. Recordings can only travel in an embedded file; see [Recordings and project files](recording.md#recordings-and-project-files).
 
 **Related.** [Save and Save As…](#save-and-save-as) · [What is saved where](concepts.md#what-is-saved-where)
 

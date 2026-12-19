@@ -5,6 +5,7 @@ import type { AutosaveSnapshot, AutosaveStatus, AutosaveStore, Autosaver } from 
 import { emptyLibrary } from '../lib/mediaLibrary'
 import type { MediaLibraryState } from '../lib/mediaLibrary'
 import { restoreEmbeddedProject, restoreProject } from '../lib/openProject'
+import { projectTitleFromFileName } from '../lib/projectTitle'
 import type { RestoredProject } from '../lib/openProject'
 import { probeMediaFile } from '../lib/probeMedia'
 import { deserializeProject } from '../lib/projectFile'
@@ -645,7 +646,17 @@ export function ProjectControls({
       setOpenError(result.error)
       return
     }
-    await openResult(file.name, result, opened)
+    // A file that stores no title (every file saved before #1256, or a
+    // project never named) opens titled with its own name, without the
+    // extension, as the customer asked on #1249: *Trip.bvep* opens as *Trip*.
+    // Only a file has a name to give; the autosave restore does not come
+    // this way, and an untitled snapshot restores untitled.
+    const title = result.project.timeline.title ?? projectTitleFromFileName(file.name)
+    const titled =
+      title === undefined || title === result.project.timeline.title
+        ? result
+        : { ...result, project: { ...result.project, timeline: { ...result.project.timeline, title } } }
+    await openResult(file.name, titled, opened)
   }
 
   /**

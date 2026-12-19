@@ -6145,6 +6145,76 @@ describe('an end fade\'s With sound in project files (#1234, schema version 40)'
   })
 })
 
+describe('the project title in project files (#1256)', () => {
+  const titled: TimelineState = { ...timeline, title: 'Hawaii Vacation 2025' }
+
+  it('writes the title in the timeline and opens it again', async () => {
+    const bytes = await serializeProject(library, titled)
+    const document = await gunzipJson(bytes)
+    expect((document.timeline as Record<string, unknown>).title).toBe('Hawaii Vacation 2025')
+    expect(await deserializeProject(bytes)).toEqual({
+      ok: true,
+      project: { ...expectedProject, timeline: { ...expectedProject.timeline, title: 'Hawaii Vacation 2025' } },
+    })
+  })
+
+  it('forces no schema version: a titled file is at the untitled one\'s version', async () => {
+    const untitled = await gunzipJson(await serializeProject(library, timeline))
+    const withTitle = await gunzipJson(await serializeProject(library, titled))
+    expect(withTitle.schemaVersion).toBe(untitled.schemaVersion)
+  })
+
+  it('an untitled project keeps its bytes, with no title key', async () => {
+    const without = await gunzipJson(await serializeProject(library, timeline))
+    expect('title' in (without.timeline as Record<string, unknown>)).toBe(false)
+  })
+
+  it('opens a stored title in its kept form, and a blank one as untitled', async () => {
+    const withTitle = (title: unknown) => ({
+      ...validDocument(),
+      timeline: { ...validDocument().timeline, title },
+    })
+    const spaced = await deserializeProject(await gzipJson(withTitle('  Trip \n')))
+    expect(spaced.ok && spaced.project.timeline.title).toBe('Trip')
+    const blank = await deserializeProject(await gzipJson(withTitle('   ')))
+    expect(blank.ok).toBe(true)
+    if (!blank.ok) return
+    expect('title' in blank.project.timeline).toBe(false)
+  })
+
+  it('refuses a title that is not text, by its path', async () => {
+    await expectRefusal(
+      await gzipJson({ ...validDocument(), timeline: { ...validDocument().timeline, title: 7 } }),
+      'timeline.title',
+    )
+  })
+
+  it('carries the title into the reopened state', async () => {
+    const result = await deserializeProject(await serializeProject(library, titled))
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    const { timeline: stored } = result.project
+    const reopened = normalizedTimelineState(
+      stored.entries.map((entry) => ({ ...entry, url: `blob:${entry.clipId}` })),
+      stored.transitions,
+      stored.zooms,
+      [],
+      [],
+      [],
+      [],
+      undefined,
+      undefined,
+      [],
+      [],
+      [],
+      undefined,
+      undefined,
+      stored.title,
+    )
+    expect(reopened.title).toBe('Hawaii Vacation 2025')
+  })
+})
+
 describe('image overlay layers in project files (#294, schema version 17)', () => {
   // The library needs an image to overlay; the base one carries video only.
   const overlayLibrary: MediaLibraryState = {

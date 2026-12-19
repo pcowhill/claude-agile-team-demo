@@ -1,0 +1,67 @@
+/* The project's title (#1256, design approved on #1252): the header's
+   middle item, between the brand and the menus. It takes the room the two
+   leave and centres the title in it. `flex-basis` is what it asks for
+   before the header wraps: at 360 px the brand and the title still share
+   the first row and the menus wrap under them, as they did before (#1114).
+   `min-width: 0` lets a long title shrink to its "…" rather than push the
+   menus off the bar. */
+.project-title {
+  flex: 1 1 8rem;
+  min-width: 0;
+  display: flex;
+  justify-content: center;
+}
+
+/* No button chrome: it reads as the header's text until the pointer is on
+   it. The 1 px transparent border is the outline's room, so hovering does
+   not move the text. As tall as the header's buttons (ProjectControls.css),
+   so the title never sets the header's height. */
+.project-title-button {
+  display: inline-flex;
+  align-items: center;
+  max-width: 100%;
+  min-width: 0;
+  height: 1.5rem;
+  padding: 0 0.5rem;
+  border: 1px solid transparent;
+  border-radius: 4px;
+  background: transparent;
+  font: inherit;
+  font-size: 0.9375rem;
+  line-height: 1;
+  /* Untitled: a faded grey, the customer's "subtle, ghostly" (#1249). */
+  color: #858585;
+  cursor: text;
+}
+
+.project-title-text {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* Named: the header's own text colour (index.css), white on the dark bar. */
+.project-title-button.project-title-named {
+  color: inherit;
+}
+
+/* The hint that it can be changed: a little brighter, and a thin outline. */
+.project-title-button:hover,
+.project-title-button:focus-visible {
+  border-color: #555;
+  color: #a8a8a8;
+}
+
+.project-title-button.project-title-named:hover,
+.project-title-button.project-title-named:focus-visible {
+  color: #fff;
+}
+
+/* While renaming, the field sits where the title was, at most 20rem wide. */
+.project-title-editing .clip-name-field {
+  flex: 0 1 20rem;
+  min-width: 0;
+  height: 1.5rem;
+  font-size: 0.9375rem;
+}
