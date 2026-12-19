@@ -2141,15 +2141,16 @@ export function PreviewPlayer({
           // Seconds, as the delays `playingResync` measures are.
           const now = performance.now() / 1000
           if (element.paused) {
+            // A start: cued exactly, and not re-seeked until its clock moves.
             seekWatched(element, memory, sourceTime, sourceTime, rate, now)
             // play() rejects (AbortError) when interrupted by pause — an
             // expected outcome, matching the video elements.
             element.play().catch(() => {})
           } else {
-            // Re-seeks a track that has strayed, but not again while its
-            // clock is still frozen on the last seek, and aimed ahead by how
-            // long that took: Firefox can take longer than the tolerance to
-            // resume after a seek, and re-seeking it then is a loop (#1247).
+            // Re-seeks a track that has strayed, but not while its clock has
+            // not yet moved since its start or last seek: Firefox can take
+            // longer than the tolerance to start a track, and re-seeking it
+            // meanwhile kept it from starting at all (#1247).
             resyncPlaying(element, memory, sourceTime, rate, now, drift)
           }
         } else {
