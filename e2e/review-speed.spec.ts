@@ -248,22 +248,24 @@ test('the playhead keeps up with the picture at 2×, and so does an audio track 
   // Firefox's audio output in CI can stall when a track starts beside the
   // picture: a bare <audio> the app does not manage stood still for 600 ms
   // in 37 of 90 runs, and its clock does not move at any rate then (#1247).
-  // A window whose clock stood still for 100 ms or more is that stall, not
-  // a rate, so there it is recorded rather than measured. Chromium's clock
-  // did not stand still for one 20 ms step in 180 CI runs (#1121's probe),
-  // so it always measures, and a stall there fails.
+  // A window whose clock stood still for 40 ms or more (two samples) is
+  // that stall, not a rate, so there it is recorded rather than measured:
+  // a stall at 100 ms let a short one at the window's start read 1.60, and
+  // at 40 ms the Firefox windows measured read 1.90 to 2.08 (#1121). Chromium's
+  // clock did not stand still for one 20 ms step in 270 CI runs, so it
+  // always measures, and a stall there fails.
   let still = 0
   let stalled = false
   for (const step of own) {
     still = step.advance > 0 ? 0 : still + step.wall
-    if (still >= 100) stalled = true
+    if (still >= 40) stalled = true
   }
   // MEASUREMENT ONLY (#1121): never merged.
   console.log('REPEAT1121', JSON.stringify({ stalled, seeks: steps.filter((s) => s.seeked).length, ratio: own.reduce((a, s) => a + s.advance, 0) / (own.reduce((a, s) => a + s.wall, 0) / 1000), steps: steps.map((s) => `${Math.round(s.wall)}:${Math.round(s.advance * 1000)}${s.seeked ? 's' : ''}`).join(' ') }))
   if (stalled && browserName === 'firefox') {
     testInfo.annotations.push({
       type: 'audio-output-stalled',
-      description: 'the track’s clock stood still for 100 ms or more in the window (#1121, #1247)',
+      description: 'the track’s clock stood still for 40 ms or more in the window (#1121, #1247)',
     })
     return
   }
