@@ -255,6 +255,19 @@ for (const { name, clips, recordMs, marks, insideClip } of cases) {
     // Each whole pass, between two wraps, rises from near the mark-in to
     // near the mark-out. The edges carry a little over a frame's tolerance,
     // plus Firefox's coarser clock steps.
+    // MEASUREMENT ONLY (#1201, never merged): every pass's end, and the
+    // whole of any pass that stops more than 0.08 s short of the mark-out.
+    const r3 = (x: number) => Math.round(x * 1000) / 1000
+    for (let k = 0; k + 1 < wraps.length; k++) {
+      const last = wraps[k + 1] - 1
+      const tail = samples.slice(Math.max(wraps[k], last - 3), last + 2).map((s) => [Math.round(s.t * 10) / 10, s.position])
+      const max = Math.max(...samples.slice(wraps[k], wraps[k + 1]).map((s) => s.position))
+      const gaps = samples.slice(wraps[k] + 1, wraps[k + 1]).map((s, i) => s.t - samples[wraps[k] + i].t)
+      console.log(`MEASURE1201 ${JSON.stringify({ project: testInfo.project.name, case: name, repeat: testInfo.repeatEachIndex, pass: k + 1, short: r3(markOut - max), maxGapMs: Math.round(Math.max(...gaps)), tail })}`)
+      if (markOut - max > 0.08) {
+        console.log(`MEASURE1201-SHORT ${JSON.stringify({ project: testInfo.project.name, repeat: testInfo.repeatEachIndex, pass: k + 1, samples: samples.slice(wraps[k] - 1, wraps[k + 1] + 2).map((s) => [Math.round(s.t * 10) / 10, s.position]) })}`)
+      }
+    }
     for (let k = 0; k + 1 < wraps.length; k++) {
       const pass = samples.slice(wraps[k], wraps[k + 1]).map((s) => s.position)
       expect(Math.min(...pass), `pass ${k + 1} starts near the mark-in`).toBeLessThanOrEqual(markIn + 0.06)

@@ -308,7 +308,16 @@ jobs:
       # here, in one job (#586); with a job per browser the job's log is
       # already one browser's (#1047), and with shards one shard's.
       - name: Browser tests
-        run: npm run test:e2e -- --project=${{ matrix.project }} --shard=${{ matrix.shard }}/3
+        # MEASUREMENT ONLY (#1201, never merged): the straddling Loop case,
+        # repeated, with no retries. Shard 1 runs it at Playwright's default
+        # workers, shard 2 oversubscribed (8 workers on 4 cores), shard 3
+        # beside the rest of loop-wrap-latency and two other playback specs.
+        run: |
+          case "${{ matrix.shard }}" in
+            1) npx playwright test e2e/loop-wrap-latency.spec.ts --project=${{ matrix.project }} -g "straddling" --repeat-each=30 --retries=0 --reporter=list || true ;;
+            2) npx playwright test e2e/loop-wrap-latency.spec.ts --project=${{ matrix.project }} -g "straddling" --repeat-each=40 --workers=8 --retries=0 --reporter=list || true ;;
+            3) npx playwright test e2e/loop-wrap-latency.spec.ts --project=${{ matrix.project }} --repeat-each=10 --workers=6 --retries=0 --reporter=list || true ;;
+          esac
 
       - uses: actions/upload-artifact@v4
         if: failure()
