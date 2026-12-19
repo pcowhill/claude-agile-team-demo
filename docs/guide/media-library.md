@@ -60,7 +60,7 @@ For a sound effect or a background music track you do not have a file for, enabl
 
 **Where to find it.** The checkbox on each row or card, and **Select all** above the list.
 
-**What it does.** Selects any number of clips so they can be added to the timeline, or removed, in one go.
+**What it does.** Selects any number of clips so they can be added to the timeline, [dragged onto it](graphical-timeline.md#dropping-clips-from-the-media-library), or removed, in one go.
 
 **Details.** A row's checkbox is faded until you hover over it or start selecting. Clicking one selects that clip; **Shift+click** selects the range from the last clip you clicked to this one; **Select all** selects or clears every clip, and shows a partial mark while only some are selected. While anything is selected a bar appears with the count and three actions:
 
@@ -88,9 +88,9 @@ For a sound effect or a background music track you do not have a file for, enabl
 
 **What it does.** Places the clip on the timeline: a video or image is appended to the Sequence, an audio clip becomes an audio track.
 
-**Details.** A clip can be added any number of times, and each placement is trimmed and adjusted on its own; removing a placement leaves the clip in the library. An image is placed as a still with the default duration from [Settings](settings.md#new-still-or-slate-duration) ({{DEFAULT_STILL_DURATION}} s unless you changed it).
+**Details.** A clip can be added any number of times, and each placement is trimmed and adjusted on its own; removing a placement leaves the clip in the library. An image is placed as a still with the default duration from [Settings](settings.md#new-still-or-slate-duration) ({{DEFAULT_STILL_DURATION}} s unless you changed it). To put a clip somewhere other than the end, drag it by its name onto the [Timeline](graphical-timeline.md#dropping-clips-from-the-media-library) and drop it where it should go; dragging a selected clip brings the whole selection.
 
-**Related.** [Selecting several clips](#selecting-several-clips) · [The five sections of the timeline](concepts.md#the-five-sections-of-the-timeline)
+**Related.** [Selecting several clips](#selecting-several-clips) · [Dropping clips on the Timeline](graphical-timeline.md#dropping-clips-from-the-media-library) · [The five sections of the timeline](concepts.md#the-five-sections-of-the-timeline)
 
 ## The ⋯ menu
 

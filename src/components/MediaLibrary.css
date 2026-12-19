@@ -612,3 +612,8 @@
 .import-item-card .import-cancel {
   grid-area: cancel;
 }
+
+/* A clip drags to the Timeline (#1144): the row or card shows it can be picked up. */
+.clip-item[draggable="true"] {
+  cursor: grab;
+}

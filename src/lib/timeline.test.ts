@@ -3707,6 +3707,49 @@ describe('clips-added (#292)', () => {
   it('an empty batch is a same-reference no-op, so it never becomes an undo step', () => {
     const start = stateOf(['x'])
     expect(timelineReducer(start, { type: 'clips-added', entries: [], audioTracks: [] })).toBe(start)
+    expect(timelineReducer(start, { type: 'clips-added', entries: [], audioTracks: [], videoOverlays: [] })).toBe(start)
+  })
+
+  it('puts the entries before index `at`, clamped, and drops the transition between the two they land between (#1144)', () => {
+    let start = stateOf(['x'], ['y'], ['z'])
+    start = timelineReducer(start, { type: 'transition-set', beforeId: 'x', afterId: 'y', transition: { type: 'crossfade', duration: 1 } })
+    start = timelineReducer(start, { type: 'transition-set', beforeId: 'y', afterId: 'z', transition: { type: 'crossfade', duration: 1 } })
+    const added = (at: number) =>
+      timelineReducer(start, {
+        type: 'clips-added',
+        entries: [entryFromClip(clip({ id: 'v1' }), 'e1'), entryFromClip(clip({ id: 'v2' }), 'e2')],
+        audioTracks: [],
+        at,
+      })
+    expect(order(added(2))).toEqual(['x', 'y', 'e1', 'e2', 'z'])
+    // x–y still meet; y–z no longer do.
+    expect(transitionsOf(added(2)).map(({ beforeId, afterId }) => `${beforeId}-${afterId}`)).toEqual(['x-y'])
+    expect(order(added(0))).toEqual(['e1', 'e2', 'x', 'y', 'z'])
+    expect(order(added(-3))).toEqual(['e1', 'e2', 'x', 'y', 'z'])
+    expect(order(added(99))).toEqual(['x', 'y', 'z', 'e1', 'e2'])
+    expect(order(added(1.5))).toEqual(['x', 'y', 'z', 'e1', 'e2'])
+  })
+
+  it('adds overlays in the same action, each judged as video-overlay-added judges one (#1144)', () => {
+    const start = stateOf(['x'])
+    const first = videoOverlayFromClip(clip({ id: 'v1' }), 'o1', 3)
+    const second = videoOverlayFromClip(clip({ id: 'v2' }), 'o2', 13)
+    const added = timelineReducer(start, { type: 'clips-added', entries: [], audioTracks: [], videoOverlays: [first, second] })
+    expect(videoOverlaysOf(added).map(({ id, offset }) => [id, offset])).toEqual([
+      ['o1', 3],
+      ['o2', 13],
+    ])
+    expect(order(added)).toEqual(['x'])
+    // One that `video-overlay-added` refuses (an id already taken) is left out.
+    const again = timelineReducer(added, { type: 'clips-added', entries: [], audioTracks: [], videoOverlays: [first] })
+    expect(again).toBe(added)
+    // One action: one Undo step takes back the whole drop.
+    const history = timelineHistoryReducer(
+      { ...emptyTimelineHistory, present: start },
+      { type: 'clips-added', entries: [], audioTracks: [], videoOverlays: [first, second] },
+    )
+    expect(history.past).toHaveLength(1)
+    expect(timelineHistoryReducer(history, { type: 'edit-undone' }).present).toBe(start)
   })
 })
 

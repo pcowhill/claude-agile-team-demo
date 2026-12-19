@@ -1,5 +1,5 @@
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
-import type { FocusEvent, KeyboardEvent, MouseEvent, PointerEvent, ReactNode } from 'react'
+import type { DragEvent, FocusEvent, KeyboardEvent, MouseEvent, PointerEvent, ReactNode } from 'react'
 import {
   BLOCK_SNAP_PIXELS,
   DRAG_THRESHOLD_PX,
@@ -19,6 +19,9 @@ import {
 } from '../lib/blockDrag'
 import type { BlockDrop, BlockEdge, GroupRetime, ResizedBlock, SnappedStart } from '../lib/blockDrag'
 import { targetEditsText } from '../lib/history'
+import { LIBRARY_CLIPS_TYPE, canDropOn, dropStart, sequenceDropIndex, sequenceDropTime } from '../lib/libraryDrop'
+import type { MediaDrop } from '../lib/libraryDrop'
+import type { LibraryClip } from '../lib/mediaLibrary'
 import type { PlayheadStore } from '../lib/playheadStore'
 import {
   boxBetween,
@@ -47,7 +50,7 @@ import {
   timeAtX,
   trackModel,
 } from '../lib/trackLayout'
-import type { BlockKind, TrackBlock } from '../lib/trackLayout'
+import type { BlockKind, TrackBlock, TrackKind } from '../lib/trackLayout'
 import { useTimeFormat } from './timeFormatContext'
 import './TrackTimeline.css'
 
@@ -78,6 +81,11 @@ import './TrackTimeline.css'
  * (`onSelectMany`); every selected block is highlighted (`selections`).
  * A drag from empty track space draws a marquee that selects the blocks it
  * touches (#1145, step 2).
+ *
+ * Clips dragged from the Media library (#1144) drop on the track that takes
+ * them (`mediaDrag`, `onDropMedia`): a marker shows where they would land,
+ * a boundary of the sequence on the Video track or a time on the Overlays
+ * and Audio tracks, and a track that cannot take them shows none.
  *
  * Plain DOM, positioned in px from one number, `pxPerSecond`: blocks are
  * elements with accessible names, so specs and screen readers find them as
@@ -127,6 +135,24 @@ interface TrackTimelineProps {
    * every selected element, as one edit.
    */
   onRemoveSelected?: (selections: Selections) => void
+  /**
+   * The clips being dragged from the Media library (#1144), or null: what
+   * says which tracks take the drag, since a drag's data cannot be read
+   * before its drop.
+   */
+  mediaDrag?: readonly Pick<LibraryClip, 'kind'>[] | null
+  /** A library drag dropped on a track that takes it (#1144): where it lands. */
+  onDropMedia?: (drop: MediaDrop) => void
+}
+
+/**
+ * Where a library drag over the tracks would land (#1144): the lane under
+ * the pointer, the marker's time on it, and the drop.
+ */
+interface MediaOver {
+  lane: string
+  time: number
+  drop: MediaDrop
 }
 
 /**
@@ -203,6 +229,8 @@ export function TrackTimeline({
   onOpenProperties,
   onMoveBlock,
   onRemoveSelected,
+  mediaDrag = null,
+  onDropMedia,
 }: TrackTimelineProps) {
   const format = useTimeFormat()
   const model = useMemo(() => trackModel(timeline), [timeline])
@@ -377,6 +405,55 @@ export function TrackTimeline({
       .sort((a, b) => a.block.start - b.block.start || a.at - b.at)
       .map(({ block }) => selectionOfBlock(block.kind, block.id))
   }
+  // A library drag over the tracks (#1144): where it would land, for the
+  // marker. Cleared when the pointer leaves the tracks or the drag ends.
+  const [mediaOver, setMediaOver] = useState<MediaOver | null>(null)
+  useEffect(() => {
+    if (mediaDrag === null) setMediaOver(null)
+  }, [mediaDrag])
+  /** Where a library drag at this event would land, or null where no track takes it. */
+  const mediaDropAt = (event: DragEvent<HTMLDivElement>): MediaOver | null => {
+    if (mediaDrag === null || onDropMedia === undefined) return null
+    if (!event.dataTransfer.types.includes(LIBRARY_CLIPS_TYPE)) return null
+    const lane = (event.target as Element).closest<HTMLElement>('.tt-lane')
+    const track = lane?.dataset.track as TrackKind | undefined
+    if (lane === null || track === undefined || !canDropOn(track, mediaDrag)) return null
+    const time = Math.max(0, (event.clientX - lane.getBoundingClientRect().left) / pxPerSecond)
+    if (track === 'video') {
+      const blocks = model.tracks.find((each) => each.kind === 'video')?.lanes[0] ?? []
+      const at = sequenceDropIndex(blocks, time)
+      return { lane: lane.dataset.lane ?? '', time: sequenceDropTime(blocks, at), drop: { track, at } }
+    }
+    const start = dropStart(time)
+    return { lane: lane.dataset.lane ?? '', time: start, drop: { track, start } }
+  }
+  const handleGridDragOver = (event: DragEvent<HTMLDivElement>) => {
+    const over = mediaDropAt(event)
+    if (over === null) {
+      if (mediaOver !== null) setMediaOver(null)
+      return
+    }
+    // Only a track that takes the clips accepts the drop.
+    event.preventDefault()
+    event.dataTransfer.dropEffect = 'copy'
+    if (mediaOver === null || mediaOver.lane !== over.lane || mediaOver.time !== over.time) setMediaOver(over)
+  }
+  const handleGridDragLeave = (event: DragEvent<HTMLDivElement>) => {
+    // Leaving for somewhere outside the tracks, not for a block within them.
+    const next = event.relatedTarget as Node | null
+    if (next === null || !event.currentTarget.contains(next)) setMediaOver(null)
+  }
+  const handleGridDrop = (event: DragEvent<HTMLDivElement>) => {
+    const over = mediaDropAt(event)
+    setMediaOver(null)
+    if (over === null) return
+    // The drop is the Timeline's: never also the page's drop-files-anywhere
+    // target's (App), should a browser have put a file on the drag.
+    event.preventDefault()
+    event.stopPropagation()
+    onDropMedia?.(over.drop)
+  }
+
   const handleGridClick = (event: MouseEvent<HTMLDivElement>) => {
     // The click that ends a drag (#1141) is not a click: the drag has
     // already selected its block, and the release may be over empty space
@@ -963,6 +1040,7 @@ export function TrackTimeline({
                 key={laneIndex}
                 className="tt-lane"
                 data-lane={laneKey}
+                data-track={track.kind}
                 aria-label={
                   track.lanes.length === 1
                     ? `${TRACK_TITLES[track.kind]} track`
@@ -1055,6 +1133,15 @@ export function TrackTimeline({
                 {markerTime !== null && (
                   <li className="tt-drop-marker" data-testid="tt-drop-marker" aria-hidden="true" style={{ left: x(markerTime) }} />
                 )}
+                {/* Where clips dragged from the library would land (#1144). */}
+                {mediaOver?.lane === laneKey && (
+                  <li
+                    className="tt-drop-marker"
+                    data-testid="tt-media-drop-marker"
+                    aria-hidden="true"
+                    style={{ left: x(mediaOver.time) }}
+                  />
+                )}
                 {/* The new length beside a dragged edge (#1142), inside the block's new extent. */}
                 {dragged !== undefined && resize !== null && drag !== null && drag.edge !== null && (
                   <li
@@ -1084,7 +1171,7 @@ export function TrackTimeline({
       )),
     // `x`, `blockLabel` and `laneTabStop` are derived from these each render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [model, pxPerSecond, format, selectedId, selectedIds, laneFocus, drag, retime?.start, groupStarts, runMoving, resize?.start, resize?.end, rippled, dropped],
+    [model, pxPerSecond, format, selectedId, selectedIds, laneFocus, drag, retime?.start, groupStarts, runMoving, resize?.start, resize?.end, rippled, dropped, mediaOver],
   )
 
   const empty = model.tracks.every((track) => track.lanes.every((lane) => lane.length === 0))
@@ -1115,6 +1202,9 @@ export function TrackTimeline({
         onPointerUp={handleGridPointerUp}
         onPointerCancel={handleGridPointerCancel}
         onLostPointerCapture={handleGridPointerCancel}
+        onDragOver={handleGridDragOver}
+        onDragLeave={handleGridDragLeave}
+        onDrop={handleGridDrop}
         onFocus={handleGridFocus}
         onKeyDown={handleGridKeyDown}
       >

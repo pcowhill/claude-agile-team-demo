@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useReducer, useRef, useState, useSyncExternalStore } from 'react'
-import type { ChangeEvent } from 'react'
+import type { ChangeEvent, DragEvent } from 'react'
 import type {
   ClipSortDirection,
   ClipSortKey,
@@ -10,6 +10,7 @@ import type {
 import { clipFileName, formatClipLength } from '../lib/mediaLibrary'
 import { downloadClip } from '../lib/clipDownload'
 import { emptySelection, librarySelectionReducer, selectedClips } from '../lib/librarySelection'
+import { LIBRARY_CLIPS_TYPE } from '../lib/libraryDrop'
 import type { LibraryView } from '../lib/libraryView'
 import { libraryHeaderContributions } from '../lib/libraryHeader'
 import type { LibraryHeaderRegistry } from '../lib/libraryHeader'
@@ -55,6 +56,14 @@ interface MediaLibraryProps {
   onAddClipsToTimeline: (clips: LibraryClip[]) => void
   /** Adds a video (#145) or image (#294) clip as an overlay layer above the sequence. */
   onAddOverlay: (clip: LibraryClip) => void
+  /**
+   * A clip dragged out of the library (#1144), to drop on the Timeline:
+   * the clips being dragged, or null when the drag ends. A clip that is
+   * part of the selection carries the whole selection with it, in library
+   * order. Optional so tests predating it keep compiling; without it the
+   * clips are not draggable.
+   */
+  onDragClips?: (clips: readonly LibraryClip[] | null) => void
   /** Extracts a video clip's audio into a new library clip (#154). */
   onExtractAudio: (clip: LibraryClip) => void
   /**
@@ -134,6 +143,7 @@ export function MediaLibrary({
   onDismissFailures,
   onAddToTimeline,
   onAddClipsToTimeline,
+  onDragClips,
   onAddOverlay,
   onExtractAudio,
   onPreviewClip,
@@ -191,6 +201,24 @@ export function MediaLibrary({
         : { type: 'toggled', id: clip.id },
     )
   }
+
+  // Dragging a clip out to the Timeline (#1144). The drag carries the clips
+  // in App's state, which the Timeline reads while the pointer is over it,
+  // since a page cannot read a drag's data until the drop. Its own type on
+  // the drag, so the page's drop-files-anywhere target (App) ignores it.
+  const dragProps = (clip: LibraryClip) =>
+    onDragClips === undefined || renamingId === clip.id
+      ? {}
+      : {
+          draggable: true,
+          onDragStart: (event: DragEvent<HTMLLIElement>) => {
+            const clips = selectedIds.has(clip.id) ? selected : [clip]
+            event.dataTransfer.effectAllowed = 'copy'
+            event.dataTransfer.setData(LIBRARY_CLIPS_TYPE, clips.map(({ id }) => id).join(' '))
+            onDragClips(clips)
+          },
+          onDragEnd: () => onDragClips(null),
+        }
 
   const addSelectedToTimeline = () => {
     onAddClipsToTimeline(selected)
@@ -531,6 +559,8 @@ export function MediaLibrary({
         <img
           className="clip-card-image"
           src={clip.url}
+          // The card is what drags (#1144), not the picture as an image.
+          draggable={false}
           alt=""
           aria-hidden="true"
           data-testid={`clip-card-image-${index}`}
@@ -702,7 +732,7 @@ export function MediaLibrary({
           >
             {library.clips.map((clip, index) =>
               view === 'thumbnails' ? (
-                <li key={clip.id} className="clip-item clip-item-card">
+                <li key={clip.id} className="clip-item clip-item-card" {...dragProps(clip)}>
                   {/* Positioned over the picture's top-left corner, so a
                       card's own checkbox stays where the eye expects it
                       whatever the card's height — but written first, so
@@ -723,7 +753,7 @@ export function MediaLibrary({
                   </div>
                 </li>
               ) : (
-                <li key={clip.id} className="clip-item">
+                <li key={clip.id} className="clip-item" {...dragProps(clip)}>
                   {selectCheckbox(clip)}
                   {clipName(clip)}
                   {kindBadge(clip)}

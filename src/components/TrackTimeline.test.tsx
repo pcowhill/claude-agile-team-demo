@@ -3,6 +3,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { blockDropAction } from '../lib/blockDrag'
 import type { BlockDrop } from '../lib/blockDrag'
 import { createPlayheadStore } from '../lib/playheadStore'
+import { LIBRARY_CLIPS_TYPE } from '../lib/libraryDrop'
+import type { LibraryClip } from '../lib/mediaLibrary'
 import { DEFAULT_TEXT } from '../lib/textOverlay'
 import { timelineReducer } from '../lib/timeline'
 import type { TimelineEntry, TimelineState } from '../lib/timeline'
@@ -1190,6 +1192,92 @@ describe('dragging several selected clips together on the graphical Timeline (#1
     expect(marker()).toBeNull()
     fireEvent.pointerUp(block(/^a\.webm/), { pointerId: 1, clientX: 112 })
     expect(onMoveBlock).not.toHaveBeenCalled()
+  })
+})
+
+describe('dropping clips from the Media library on the graphical Timeline (#1144)', () => {
+  // Three 10 s clips (0–10, 10–20, 20–30). jsdom has no layout, so a lane's
+  // left edge is at 0 and its scale is 0.5 px per second: clientX 1 is 2 s.
+  const project: TimelineState = { entries: [entry('a', 10), entry('b', 10), entry('c', 10)] }
+  const lane = (name: string) => screen.getByRole('list', { name: `${name} track` })
+  const marker = () => screen.queryByTestId('tt-media-drop-marker')
+  /** A drag event over `target` at `clientX`, carrying the library's type, or `types`. */
+  const dragEvent = (kind: 'dragOver' | 'drop', target: Element, clientX: number, types = [LIBRARY_CLIPS_TYPE]) => {
+    const event = createEvent[kind](target, { dataTransfer: { types, dropEffect: 'none' } })
+    Object.defineProperty(event, 'clientX', { value: clientX })
+    fireEvent(target, event)
+    return event
+  }
+  const setUp = (mediaDrag: readonly Pick<LibraryClip, 'kind'>[] | null) => {
+    const onDropMedia = vi.fn()
+    render(<TrackTimeline timeline={project} mediaDrag={mediaDrag} onDropMedia={onDropMedia} />)
+    return onDropMedia
+  }
+
+  it('a video clip over the Video track marks the nearest boundary, and its drop lands there', () => {
+    const onDropMedia = setUp([{ kind: 'video' }])
+    // 13 px is 26 s: past b's middle (15 s) and c's (25 s), so after c.
+    const over = dragEvent('dragOver', lane('Video'), 13)
+    expect(over.defaultPrevented).toBe(true)
+    expect(marker()?.style.left).toBe('15px')
+    // 8 px is 16 s: past b's middle only, so between b and c, at 20 s.
+    dragEvent('dragOver', lane('Video'), 8)
+    expect(marker()?.style.left).toBe('10px')
+    // Over a block is over its lane.
+    dragEvent('dragOver', screen.getByRole('listitem', { name: /^a\.webm/ }), 1)
+    expect(marker()?.style.left).toBe('0px')
+    dragEvent('drop', lane('Video'), 8)
+    expect(onDropMedia).toHaveBeenCalledExactlyOnceWith({ track: 'video', at: 2 })
+    expect(marker()).toBeNull()
+  })
+
+  it('on the Overlays and Audio tracks the marker and the drop are at the pointer’s time', () => {
+    const onDropMedia = setUp([{ kind: 'image' }])
+    dragEvent('dragOver', lane('Overlays'), 2.5)
+    expect(marker()?.style.left).toBe('2.5px')
+    dragEvent('drop', lane('Overlays'), 2.5)
+    expect(onDropMedia).toHaveBeenLastCalledWith({ track: 'overlays', start: 5 })
+    cleanup()
+    const onDropAudio = setUp([{ kind: 'audio' }])
+    dragEvent('drop', lane('Audio'), 2)
+    expect(onDropAudio).toHaveBeenLastCalledWith({ track: 'audio', start: 4 })
+  })
+
+  it('a track that cannot take every dragged clip shows no marker and refuses the drop', () => {
+    const onDropMedia = setUp([{ kind: 'video' }, { kind: 'audio' }])
+    for (const name of ['Video', 'Overlays', 'Audio', 'Text', 'Shapes']) {
+      const over = dragEvent('dragOver', lane(name), 4)
+      expect(over.defaultPrevented, name).toBe(false)
+      expect(marker(), name).toBeNull()
+      dragEvent('drop', lane(name), 4)
+    }
+    expect(onDropMedia).not.toHaveBeenCalled()
+  })
+
+  it('a drag that is not the library’s, or with nothing dragged, is left alone', () => {
+    const onDropMedia = setUp([{ kind: 'video' }])
+    // Files from the desktop are the page's drop-files-anywhere target's.
+    expect(dragEvent('dragOver', lane('Video'), 4, ['Files']).defaultPrevented).toBe(false)
+    expect(marker()).toBeNull()
+    cleanup()
+    const onNothing = setUp(null)
+    expect(dragEvent('dragOver', lane('Video'), 4).defaultPrevented).toBe(false)
+    dragEvent('drop', lane('Video'), 4)
+    expect(onNothing).not.toHaveBeenCalled()
+    expect(onDropMedia).not.toHaveBeenCalled()
+  })
+
+  it('the marker goes when the drag leaves the tracks or ends', () => {
+    const onDropMedia = vi.fn()
+    const { rerender } = render(<TrackTimeline timeline={project} mediaDrag={[{ kind: 'video' }]} onDropMedia={onDropMedia} />)
+    dragEvent('dragOver', lane('Video'), 8)
+    expect(marker()).not.toBeNull()
+    fireEvent.dragLeave(lane('Video'), { relatedTarget: document.body })
+    expect(marker()).toBeNull()
+    dragEvent('dragOver', lane('Video'), 8)
+    expect(marker()).not.toBeNull()
+    rerender(<TrackTimeline timeline={project} mediaDrag={null} onDropMedia={onDropMedia} />)
+    expect(marker()).toBeNull()
   })
 })
 

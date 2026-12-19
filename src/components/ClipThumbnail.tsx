@@ -58,5 +58,8 @@ export function ClipThumbnail({
     )
   }
   if (dataUrl === null) return null
-  return <img className="clip-thumbnail" src={dataUrl} alt="" aria-hidden="true" data-testid={testId} />
+  // Not draggable as an image (#1144): in the Media library the card around
+  // it is what drags, to the Timeline, and a dragged image would carry a
+  // file the page's drop-files-anywhere target would import.
+  return <img className="clip-thumbnail" src={dataUrl} alt="" aria-hidden="true" draggable={false} data-testid={testId} />
 }

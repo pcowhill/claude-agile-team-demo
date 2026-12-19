@@ -1,6 +1,6 @@
 # Timeline
 
-The project on tracks, as a desktop video editor draws it: the sequence's clips end to end along one row, and the text, shapes, overlays and audio on rows above and below it. This page covers [the tracks](#the-tracks), [the blocks](#the-blocks), [selecting](#selecting), [removing elements](#removing-elements), [dragging blocks](#dragging-blocks), [dragging edges](#dragging-edges), [snapping](#snapping), [the ruler](#the-ruler), [the playhead](#the-playhead) and [zooming and scrolling](#zooming-and-scrolling). It shows the same timeline the [Timeline List](timeline.md) edits, so an edit in either shows in the other at once. It shares the Preview's playhead, and you can move it from the ruler, and it shares one selection with the Timeline List. Dragging a block reorders the video or changes when an element starts, and dragging its edge changes how long any of them lasts; the Timeline List still has every other edit.
+The project on tracks, as a desktop video editor draws it: the sequence's clips end to end along one row, and the text, shapes, overlays and audio on rows above and below it. This page covers [the tracks](#the-tracks), [the blocks](#the-blocks), [selecting](#selecting), [removing elements](#removing-elements), [dragging blocks](#dragging-blocks), [dragging edges](#dragging-edges), [dropping clips from the Media library](#dropping-clips-from-the-media-library), [snapping](#snapping), [the ruler](#the-ruler), [the playhead](#the-playhead) and [zooming and scrolling](#zooming-and-scrolling). It shows the same timeline the [Timeline List](timeline.md) edits, so an edit in either shows in the other at once. It shares the Preview's playhead, and you can move it from the ruler, and it shares one selection with the Timeline List. Dragging a block reorders the video or changes when an element starts, dragging its edge changes how long any of them lasts, and a clip dragged in from the [Media library](media-library.md) lands where you drop it; the Timeline List still has every other edit.
 
 ## The tracks
 
@@ -71,6 +71,16 @@ From the keyboard, each lane of a track is one stop for **Tab**. Tabbing into a 
 **Related.** [Dragging blocks](#dragging-blocks) · [Snapping](#snapping) · [Undo and redo](undo-redo.md)
 
 **Shortcuts.** Esc while dragging (cancel the drag) · Alt held while dragging (place without snapping).
+
+## Dropping clips from the Media library
+
+**Where to find it.** Press on a clip's name in the [Media library](media-library.md) and drag it onto a track of the Timeline.
+
+**What it does.** Puts the clip on the timeline where you drop it. A video or an image dropped on the **Video** track joins the video between the two clips nearest the pointer, and a yellow bar across the track shows that boundary as you drag. Dropped on the **Overlays** track, it becomes an [overlay](glossary.md#overlay-layer), as **Add as overlay** in the [⋯ menu](media-library.md#the-menu) makes one, that starts where you let go. An audio clip dropped on the **Audio** track becomes an audio track that starts where you let go. On those two tracks the yellow bar stands at that time.
+
+**Details.** A clip goes in once its middle would be past a neighbour's middle, as when [dragging a block](#dragging-blocks): drop it over the first half of a clip to put it before that clip, and over the second half to put it after. **Several at once:** dragging a clip that is [selected](media-library.md#selecting-several-clips) in the library brings every selected clip, in the library's order. On the Video track they go in together at one boundary. On the Overlays or Audio track the first starts where you let go and each of the others where the one before it ends. Dragging a clip that is not selected brings only that clip, and leaves the selection as it was. A track that cannot take everything you drag shows no bar, and dropping there adds nothing: an audio clip on the Video or Overlays track, a video or an image on the Audio track, or anything on the Text and Shapes tracks. A still image gets the duration from [Settings](settings.md#new-still-or-slate-duration). Each drop is one edit, which one **[Undo](undo-redo.md)** takes back, however many clips it adds. A clip dropped on the Video track between two clips joined by a [transition](editing-video.md#transitions-crossfade-slides-wipes-pushes-fades-irises-and-cross-zoom) takes the transition's place: the two clips no longer meet, so their transition goes. Without a pointer, [Add](media-library.md#add) and the selection bar's **Add to timeline** still put clips at the end of the video.
+
+**Related.** [Add](media-library.md#add) · [Selecting several clips](media-library.md#selecting-several-clips) · [Dragging blocks](#dragging-blocks) · [Undo and redo](undo-redo.md)
 
 ## Snapping
 

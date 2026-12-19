@@ -11,6 +11,8 @@ import { peaksForClip } from '../lib/audioPeaks'
 import { downloadClip } from '../lib/clipDownload'
 import { thumbnailForTrim } from '../lib/thumbnails'
 import { chooseFromFileMenu } from '../test/fileMenu'
+import { freshProfile } from '../test/listLayout'
+import { LIBRARY_CLIPS_TYPE } from '../lib/libraryDrop'
 import {
   chooseClipAction,
   chooseView,
@@ -1569,6 +1571,75 @@ describe('Download in the ⋯ menu (#803)', () => {
     await userEvent.click(within(alert).getByRole('button', { name: 'Dismiss' }))
     expect(screen.queryByRole('alert')).toBeNull()
     expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument()
+  })
+})
+
+describe('dragging clips from the library onto the Timeline (#1144)', () => {
+  beforeEach(() => {
+    probeMock.mockReset()
+    // The default arrangement, where the graphical Timeline shows.
+    freshProfile()
+  })
+
+  const card = (name: string) =>
+    within(screen.getByRole('list', { name: 'Imported clips' }))
+      .getAllByRole('listitem')
+      .find((item) => item.textContent?.includes(name))!
+  const lane = (name: string) => screen.getByRole('list', { name: `${name} track` })
+  const blocks = (name: string) =>
+    within(lane(name))
+      .queryAllByRole('listitem')
+      .map((item) => item.getAttribute('aria-label')?.split(',')[0])
+  /** Drags the card of `name` and drops it on the track named `track`; returns the ids the drag carried. */
+  const dragOnto = (name: string, track: string) => {
+    const setData = vi.fn()
+    fireEvent.dragStart(card(name), { dataTransfer: { setData, effectAllowed: 'all', types: [] } })
+    const dataTransfer = { types: [LIBRARY_CLIPS_TYPE], dropEffect: 'none' }
+    fireEvent.dragOver(lane(track), { dataTransfer })
+    fireEvent.drop(lane(track), { dataTransfer })
+    fireEvent.dragEnd(card(name), { dataTransfer })
+    expect(setData).toHaveBeenCalledTimes(1)
+    expect(setData.mock.calls[0][0]).toBe(LIBRARY_CLIPS_TYPE)
+    return setData.mock.calls[0][1] as string
+  }
+
+  it('a dragged card drops on the track that takes it, and nowhere else', async () => {
+    render(<App />)
+    await importClips([
+      ['a.mp4', 'video'],
+      ['b.mp3', 'audio'],
+    ])
+    expect(card('a.mp4')).toHaveAttribute('draggable', 'true')
+
+    dragOnto('b.mp3', 'Video')
+    expect(blocks('Video')).toEqual([])
+    dragOnto('b.mp3', 'Audio')
+    expect(blocks('Audio')).toEqual(['b.mp3'])
+    dragOnto('a.mp4', 'Audio')
+    expect(blocks('Audio')).toEqual(['b.mp3'])
+    dragOnto('a.mp4', 'Video')
+    expect(blocks('Video')).toEqual(['a.mp4'])
+    dragOnto('a.mp4', 'Overlays')
+    expect(blocks('Overlays')).toEqual(['a.mp4'])
+  })
+
+  it('a card in the selection carries the selection, in library order; one outside it, itself alone', async () => {
+    render(<App />)
+    await importClips([
+      ['a.mp4', 'video'],
+      ['b.mp3', 'audio'],
+      ['c.png', 'image'],
+    ])
+    await userEvent.click(rowBox('a.mp4'))
+    await userEvent.click(rowBox('c.png'))
+
+    dragOnto('c.png', 'Video')
+    expect(blocks('Video')).toEqual(['a.mp4', 'c.png'])
+    // The selection stays, as a drag is not the action bar's Add.
+    expect(rowBox('a.mp4')).toBeChecked()
+
+    expect(dragOnto('b.mp3', 'Audio').split(' ')).toHaveLength(1)
+    expect(blocks('Audio')).toEqual(['b.mp3'])
   })
 })
 

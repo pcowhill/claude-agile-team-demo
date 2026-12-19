@@ -646,6 +646,21 @@ export type TimelineAction =
       type: 'clips-added'
       entries: TimelineEntry[]
       audioTracks: AudioTrack[]
+      /**
+       * Where the entries join the sequence (#1144): before the entry at
+       * index `at`, clamped to the sequence. Absent, at its end. Clips
+       * dropped between two blocks on the Timeline's Video track land
+       * there. The transitions are normalized against the new order, as a
+       * move's are, so the one between the two blocks the run lands
+       * between goes.
+       */
+      at?: number
+      /**
+       * Overlays added in the same step (#1144): clips dropped on the
+       * Timeline's Overlays track. Each is judged exactly as
+       * `video-overlay-added` judges one, and one refused is left out.
+       */
+      videoOverlays?: VideoOverlay[]
     }
   | {
       /**
@@ -2307,6 +2322,16 @@ export function timelineReducer(state: TimelineState, action: TimelineAction): T
       return retime === null ? current : timelineReducer(current, retime)
     }, state)
   }
+  if (action.type === 'clips-added' && action.videoOverlays !== undefined && action.videoOverlays.length > 0) {
+    // Clips dropped on the Timeline's Overlays track (#1144): the batch,
+    // then each overlay as its own add would place it, all in one action,
+    // so one Undo step takes the whole drop back.
+    const { videoOverlays, ...rest } = action
+    return videoOverlays.reduce(
+      (current, overlay) => timelineReducer(current, { type: 'video-overlay-added', overlay }),
+      timelineReducer(state, rest),
+    )
+  }
   if (action.type === 'entries-moved') {
     // Several clips dragged together (#1145, step 4b): the run is placed in
     // one step, so the transitions are judged against the final order and
@@ -2815,14 +2840,20 @@ function reduceTimelineCollections(
       return action.timeline
     case 'entry-added':
       return withEffects({ ...effectListsOf(state), entries: [...state.entries, action.entry] })
-    case 'clips-added':
+    case 'clips-added': {
       // An empty batch is a same-reference no-op: nothing to undo (#292).
       if (action.entries.length === 0 && action.audioTracks.length === 0) return state
+      // At the end, unless the drop names a place in the sequence (#1144).
+      const at =
+        action.at === undefined || !Number.isInteger(action.at)
+          ? state.entries.length
+          : Math.min(Math.max(action.at, 0), state.entries.length)
       return withEffects({
         ...effectListsOf(state),
-        entries: [...state.entries, ...action.entries],
+        entries: [...state.entries.slice(0, at), ...action.entries, ...state.entries.slice(at)],
         audioTracks: [...audioTracks, ...action.audioTracks],
       })
+    }
     case 'entry-split': {
       // The razor (#190). The halves cover exactly the original's trimmed
       // range, so an untouched split plays back indistinguishably; per-entry

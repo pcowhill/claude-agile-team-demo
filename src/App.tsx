@@ -8,6 +8,8 @@ import { Timeline } from './components/Timeline'
 import { TrackTimeline } from './components/TrackTimeline'
 import { openAutosaveStore } from './lib/autosave'
 import { blockDropAction } from './lib/blockDrag'
+import { mediaDropAction } from './lib/libraryDrop'
+import type { MediaDrop } from './lib/libraryDrop'
 import { createPlayheadStore } from './lib/playheadStore'
 import { anchorOf, selectionExists } from './lib/selection'
 import type { Selection, Selections } from './lib/selection'
@@ -574,6 +576,20 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
       })
     },
     [stillDuration],
+  )
+
+  // Media dragged from the library onto the Timeline (#1144): the clips
+  // being dragged, which the Timeline reads to say which tracks take them,
+  // and the one edit a drop makes there.
+  const [mediaDrag, setMediaDrag] = useState<readonly LibraryClip[] | null>(null)
+  const handleDropMedia = useCallback(
+    (drop: MediaDrop) => {
+      if (mediaDrag === null) return
+      const action = mediaDropAction(mediaDrag, drop, { stillDuration, newId: () => crypto.randomUUID() })
+      if (action !== null) dispatchTimeline(action)
+      setMediaDrag(null)
+    },
+    [mediaDrag, stillDuration],
   )
 
   // Open Project / New Project (#77): the whole editing state is replaced.
@@ -1223,6 +1239,7 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
             onAddToTimeline={handleAddToTimeline}
             onAddClipsToTimeline={handleAddClipsToTimeline}
             onAddOverlay={handleAddOverlay}
+            onDragClips={setMediaDrag}
             onExtractAudio={handleExtractAudio}
             onPreviewClip={handlePreviewClip}
             onRenameClip={(clip, name) => dispatch({ type: 'clip-renamed', id: clip.id, name })}
@@ -1302,6 +1319,8 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
             onSelect={setSelection}
             onSelectMany={setSelections}
             onOpenProperties={openProperties}
+            mediaDrag={mediaDrag}
+            onDropMedia={handleDropMedia}
             onMoveBlock={(drop) => {
               // A dropped drag (#1141) or edge (#1142): one action, so one Undo step.
               const action = blockDropAction(timeline, drop)
