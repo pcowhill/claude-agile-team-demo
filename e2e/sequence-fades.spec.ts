@@ -202,6 +202,18 @@ test('a white slate exports, saves and previews black at its ends and full betwe
     saved[seconds] = await savedFrame(page, `at ${seconds} s`)
   }
 
+  // The Preview's fade layer covers exactly the frame (#1232): its box is
+  // the frame's, to the pixel, so no edge of the picture escapes the fade
+  // and nothing outside the frame darkens. 1px for subpixel rounding.
+  await seek.fill('0.5')
+  const layer = page.getByTestId('preview-sequence-fade')
+  await expect(layer).toHaveCSS('opacity', '0.5')
+  const layerBox = (await layer.boundingBox())!
+  const frameBox = (await page.getByTestId('preview-frame').boundingBox())!
+  for (const key of ['x', 'y', 'width', 'height'] as const) {
+    expect(Math.abs(layerBox[key] - frameBox[key]), `the fade layer's ${key}`).toBeLessThanOrEqual(1)
+  }
+
   const exported = await exportOnce(page)
   const scan = await scanExportedFrames(page, exported, { full: FULL })
   const at = (seconds: number) => brightness(frameAt(scan, seconds))
