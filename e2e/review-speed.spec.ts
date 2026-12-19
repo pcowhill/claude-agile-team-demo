@@ -215,11 +215,39 @@ test('the playhead keeps up with the picture at 2×, and so does an audio track 
   // The audio track carries the rate rather than being dragged along by
   // re-seeks: its own clock advances at about twice wall time.
   expect(await track.evaluate((el: HTMLAudioElement) => el.playbackRate)).toBe(2)
-  const before = await track.evaluate((el: HTMLAudioElement) => el.currentTime)
+  // PROBE1121 (measurement only, #1121): the old node-side ratio beside an
+  // in-page one, and the clock sampled in the page every 20 ms.
+  await track.evaluate((el: HTMLAudioElement) => {
+    const w = window as unknown as { __probe: number[][] }
+    w.__probe = []
+    const id = setInterval(() => w.__probe.push([Math.round(performance.now()), Math.round(el.currentTime * 1000)]), 20)
+    setTimeout(() => clearInterval(id), 1500)
+  })
+  const n0 = Date.now()
+  const s0 = await track.evaluate((el: HTMLAudioElement) => ({ ct: el.currentTime, now: performance.now() }))
+  const before = s0.ct
   const wallStart = Date.now()
   await page.waitForTimeout(600)
-  const after = await track.evaluate((el: HTMLAudioElement) => el.currentTime)
+  const n1 = Date.now()
+  const s1 = await track.evaluate((el: HTMLAudioElement) => ({ ct: el.currentTime, now: performance.now() }))
+  const after = s1.ct
   const wall = (Date.now() - wallStart) / 1000
+  const samples = await page.evaluate(() => (window as unknown as { __probe: number[][] }).__probe)
+  const steps = samples.slice(1).map((s, i) => [s[0] - samples[i][0], s[1] - samples[i][1]])
+  console.log(
+    'PROBE1121',
+    JSON.stringify({
+      nodeRatio: Number(((after - before) / wall).toFixed(3)),
+      pageRatio: Number(((s1.ct - s0.ct) / ((s1.now - s0.now) / 1000)).toFixed(3)),
+      wallMs: Math.round(wall * 1000),
+      pageMs: Math.round(s1.now - s0.now),
+      rtt0: wallStart - n0,
+      rtt1: Date.now() - n1,
+      maxGapMs: Math.max(...steps.map((s) => s[0])),
+      maxStallMs: Math.max(0, ...steps.filter((s) => s[1] === 0).map((s) => s[0])),
+      steps: steps.map((s) => `${s[0]}:${s[1]}`).join(' '),
+    }),
+  )
   // The measurement is only meaningful while the sequence was playing the
   // whole time — a window that ran past the end would average in a stopped
   // clock, which is how this reads 1× for the wrong reason.
