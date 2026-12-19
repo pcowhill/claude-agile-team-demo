@@ -984,8 +984,9 @@ describe('closing and reopening panels (#1104)', () => {
     expect(screen.queryByText(/Every panel is closed/)).toBeNull()
 
     await user.click(within(await openViewMenu(user)).getByRole('menuitem', { name: 'Reset panel layout' }))
-    expect(frames(container)).toEqual(['library', 'preview', 'timeline'])
-    expect(screen.getAllByRole('separator')).toHaveLength(2)
+    // The default (#1143): the graphical Timeline in front of its stack, and the Inspector.
+    expect(frames(container)).toEqual(['library', 'preview', 'tracks', 'inspector'])
+    expect(screen.getAllByRole('separator')).toHaveLength(3)
     // Forgotten, not stored: the next load is a fresh profile's.
     expect(storage.values.get('browser-video-editor.panel-layout')).toBe('null')
   })
@@ -1021,28 +1022,32 @@ describe('panel layout (#1103)', () => {
 
   const frameOf = (container: HTMLElement, id: string) => container.querySelector(`.panel-frame[data-panel="${id}"]`)
 
-  it('puts each of the three panels in a frame with a tab naming it, inside the editor landmark', () => {
+  it('puts each panel of the default in a frame with a tab naming it, inside the editor landmark, the Timeline List a tab behind the Timeline (#1143)', () => {
     // A fresh profile: nothing stored, so the default arrangement.
     const { container } = render(<App layoutStorage={fakeStorage({ [LIST_LAYOUT_KEY]: 'null' })} />)
     const main = screen.getByRole('main')
     for (const [id, name] of [
       ['library', 'Media library'],
       ['preview', 'Preview'],
-      ['timeline', 'Timeline List'],
+      ['tracks', 'Timeline'],
+      ['inspector', 'Inspector'],
     ]) {
       const frame = frameOf(container, id)
       expect(frame).not.toBeNull()
       expect(main).toContainElement(frame as HTMLElement)
-      expect(frame?.querySelector('.panel-tab')).toHaveTextContent(name)
-      expect(within(frame as HTMLElement).getByRole('region', { name })).toBeInTheDocument()
+      expect(frame?.querySelector('.panel-tab-active')).toHaveTextContent(name)
+      expect(within(frame as HTMLElement).getByRole('region', { name: new RegExp(`^${name}$`) })).toBeInTheDocument()
     }
-    expect(screen.getAllByRole('separator')).toHaveLength(2)
+    // The List's tab sits beside the Timeline's, not selected.
+    const list = within(frameOf(container, 'tracks') as HTMLElement).getByRole('tab', { name: 'Timeline List' })
+    expect(list).toHaveAttribute('aria-selected', 'false')
+    expect(screen.getAllByRole('separator')).toHaveLength(3)
   })
 
   it('reads a stored tab choice (#1143) as no layout, so the default shows, and a divider moved stores the layout over it', async () => {
     // A tab chosen while nothing was stored is kept apart from the layout,
-    // under the same key (`layoutChangeToStore`). Today's default holds no
-    // stack, so the choice changes nothing it shows.
+    // under the same key (`layoutChangeToStore`), and applied to the default:
+    // the Timeline List shows in front of the graphical Timeline.
     const room = stubRoom()
     try {
       const storage = fakeStorage({ [LIST_LAYOUT_KEY]: '{"kind":"tabs","front":["timeline"]}' })
@@ -1052,6 +1057,7 @@ describe('panel layout (#1103)', () => {
         'library',
         'preview',
         'timeline',
+        'inspector',
       ])
       screen.getByRole('separator', { name: 'Resize Media library | Preview' }).focus()
       await user.keyboard('{ArrowRight}')

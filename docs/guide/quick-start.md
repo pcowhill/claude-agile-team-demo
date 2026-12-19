@@ -2,7 +2,7 @@
 
 One path from a folder of clips to a finished file, in about ten minutes. Every control named here has its own page elsewhere in the guide; follow a link when you want the detail, then come back.
 
-The editor has three panels. The **Media library** (top left) holds the clips you bring in. The **Preview** (top right) plays the result. The **Timeline List** (below them) is where the clips are arranged. Drag the borders between them to [resize the panels](panels.md#resizing-a-panel), and a panel's tab to [move it](panels.md#moving-a-panel) or [stack it with another](panels.md#stacking-panels). [Concepts](concepts.md) explains how the three relate.
+The editor opens with four panels. The **Media library** (top left) holds the clips you bring in. The **Preview** (top right) plays the result. Below them, the **Timeline** and the **Timeline List** are two tabs of one panel, two views of where the clips are arranged: the Timeline draws them as blocks on tracks, and the Timeline List as rows with their settings. This tour uses the Timeline List, so click its tab first. The **Inspector**, down the right edge, shows the settings of whatever you select. Drag the borders between them to [resize the panels](panels.md#resizing-a-panel), and a panel's tab to [move it](panels.md#moving-a-panel) or [stack it with another](panels.md#stacking-panels). [Concepts](concepts.md) explains how the library, the preview and the timeline relate.
 
 ## 1. Import your clips
 

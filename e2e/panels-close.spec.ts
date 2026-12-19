@@ -24,9 +24,29 @@ type Page = import('@playwright/test').Page
  * panel shows at once.
  */
 
-const PANELS = ['library', 'preview', 'timeline'] as const
+/**
+ * The default's panels (#1143): the graphical Timeline (`tracks`) and the
+ * Timeline List (`timeline`) are tabs of one frame along the bottom, and the
+ * Inspector is a column on the right. `FRAMES` is the default's frames on a
+ * desktop-width window, keyed as `layoutBoxes` keys them.
+ */
+const PANELS = ['library', 'preview', 'tracks', 'timeline', 'inspector'] as const
 type PanelId = (typeof PANELS)[number]
-const TITLES: Record<PanelId, string> = { library: 'Media library', preview: 'Preview', timeline: 'Timeline List' }
+const TITLES: Record<PanelId, string> = {
+  library: 'Media library',
+  preview: 'Preview',
+  tracks: 'Timeline',
+  timeline: 'Timeline List',
+  inspector: 'Inspector',
+}
+const FRAMES = ['library', 'preview', 'tracks timeline', 'inspector']
+/** Frames keyed by the panels each holds in `FRAMES`' order, whatever their tab order. */
+function byContents<T>(frames: Partial<Record<string, T>>): Partial<Record<string, T>> {
+  const order = (key: string) => PANELS.filter((id) => key.split(' ').includes(id)).join(' ')
+  return Object.fromEntries(Object.entries(frames).map(([key, box]) => [order(key), box]))
+}
+/** The frame that holds the panel, alone or as one of its stack's tabs. */
+const frameHolding = (page: Page, id: PanelId) => page.locator(`.panel-frame[data-panels~="${id}"]`)
 
 const viewTrigger = (page: Page) => page.getByRole('button', { name: 'View', exact: true })
 const viewMenu = (page: Page) => page.getByRole('menu', { name: 'View menu' })
@@ -45,7 +65,7 @@ async function toggleFromViewMenu(page: Page, id: PanelId) {
 
 async function closeFromTab(page: Page, id: PanelId) {
   await page.getByRole('button', { name: `Close ${TITLES[id]} panel` }).click()
-  await expect(page.locator(`.panel-frame[data-panel="${id}"]`)).toHaveCount(0)
+  await expect(frameHolding(page, id)).toHaveCount(0)
 }
 
 test.describe('closing and reopening panels (#1104)', () => {
@@ -55,11 +75,15 @@ test.describe('closing and reopening panels (#1104)', () => {
     await page.setViewportSize({ width: 1280, height: 720 })
     await page.goto('./')
     await populate(page)
-    await expectTiled(page, 'all three', PANELS)
+    await expectTiled(page, 'the default', FRAMES)
 
+    // A tab of a stack: the other tab is left, in a frame of its own.
     await closeFromTab(page, 'timeline')
-    await expectTiled(page, 'timeline closed', ['library', 'preview'])
-    await expectNoVerticalPageScroll(page, 'timeline closed')
+    await expectTiled(page, 'Timeline List closed', ['library', 'preview', 'tracks', 'inspector'])
+    await closeFromTab(page, 'tracks')
+    await closeFromTab(page, 'inspector')
+    await expectTiled(page, 'the timelines and the Inspector closed', ['library', 'preview'])
+    await expectNoVerticalPageScroll(page, 'the timelines and the Inspector closed')
     await closeFromTab(page, 'library')
     await expectTiled(page, 'only the preview', ['preview'])
     await expectNoVerticalPageScroll(page, 'only the preview')
@@ -71,18 +95,19 @@ test.describe('closing and reopening panels (#1104)', () => {
     await page.goto('./')
     await populate(page)
     await closeFromTab(page, 'preview')
-    await expectTiled(page, 'preview closed at 360×640', ['library', 'timeline'])
+    // On a narrow window the Inspector is a third tab of the bottom stack.
+    await expectTiled(page, 'preview closed at 360×640', ['library', 'tracks timeline inspector'])
     await expectNoVerticalPageScroll(page, 'preview closed at 360×640')
     await expectNoHorizontalScroll(page, 'preview closed at 360×640')
   })
 
-  test('View ▾ lists the three panels, checked when open; unchecking closes and checking reopens in place', async ({
+  test('View ▾ lists the default\'s panels, checked when open; unchecking closes and checking reopens in place', async ({
     page,
   }) => {
     await page.setViewportSize({ width: 1280, height: 720 })
     await page.goto('./')
     await populate(page)
-    const before = (await layoutBoxes(page)).frames
+    const before = byContents((await layoutBoxes(page)).frames)
 
     const menu = await openViewMenu(page)
     for (const id of PANELS) {
@@ -94,15 +119,24 @@ test.describe('closing and reopening panels (#1104)', () => {
     await page.keyboard.press('Escape')
 
     for (const id of PANELS) {
+      // A tab behind another in its stack is open, so checked, and choosing
+      // it brings it to the front (#1105); choosing it again closes it.
+      const tab = page.getByRole('tab', { name: TITLES[id], exact: true })
+      if ((await tab.getAttribute('aria-selected')) !== 'true') {
+        await toggleFromViewMenu(page, id)
+        await expect(tab).toHaveAttribute('aria-selected', 'true')
+      }
       await toggleFromViewMenu(page, id)
-      await expect(page.locator(`.panel-frame[data-panel="${id}"]`)).toHaveCount(0)
+      await expect(frameHolding(page, id)).toHaveCount(0)
       await expect(
         (await openViewMenu(page)).getByRole('menuitemcheckbox', { name: TITLES[id], exact: true }),
       ).toHaveAttribute('aria-checked', 'false')
       await page.keyboard.press('Escape')
       await toggleFromViewMenu(page, id)
-      const after = (await layoutBoxes(page)).frames
-      for (const each of PANELS) expectSameBox(after[each], before[each], 2, `${each} after ${id} reopened`)
+      // A tab goes back into its stack, though not always at the place in
+      // the tab row it left (#1105), so a stack is matched by what it holds.
+      const after = byContents((await layoutBoxes(page)).frames)
+      for (const each of FRAMES) expectSameBox(after[each], before[each], 2, `${each} after ${id} reopened`)
     }
   })
 
@@ -119,12 +153,12 @@ test.describe('closing and reopening panels (#1104)', () => {
     await closeFromTab(page, 'timeline')
     await page.reload()
     await expect(page.getByRole('region', { name: 'Preview' })).toBeVisible()
-    await expect(page.locator('.panel-frame[data-panel="timeline"]')).toHaveCount(0)
-    await expectTiled(page, 'timeline closed, after a reload', ['library', 'preview'])
+    await expect(frameHolding(page, 'timeline')).toHaveCount(0)
+    await expectTiled(page, 'timeline closed, after a reload', ['library', 'preview', 'tracks', 'inspector'])
 
     await toggleFromViewMenu(page, 'timeline')
     const after = (await layoutBoxes(page)).frames
-    for (const id of PANELS) expectSameBox(after[id], before[id], 2, `${id} after the timeline reopened`)
+    for (const id of FRAMES) expectSameBox(after[id], before[id], 2, `${id} after the timeline reopened`)
   })
 
   test("Reset panel layout restores the default arrangement and sizes: every frame within 1 px of a fresh profile's", async ({
@@ -138,11 +172,11 @@ test.describe('closing and reopening panels (#1104)', () => {
       await page.goto('./')
       // A fresh profile: the first size's layout is forgotten before the second's.
       await resetPanelLayout(page, { fresh: true })
-      await expect(page.getByRole('region', { name: 'Timeline List' })).toBeVisible()
+      await expect(page.getByRole('region', { name: 'Timeline', exact: true })).toBeVisible()
       const fresh = (await layoutBoxes(page)).frames
 
       await populate(page)
-      await dragDivider(page, /\| Timeline List$/, { y: 200 })
+      await dragDivider(page, /\| Timeline, Timeline List(, Inspector)?$/, { y: 200 })
       await closeFromTab(page, 'library')
       await page.reload()
       await expect(page.locator('.panel-frame[data-panel="library"]')).toHaveCount(0)
@@ -151,11 +185,12 @@ test.describe('closing and reopening panels (#1104)', () => {
       await menu.getByRole('menuitem', { name: 'Reset panel layout' }).click()
       const reset = (await layoutBoxes(page)).frames
       const where = `${size.width}×${size.height}`
-      for (const id of PANELS) expectSameBox(reset[id], fresh[id], 1, `${id} after Reset panel layout at ${where}`)
+      expect(Object.keys(reset).sort(), `the default's frames after Reset at ${where}`).toEqual(Object.keys(fresh).sort())
+      for (const id of Object.keys(fresh)) expectSameBox(reset[id], fresh[id], 1, `${id} after Reset panel layout at ${where}`)
       // And it is a fresh profile's on the next load too.
       await page.reload()
       const reloaded = (await layoutBoxes(page)).frames
-      for (const id of PANELS) expectSameBox(reloaded[id], fresh[id], 1, `${id} reloaded after the reset at ${where}`)
+      for (const id of Object.keys(fresh)) expectSameBox(reloaded[id], fresh[id], 1, `${id} reloaded after the reset at ${where}`)
     }
   })
 
@@ -192,7 +227,7 @@ test.describe('closing and reopening panels (#1104)', () => {
     await chooseClipAction(page, 'clip-03.wav', 'Preview')
     await expect(page.getByRole('region', { name: 'Preview' })).toBeVisible()
     await expect(page.getByRole('region', { name: 'Preview' })).toContainText('clip-03.wav')
-    await expectTiled(page, 'preview reopened by a clip preview', PANELS)
+    await expectTiled(page, 'preview reopened by a clip preview', FRAMES)
   })
 
   test('View ▾ sits between File ▾ and Help ▾, aligned with them, and its menu lies inside the window at 1280×720 and 360×640', async ({

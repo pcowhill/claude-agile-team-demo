@@ -3,6 +3,7 @@ import { expectNoHorizontalScroll, expectNoVerticalPageScroll } from './layout'
 import { PREVIEW_PR, PREVIEW_URL } from './previewBuild'
 import { sineWav } from './sineWav'
 import { ADD_SLATE, chooseFromAddMenu } from './timelineMenu'
+import { showTimelineList } from './timelineListTab'
 
 type Page = import('@playwright/test').Page
 
@@ -31,6 +32,9 @@ async function populate(page: Page) {
     })),
   )
   await expect(page.getByRole('list', { name: 'Imported clips' }).getByRole('listitem')).toHaveCount(8)
+  // A preview build keeps its own layout key, so it opens on the default,
+  // where the Timeline List is a tab behind the Timeline (#1143).
+  await showTimelineList(page)
   for (let i = 0; i < 4; i += 1) await chooseFromAddMenu(page, ADD_SLATE)
   await expect(page.getByRole('list', { name: 'Sequence' }).getByRole('listitem')).toHaveCount(4)
 }

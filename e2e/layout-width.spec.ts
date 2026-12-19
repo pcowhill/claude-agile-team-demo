@@ -260,8 +260,10 @@ test('the editor column lays out within a 360px window with a row of every kind 
 
   const column = page.getByRole('main')
   // Each panel is its own <section class="panel">, nested in the panel
-  // layout's frames since #1103 rather than a direct child of main.
-  const panels = column.locator('section.panel')
+  // layout's frames since #1103 rather than a direct child of main. A tab
+  // behind another in its stack (#1143: the Timeline and the Inspector,
+  // behind the List here) is not laid out, so only the panels showing count.
+  const panels = column.locator('section.panel:visible')
   // 360 is where it overflowed; 500 and the breakpoint itself already
   // passed and are the regression guard for the fix.
   for (const width of [360, 500, 700]) {

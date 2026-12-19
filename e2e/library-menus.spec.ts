@@ -352,11 +352,11 @@ test('the row keeps its actions together, and neither panel is clipped by the li
     for (const value of [centre(nameBox), ...actionCentres]) {
       if (!lines.some((line) => Math.abs(line - value) < tolerance)) lines.push(value)
     }
-    if (viewport.width === 1280) {
-      expect(lines.length, `the row is one line at ${label}`).toBe(1)
-    } else {
-      expect(lines.length, `the row is at most two lines at ${label}`).toBeLessThanOrEqual(2)
-    }
+    // Since #1143 the default gives the Inspector a quarter of the width, so
+    // at 1280px the library is a third of the rest, 316px rather than the
+    // 424px the one-line row was measured at: as narrow as at about 960px
+    // before, so it may wrap to two lines there too.
+    expect(lines.length, `the row is at most two lines at ${label}`).toBeLessThanOrEqual(2)
     await expectNoHorizontalScroll(page, `library row at ${label}`)
 
     // (b) The open ⋯ is inside the viewport AND not cut off by the list's

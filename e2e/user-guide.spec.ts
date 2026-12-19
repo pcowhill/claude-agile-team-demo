@@ -7,8 +7,9 @@ import {
   expectNoWrap,
   expectWithin,
 } from './layout'
-import { dragDivider, expectDefaultArrangement } from './panelDividers'
+import { DEFAULT_STACKED_TIMELINE_DIVIDER, dragDivider, expectDefaultArrangement, resetPanelLayout } from './panelDividers'
 import { expectSameBox, expectTiled, layoutBoxes, populate } from './panelFrames'
+import { showTimelineList } from './timelineListTab'
 import { ADD_SLATE, chooseFromAddMenu } from './timelineMenu'
 import { FRESH_PROFILE } from '../src/test/listLayout'
 
@@ -114,7 +115,9 @@ for (const size of [
     expect(new URL(page.url()).hash).toBe('#guide/quick-start')
 
     const where = `guide open at ${size.width}×${size.height}`
-    await expectTiled(page, where, ['library', 'preview', 'timeline', 'guide'])
+    // The default's frames (#1143), and the guide beside them.
+    const editor = wide ? ['library', 'preview', 'tracks timeline', 'inspector'] : ['library', 'preview', 'tracks timeline inspector']
+    await expectTiled(page, where, [...editor, 'guide'])
     await expectNoVerticalPageScroll(page, where)
     await expectNoHorizontalScroll(page, where)
 
@@ -128,13 +131,13 @@ for (const size of [
       expect(box.y, `${where}: the guide runs the area's full height`).toBeCloseTo(area.y, 0)
       // 384px of the area less the divider, as a share: 384 / 1280 of 1276.
       expect(Math.abs(box.width - (384 / area.width) * (area.width - 4)), `${where}: width ${box.width}`).toBeLessThanOrEqual(1)
-      for (const id of ['library', 'preview', 'timeline']) {
+      for (const id of editor) {
         expect(frames[id]!.x + frames[id]!.width, `${where}: ${id} left of the guide`).toBeLessThanOrEqual(box.x + 1)
       }
     } else {
       expect(box.x, `${where}: the guide runs the area's full width`).toBeCloseTo(area.x, 0)
       expect(Math.abs(box.height - (area.height - 4) / 2), `${where}: height ${box.height}`).toBeLessThanOrEqual(1)
-      for (const id of ['library', 'preview', 'timeline']) {
+      for (const id of editor) {
         expect(frames[id]!.y + frames[id]!.height, `${where}: ${id} above the guide`).toBeLessThanOrEqual(box.y + 1)
       }
     }
@@ -156,6 +159,9 @@ test('the guide panel has one close control, resizes, closes from its tab, reope
 }, testInfo) => {
   await page.setViewportSize({ width: 1280, height: 720 })
   await page.goto('./')
+  // The guide's own mechanics, on the Timeline List layout every other spec
+  // starts from: the List in a frame of its own to stack the guide with.
+  await resetPanelLayout(page)
   await populate(page)
   const panel = await openGuide(page)
   const everything = ['library', 'preview', 'timeline', 'guide']
@@ -235,7 +241,13 @@ test('opening and closing the guide on a fresh profile stores no layout, so the 
   // and the default arrangement followed the window across 700px until a
   // divider or a panel moved (#1103, Panels › Reset panel layout). Opening
   // the guide is neither, so it must not pin the desktop arrangement.
-  const stored = () => page.evaluate(() => localStorage.getItem('browser-video-editor.panel-layout'))
+  // A tab brought to the front is stored apart from the layout, as a tab
+  // choice that pins nothing (#1143), so it counts as no layout here.
+  const stored = () =>
+    page.evaluate(() => {
+      const value = localStorage.getItem('browser-video-editor.panel-layout')
+      return value === null || (JSON.parse(value) as { kind?: string } | null)?.kind === 'tabs' ? null : value
+    })
   await page.setViewportSize({ width: 1280, height: 720 })
   await page.goto('./')
   await populate(page)
@@ -246,8 +258,8 @@ test('opening and closing the guide on a fresh profile stores no layout, so the 
 
   // Narrowed with the guide open: the phone arrangement, the guide along the bottom.
   await page.setViewportSize({ width: 360, height: 640 })
-  await expect(page.getByRole('separator', { name: 'Resize Preview | Timeline List' })).toBeVisible()
-  await expectTiled(page, 'narrowed to 360px with the guide open', ['library', 'preview', 'timeline', 'guide'])
+  await expect(page.getByRole('separator', { name: DEFAULT_STACKED_TIMELINE_DIVIDER, exact: true })).toBeVisible()
+  await expectTiled(page, 'narrowed to 360px with the guide open', ['library', 'preview', 'tracks timeline inspector', 'guide'])
   await expect
     .poll(async () => {
       const { area, frames } = await layoutBoxes(page)
@@ -269,13 +281,13 @@ test('opening and closing the guide on a fresh profile stores no layout, so the 
   // Not the library | preview divider, which the stacked arrangement has
   // too, so it was visible before the desktop one committed (#1150).
   await expectDefaultArrangement(page, 1280)
-  await expectTiled(page, 'widened to 1280px after closing the guide', ['library', 'preview', 'timeline'])
+  await expectTiled(page, 'widened to 1280px after closing the guide', ['library', 'preview', 'tracks timeline', 'inspector'])
 
   // Moving a divider with the guide open is the user's arrangement, and is stored.
   await pressF1(page)
   await expect(panel).toBeVisible()
   const before = (await layoutBoxes(page)).frames.guide!
-  await dragDivider(page, 'Resize Media library, Preview, Timeline List | User Guide', { x: before.x - 100 })
+  await dragDivider(page, /\| User Guide$/, { x: before.x - 100 })
   await expect.poll(stored, { message: 'a divider moved beside the guide stores the layout' }).not.toBeNull()
   expect(await stored()).toContain('"guide"')
 })
@@ -285,6 +297,7 @@ test('the editor stays operable beside the open panel, and Escape closes it only
 }) => {
   await page.goto('./')
   await page.setViewportSize({ width: 1280, height: 720 })
+  await showTimelineList(page)
   await chooseFromAddMenu(page, ADD_SLATE)
   const panel = await openGuide(page)
 
@@ -848,6 +861,7 @@ for (const viewport of [
 test('F1 opens the guide, and is inert while typing in a field (#478)', async ({ page }) => {
   await page.goto('./')
   await page.setViewportSize({ width: 1280, height: 720 })
+  await showTimelineList(page)
   await chooseFromAddMenu(page, ADD_SLATE)
   const duration = page.getByRole('spinbutton', {
     name: 'Duration of Color slate at position 1 in seconds',

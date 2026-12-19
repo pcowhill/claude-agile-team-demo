@@ -27,17 +27,18 @@ import { storageName } from './storageNames'
  * from Help ▾, F1 or a `#guide/…` link, and whether it is open is the URL
  * hash's to say (`useGuideLocation`), not the stored layout's.
  *
- * `tracks` is the graphical Timeline (#1137, ADR 0009), the other: it opens
- * from View ▾, as a tab in front of the Timeline List (`HOME_STACKS`), until
- * #1143 gives the default arrangement its new shape. Its id is not
- * `timeline` because that id is the Timeline List's, which every stored
- * layout already names (#1136).
+ * `tracks` is the graphical Timeline (#1137, ADR 0009). Since #1143 the
+ * default arrangement holds it, as the tab in front of the Timeline List.
+ * Its id is not `timeline` because that id is the Timeline List's, which
+ * every stored layout already names (#1136).
  *
- * `inspector` (#1140) is a third: the selected element's settings. It
- * opens from View ▾, from a double-click on a Timeline block, or from
- * Properties in a Timeline List row's ⋯ menu, beside everything on the
- * right, where a panel the default does not hold goes. #1143 gives it a
- * place in the default arrangement.
+ * `inspector` (#1140) is the selected element's settings. Since #1143 the
+ * default arrangement docks it on the right, or on a narrow window puts it
+ * in the bottom stack. It also opens from View ▾, from a double-click on a
+ * Timeline block, or from Properties in a Timeline List row's ⋯ menu.
+ *
+ * A layout stored before #1143 holds neither unless the user opened them;
+ * one opened there goes where the default arrangement puts it (`openPanel`).
  */
 export const PANEL_IDS = ['library', 'preview', 'tracks', 'timeline', 'inspector', 'guide'] as const
 
@@ -128,30 +129,40 @@ export const NARROW_WINDOW_PX = 700
 export const OUTSIDE_DEFAULT_WIDTH_PX = 384
 
 /**
- * A panel the default arrangement does not hold that belongs with another
- * one: opened with nothing saying where it was, it goes in as a tab in
- * front of that panel's frame, while that panel is open. The graphical
- * Timeline (#1137) is another view of what the Timeline List shows, and
- * #1135 asks for the two stacked at the bottom.
+ * A panel that belongs with another one: opened with nothing saying where
+ * it was, and no place for it among the open panels in the default
+ * arrangement's shape, it goes in as a tab in front of that panel's frame,
+ * while that panel is open. The graphical Timeline (#1137) is another view
+ * of what the Timeline List shows, and #1135 asks for the two stacked at
+ * the bottom. The default arrangement stacks them so since #1143, which
+ * places it first; this is the fallback for a layout arranged unlike it.
  */
 export const HOME_STACKS: Readonly<Partial<Record<PanelId, PanelId>>> = { tracks: 'timeline' }
 export const OUTSIDE_DEFAULT_MIN_SHARE = 0.2
 export const OUTSIDE_DEFAULT_MAX_SHARE = 0.5
 
 /**
- * The default arrangement. On a desktop-width window: the media library
- * top-left, the preview top-right, the timeline along the bottom at full
- * width. It is the editor's arrangement before #1103, kept so nothing
- * moves on the customer's first load. The library keeps the third of the
- * width the grid gave it (`1fr 2fr`), and the top row a little over half
- * the height, near where the grid's `minmax(40dvh, 1fr)` top row usually
- * landed.
+ * The default arrangement (#1143, from the customer's #1135). On a
+ * desktop-width window: the media library top-left and the preview
+ * top-right, as before; along the bottom, the graphical Timeline and the
+ * Timeline List stacked as tabs, the Timeline in front; and the Inspector
+ * docked on the right at the window's full height. The library keeps the
+ * third of its row's width the pre-#1103 grid gave it (`1fr 2fr`), and the
+ * top row a little over half the height. The Inspector takes a quarter of
+ * the width (320px at 1280), near the 384px a panel the default does not
+ * hold opens at (`OUTSIDE_DEFAULT_WIDTH_PX`).
  *
- * On a narrow window (`narrow`), the three are stacked at full width, in
- * the same order, as the grid's single column stacked them. The default is
- * only ever what shows until the user moves a divider: from then on the
- * stored tree is used at every width, so the panels never rearrange
- * themselves under a layout the user chose.
+ * On a narrow window (`narrow`), the panels are one full-width column, as
+ * the grid's single column stacked them: the library, the preview, and the
+ * bottom stack, which there holds the Inspector too, as a third tab. A
+ * fourth row would leave each a fifth of a phone's height, the library too
+ * short to show one clip's row whole (measured on #1143's probe); a tab
+ * keeps the three rows their sizes. The default is only ever what shows
+ * until the user moves a divider: from then on the stored tree is used at
+ * every width, so the panels never rearrange themselves under a layout the
+ * user chose. Bringing a tab to the front does not count (#1143,
+ * `layoutChangeToStore`). A browser that stored a layout before #1143
+ * keeps it.
  */
 export function defaultPanelLayout(narrow = false): PanelNode {
   if (narrow) {
@@ -162,25 +173,33 @@ export function defaultPanelLayout(narrow = false): PanelNode {
       children: [
         { kind: 'panel', id: 'library' },
         { kind: 'panel', id: 'preview' },
-        { kind: 'panel', id: 'timeline' },
+        { kind: 'stack', ids: ['tracks', 'timeline', 'inspector'], active: 'tracks' },
       ],
     }
   }
   return {
     kind: 'split',
-    direction: 'column',
-    sizes: [0.55, 0.45],
+    direction: 'row',
+    sizes: [0.75, 0.25],
     children: [
       {
         kind: 'split',
-        direction: 'row',
-        sizes: [1 / 3, 2 / 3],
+        direction: 'column',
+        sizes: [0.55, 0.45],
         children: [
-          { kind: 'panel', id: 'library' },
-          { kind: 'panel', id: 'preview' },
+          {
+            kind: 'split',
+            direction: 'row',
+            sizes: [1 / 3, 2 / 3],
+            children: [
+              { kind: 'panel', id: 'library' },
+              { kind: 'panel', id: 'preview' },
+            ],
+          },
+          { kind: 'stack', ids: ['tracks', 'timeline'], active: 'tracks' },
         ],
       },
-      { kind: 'panel', id: 'timeline' },
+      { kind: 'panel', id: 'inspector' },
     ],
   }
 }
@@ -258,20 +277,27 @@ function isPanelId(value: unknown): value is PanelId {
 /**
  * `value` as a layout, or null when it is not one this build can show:
  * malformed, a panel this build does not know, a panel twice, not exactly
- * the default arrangement's panels (the only bare tree #1103 wrote), a split with fewer than two children or sizes that are not positive
+ * the three panels #1103's default held (the only bare tree #1103 wrote), a split with fewer than two children or sizes that are not positive
  * numbers, a stack (#1105) of fewer than two panels or showing one it does
  * not hold. Sizes are normalised to sum to exactly 1.
  */
 export function parsePanelLayout(value: unknown): PanelNode | null {
   const node = parseNode(value, 0)
   if (node === null) return null
-  // The panels #1103's bare tree always held: the default's. A panel added
-  // since (the guide, #1106) was never in one.
+  // The panels #1103's bare tree always held: its default's. A panel added
+  // since (the guide, #1106; the graphical Timeline and the Inspector, which
+  // #1143 put in the default) was never in one.
   const ids = panelIdsIn(node)
-  const expected = panelIdsIn(defaultPanelLayout())
-  if (ids.length !== expected.length || !expected.every((id) => ids.includes(id))) return null
+  if (ids.length !== BARE_TREE_PANELS.length || !BARE_TREE_PANELS.every((id) => ids.includes(id))) return null
   return node
 }
+
+/**
+ * The panels a bare tree, the only shape #1103 stored, holds: the default
+ * arrangement of its day. A fixed list rather than read from
+ * `defaultPanelLayout()`, which #1143 changed.
+ */
+const BARE_TREE_PANELS: readonly PanelId[] = ['library', 'preview', 'timeline']
 
 function parseNode(value: unknown, depth: number): PanelNode | null {
   if (depth > 8 || typeof value !== 'object' || value === null) return null

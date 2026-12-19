@@ -8,6 +8,7 @@ import {
 } from './layout'
 import { sineWav } from './sineWav'
 import { ADD_SLATE, chooseFromAddMenu } from './timelineMenu'
+import { showTimelineList } from './timelineListTab'
 import { FRESH_PROFILE } from '../src/test/listLayout'
 
 // This spec measures the fresh-profile default arrangement, which follows
@@ -116,6 +117,7 @@ test('the editor fits the window on load at every supported width, header wrappe
   ]) {
     await page.setViewportSize(size)
     await page.goto('./')
+    await showTimelineList(page)
     const where = `empty project at ${size.width}×${size.height}`
     await expect(timelinePanel(page)).toBeVisible()
     await expectNoVerticalPageScroll(page, where)
@@ -168,6 +170,7 @@ test('the timeline is on screen on load, not below the window (#524)', async ({ 
   ]) {
     await page.setViewportSize(size)
     await page.goto('./')
+    await showTimelineList(page)
     await expect(timelinePanel(page)).toBeVisible()
     await expectBottomWithinViewport(
       timelinePanel(page),
@@ -185,6 +188,7 @@ test('the guide panel ends at the bottom of the window and scrolls on its own (#
   // which is the state the panel over-ran in: unscrolled, the panel began
   // under the header and was still allowed a whole viewport.
   await page.goto('./')
+  await showTimelineList(page)
   await populate(page, 6)
   await openGuide(page)
 
@@ -199,6 +203,7 @@ test('the guide panel ends at the bottom of the window and scrolls on its own (#
   // Feature Index is hundreds of entries at any window size, while the
   // section it opens on depends on screenshots having loaded.
   await page.goto('./#guide/feature-index')
+  await showTimelineList(page)
   await expect(guidePanel(page)).toBeVisible()
   await expect(guidePanel(page).getByRole('heading', { name: 'Feature Index' })).toBeVisible()
   await expectBottomWithinViewport(guidePanel(page), page, 'the guide panel on the Feature Index')
@@ -237,6 +242,7 @@ test('a menu in a scrolling panel survives the scroll that revealed its trigger,
   // scroll still closes.
   await page.setViewportSize({ width: 1280, height: 720 })
   await page.goto('./')
+  await showTimelineList(page)
   await fillTimeline(page, 6)
 
   const last = 'Color slate at position 6'
@@ -274,6 +280,7 @@ test('a project taller than the window stays reachable — in its own panel, not
   // measured where it now lives.
   await page.setViewportSize({ width: 1280, height: 720 })
   await page.goto('./')
+  await showTimelineList(page)
   await populate(page, 8)
 
   await expectNoVerticalPageScroll(page, 'fourteen clips, eight slates')
@@ -312,6 +319,7 @@ test('the timeline panel keeps its rows inside its frame, however many there are
   ]) {
     await page.setViewportSize({ width: size.width, height: size.height })
     await page.goto('./')
+    await showTimelineList(page)
     await populate(page, size.rows)
     const where = `${size.rows} rows at ${size.width}×${size.height}`
 
@@ -355,6 +363,7 @@ test('the preview panel keeps its picture inside it, enlarged and at narrow widt
 
   await page.setViewportSize({ width: 1280, height: 720 })
   await page.goto('./')
+  await showTimelineList(page)
   await populate(page, 6)
   await enlargePreview(page)
   await expectWithin(picture, previewPanel, { axis: 'y', what: 'the enlarged preview picture' })
@@ -368,6 +377,7 @@ test('the preview panel keeps its picture inside it, enlarged and at narrow widt
 
   await page.setViewportSize({ width: 360, height: 640 })
   await page.goto('./')
+  await showTimelineList(page)
   await populate(page, 3)
   await expectWithin(picture, previewPanel, { axis: 'y', what: 'the preview picture at 360×640' })
   await expectLibraryListInsidePanel(page, 'at 360×640')

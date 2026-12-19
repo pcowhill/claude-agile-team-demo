@@ -8,6 +8,7 @@ import { confirmDisableIfAsked } from './pluginConfirm'
 import { chooseEffect, chooseRowAction } from './timelineRowMenu'
 import { ADD_SHAPES, ADD_SLATE, ADD_TEXT, chooseFromAddMenu } from './timelineMenu'
 import { sineWav } from './sineWav'
+import { showTimelineList } from './timelineListTab'
 
 /**
  * The Inspector panel (#1140, step 5 of the customer's #1135): the panel,
@@ -464,8 +465,10 @@ test.describe('the Inspector (#1140)', () => {
 
   test("at 360 px the other four kinds' groups fit, with no horizontal scroll", async ({ page }, testInfo) => {
     await setUpOtherKinds(page, { width: 360, height: 800 })
-    await viewPanel(page, 'Inspector')
     for (const position of [AUDIO, OVERLAY, TEXT, SHAPES]) {
+      // On a narrow window the Inspector opens as a tab beside the Timeline
+      // List (#1143), so the List is brought back before each row's menu.
+      await showTimelineList(page)
       await chooseRowAction(page, position, 'Properties')
       await expect(inspector(page).locator('.inspector-element')).toBeVisible()
       // Picture opened on the overlay, so its widest group is measured too.
@@ -477,11 +480,12 @@ test.describe('the Inspector (#1140)', () => {
 
   test("at 360 px of panel width a video clip's groups fit, with no horizontal scroll", async ({ page }, testInfo) => {
     // A narrow window stacks the panels at full width, so the Inspector is
-    // the window's width: 360 px.
+    // the window's width: 360 px. It opens as a tab beside the Timeline List
+    // there (#1143), so the row is selected first.
     await setUp(page, { width: 360, height: 800 })
     await chooseEffect(page, FIRST, 'Zoom')
-    await viewPanel(page, 'Inspector')
     await selectRow(page, 0)
+    await viewPanel(page, 'Inspector')
     await expect(inspector(page).locator('.inspector-heading')).toHaveText(`${CLIP}Video clip`)
     await groupToggle(page, 'Picture').click()
     const width = await inspector(page).evaluate((element) => element.getBoundingClientRect().width)

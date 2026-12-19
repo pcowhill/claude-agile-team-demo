@@ -2,6 +2,7 @@ import { expect, test } from '@playwright/test'
 import { expectNoHorizontalScroll, expectWithin } from './layout'
 import { expectDefaultArrangement } from './panelDividers'
 import { openPicture } from './pictureDisclosure'
+import { showTimelineList } from './timelineListTab'
 import { FRESH_PROFILE } from '../src/test/listLayout'
 
 // This spec measures the fresh-profile default arrangement, which follows
@@ -95,6 +96,7 @@ async function blockCropEditorModule(page: Page) {
 /** One image on the timeline with its Picture disclosure open. */
 async function projectWithAnImage(page: Page) {
   await page.goto('./')
+  await showTimelineList(page)
   await page
     .getByTestId('clip-file-input')
     .setInputFiles([{ name: 'base.png', mimeType: 'image/png', buffer: await makePng(page) }])

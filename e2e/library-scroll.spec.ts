@@ -265,10 +265,14 @@ test('a small library does not scroll and reserves no space (#308)', async ({ pa
   await expect(list).toHaveClass(/clip-list-scrolls/)
   expect(await scrolls(), 'three cards overflow the cap at 720px').toBe(true)
   await expectGapBesideScrollbar(list, 'with 3 cards at 720px')
-  await page.setViewportSize({ width: 1280, height: 1400 })
+  // 2400px tall, not the 1400 this was written at: since #1143 the default
+  // gives the Inspector a quarter of the width, and in the narrower library
+  // the three cards take three grid rows rather than two (each 287×374px at
+  // 1280px wide, measured), so 2000px still scrolled.
+  await page.setViewportSize({ width: 1280, height: 2400 })
   await expect(list).not.toHaveClass(/clip-list-scrolls/)
-  expect(await scrolls(), 'three cards fit under the cap at 1400px').toBe(false)
-  await expectNoGapBesideScrollbar(list, 'with 3 cards at 1400px')
+  expect(await scrolls(), 'three cards fit under the cap at 2400px').toBe(false)
+  await expectNoGapBesideScrollbar(list, 'with 3 cards at 2400px')
   await page.setViewportSize({ width: 1280, height: 720 })
   await chooseView(page, 'List')
 

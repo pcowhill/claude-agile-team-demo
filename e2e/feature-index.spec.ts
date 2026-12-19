@@ -11,6 +11,7 @@ import { openPicture } from './pictureDisclosure'
 import { ADD_SHAPES, ADD_SLATE, ADD_TEXT, openAddMenu, subtitleStyleToggle } from './timelineMenu'
 import { chooseEffect, openEffectMenu, openRowMenu } from './timelineRowMenu'
 import { sineWav } from './sineWav'
+import { showTimelineList } from './timelineListTab'
 
 /**
  * The guide's contract with the customer's requirement that no feature may
@@ -866,9 +867,15 @@ test('every control in the app has a Feature Index entry (#485)', async ({ page 
   await expect(panelMenu).toHaveCount(0)
   await page.getByRole('button', { name: 'View', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Reset panel layout', exact: true }).click()
-  await expect(page.locator('.panel-frame[data-panels="timeline"]')).toHaveCount(1)
-  // The graphical Timeline (#1137), which View ▾ opens as a tab in front of
-  // the Timeline List: its zoom controls, its tab and its ≡ menu.
+  // Since #1143 the default holds the Timeline in front of the List, and
+  // the Inspector, which repeats the selected row's controls. The walk
+  // brings the List to the front and closes the Inspector, so it goes on
+  // from the layout it had.
+  await expect(page.locator('.panel-frame[data-panels~="timeline"]')).toHaveCount(1)
+  await showTimelineList(page)
+  await page.getByRole('button', { name: 'Close Inspector panel', exact: true }).click()
+  // The graphical Timeline (#1137), which View ▾ brings to the front of the
+  // Timeline List's stack: its zoom controls, its tab and its ≡ menu.
   await page.getByRole('button', { name: 'View', exact: true }).click()
   await page.getByRole('menuitemcheckbox', { name: 'Timeline', exact: true }).click()
   const tracks = page.getByRole('region', { name: 'Timeline', exact: true })
@@ -877,7 +884,9 @@ test('every control in the app has a Feature Index entry (#485)', async ({ page 
   await record('the panel tabs, with the Timeline open', page.getByRole('main'))
   await page.getByRole('button', { name: 'View', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Reset panel layout', exact: true }).click()
-  await expect(page.locator('.panel-frame[data-panels="timeline"]')).toHaveCount(1)
+  await expect(page.locator('.panel-frame[data-panels~="timeline"]')).toHaveCount(1)
+  await showTimelineList(page)
+  await page.getByRole('button', { name: 'Close Inspector panel', exact: true }).click()
 
   // ── A chapter marker (#536) ─────────────────────────────────────────
   //

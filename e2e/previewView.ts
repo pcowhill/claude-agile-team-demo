@@ -1,5 +1,5 @@
 import { expect } from '@playwright/test'
-import { dragDivider, LIBRARY_PREVIEW_DIVIDER, TIMELINE_DIVIDER } from './panelDividers'
+import { dragDivider, LIBRARY_PREVIEW_DIVIDER } from './panelDividers'
 
 type Page = import('@playwright/test').Page
 type Locator = import('@playwright/test').Locator
@@ -40,7 +40,9 @@ export async function enlargePreview(page: Page): Promise<void> {
   expect(viewport, 'the page has a viewport size').not.toBeNull()
   const before = await page.getByRole('region', { name: 'Preview' }).boundingBox()
   await dragDivider(page, LIBRARY_PREVIEW_DIVIDER, { x: 0 })
-  await dragDivider(page, TIMELINE_DIVIDER, { y: viewport!.height })
+  // The divider above the timeline: the Timeline List's in the layout most
+  // specs start from, or the bottom stack's in the default (#1143).
+  await dragDivider(page, /^Resize Media library, Preview \| (Timeline, )?Timeline List$/, { y: viewport!.height })
   await expect
     .poll(async () => (await page.getByRole('region', { name: 'Preview' }).boundingBox())?.width ?? 0)
     .toBeGreaterThan(before?.width ?? 0)

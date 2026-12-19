@@ -1,6 +1,7 @@
 import { expect } from '@playwright/test'
 import { sineWav } from './sineWav'
 import { ADD_SLATE, chooseFromAddMenu } from './timelineMenu'
+import { showTimelineList } from './timelineListTab'
 
 type Page = import('@playwright/test').Page
 export type Box = { x: number; y: number; width: number; height: number }
@@ -15,8 +16,14 @@ export type Box = { x: number; y: number; width: number; height: number }
  * ("timeline library").
  */
 
-/** A populated project (#549): 12 clips in the library, 8 rows on the timeline. */
+/**
+ * A populated project (#549): 12 clips in the library, 8 rows on the
+ * timeline. Add ▾ is in the Timeline List, which on a fresh profile is a
+ * tab behind the graphical Timeline (#1143), so the List is brought to the
+ * front first. That changes no frame, and stores no layout.
+ */
 export async function populate(page: Page) {
+  await showTimelineList(page)
   await page.getByTestId('clip-file-input').setInputFiles(
     Array.from({ length: 12 }, (_, i) => ({
       name: `clip-${String(i + 1).padStart(2, '0')}.wav`,

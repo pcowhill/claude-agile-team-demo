@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { expectNoHorizontalScroll, expectNoVerticalPageScroll } from './layout'
-import { TIMELINE_DIVIDER, dragDivider } from './panelDividers'
+import { DEFAULT_STACKED_TIMELINE_DIVIDER, DEFAULT_TIMELINE_DIVIDER, dragDivider } from './panelDividers'
+import { showTimelineList } from './timelineListTab'
 import { sineWav } from './sineWav'
 import { ADD_SLATE, chooseFromAddMenu } from './timelineMenu'
 import { FRESH_PROFILE } from '../src/test/listLayout'
@@ -26,7 +27,13 @@ type Box = { x: number; y: number; width: number; height: number }
  * be tested by giving a panel something to grow for.
  */
 
-const PANELS = ['library', 'preview', 'timeline'] as const
+/**
+ * The default's frames (#1143): `timeline` is the bottom stack, which holds
+ * the Timeline List behind the graphical Timeline (and, on a narrow window,
+ * the Inspector too), and `inspector` is the column on the right of a
+ * desktop-width window.
+ */
+const PANELS = ['library', 'preview', 'timeline', 'inspector'] as const
 type PanelId = (typeof PANELS)[number]
 
 /** The divider's thickness (`DIVIDER_PX`, PanelLayout.css). */
@@ -34,10 +41,10 @@ const DIVIDER = 4
 /** The smallest a drag leaves a panel (`MIN_PANEL_PX`). */
 const MIN_PANEL = 80
 
-const frame = (page: Page, id: PanelId) => page.locator(`.panel-frame[data-panel="${id}"]`)
+/** The frame holding the panel, as its tab or one of its stack's. */
+const frame = (page: Page, id: PanelId) => page.locator(`.panel-frame[data-panels~="${id}"]`)
 const libraryDivider = (page: Page) => page.getByRole('separator', { name: 'Resize Media library | Preview' })
-const timelineDivider = (page: Page) =>
-  page.getByRole('separator', { name: 'Resize Media library, Preview | Timeline List' })
+const timelineDivider = (page: Page) => page.getByRole('separator', { name: DEFAULT_TIMELINE_DIVIDER, exact: true })
 
 async function boxOf(page: Page, selector: string): Promise<Box> {
   const box = await page.locator(selector).first().boundingBox()
@@ -50,7 +57,7 @@ async function frameBoxes(page: Page): Promise<Record<PanelId, Box>> {
   return page.evaluate((ids) => {
     const boxes: Record<string, { x: number; y: number; width: number; height: number }> = {}
     for (const id of ids) {
-      const rect = document.querySelector(`.panel-frame[data-panel="${id}"]`)!.getBoundingClientRect()
+      const rect = document.querySelector(`.panel-frame[data-panels~="${id}"]`)!.getBoundingClientRect()
       boxes[id] = { x: rect.x, y: rect.y, width: rect.width, height: rect.height }
     }
     return boxes
@@ -69,32 +76,39 @@ async function fillLibrary(page: Page, clips = 14) {
 }
 
 async function fillTimeline(page: Page, rows = 10) {
+  // Add ▾ is in the Timeline List, a tab behind the Timeline in the default
+  // (#1143). Choosing it changes no frame.
+  await showTimelineList(page)
   for (let i = 0; i < rows; i += 1) await chooseFromAddMenu(page, ADD_SLATE)
   await expect(page.getByRole('list', { name: 'Sequence' }).getByRole('listitem')).toHaveCount(rows)
 }
 
 /**
- * The three frames tile the editor's area: their outer edges are the area's
+ * The frames tile the editor's area: their outer edges are the area's
  * edges, and neighbours are apart by the divider and nothing more.
  * Tolerance 1px on every edge: box edges are fractional, and the divider is
  * exactly `DIVIDER` px, so a real gap — the 16px grid gap this replaced, or
  * a panel that stopped short — is many times larger.
  *
- * Two arrangements: the default on a desktop-width window (library and
- * preview side by side over the timeline), and on a window of 700px or less
- * the three stacked at full width (`NARROW_WINDOW_PX`).
+ * Two arrangements (#1143): the default on a desktop-width window (library
+ * and preview side by side over the Timeline stack, and the Inspector on
+ * the right at the area's full height), and on a window of 700px or less
+ * the library, the preview and the stack one above the other at full width
+ * (`NARROW_WINDOW_PX`), the Inspector a tab in the stack.
  */
 async function expectTiled(page: Page, where: string, arrangement: 'desktop' | 'stacked' = 'desktop') {
   const area = await boxOf(page, 'main')
-  const { library, preview, timeline } = await frameBoxes(page)
+  const { library, preview, timeline, inspector } = await frameBoxes(page)
   const near = (actual: number, expected: number, what: string) =>
     expect(Math.abs(actual - expected), `${what}: ${actual} vs ${expected} (${where})`).toBeLessThanOrEqual(1)
   near(library.x, area.x, "library's left edge at the area's left")
   near(library.y, area.y, "library's top edge at the area's top")
   near(timeline.x, area.x, "timeline's left edge at the area's left")
-  near(timeline.width, area.width, 'timeline spans the area')
   near(timeline.y + timeline.height, area.y + area.height, "timeline's bottom edge at the area's bottom")
   if (arrangement === 'stacked') {
+    near(timeline.width, area.width, 'timeline spans the area')
+    // The Inspector is a tab of the timeline's stack: the same frame.
+    near(inspector.y, timeline.y, 'the Inspector is in the timeline stack')
     for (const [box, name] of [
       [library, 'library'],
       [preview, 'preview'],
@@ -106,12 +120,50 @@ async function expectTiled(page: Page, where: string, arrangement: 'desktop' | '
     near(timeline.y, preview.y + preview.height + DIVIDER, 'timeline starts one divider below the preview')
     return
   }
+  // The Inspector: the right edge, at the area's full height (#1143).
+  near(inspector.x + inspector.width, area.x + area.width, "Inspector's right edge at the area's right")
+  near(inspector.y, area.y, "Inspector's top edge at the area's top")
+  near(inspector.y + inspector.height, area.y + area.height, "Inspector's bottom edge at the area's bottom")
+  const editorRight = inspector.x - DIVIDER
+  near(timeline.x + timeline.width, editorRight, 'timeline ends one divider before the Inspector')
   near(preview.y, area.y, "preview's top edge at the area's top")
-  near(preview.x + preview.width, area.x + area.width, "preview's right edge at the area's right")
+  near(preview.x + preview.width, editorRight, 'preview ends one divider before the Inspector')
   near(preview.x, library.x + library.width + DIVIDER, 'preview starts one divider after the library')
   near(preview.height, library.height, 'library and preview share the top row')
   near(timeline.y, library.y + library.height + DIVIDER, 'timeline starts one divider below the top row')
 }
+
+test.describe('the default arrangement (#1143)', () => {
+  test('on a fresh profile at 1280×720, the bottom holds two tabs with the Timeline in front, and the Inspector runs down the right edge at full height', async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width: 1280, height: 720 })
+    await page.goto('./')
+    const stack = page.getByRole('tablist', { name: 'Stacked panels: Timeline, Timeline List' })
+    await expect(stack.getByRole('tab')).toHaveText(['Timeline', 'Timeline List'])
+    await expect(stack.getByRole('tab', { name: 'Timeline', exact: true })).toHaveAttribute('aria-selected', 'true')
+    await expect(stack.getByRole('tab', { name: 'Timeline List', exact: true })).toHaveAttribute('aria-selected', 'false')
+    await expect(page.getByRole('region', { name: 'Timeline', exact: true })).toBeVisible()
+    await expect(page.getByRole('region', { name: 'Inspector', exact: true })).toBeVisible()
+    // Populated, so a panel has something to overflow with (#549).
+    await fillLibrary(page, 6)
+    await fillTimeline(page, 4)
+    await stack.getByRole('tab', { name: 'Timeline', exact: true }).click()
+    await expect(page.getByRole('region', { name: 'Timeline', exact: true })).toBeVisible()
+
+    await expectTiled(page, 'fresh profile at 1280×720')
+    const area = await boxOf(page, 'main')
+    const { library, preview, timeline, inspector } = await frameBoxes(page)
+    // The bottom stack spans the editor below the top row, and the Inspector
+    // is a column the area's height, a quarter of its width.
+    expect(Math.abs(inspector.height - area.height), `Inspector height ${inspector.height} vs ${area.height}`).toBeLessThanOrEqual(1)
+    expect(inspector.width / area.width, 'the Inspector takes about a quarter').toBeCloseTo(0.25, 1)
+    expect(timeline.y, 'the stack is below the library and the preview').toBeGreaterThan(Math.max(library.y + library.height, preview.y + preview.height))
+    await expectNoVerticalPageScroll(page, 'the default at 1280×720')
+    await expectNoHorizontalScroll(page, 'the default at 1280×720')
+    await page.screenshot({ path: testInfo.outputPath('default-layout-1280x720.png') })
+  })
+})
 
 test.describe('panel layout (#1103)', () => {
   test('the panels tile the window edge to edge, and the page never scrolls, populated, at three sizes', async ({
@@ -254,14 +306,16 @@ test.describe('panel layout (#1103)', () => {
           (section) => (section as HTMLElement & { keptMark?: boolean }).keptMark === true,
         ),
       )
+    const panels = (await kept()).length
+    expect(panels, 'a section for every panel of the default').toBeGreaterThanOrEqual(PANELS.length)
     await page.setViewportSize({ width: 600, height: 720 })
-    await expect(page.getByRole('separator', { name: 'Resize Preview | Timeline List' })).toBeVisible()
+    await expect(page.getByRole('separator', { name: DEFAULT_STACKED_TIMELINE_DIVIDER, exact: true })).toBeVisible()
     await expectTiled(page, 'narrowed to 600px, nothing stored', 'stacked')
-    expect(await kept(), 'every panel is the element it was, not a remount').toEqual([true, true, true])
+    expect(await kept(), 'every panel is the element it was, not a remount').toEqual(Array(panels).fill(true))
     await page.setViewportSize({ width: 1280, height: 720 })
     await expect(timelineDivider(page)).toBeVisible()
     await expectTiled(page, 'widened again, nothing stored')
-    expect(await kept(), 'every panel is still the element it was').toEqual([true, true, true])
+    expect(await kept(), 'every panel is still the element it was').toEqual(Array(panels).fill(true))
 
     // Once the user has moved a divider, that layout is theirs at every width.
     await timelineDivider(page).focus()
@@ -301,7 +355,7 @@ test.describe('panel layout (#1103)', () => {
     const list = page.getByRole('list', { name: 'Imported clips' })
     // The timeline down to its minimum: the library is now taller than half
     // the window, which #308's 50vh cap on the list would have left unused.
-    await dragDivider(page, TIMELINE_DIVIDER, { y: 720 })
+    await dragDivider(page, DEFAULT_TIMELINE_DIVIDER, { y: 720 })
     await expect
       .poll(async () => (await frameBoxes(page)).timeline.height)
       .toBeLessThanOrEqual(MIN_PANEL + 0.5)

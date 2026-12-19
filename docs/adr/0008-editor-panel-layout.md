@@ -223,3 +223,59 @@ with another, and stacked panels switch by tab. The choices made there:
   gains `'stack'`: reopening puts the panel back as a tab, showing,
   while a frame holds exactly the panels it was stacked with; otherwise
   it goes where the default puts it, as before.
+
+## Addendum: the default arrangement holds the two timelines and the Inspector (#1143)
+
+The customer asked for a new default in #1135: "the Timeline and Timeline
+List stacked as tabs at the bottom (with the new Timeline selected by
+default), and the Inspector docked on the right".
+
+- **The desktop default** is a row of two. On the left, the old column:
+  the library and the preview side by side (a third and two thirds) over
+  the bottom area (0.55 : 0.45). The bottom area is now a stack of the
+  graphical Timeline (`tracks`) and the Timeline List (`timeline`), with
+  the Timeline in front. On the right is the Inspector, at the full height
+  of the area and a quarter of its width (about 320px in a 1280px window,
+  near the 384px a panel the default does not hold opens at). The library
+  is therefore narrower than before, 316px at 1280 instead of 424, and a
+  library row may wrap to two lines there, as it already could on
+  narrower windows.
+- **The narrow default stays three rows**: the library, the preview, and
+  the bottom stack, which holds the Inspector as a third tab. The
+  alternative was #1143's probe, with the Inspector as a fourth row at
+  `[0.2, 0.3, 0.3, 0.2]`. That left the library 114px tall at 360×640,
+  which is less than one clip's row with its buttons, and narrow geometry
+  tests in `button-clusters` and `import-progress` failed on it (the
+  probe's table on #1143). A tab keeps the rows their pre-#1143 sizes. The cost is that
+  on a phone the Inspector and the Timeline take turns, so selecting a
+  block and reading its settings means switching tabs. Opening the
+  Inspector on an element (a double-click on a block, or **Properties** in
+  a row's ⋯ menu, #1140) does that switch.
+- **A tab brought to the front does not pin the default.** Before this
+  change, any change to the shown arrangement stored it, and from then on
+  the stored tree was used at every width. With the List a hidden tab,
+  choosing it is likely one of a new user's first actions. It would have
+  fixed the desktop arrangement on a phone-width window and stopped the
+  default following the window across 700px. So while nothing is stored,
+  a change that only moves which tab is in front (`onlyFrontTabsDiffer`)
+  stores a *tab choice*, `{ kind: 'tabs', front: [...] }`, under the
+  layout's key (`layoutChangeToStore`, #1215). It is applied to whichever
+  default shows (`withFrontTabs`): each stack shows the first chosen tab
+  it holds. It shares the key so that a stored arrangement replaces it and
+  Reset panel layout's `null` forgets it, with nothing else to clear. This
+  is the same reasoning as the guide's derived opening (#1106).
+- **`openPanel` tries each place in turn**: the default's place, the home
+  stack, the default's side anchored on everything, then beside
+  everything (#1215). With a tab in the default, its place can name a
+  neighbour the user has stacked elsewhere, and a tab cannot go into a
+  split. The old fall-through to the bare panel replaced the whole layout
+  with the one panel (#1143's probe).
+- **#1103's bare tree is checked against a fixed list**
+  (`BARE_TREE_PANELS`: library, preview, Timeline List). Before, it was
+  read from `defaultPanelLayout()`, which this change made a different
+  set.
+- **Stored layouts are kept.** A browser that stored a layout before this
+  change keeps it. A Timeline or Inspector opened there goes where the new
+  default puts it: the Timeline in front of the List, and the Inspector on
+  the right at a quarter of the width, or beside the List on a narrow
+  window.

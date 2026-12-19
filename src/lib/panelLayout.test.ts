@@ -70,34 +70,64 @@ function expectSameTree(actual: PanelNode | null, expected: PanelNode | null, wh
   actual.children.forEach((child, index) => expectSameTree(child, expected.children[index], what))
 }
 
-describe('defaultPanelLayout (#1103)', () => {
-  it('holds every panel exactly once: library and preview on top, the timeline below', () => {
+describe('defaultPanelLayout (#1103, #1143)', () => {
+  it('holds every panel but the user guide exactly once: library and preview on top, the two timelines stacked below, the Inspector on the right', () => {
     const layout = defaultPanelLayout()
-    expect(panelIdsIn(layout)).toEqual(['library', 'preview', 'timeline'])
-    // Every panel but the user guide, which opens from Help ▾ (#1106), and
-    // the graphical Timeline (#1137) and the Inspector (#1140), which open
-    // from View ▾.
-    expect(new Set(panelIdsIn(layout))).toEqual(
-      new Set(PANEL_IDS.filter((id) => id !== 'guide' && id !== 'tracks' && id !== 'inspector')),
-    )
-    expect(layout).toMatchObject({ kind: 'split', direction: 'column' })
-    expect(splitAt(layout, [0])).toMatchObject({ direction: 'row' })
+    expect(panelIdsIn(layout)).toEqual(['library', 'preview', 'tracks', 'timeline', 'inspector'])
+    // Every panel but the user guide, which opens from Help ▾ (#1106).
+    expect(new Set(panelIdsIn(layout))).toEqual(new Set(PANEL_IDS.filter((id) => id !== 'guide')))
+    // The Inspector at the window's full height: the root's last child, alone.
+    expect(layout).toMatchObject({ kind: 'split', direction: 'row' })
+    expect((layout as PanelSplit).children[1]).toEqual({ kind: 'panel', id: 'inspector' })
+    expect(sizesAt(layout, [])).toEqual([0.75, 0.25])
+    expect(splitAt(layout, [0])).toMatchObject({ direction: 'column' })
+    expect(splitAt(layout, [0, 0])).toMatchObject({ direction: 'row' })
+    // The Timeline and the Timeline List as tabs, the Timeline in front (#1135).
+    expect((splitAt(layout, [0]) as PanelSplit).children[1]).toEqual({
+      kind: 'stack',
+      ids: ['tracks', 'timeline'],
+      active: 'tracks',
+    })
+    expect(isPanelShowing(defaultArrangement(), 'tracks')).toBe(true)
+    expect(isPanelShowing(defaultArrangement(), 'timeline')).toBe(false)
   })
 
   it('gives every split shares that sum to 1', () => {
-    for (const path of [[], [0]]) {
+    for (const path of [[], [0], [0, 0]]) {
       const sum = sizesAt(defaultPanelLayout(), path).reduce((a, b) => a + b, 0)
       expect(sum).toBeCloseTo(1, 12)
     }
     expect(sizesAt(defaultPanelLayout(true), []).reduce((a, b) => a + b, 0)).toBeCloseTo(1, 12)
   })
 
-  it('stacks the same three panels, in the same order, on a narrow window', () => {
+  it('keeps three rows on a narrow window, the Inspector a third tab of the bottom stack', () => {
     const narrow = defaultPanelLayout(true)
-    expect(narrow).toMatchObject({ kind: 'split', direction: 'column' })
-    expect((narrow as PanelSplit).children.every((child) => child.kind === 'panel')).toBe(true)
-    expect(panelIdsIn(narrow)).toEqual(panelIdsIn(defaultPanelLayout()))
-    expect(parsePanelLayout(narrow)).not.toBeNull()
+    expect(narrow).toMatchObject({ kind: 'split', direction: 'column', sizes: [0.3, 0.35, 0.35] })
+    expect((narrow as PanelSplit).children).toEqual([
+      { kind: 'panel', id: 'library' },
+      { kind: 'panel', id: 'preview' },
+      { kind: 'stack', ids: ['tracks', 'timeline', 'inspector'], active: 'tracks' },
+    ])
+    expect(new Set(panelIdsIn(narrow))).toEqual(new Set(panelIdsIn(defaultPanelLayout())))
+    // A tab chosen on one width's default shows on the other's too.
+    expect(isPanelShowing(defaultArrangement(true, ['timeline']), 'timeline')).toBe(true)
+    expect(isPanelShowing(defaultArrangement(false, ['timeline']), 'timeline')).toBe(true)
+    // One shown only on the narrow window leaves the wide default as it is.
+    expect(defaultArrangement(false, ['inspector']).root).toEqual(defaultPanelLayout())
+  })
+
+  it('reads back what it saves, at either width', () => {
+    for (const narrow of [false, true]) {
+      const storage = fakeStorage()
+      savePanelLayout(defaultArrangement(narrow), storage)
+      expectSameTree(loadPanelLayout(storage)?.root ?? null, defaultPanelLayout(narrow), `narrow ${narrow}`)
+    }
+  })
+
+  it("still reads #1103's bare tree, which held the three panels of its day's default", () => {
+    expect(parsePanelLayout(listLayout())).toEqual(listLayout())
+    // The new default is not a bare tree #1103 ever wrote.
+    expect(parsePanelLayout(defaultPanelLayout())).toBeNull()
   })
 })
 
@@ -188,11 +218,21 @@ describe('closing and reopening panels (#1104)', () => {
 
   it('reopening a panel puts it back exactly where and at the size it was closed', () => {
     for (const narrow of [false, true]) {
-      for (const id of panelIdsIn(defaultPanelLayout(narrow))) {
-        const start = defaultArrangement(narrow)
-        const reopened = openPanel(closePanel(start, id), id, narrow)
-        expectSameTree(reopened.root, start.root, `${id}, narrow ${narrow}`)
-        expect(reopened.restore).toEqual({})
+      for (const start of [listArrangement(narrow), defaultArrangement(narrow)]) {
+        for (const id of panelIdsIn(start.root!)) {
+          const reopened = openPanel(closePanel(start, id), id, narrow)
+          const what = `${id}, narrow ${narrow}`
+          expect(reopened.restore, what).toEqual({})
+          if (start.root?.kind === 'split' && closePanel(start, id).restore[id]?.side === 'stack') {
+            // A tab of the default's stack (#1143) goes back into the stack,
+            // as the tab showing, as any stacked panel does ("closing a
+            // stack's showing tab…" below).
+            expect(isPanelShowing(reopened, id), what).toBe(true)
+            expect(panelIdsIn(reopened.root!).sort(), what).toEqual(panelIdsIn(start.root!).sort())
+            continue
+          }
+          expectSameTree(reopened.root, start.root, what)
+        }
       }
     }
     // And from a resized layout, not only the default.
@@ -576,11 +616,13 @@ describe('the Timeline List rename (#1136)', () => {
 })
 
 describe('the graphical Timeline panel (#1137)', () => {
-  it('is a panel a fresh layout does not hold, listed for View ▾ as Timeline', () => {
+  it('is listed for View ▾ as Timeline, and shows in front of the Timeline List in a fresh layout (#1143)', () => {
     expect(PANEL_IDS).toContain('tracks')
     expect(PANEL_TITLES.tracks).toBe('Timeline')
-    expect(isPanelOpen(defaultArrangement(), 'tracks')).toBe(false)
-    expect(isPanelOpen(defaultArrangement(true), 'tracks')).toBe(false)
+    expect(isPanelShowing(defaultArrangement(), 'tracks')).toBe(true)
+    expect(isPanelShowing(defaultArrangement(true), 'tracks')).toBe(true)
+    // A layout stored before #1143 holds it only if the user opened it.
+    expect(isPanelOpen(listArrangement(), 'tracks')).toBe(false)
   })
 
   it('loads a layout stored before it existed, with it closed and the rest where they were', () => {
@@ -631,10 +673,12 @@ describe('the graphical Timeline panel (#1137)', () => {
       ids: ['timeline', 'preview', 'tracks'],
       active: 'tracks',
     })
-    // With the Timeline List closed, it opens beside everything, as the guide does.
+    // With the Timeline List closed, it opens where the default puts it
+    // (#1143): along the bottom, below the library and the preview.
     const withoutList = openPanel(closePanel(listArrangement(), 'timeline'), 'tracks', false, 1280)
-    expect(withoutList.root).toMatchObject({ kind: 'split', direction: 'row' })
+    expect(withoutList.root).toMatchObject({ kind: 'split', direction: 'column' })
     expect(panelIdsIn(withoutList.root as PanelNode)).toEqual(['library', 'preview', 'tracks'])
+    expect(sizesAt(withoutList.root as PanelNode, [])).toEqual([0.55, 0.45])
     // Closed and opened again, it goes back to the stack it was closed from.
     const reopened = openPanel(closePanel(opened, 'tracks'), 'tracks')
     expect(reopened.root).toEqual(opened.root)
@@ -642,22 +686,27 @@ describe('the graphical Timeline panel (#1137)', () => {
 })
 
 describe('the Inspector panel (#1140)', () => {
-  it('is a panel a fresh layout does not hold, listed for View ▾ as Inspector after the Timeline List', () => {
+  it('is listed for View ▾ as Inspector after the Timeline List, and a fresh layout shows it (#1143)', () => {
     expect(PANEL_TITLES.inspector).toBe('Inspector')
     expect(PANEL_IDS.indexOf('inspector')).toBe(PANEL_IDS.indexOf('timeline') + 1)
-    expect(isPanelOpen(defaultArrangement(), 'inspector')).toBe(false)
-    expect(isPanelOpen(defaultArrangement(true), 'inspector')).toBe(false)
+    expect(isPanelShowing(defaultArrangement(), 'inspector')).toBe(true)
+    // On a narrow window it is a tab behind the Timeline, in the bottom stack.
+    expect(isPanelOpen(defaultArrangement(true), 'inspector')).toBe(true)
+    expect(isPanelShowing(defaultArrangement(true), 'inspector')).toBe(false)
+    // A layout stored before #1143 holds it only if the user opened it.
+    expect(isPanelOpen(listArrangement(), 'inspector')).toBe(false)
   })
 
-  it('opens on the right at full height beside everything, or along the bottom on a narrow window, and back where it was', () => {
+  it('opens where the default puts it (#1143): on the right at full height, or a tab beside the Timeline List on a narrow window, and back where it was', () => {
+    // On a layout stored before #1143: the default's quarter of the width.
     const wide = openPanel(listArrangement(), 'inspector', false, 1280)
     expect(wide.root).toMatchObject({ kind: 'split', direction: 'row' })
     expect(panelIdsIn(wide.root!)).toEqual(['library', 'preview', 'timeline', 'inspector'])
     expectSameTree(splitAt(wide.root!, [])!.children[0], listLayout(), 'the editor, untouched beside it')
-    expect(sizesAt(wide.root!, [])[1]).toBeCloseTo(OUTSIDE_DEFAULT_WIDTH_PX / 1280, 12)
+    expect(sizesAt(wide.root!, [])[1]).toBeCloseTo(0.25, 12)
     const narrow = openPanel(listArrangement(true), 'inspector', true, 360)
     expect(narrow.root).toMatchObject({ kind: 'split', direction: 'column' })
-    expect(panelIdsIn(narrow.root!)).toEqual(['library', 'preview', 'timeline', 'inspector'])
+    expect((narrow.root as PanelSplit).children[2]).toEqual({ kind: 'stack', ids: ['timeline', 'inspector'], active: 'inspector' })
     expect(openPanel(closePanel(wide, 'inspector'), 'inspector').root).toEqual(wide.root)
   })
 })
@@ -902,8 +951,9 @@ describe("the default's Timeline stack, before it lands (#1143, step 2b-ii-1)", 
     const tree = stackedDefault()
     expect(withFrontTabs(tree, ['tracks'])).toBe(tree)
     expect(withFrontTabs(tree, ['guide'])).toBe(tree)
-    // Today's default holds no stack, so a stored choice leaves it as it is.
-    expect(defaultArrangement(false, ['timeline']).root).toEqual(defaultPanelLayout())
+    // Since 2b-ii-2 the default holds the stack, so a stored choice shows.
+    expect(frontTabs(defaultArrangement(false, ['timeline']).root)).toEqual(['timeline'])
+    expect(frontTabs(defaultArrangement(true, ['timeline']).root)).toEqual(['timeline'])
   })
 
   it('tells a tab choice apart from every other change to the tree', () => {

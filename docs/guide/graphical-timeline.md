@@ -4,7 +4,7 @@ The project on tracks, as a desktop video editor draws it: the sequence's clips 
 
 ## The tracks
 
-**Where to find it.** **View ▾** › **Timeline** in the page header. It opens as a tab in front of the [Timeline List](timeline.md), and its tab switches between the two.
+**Where to find it.** Along the bottom of the editor, as a tab in front of the [Timeline List](timeline.md); its tab and the List's switch between the two. If it is closed, **View ▾** › **Timeline** in the page header opens it again in front of the Timeline List.
 
 **What it does.** Lays the project out in five tracks, top to bottom: **Text**, **Shapes**, **Overlays**, **Video** and **Audio**. Each track's name stays at the left while the tracks scroll sideways.
 

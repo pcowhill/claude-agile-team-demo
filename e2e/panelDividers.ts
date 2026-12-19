@@ -11,10 +11,21 @@ type Page = import('@playwright/test').Page
 
 /** The divider between the media library and the preview. */
 export const LIBRARY_PREVIEW_DIVIDER = 'Resize Media library | Preview'
-/** The divider above the timeline, in the desktop-width default arrangement. */
+/**
+ * The divider above the Timeline List in the Timeline List layout most
+ * specs start from (`src/test/listLayout.ts`), the default before #1143.
+ */
 export const TIMELINE_DIVIDER = 'Resize Media library, Preview | Timeline List'
-/** The divider above the timeline, in the narrow-window default arrangement, where the panels are stacked. */
+/** The divider above the Timeline List in that layout's narrow twin, where the panels are stacked. */
 export const STACKED_TIMELINE_DIVIDER = 'Resize Preview | Timeline List'
+/**
+ * The divider above the bottom stack in the default arrangement (#1143), on
+ * a desktop-width window: the graphical Timeline and the Timeline List
+ * stacked, whichever of the two is in front.
+ */
+export const DEFAULT_TIMELINE_DIVIDER = 'Resize Media library, Preview | Timeline, Timeline List'
+/** The same on a narrow window, where the bottom stack holds the Inspector too. */
+export const DEFAULT_STACKED_TIMELINE_DIVIDER = 'Resize Preview | Timeline, Timeline List, Inspector'
 
 /**
  * Waits for the default arrangement that a window `width` px wide shows,
@@ -34,11 +45,13 @@ export const STACKED_TIMELINE_DIVIDER = 'Resize Preview | Timeline List'
  *
  * Only for the default arrangement: once a divider has moved, the stored
  * layout is used at every width and nothing re-renders at the breakpoint.
+ * A tab brought to the front does not count (#1143): the default still
+ * follows the window, with that tab in front.
  */
 export async function expectDefaultArrangement(page: Page, width: number): Promise<void> {
   const narrow = width <= 700
   await expect(
-    page.getByRole('separator', { name: narrow ? STACKED_TIMELINE_DIVIDER : TIMELINE_DIVIDER, exact: true }),
+    page.getByRole('separator', { name: narrow ? DEFAULT_STACKED_TIMELINE_DIVIDER : DEFAULT_TIMELINE_DIVIDER, exact: true }),
     `the ${narrow ? 'stacked' : 'desktop'} arrangement at ${width}px`,
   ).toBeVisible()
 }
@@ -70,8 +83,9 @@ export async function enlargeTimeline(page: Page): Promise<void> {
   const before = (await timeline.boundingBox())?.height ?? 0
   // The divider directly above the timeline, whichever arrangement shows:
   // below the top row on a desktop-width window, below the preview on a
-  // narrow one, where the panels are stacked.
-  await dragDivider(page, /\| Timeline List$/, { y: 0 })
+  // narrow one, where the panels are stacked. In the default (#1143) the
+  // List is in the bottom stack, whose divider names its tabs.
+  await dragDivider(page, /\| (Timeline, )?Timeline List(, Inspector)?$/, { y: 0 })
   // Grown, unless an earlier call already took all the room there is.
   await expect.poll(async () => (await timeline.boundingBox())?.height ?? 0).toBeGreaterThanOrEqual(before - 0.5)
 }
