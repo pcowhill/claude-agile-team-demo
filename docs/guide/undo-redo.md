@@ -31,6 +31,7 @@ Every edit to the timeline can be taken back, and taken back again. This page co
 - importing an `.srt` file, however many cues it holds — one step;
 - [Match levels](audio.md#match-levels), however many Volumes it sets — one step;
 - **Delete** or **Backspace** in the Timeline panel, however many selected elements it [removes](graphical-timeline.md#removing-elements) — one step;
+- dragging several selected blocks together on the Timeline, however many it [moves](graphical-timeline.md#dragging-blocks) — one step;
 - a whole drag of the slider beside a number field, which commits once on release, and each drag or key press in a visual editor.
 
 An action that changes nothing — committing the value a field already had, dropping a rectangle where it was — records no step.

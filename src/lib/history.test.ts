@@ -7,7 +7,7 @@ import {
   timelineHistoryReducer,
 } from './history'
 import type { TimelineEntry, TimelineState } from './timeline'
-import { audioTrackFromClip, videoOverlayFromClip } from './timeline'
+import { audioTrackFromClip, imageOverlayFromClip, videoOverlayFromClip } from './timeline'
 import type { LibraryClip } from './mediaLibrary'
 import { defaultShapeGroup } from './shapes'
 
@@ -531,6 +531,84 @@ describe('Delete on the Timeline selection is one undo step (#1145, step 3)', ()
     ] as const
     expect(timelineHistoryReducer(before, { type: 'elements-removed', elements: gone })).toBe(before)
     expect(timelineHistoryReducer(before, { type: 'elements-removed', elements: [] })).toBe(before)
+  })
+})
+
+describe('dragging several blocks together is one undo step (#1145, step 4a)', () => {
+  const clip = (id: string, kind: LibraryClip['kind']): LibraryClip => ({
+    id: `clip-${id}`,
+    name: `${id}.webm`,
+    duration: 10,
+    url: `blob:${id}`,
+    kind,
+  })
+  const withEveryRetimedKind = (): TimelineHistory => {
+    let history = addEntry(emptyTimelineHistory, 'a')
+    for (const action of [
+      { type: 'video-overlay-added', overlay: videoOverlayFromClip(clip('pip', 'video'), 'pip') },
+      { type: 'video-overlay-added', overlay: imageOverlayFromClip(clip('logo', 'image'), 'logo', 1) },
+      { type: 'audio-track-added', track: audioTrackFromClip(clip('music', 'audio'), 'music') },
+      {
+        type: 'text-added',
+        text: { id: 't1', content: 'Hi', offset: 2, duration: 2, x: 0.5, y: 0.5, font: 'sans', size: 0.1, color: '#ffffff', bold: false, italic: false },
+      },
+      { type: 'shape-group-added', group: { ...defaultShapeGroup('g1', 's1', 1), offset: 3 } },
+    ] as const) {
+      history = timelineHistoryReducer(history, action)
+    }
+    return history
+  }
+  const moves = [
+    { kind: 'video-overlay', id: 'pip', offset: 1.5 },
+    { kind: 'video-overlay', id: 'logo', offset: 2.5 },
+    { kind: 'audio-track', id: 'music', offset: 1.5 },
+    { kind: 'text', id: 't1', offset: 3.5 },
+    { kind: 'shape-group', id: 'g1', offset: 4.5 },
+  ] as const
+
+  it('gives every element its new start, changing nothing else, and one Undo puts them all back', () => {
+    const before = withEveryRetimedKind()
+    const moved = timelineHistoryReducer(before, { type: 'elements-retimed', moves })
+    const overlays = moved.present.videoOverlays ?? []
+    expect(overlays.map((o) => [o.id, o.offset])).toEqual([
+      ['pip', 1.5],
+      ['logo', 2.5],
+    ])
+    expect(moved.present.audioTracks?.map((t) => t.offset)).toEqual([1.5])
+    expect(moved.present.texts?.map((t) => t.offset)).toEqual([3.5])
+    expect(moved.present.shapeGroups?.map((g) => g.offset)).toEqual([4.5])
+    // Only the start: every other field is as it was.
+    const { offset: _o1, ...pipBefore } = (before.present.videoOverlays ?? [])[0]
+    const { offset: _o2, ...pipAfter } = overlays[0]
+    expect(pipAfter).toEqual(pipBefore)
+    const { offset: _o3, ...logoBefore } = (before.present.videoOverlays ?? [])[1]
+    const { offset: _o4, ...logoAfter } = overlays[1]
+    expect(logoAfter).toEqual(logoBefore)
+    expect(moved.past).toHaveLength(before.past.length + 1)
+
+    const undone = timelineHistoryReducer(moved, { type: 'edit-undone' })
+    expect(undone.present).toBe(before.present)
+    const redone = timelineHistoryReducer(undone, { type: 'edit-redone' })
+    expect(redone.present).toBe(moved.present)
+  })
+
+  it('leaves the timeline as the same retimes one by one would', () => {
+    const before = withEveryRetimedKind()
+    const batch = timelineHistoryReducer(before, { type: 'elements-retimed', moves })
+    const single = moves.reduce(
+      (history, move) => timelineHistoryReducer(history, { type: 'elements-retimed', moves: [move] }),
+      before,
+    )
+    expect(batch.present).toEqual(single.present)
+    expect(single.past).toHaveLength(before.past.length + 5)
+  })
+
+  it('records nothing for a sequence entry, an element already gone, a start it already has, or no moves', () => {
+    const before = withEveryRetimedKind()
+    expect(timelineHistoryReducer(before, { type: 'elements-retimed', moves: [{ kind: 'entry', id: 'a', offset: 4 }] })).toBe(before)
+    expect(timelineHistoryReducer(before, { type: 'elements-retimed', moves: [{ kind: 'text', id: 'zz', offset: 4 }] })).toBe(before)
+    expect(timelineHistoryReducer(before, { type: 'elements-retimed', moves: [{ kind: 'text', id: 't1', offset: 2 }] })).toBe(before)
+    expect(timelineHistoryReducer(before, { type: 'elements-retimed', moves: [] })).toBe(before)
   })
 })
 

@@ -972,6 +972,127 @@ describe('Delete on the graphical Timeline selection (#1145, step 3)', () => {
   })
 })
 
+describe('dragging several selected blocks together on the graphical Timeline (#1145, step 4a)', () => {
+  // Two 10 s clips (0–20), a text at 4–7 and a 12 s track from 8. At
+  // jsdom's 0.5 px per second, 1 px of drag is 2 s. Snap is off, so the
+  // numbers are the drag's own.
+  const project: TimelineState = {
+    entries: [entry('a', 10), entry('b', 10)],
+    texts: [{ ...DEFAULT_TEXT, id: 't', content: 'Hello', offset: 4, duration: 3 }],
+    audioTracks: [
+      { id: 'm', clipId: 'clip-m', name: 'music.wav', url: 'blob:m', duration: 30, offset: 8, inPoint: 0, outPoint: 12 },
+    ],
+  }
+  const a = { kind: 'entry', id: 'a' } as const
+  const t = { kind: 'text', id: 't' } as const
+  const m = { kind: 'audio-track', id: 'm' } as const
+  const block = (name: RegExp) => screen.getByRole('listitem', { name })
+  const setUp = (selections: Selection[]) => {
+    const onMoveBlock = vi.fn()
+    const onSelect = vi.fn()
+    render(
+      <TrackTimeline
+        timeline={project}
+        onMoveBlock={onMoveBlock}
+        onSelect={onSelect}
+        onSelectMany={vi.fn()}
+        selections={selections}
+        selection={selections[selections.length - 1] ?? null}
+      />,
+    )
+    fireEvent.click(screen.getByRole('button', { name: 'Snap' }))
+    return { onMoveBlock, onSelect }
+  }
+  const drag = (name: RegExp, to: number) => {
+    fireEvent.pointerDown(block(name), { pointerId: 1, button: 0, clientX: 100 })
+    fireEvent.pointerMove(block(name), { pointerId: 1, clientX: to })
+  }
+
+  it('a selected text dragged with a selected track and clip moves the track with it, as one edit; the clip stays', () => {
+    const { onMoveBlock, onSelect } = setUp([a, t, m])
+    drag(/^Hello/, 104)
+    // 4 px is 8 s: both are drawn moved, and the selection is kept.
+    expect(onSelect).not.toHaveBeenCalled()
+    expect(block(/^Hello/).style.transform).toBe('translateX(4px)')
+    expect(block(/^music\.wav/).style.transform).toBe('translateX(4px)')
+    expect(block(/^music\.wav/)).toHaveClass('tt-block-dragging')
+    expect(block(/^a\.webm/).style.transform).toBe('')
+    expect(block(/^a\.webm/)).not.toHaveClass('tt-block-dragging')
+    fireEvent.pointerUp(block(/^Hello/), { pointerId: 1, clientX: 104 })
+    expect(onMoveBlock).toHaveBeenCalledTimes(1)
+    expect(onMoveBlock).toHaveBeenCalledWith({
+      type: 'retime-many',
+      moves: [
+        { id: 't', kind: 'text', start: 12 },
+        { id: 'm', kind: 'audio', start: 16 },
+      ],
+    })
+    expect(block(/^music\.wav/).style.transform).toBe('')
+  })
+
+  it('stops the group when its earliest block reaches the start', () => {
+    const { onMoveBlock } = setUp([t, m])
+    // Dragged by the track 6 px left (12 s): the text, at 4 s, stops the group at -4 s.
+    drag(/^music\.wav/, 94)
+    expect(block(/^Hello/).style.transform).toBe('translateX(-2px)')
+    expect(block(/^music\.wav/).style.transform).toBe('translateX(-2px)')
+    fireEvent.pointerUp(block(/^music\.wav/), { pointerId: 1, clientX: 94 })
+    expect(onMoveBlock).toHaveBeenCalledWith({
+      type: 'retime-many',
+      moves: [
+        { id: 't', kind: 'text', start: 0 },
+        { id: 'm', kind: 'audio', start: 4 },
+      ],
+    })
+  })
+
+  it('a block outside the selection, a selected clip, and an edge still move alone', () => {
+    const { onMoveBlock, onSelect } = setUp([t, a])
+    // The track is not selected: it moves alone and becomes the selection.
+    drag(/^music\.wav/, 104)
+    expect(onSelect).toHaveBeenLastCalledWith(m)
+    expect(block(/^Hello/).style.transform).toBe('')
+    fireEvent.pointerUp(block(/^music\.wav/), { pointerId: 1, clientX: 104 })
+    expect(onMoveBlock).toHaveBeenLastCalledWith({ type: 'retime', id: 'm', kind: 'audio', start: 16 })
+    cleanup()
+    const clip = setUp([t, a])
+    // A selected clip reorders alone.
+    drag(/^a\.webm/, 112)
+    expect(clip.onSelect).toHaveBeenLastCalledWith(a)
+    expect(block(/^Hello/).style.transform).toBe('')
+    fireEvent.pointerUp(block(/^a\.webm/), { pointerId: 1, clientX: 112 })
+    expect(clip.onMoveBlock).toHaveBeenLastCalledWith({ type: 'reorder', id: 'a', to: 1 })
+    cleanup()
+    const edge = setUp([t, m])
+    // The text's end edge resizes the text only.
+    const end = block(/^Hello/).querySelector<HTMLElement>('.tt-edge-end')!
+    fireEvent.pointerDown(end, { pointerId: 1, button: 0, clientX: 100 })
+    fireEvent.pointerMove(end, { pointerId: 1, clientX: 105 })
+    expect(block(/^music\.wav/).style.transform).toBe('')
+    fireEvent.pointerUp(end, { pointerId: 1, clientX: 105 })
+    expect(edge.onMoveBlock).toHaveBeenLastCalledWith(expect.objectContaining({ type: 'resize', id: 't' }))
+  })
+
+  it('a selected text dragged with only a clip also selected moves alone, and both stay selected', () => {
+    const { onMoveBlock, onSelect } = setUp([a, t])
+    drag(/^Hello/, 104)
+    expect(onSelect).not.toHaveBeenCalled()
+    expect(block(/^a\.webm/).style.transform).toBe('')
+    fireEvent.pointerUp(block(/^Hello/), { pointerId: 1, clientX: 104 })
+    expect(onMoveBlock).toHaveBeenCalledWith({ type: 'retime', id: 't', kind: 'text', start: 12 })
+  })
+
+  it('Escape mid-drag puts the whole group back with nothing asked for', () => {
+    const { onMoveBlock } = setUp([t, m])
+    drag(/^Hello/, 104)
+    fireEvent.keyDown(window, { key: 'Escape' })
+    expect(block(/^Hello/).style.transform).toBe('')
+    expect(block(/^music\.wav/).style.transform).toBe('')
+    fireEvent.pointerUp(block(/^Hello/), { pointerId: 1, clientX: 104 })
+    expect(onMoveBlock).not.toHaveBeenCalled()
+  })
+})
+
 describe('the graphical Timeline playhead (#1138)', () => {
   it("draws the line at the Preview's time and follows it, clamped to the sequence", () => {
     const playhead = createPlayheadStore()

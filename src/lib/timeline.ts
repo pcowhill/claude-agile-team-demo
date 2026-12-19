@@ -109,6 +109,7 @@ import {
   isValidImageOverlayPlacement,
   isValidVideoOverlayPlacement,
   overlayOutputDuration,
+  overlayPlacementOf,
   videoOverlaysEqual,
 } from './videoOverlay'
 
@@ -862,6 +863,18 @@ export type TimelineAction =
        */
       type: 'elements-removed'
       elements: readonly { kind: SettingsElementKind; id: string }[]
+    }
+  | {
+      /**
+       * Several selected blocks dragged together on the Timeline (#1145,
+       * step 4a): each element given its new start (`offset`) by the same
+       * action a drag of it alone dispatches (`retimeActionOf`), folded over
+       * `moves`, so the whole drag is ONE Undo step. Sequence entries are
+       * never retimed and are skipped, like an element already gone, so a
+       * batch that moves nothing returns the same state.
+       */
+      type: 'elements-retimed'
+      moves: readonly { kind: SettingsElementKind; id: string; offset: number }[]
     }
   | { type: 'entries-removed-for-clip'; clipId: string }
   | {
@@ -2253,6 +2266,14 @@ export function timelineReducer(state: TimelineState, action: TimelineAction): T
       state,
     )
   }
+  if (action.type === 'elements-retimed') {
+    // Several blocks dragged together (#1145, step 4a): each one's own
+    // retime, folded, so one drag is one Undo step.
+    return action.moves.reduce((current, move) => {
+      const retime = retimeActionOf(current, move.kind, move.id, move.offset)
+      return retime === null ? current : timelineReducer(current, retime)
+    }, state)
+  }
   if (action.type === 'settings-pasted-to-many') {
     // Paste settings to all… (#1058): the single-element paste, folded over
     // the targets, so every rule it holds applies to each target unchanged.
@@ -2650,6 +2671,49 @@ function removalOf(element: { kind: SettingsElementKind; id: string }): Timeline
   }
 }
 
+/**
+ * The one action that gives an element a new start, `offset`, changing
+ * nothing else: the action the Timeline List's own start field uses for
+ * that kind. A drag on the Timeline dispatches it for one block (#1141,
+ * `blockDropAction`), and `elements-retimed` folds it over several (#1145,
+ * step 4a). Null for an element that is gone, and for a sequence entry,
+ * whose place is its index in the sequence, not a start.
+ */
+export function retimeActionOf(
+  state: TimelineState,
+  kind: SettingsElementKind,
+  id: string,
+  offset: number,
+): TimelineAction | null {
+  switch (kind) {
+    case 'audio-track':
+      return audioTracksOf(state).some((track) => track.id === id) ? { type: 'audio-track-retimed', id, offset } : null
+    case 'text': {
+      const text = textsOf(state).find((each) => each.id === id)
+      if (text === undefined) return null
+      const { id: _id, ...spec } = text
+      return { type: 'text-updated', id, text: { ...spec, offset } }
+    }
+    case 'shape-group': {
+      const group = shapeGroupsOf(state).find((each) => each.id === id)
+      if (group === undefined) return null
+      const { id: _id, ...spec } = group
+      return { type: 'shape-group-updated', id, group: { ...spec, offset } }
+    }
+    case 'video-overlay': {
+      const overlay = videoOverlaysOf(state).find((each) => each.id === id)
+      if (overlay === undefined) return null
+      if (isImageOverlay(overlay)) {
+        const { duration, x, y, width, height } = overlay
+        return { type: 'video-overlay-updated', id, placement: { offset, duration, x, y, width, height } }
+      }
+      return { type: 'video-overlay-updated', id, placement: { ...overlayPlacementOf(overlay), offset } }
+    }
+    case 'entry':
+      return null
+  }
+}
+
 function reduceTimelineCollections(
   state: TimelineState,
   action: Exclude<
@@ -2665,6 +2729,7 @@ function reduceTimelineCollections(
     | { type: 'shape-group-removed' }
     | { type: 'elements-placed' }
     | { type: 'elements-removed' }
+    | { type: 'elements-retimed' }
     | { type: 'settings-pasted-to-many' }
   >,
 ): TimelineState {

@@ -1,6 +1,16 @@
 import { remappedDuration, sourceTimeAtOutput } from './remap'
 import type { RemapSpec } from './remap'
-import { audioTracksOf, isStillEntry, remapsForEntry, shapeGroupsOf, textsOf, timelineReducer, videoOverlaysOf } from './timeline'
+import { selectionOfBlock } from './selection'
+import {
+  audioTracksOf,
+  isStillEntry,
+  remapsForEntry,
+  retimeActionOf,
+  shapeGroupsOf,
+  textsOf,
+  timelineReducer,
+  videoOverlaysOf,
+} from './timeline'
 import type { TimelineAction, TimelineState } from './timeline'
 import { trackModel } from './trackLayout'
 import type { BlockKind, TrackBlock, TrackModel } from './trackLayout'
@@ -87,14 +97,17 @@ export const BLOCK_SNAP_PIXELS = SNAP_PIXELS
  * The times a retimed block's edges snap to: both edges of every other
  * block on every track, the playhead, the chapter markers, and the
  * sequence's start and end. Sorted, without repeats. The dragged block's
- * own edges are left out, so it never snaps to where it already is.
+ * own edges are left out, so it never snaps to where it already is. So are
+ * the edges of the blocks dragged with it (#1145, step 4a), when `id` is
+ * the set of every block the drag moves: they move by as much as it does.
  */
-export function snapTargets(model: TrackModel, id: string, playhead: number): number[] {
+export function snapTargets(model: TrackModel, id: string | ReadonlySet<string>, playhead: number): number[] {
+  const moving = typeof id === 'string' ? new Set([id]) : id
   const times = new Set<number>([0, model.sequenceEnd, playhead])
   for (const track of model.tracks) {
     for (const lane of track.lanes) {
       for (const block of lane) {
-        if (block.id === id) continue
+        if (moving.has(block.id)) continue
         times.add(block.start)
         times.add(block.end)
       }
@@ -148,6 +161,42 @@ export function snappedStart(
     }
   }
   return best ?? { start: retimedStart(block.start, delta), snappedTo: null }
+}
+
+/** Where the blocks dragged together land (#1145, step 4a), and the target the dragged one snapped to, if any. */
+export interface GroupRetime {
+  /** Each moved block's new start, by id, in the order the group was given. */
+  starts: ReadonlyMap<string, number>
+  snappedTo: number | null
+}
+
+/**
+ * Several selected blocks dragged by one of them (#1145, step 4a): every
+ * block of `group` moves by as much as `dragged` does, where `snapped` (its
+ * own drag, snapped or not) puts it, so their spacing is kept. The group
+ * stops when its earliest block reaches the sequence's start: no block goes
+ * before 0, and a snap that would take one there is not taken. The dragged
+ * block's start is `snapped`'s exactly, so it lands on what it snapped to;
+ * the others are rounded to the millisecond, as `retimedStart` rounds a
+ * lone block. `group` holds `dragged` too.
+ */
+export function groupRetime(
+  dragged: Pick<TrackBlock, 'id' | 'start'>,
+  group: readonly Pick<TrackBlock, 'id' | 'start'>[],
+  snapped: SnappedStart,
+): GroupRetime {
+  const earliest = Math.min(dragged.start, ...group.map((block) => block.start))
+  const wanted = snapped.start - dragged.start
+  const clamped = wanted < -earliest
+  const shift = clamped ? -earliest : wanted
+  const starts = new Map<string, number>()
+  for (const block of group) {
+    starts.set(
+      block.id,
+      block.id === dragged.id && !clamped ? snapped.start : Math.max(0, Math.round((block.start + shift) * 1000) / 1000),
+    )
+  }
+  return { starts, snappedTo: clamped ? null : snapped.snappedTo }
 }
 
 /**
@@ -268,52 +317,33 @@ export function edgeSnapTargets(model: TrackModel, id: string, playhead: number)
 export type BlockDrop =
   | { type: 'reorder'; id: string; to: number }
   | { type: 'retime'; id: string; kind: BlockKind; start: number }
+  /** Several selected blocks dragged together (#1145, step 4a): each one's new start. */
+  | { type: 'retime-many'; moves: readonly { id: string; kind: BlockKind; start: number }[] }
   /** An edge dragged (#1142): the element's new start and duration, and which edge moved. */
   | { type: 'resize'; id: string; kind: BlockKind; edge: BlockEdge; start: number; duration: number }
 
 /**
  * The one reducer action a drop dispatches: `entry-moved` for a reorder,
  * and for a retime the action the Timeline List's own start field uses for
- * that kind, with only the start changed. Null when the element is gone, or
- * when the kind is a sequence kind, which is never retimed. An edge drag
+ * that kind, with only the start changed (`retimeActionOf`). Null when the
+ * element is gone, or when the kind is a sequence kind, which is never
+ * retimed. Several blocks dragged together (#1145, step 4a) ask for one
+ * `elements-retimed`, which folds those same actions. An edge drag
  * (#1142) asks for the action the element's *Shows for* field uses.
  */
 export function blockDropAction(state: TimelineState, drop: BlockDrop): TimelineAction | null {
   if (drop.type === 'reorder') return { type: 'entry-moved', id: drop.id, to: drop.to }
   if (drop.type === 'resize') return resizeAction(state, drop)
-  const offset = drop.start
-  switch (drop.kind) {
-    case 'audio':
-      return audioTracksOf(state).some((track) => track.id === drop.id)
-        ? { type: 'audio-track-retimed', id: drop.id, offset }
-        : null
-    case 'text': {
-      const text = textsOf(state).find((each) => each.id === drop.id)
-      if (text === undefined) return null
-      const { id, ...spec } = text
-      return { type: 'text-updated', id, text: { ...spec, offset } }
-    }
-    case 'shapes': {
-      const group = shapeGroupsOf(state).find((each) => each.id === drop.id)
-      if (group === undefined) return null
-      const { id, ...spec } = group
-      return { type: 'shape-group-updated', id, group: { ...spec, offset } }
-    }
-    case 'video-overlay':
-    case 'image-overlay': {
-      const overlay = videoOverlaysOf(state).find((each) => each.id === drop.id)
-      if (overlay === undefined) return null
-      if (isImageOverlay(overlay)) {
-        const { duration, x, y, width, height } = overlay
-        return { type: 'video-overlay-updated', id: overlay.id, placement: { offset, duration, x, y, width, height } }
-      }
-      return { type: 'video-overlay-updated', id: overlay.id, placement: { ...overlayPlacementOf(overlay), offset } }
-    }
-    case 'video':
-    case 'image':
-    case 'slate':
-      return null
+  if (drop.type === 'retime-many') {
+    // One action for the whole drag, so one Undo step. Sequence blocks are
+    // never retimed, and a group that moves nothing asks for nothing.
+    const moves = drop.moves
+      .filter((move) => !isSequenceBlock(move.kind))
+      .map((move) => ({ kind: selectionOfBlock(move.kind, move.id).kind, id: move.id, offset: move.start }))
+    return moves.length === 0 ? null : { type: 'elements-retimed', moves }
   }
+  if (isSequenceBlock(drop.kind)) return null
+  return retimeActionOf(state, selectionOfBlock(drop.kind, drop.id).kind, drop.id, drop.start)
 }
 
 /**

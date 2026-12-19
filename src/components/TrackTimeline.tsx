@@ -7,6 +7,7 @@ import {
   edgeLongest,
   edgeShortest,
   edgeSnapTargets,
+  groupRetime,
   sourceTrimForLength,
   isSequenceBlock,
   reorderIndex,
@@ -16,7 +17,7 @@ import {
   snapTargets,
   transitionKey,
 } from '../lib/blockDrag'
-import type { BlockDrop, BlockEdge, ResizedBlock, SnappedStart } from '../lib/blockDrag'
+import type { BlockDrop, BlockEdge, GroupRetime, ResizedBlock, SnappedStart } from '../lib/blockDrag'
 import { targetEditsText } from '../lib/history'
 import type { PlayheadStore } from '../lib/playheadStore'
 import {
@@ -169,6 +170,13 @@ interface BlockDrag {
   alt: boolean
   /** The edge being dragged (#1142), or null when the whole block is. */
   edge: BlockEdge | null
+  /**
+   * The ids of the blocks the drag moves, the dragged one included (#1145,
+   * step 4a): every selected block that retimes, when the dragged block is
+   * one of them, and otherwise the dragged block alone. Fixed when the
+   * press becomes a drag.
+   */
+  group: readonly string[]
 }
 
 const subscribeNowhere = () => () => {}
@@ -558,13 +566,35 @@ export function TrackTimeline({
     const pressed = press.current
     if (pressed === null || event.pointerId !== pressed.pointerId) return
     const dx = event.clientX - pressed.startX
-    if (dragRef.current === null) {
+    let group = dragRef.current?.group
+    if (group === undefined) {
       if (Math.abs(dx) < DRAG_THRESHOLD_PX) return
       pressed.element.setPointerCapture?.(pressed.pointerId)
       dragEnded.current = true
-      onSelect?.(selectionOfBlock(pressed.kind, pressed.id))
+      group = draggedTogether(pressed)
+      // A selected block that retimes keeps the selection it is part of,
+      // and the selected blocks it does not move stay selected too. Any
+      // other drag makes its block the selection, as before (#1141).
+      if (!keepsSelection(pressed)) onSelect?.(selectionOfBlock(pressed.kind, pressed.id))
     }
-    updateDrag({ id: pressed.id, kind: pressed.kind, dx, alt: event.altKey, edge: pressed.edge })
+    updateDrag({ id: pressed.id, kind: pressed.kind, dx, alt: event.altKey, edge: pressed.edge, group })
+  }
+  // Which blocks a press moves once it is a drag (#1145, step 4a, from the
+  // customer's #1135). A text, shape group, overlay or audio block that is
+  // one of several selected takes every selected block that retimes with
+  // it. A sequence block reorders and an edge resizes, so those move alone,
+  // as does a block that is not selected.
+  const keepsSelection = (pressed: BlockPress) =>
+    pressed.edge === null && !isSequenceBlock(pressed.kind) && selectedIds.has(pressed.id)
+  const draggedTogether = (pressed: BlockPress): readonly string[] => {
+    if (!keepsSelection(pressed)) return [pressed.id]
+    const together = selections
+      .map((each) => each.id)
+      .filter((id) => {
+        const kind = blockKinds.get(id)
+        return kind !== undefined && !isSequenceBlock(kind)
+      })
+    return together.includes(pressed.id) ? together : [pressed.id]
   }
   const handleGridPointerUp = (event: PointerEvent<HTMLDivElement>) => {
     const drawn = marquee.current
@@ -602,6 +632,16 @@ export function TrackTimeline({
     }
     const block = blockById.get(current.id)
     if (block === undefined) return
+    if (current.group.length > 1) {
+      // Several blocks dragged together (#1145, step 4a): one edit for all.
+      const { starts } = groupRetimeOf(block, current.group, current.dx, event.altKey)
+      const moves = [...starts].flatMap(([id, start]) => {
+        const moved = blockById.get(id)
+        return moved === undefined || moved.start === start ? [] : [{ id, kind: moved.kind, start }]
+      })
+      if (moves.length > 0) onMoveBlock({ type: 'retime-many', moves })
+      return
+    }
     const { start } = retimeOf(block, current.dx, event.altKey)
     if (start !== block.start) onMoveBlock({ type: 'retime', id: current.id, kind: current.kind, start })
   }
@@ -749,11 +789,18 @@ export function TrackTimeline({
     for (const track of model.tracks) for (const lane of track.lanes) for (const block of lane) blocks.set(block.id, block)
     return blocks
   }, [model])
-  // Where a block dragged `dx` px would start, snapped or not.
-  const retimeOf = (block: TrackBlock, dx: number, alt: boolean): SnappedStart => {
+  // Where a block dragged `dx` px would start, snapped or not. The blocks
+  // in `moving` move with it, so their edges are not snap targets.
+  const retimeOf = (block: TrackBlock, dx: number, alt: boolean, moving: string | ReadonlySet<string> = block.id): SnappedStart => {
     const perSecond = pxPerSecondRef.current
     const reach = snapping && !alt ? BLOCK_SNAP_PIXELS / perSecond : 0
-    return snappedStart(block, dx / perSecond, reach > 0 ? snapTargets(model, block.id, time) : [], reach)
+    return snappedStart(block, dx / perSecond, reach > 0 ? snapTargets(model, moving, time) : [], reach)
+  }
+  // Where each block of a group dragged by `block` would start (#1145,
+  // step 4a): moved by as much as `block`, and none before the start.
+  const groupRetimeOf = (block: TrackBlock, group: readonly string[], dx: number, alt: boolean): GroupRetime => {
+    const members = group.flatMap((id) => blockById.get(id) ?? [])
+    return groupRetime(block, members, retimeOf(block, dx, alt, new Set(group)))
   }
   // Where a block would be with its `edge` dragged `dx` px (#1142), snapped
   // or not, and no longer than a clip's source allows, nor shorter than its
@@ -770,9 +817,16 @@ export function TrackTimeline({
   // put it, with a line at the time it snapped to. Null for a sequence
   // block, which reorders instead, and for an edge drag.
   const retime =
-    drag === null || drag.edge !== null || draggedBlock === undefined || isSequenceBlock(draggedBlock.kind)
+    drag === null || drag.edge !== null || draggedBlock === undefined || isSequenceBlock(draggedBlock.kind) || drag.group.length > 1
       ? null
       : retimeOf(draggedBlock, drag.dx, drag.alt)
+  // The blocks dragged together while they are held (#1145, step 4a), each
+  // drawn where the drop would put it. Null unless several are dragged.
+  const groupMove =
+    drag === null || draggedBlock === undefined || drag.group.length < 2
+      ? null
+      : groupRetimeOf(draggedBlock, drag.group, drag.dx, drag.alt)
+  const groupStarts = groupMove?.starts ?? null
   // The dragged block's extent during an edge drag (#1142): drawn where the
   // drop would put its edges, with the entries after a still or a slate
   // moved by its change, as the drop will ripple them.
@@ -782,7 +836,7 @@ export function TrackTimeline({
       : resizeOf(draggedBlock, drag.edge, drag.dx, drag.alt)
   const ripple =
     resize === null || draggedBlock === undefined || !isSequenceBlock(draggedBlock.kind) ? 0 : resize.end - draggedBlock.end
-  const snappedTo = retime?.snappedTo ?? resize?.snappedTo ?? null
+  const snappedTo = retime?.snappedTo ?? groupMove?.snappedTo ?? resize?.snappedTo ?? null
   // Where the drop will leave the Video track, during a sequence block's
   // edge drag (#1174). The ripple above is right until a transition beside
   // the block is clamped, because the block is dragged shorter than it:
@@ -889,7 +943,15 @@ export function TrackTimeline({
                   // During an edge drag (#1142) the block is drawn at its new
                   // extent; a rippled entry after a still is drawn moved.
                   let extent: { start: number; end: number } = block === dragged && resize !== null ? resize : block
-                  let moved = block === dragged ? shift : rippled.has(block.id) ? x(ripple) : 0
+                  const groupStart = groupStarts?.get(block.id)
+                  let moved =
+                    groupStart !== undefined
+                      ? x(groupStart) - x(block.start)
+                      : block === dragged
+                        ? shift
+                        : rippled.has(block.id)
+                          ? x(ripple)
+                          : 0
                   // Unless the drop puts it elsewhere, because it clamps a
                   // transition (#1174): then it is drawn where the drop puts it.
                   const after = dropped?.blocks.get(block.id)
@@ -901,7 +963,7 @@ export function TrackTimeline({
                   return (
                     <li
                       key={block.id}
-                      className={`tt-block tt-block-${block.kind}${selectedIds.has(block.id) ? ' tt-block-selected' : ''}${block === dragged ? ' tt-block-dragging' : ''}${block === dragged && resize !== null ? ' tt-block-resizing' : ''}`}
+                      className={`tt-block tt-block-${block.kind}${selectedIds.has(block.id) ? ' tt-block-selected' : ''}${block === dragged || groupStart !== undefined ? ' tt-block-dragging' : ''}${block === dragged && resize !== null ? ' tt-block-resizing' : ''}`}
                       aria-current={selectedIds.has(block.id) ? 'true' : undefined}
                       aria-label={blockLabel(block)}
                       title={blockLabel(block)}
@@ -989,7 +1051,7 @@ export function TrackTimeline({
       )),
     // `x`, `blockLabel` and `laneTabStop` are derived from these each render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [model, pxPerSecond, format, selectedId, selectedIds, laneFocus, drag, retime?.start, resize?.start, resize?.end, rippled, dropped],
+    [model, pxPerSecond, format, selectedId, selectedIds, laneFocus, drag, retime?.start, groupStarts, resize?.start, resize?.end, rippled, dropped],
   )
 
   const empty = model.tracks.every((track) => track.lanes.every((lane) => lane.length === 0))

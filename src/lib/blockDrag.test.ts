@@ -6,6 +6,7 @@ import {
   edgeLongest,
   edgeShortest,
   edgeSnapTargets,
+  groupRetime,
   isSequenceBlock,
   MIN_EDGE_DURATION,
   reorderIndex,
@@ -54,7 +55,7 @@ const state: TimelineState = {
 const videoLane = (from: TimelineState): TrackBlock[] => trackModel(from).tracks.find((track) => track.kind === 'video')!.lanes[0]
 
 /** Where the model draws an element after the drop's action, read back through the reducer and the model. */
-const blockAfter = (drop: Parameters<typeof blockDropAction>[1]) => {
+const blockAfter = (drop: Extract<Parameters<typeof blockDropAction>[1], { id: string }>) => {
   const action = blockDropAction(state, drop)
   expect(action).not.toBeNull()
   const next = timelineReducer(state, action!)
@@ -435,6 +436,89 @@ describe('dragging a video overlay’s or an audio track’s edge (#1142, part 2
     expect(sourceTrimForLength(state, 'o2', 'video-overlay', 'end', 2)).toBeNull()
     expect(sourceTrimForLength(state, 't1', 'text', 'end', 2)).toBeNull()
     expect(sourceTrimForLength(state, 'a1', 'video', 'end', 2)).toBeNull()
+  })
+})
+
+describe('dragging several blocks together (#1145, step 4a)', () => {
+  // The fixture's text at 1–4, image overlay at 2–7 and shape group from 4.
+  const group = [
+    { id: 't1', start: 1 },
+    { id: 'o2', start: 2 },
+    { id: 'g1', start: 4 },
+  ]
+
+  it('moves every block by as much as the dragged one, keeping their spacing, and lands the dragged one where it snapped', () => {
+    // o2 dragged +1.25 s, snapped to 3.2347: the others move by 1.2347, to the millisecond.
+    const moved = groupRetime(group[1], group, { start: 3.2347, snappedTo: 3.2347 })
+    expect([...moved.starts]).toEqual([
+      ['t1', 2.235],
+      ['o2', 3.2347],
+      ['g1', 5.235],
+    ])
+    expect(moved.snappedTo).toBe(3.2347)
+  })
+
+  it('stops when the earliest block reaches the start, and then drops the snap', () => {
+    // o2 dragged -1.5 s would take t1 to -0.5: the group moves -1 s instead.
+    const moved = groupRetime(group[1], group, { start: 0.5, snappedTo: 0.5 })
+    expect([...moved.starts]).toEqual([
+      ['t1', 0],
+      ['o2', 1],
+      ['g1', 3],
+    ])
+    expect(moved.snappedTo).toBeNull()
+  })
+
+  it('leaves out of the snap targets the edges of every block that moves', () => {
+    const model = trackModel(state)
+    const alone = snapTargets(model, 'o2', 0)
+    const together = snapTargets(model, new Set(['t1', 'o2']), 0)
+    // The text's start, 1, is no other block's edge: a target while the text stays put, and not while it moves too.
+    expect(alone).toContain(1)
+    expect(together).not.toContain(1)
+    expect(together.every((time) => alone.includes(time))).toBe(true)
+  })
+
+  it('asks for one elements-retimed for the group, leaving out sequence blocks; nothing when only those remain', () => {
+    expect(
+      blockDropAction(state, {
+        type: 'retime-many',
+        moves: [
+          { id: 't1', kind: 'text', start: 2 },
+          { id: 'e1', kind: 'video', start: 5 },
+          { id: 'o2', kind: 'image-overlay', start: 3 },
+          { id: 'g1', kind: 'shapes', start: 5 },
+          { id: 'a1', kind: 'audio', start: 1 },
+          { id: 'o1', kind: 'video-overlay', start: 7 },
+        ],
+      }),
+    ).toEqual({
+      type: 'elements-retimed',
+      moves: [
+        { kind: 'text', id: 't1', offset: 2 },
+        { kind: 'video-overlay', id: 'o2', offset: 3 },
+        { kind: 'shape-group', id: 'g1', offset: 5 },
+        { kind: 'audio-track', id: 'a1', offset: 1 },
+        { kind: 'video-overlay', id: 'o1', offset: 7 },
+      ],
+    })
+    expect(blockDropAction(state, { type: 'retime-many', moves: [{ id: 'e1', kind: 'video', start: 5 }] })).toBeNull()
+  })
+
+  it('moves each element as a drag of it alone would', () => {
+    const drops = [
+      { id: 't1', kind: 'text', start: 2 },
+      { id: 'o2', kind: 'image-overlay', start: 3 },
+      { id: 'g1', kind: 'shapes', start: 5 },
+      { id: 'a1', kind: 'audio', start: 1 },
+      { id: 'o1', kind: 'video-overlay', start: 7 },
+    ] as const
+    const together = timelineReducer(state, blockDropAction(state, { type: 'retime-many', moves: drops })!)
+    const oneByOne = drops.reduce(
+      (current, drop) => timelineReducer(current, blockDropAction(current, { type: 'retime', ...drop })!),
+      state,
+    )
+    expect(together).toEqual(oneByOne)
   })
 })
 
