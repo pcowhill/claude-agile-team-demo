@@ -171,7 +171,8 @@ test('R reaches the cheat sheet and the guide\'s generated table (#522)', async 
 
 test('the playhead keeps up with the picture at 2×, and so does an audio track (#522)', async ({
   page,
-}) => {
+  browserName,
+}, testInfo) => {
   await page.goto('./')
   // A longer take than the other tests use: at 2× a 1.5 s clip is gone in
   // 0.75 s of wall time, and a measurement window that runs past the end
@@ -215,20 +216,62 @@ test('the playhead keeps up with the picture at 2×, and so does an audio track 
   // The audio track carries the rate rather than being dragged along by
   // re-seeks: its own clock advances at about twice wall time.
   expect(await track.evaluate((el: HTMLAudioElement) => el.playbackRate)).toBe(2)
-  const before = await track.evaluate((el: HTMLAudioElement) => el.currentTime)
-  const wallStart = Date.now()
-  await page.waitForTimeout(600)
-  const after = await track.evaluate((el: HTMLAudioElement) => el.currentTime)
-  const wall = (Date.now() - wallStart) / 1000
+  // Its clock is sampled in the page every 20 ms for 600 ms, beside its
+  // `seeking` events, so the rate comes from the page's own timestamps and
+  // a step that holds a seek can be left out (#1121): the drift correction
+  // moves a track by seeks too, and those are not its clock.
+  const steps = await track.evaluate(
+    (el: HTMLAudioElement) =>
+      new Promise<{ wall: number; advance: number; seeked: boolean }[]>((resolve) => {
+        let seeks = 0
+        const onSeeking = () => seeks++
+        el.addEventListener('seeking', onSeeking)
+        const out: { wall: number; advance: number; seeked: boolean }[] = []
+        let last = { at: performance.now(), time: el.currentTime, seeks }
+        const id = setInterval(() => {
+          const now = { at: performance.now(), time: el.currentTime, seeks }
+          out.push({ wall: now.at - last.at, advance: now.time - last.time, seeked: now.seeks !== last.seeks })
+          last = now
+        }, 20)
+        setTimeout(() => {
+          clearInterval(id)
+          el.removeEventListener('seeking', onSeeking)
+          resolve(out)
+        }, 600)
+      }),
+  )
   // The measurement is only meaningful while the sequence was playing the
   // whole time — a window that ran past the end would average in a stopped
   // clock, which is how this reads 1× for the wrong reason.
   await expect(page.getByRole('button', { name: 'Pause preview' })).toBeVisible()
+  const own = steps.filter((step) => !step.seeked && step.advance >= 0)
+  // Firefox's audio output in CI can stall when a track starts beside the
+  // picture: a bare <audio> the app does not manage stood still for 600 ms
+  // in 37 of 90 runs, and its clock does not move at any rate then (#1247).
+  // A window whose clock stood still for 100 ms or more is that stall, not
+  // a rate, so there it is recorded rather than measured. Chromium's clock
+  // did not stand still for one 20 ms step in 180 CI runs (#1121's probe),
+  // so it always measures, and a stall there fails.
+  let still = 0
+  let stalled = false
+  for (const step of own) {
+    still = step.advance > 0 ? 0 : still + step.wall
+    if (still >= 100) stalled = true
+  }
+  if (stalled && browserName === 'firefox') {
+    testInfo.annotations.push({
+      type: 'audio-output-stalled',
+      description: 'the track’s clock stood still for 100 ms or more in the window (#1121, #1247)',
+    })
+    return
+  }
+  const ratio =
+    own.reduce((sum, step) => sum + step.advance, 0) / (own.reduce((sum, step) => sum + step.wall, 0) / 1000)
   // Generous either side: this is a real-time measurement under whatever
   // load the suite is carrying (#365). At 1× — the bug this catches — the
   // ratio would be 1, less than half of the lower bound.
-  expect((after - before) / wall).toBeGreaterThan(1.4)
-  expect((after - before) / wall).toBeLessThan(2.6)
+  expect(ratio).toBeGreaterThan(1.4)
+  expect(ratio).toBeLessThan(2.6)
 })
 
 test('a still’s wall clock takes the review rate too (#522)', async ({ page }) => {
