@@ -56,12 +56,16 @@ async function setUp(page: Page) {
   await expect(blocks(page, 'Video track')).toHaveCount(3)
 }
 
-/** The ids of the selected blocks and of the selected rows, in one page read each. */
-async function selectedIds(page: Page): Promise<{ blocks: string[]; rows: string[] }> {
-  return {
-    blocks: (await selectedBlocks(page).evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.id ?? ''))).sort(),
-    rows: (await selectedRows(page).evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.selectionId ?? ''))).sort(),
-  }
+/** The ids of the selected blocks and of the selected rows, in one page read, so from one render. */
+function selectedIds(page: Page): Promise<{ blocks: string[]; rows: string[] }> {
+  return page.evaluate(() => {
+    const ids = (selector: string, key: 'id' | 'selectionId') =>
+      Array.from(document.querySelectorAll<HTMLElement>(selector), (el) => el.dataset[key] ?? '').sort()
+    return {
+      blocks: ids('section[aria-label="Timeline"] .tt-block[aria-current="true"]', 'id'),
+      rows: ids('section[aria-label="Timeline List"] li[aria-current="true"]', 'selectionId'),
+    }
+  })
 }
 
 test.describe('several selected elements (#1145, step 1)', () => {
@@ -122,13 +126,14 @@ test.describe('several selected elements (#1145, step 1)', () => {
     const ids = await video.evaluateAll((els) => els.map((el) => (el as HTMLElement).dataset.id ?? ''))
     await video.nth(0).click()
     await video.nth(2).click({ modifiers: ['Shift'] })
-    expect(await selectedIds(page)).toEqual({ blocks: [...ids].sort(), rows: [...ids].sort() })
+    // Polled: a click resolves once dispatched, not once rendered (quality-and-ci.md).
+    await expect.poll(() => selectedIds(page)).toEqual({ blocks: [...ids].sort(), rows: [...ids].sort() })
 
     // In the list: the anchor is still the first entry, so Shift-click on
     // the second row narrows the run to the first two.
     const sequenceRows = rowsOf(page, 'Sequence')
     await sequenceRows.nth(1).locator(':scope > .timeline-entry-main .timeline-name').click({ modifiers: ['Shift'] })
-    expect(await selectedIds(page)).toEqual({ blocks: ids.slice(0, 2).sort(), rows: ids.slice(0, 2).sort() })
+    await expect.poll(() => selectedIds(page)).toEqual({ blocks: ids.slice(0, 2).sort(), rows: ids.slice(0, 2).sort() })
     // Shift-press does not leave the page's text selected across the rows.
     expect(await page.evaluate(() => window.getSelection()?.toString() ?? '')).toBe('')
 
@@ -136,5 +141,34 @@ test.describe('several selected elements (#1145, step 1)', () => {
     await rowsOf(page, 'Text overlays').nth(1).locator(':scope > .audio-track-strip').click({ modifiers: ['Shift'] })
     await expect(selectedRows(page)).toHaveCount(1)
     await expect(selectedBlocks(page)).toHaveCount(1)
+  })
+
+  test('after a Shift-click in the list, selecting that row from the Timeline still scrolls the list to it', async ({
+    page,
+  }) => {
+    // #1202's review: the Shift-click left the anchor where it was but
+    // marked the clicked row as selected in the list, and the stale mark
+    // kept the list from scrolling when the Timeline selected that row.
+    await setUp(page)
+    const texts = rowsOf(page, 'Text overlays')
+    await texts.nth(0).locator(':scope > .audio-track-strip').click()
+    await texts.nth(1).locator(':scope > .audio-track-strip').click({ modifiers: ['Shift'] })
+    await expect(selectedRows(page)).toHaveCount(2)
+    const rowInPanel = () =>
+      page.evaluate(() => {
+        const list = document.querySelector('section[aria-label="Timeline List"]')!.getBoundingClientRect()
+        const rows = document.querySelectorAll('ol[aria-label="Text overlays"] > li')
+        const row = rows[rows.length - 1].getBoundingClientRect()
+        return row.top >= list.top - 0.5 && row.bottom <= list.bottom + 0.5
+      })
+    await listRegion(page).evaluate((section) => {
+      section.scrollTop = 0
+    })
+    // Below the panel's fold once scrolled to the top, so a scroll is needed.
+    expect(await rowInPanel(), 'the second text row is out of view before the Timeline selects it').toBe(false)
+    const id = await texts.nth(1).getAttribute('data-selection-id')
+    await timelineRegion(page).locator(`.tt-block[data-id="${id}"]`).click()
+    await expect(selectedRows(page)).toHaveCount(1)
+    await expect.poll(rowInPanel, { message: 'the Timeline List scrolled to the row selected from the Timeline' }).toBe(true)
   })
 })

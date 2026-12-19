@@ -1,6 +1,6 @@
 import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties, KeyboardEvent, MouseEvent, ReactNode } from 'react'
-import { rangeSelection, toggledSelection } from '../lib/selection'
+import { anchorOf, rangeSelection, toggledSelection } from '../lib/selection'
 import type { Selection, Selections } from '../lib/selection'
 import { textName } from '../lib/trackLayout'
 import type {
@@ -3490,7 +3490,7 @@ export function Timeline({
     if (adjust !== null) {
       // Opening, not closing: the toggle still reads its state before the click.
       if (row.contains(adjust) && adjust.getAttribute('aria-expanded') !== 'true') {
-        selectedHere.current = id
+        markSelectedHere(id)
         onSelect({ kind, id })
       }
       return
@@ -3498,14 +3498,29 @@ export function Timeline({
     const main = event.target.closest(ROW_MAIN_LINE)
     if (main === null || main.parentElement !== row) return
     if (event.target.closest(ROW_CONTROLS) !== null) return
-    selectedHere.current = id
     // Ctrl/Cmd-click toggles the row, Shift-click ranges over its section
     // from the anchor (#1145); a plain click selects it alone.
-    if (onSelectMany !== undefined && (event.ctrlKey || event.metaKey)) {
-      onSelectMany(toggledSelection(selections, { kind, id }))
-    } else if (onSelectMany !== undefined && event.shiftKey) {
-      onSelectMany(rangeSelection(selections, sectionOrder(kind), { kind, id }))
-    } else onSelect({ kind, id })
+    if (onSelectMany !== undefined && (event.ctrlKey || event.metaKey || event.shiftKey)) {
+      const next =
+        event.ctrlKey || event.metaKey
+          ? toggledSelection(selections, { kind, id })
+          : rangeSelection(selections, sectionOrder(kind), { kind, id })
+      markSelectedHere(anchorOf(next)?.id ?? null)
+      onSelectMany(next)
+    } else {
+      markSelectedHere(id)
+      onSelect({ kind, id })
+    }
+  }
+  // Records the anchor a click here leaves, so the effect below does not
+  // scroll to it. That is the anchor, not always the clicked row: a
+  // Shift-click keeps the anchor, and a Ctrl/Cmd-click on the anchor hands
+  // it to the element added before it. When the anchor does not change,
+  // the effect does not run to consume the mark, so none is left: a stale
+  // mark would stop the list scrolling to that row when the Timeline
+  // selects it later (#1202's review).
+  const markSelectedHere = (anchorId: string | null) => {
+    selectedHere.current = anchorId === selectedId ? null : anchorId
   }
   // The run a Shift-click ranges over (#1145): the rows of one section, in
   // the order the list shows them.
