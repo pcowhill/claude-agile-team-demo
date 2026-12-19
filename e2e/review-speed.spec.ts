@@ -187,7 +187,7 @@ test('the playhead keeps up with the picture at 2×, and so does an audio track 
   await page.getByRole('button', { name: 'Add tone.wav to timeline' }).click()
   const track = page.getByTestId('preview-audio-0')
 
-  await setReviewSpeed(page, '2')
+  await setReviewSpeed(page, process.env.PROBE_RATE ?? '2')
   await page.getByRole('button', { name: 'Play preview' }).click()
 
   // The published position and the element's own clock agree — read inside
@@ -214,16 +214,76 @@ test('the playhead keeps up with the picture at 2×, and so does an audio track 
 
   // The audio track carries the rate rather than being dragged along by
   // re-seeks: its own clock advances at about twice wall time.
-  expect(await track.evaluate((el: HTMLAudioElement) => el.playbackRate)).toBe(2)
-  const before = await track.evaluate((el: HTMLAudioElement) => el.currentTime)
+  expect(await track.evaluate((el: HTMLAudioElement) => el.playbackRate)).toBe(Number(process.env.PROBE_RATE ?? '2'))
+  // PROBE1121 (measurement only, #1121): the old node-side ratio beside an
+  // in-page one, and the clock sampled in the page every 20 ms.
+  await track.evaluate((el: HTMLAudioElement) => {
+    const w = window as unknown as { __probe: number[][]; __seeks: number[] }
+    w.__probe = []
+    w.__seeks = []
+    el.addEventListener('seeking', () => w.__seeks.push(Math.round(performance.now())))
+    const id = setInterval(() => w.__probe.push([Math.round(performance.now()), Math.round(el.currentTime * 1000), el.seeking ? 1 : 0, el.readyState]), 20)
+    setTimeout(() => clearInterval(id), 1500)
+  })
+  const n0 = Date.now()
+  const s0 = await track.evaluate((el: HTMLAudioElement) => ({ ct: el.currentTime, now: performance.now() }))
+  const before = s0.ct
   const wallStart = Date.now()
   await page.waitForTimeout(600)
-  const after = await track.evaluate((el: HTMLAudioElement) => el.currentTime)
+  const n1 = Date.now()
+  const s1 = await track.evaluate((el: HTMLAudioElement) => ({ ct: el.currentTime, now: performance.now() }))
+  const after = s1.ct
   const wall = (Date.now() - wallStart) / 1000
+  const rtt1 = Date.now() - n1
+  const stillPlaying = await page.getByRole('button', { name: 'Pause preview' }).isVisible()
+  const samples = await page.evaluate(() => (window as unknown as { __probe: number[][] }).__probe)
+  const seeks = await page.evaluate(() => (window as unknown as { __seeks: number[] }).__seeks)
+  const t0 = samples[0][0]
+  // A control: a bare <audio> on the same source, which the app does not
+  // manage, played at 2× and sampled the same way.
+  const bare = await track.evaluate(async (el: HTMLAudioElement) => {
+    const a = new Audio(el.currentSrc)
+    a.muted = el.muted
+    a.playbackRate = 2
+    const seeksBare: number[] = []
+    a.addEventListener('seeking', () => seeksBare.push(1))
+    await a.play().catch(() => {})
+    const out: number[][] = []
+    const start = performance.now()
+    while (performance.now() - start < 800) {
+      await new Promise((r) => setTimeout(r, 20))
+      out.push([Math.round(performance.now()), Math.round(a.currentTime * 1000)])
+    }
+    a.pause()
+    return { out, seeks: seeksBare.length }
+  })
+  const bareSteps = bare.out.slice(1).map((s, i) => `${s[0] - bare.out[i][0]}:${s[1] - bare.out[i][1]}`)
+  const steps = samples.slice(1).map((s, i) => [s[0] - samples[i][0], s[1] - samples[i][1]])
+  console.log(
+    'PROBE1121',
+    JSON.stringify({
+      rate: process.env.PROBE_RATE ?? '2',
+      nodeRatio: Number(((after - before) / wall).toFixed(3)),
+      pageRatio: Number(((s1.ct - s0.ct) / ((s1.now - s0.now) / 1000)).toFixed(3)),
+      wallMs: Math.round(wall * 1000),
+      pageMs: Math.round(s1.now - s0.now),
+      rtt0: wallStart - n0,
+      rtt1,
+      stillPlaying,
+      maxGapMs: Math.max(...steps.map((s) => s[0])),
+      maxStallMs: Math.max(0, ...steps.filter((s) => s[1] === 0).map((s) => s[0])),
+      steps: steps.map((s) => `${s[0]}:${s[1]}`).join(' '),
+      seeksAt: seeks.map((t) => t - t0).join(' '),
+      jumpsAt: samples.slice(1).filter((s, i) => s[1] - samples[i][1] > 300).map((s) => s[0] - t0).join(' '),
+      bareSeeks: bare.seeks,
+      states: samples.map((s) => `${s[2]}${s[3]}`).join(' '),
+      bareSteps: bareSteps.join(' '),
+    }),
+  )
   // The measurement is only meaningful while the sequence was playing the
   // whole time — a window that ran past the end would average in a stopped
   // clock, which is how this reads 1× for the wrong reason.
-  await expect(page.getByRole('button', { name: 'Pause preview' })).toBeVisible()
+  expect(stillPlaying).toBe(true)
   // Generous either side: this is a real-time measurement under whatever
   // load the suite is carrying (#365). At 1× — the bug this catches — the
   // ratio would be 1, less than half of the lower bound.
