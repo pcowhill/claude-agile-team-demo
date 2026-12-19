@@ -5,6 +5,7 @@ import {
   boundaryTransitions,
   effectiveDuration,
   entryOutputDuration,
+  isGapEntry,
   isSlateEntry,
   isStillEntry,
   markersOf,
@@ -75,6 +76,16 @@ export interface TrackBlock {
   end: number
   /** A slate's own colour; the other kinds take their colour from `kind`. */
   color?: string
+  /**
+   * A gap in the sequence (#1147): a slate in every other way (`kind` is
+   * 'slate', so it drags and resizes as one), drawn as empty space.
+   */
+  gap?: true
+}
+
+/** How a block reads in its accessible name: its kind's label, or "gap" for a gap (#1147). */
+export function blockKindLabel(block: Pick<TrackBlock, 'kind' | 'gap'>): string {
+  return block.gap === true ? 'gap' : BLOCK_KIND_LABELS[block.kind]
 }
 
 /** Where two sequence entries overlap under a transition (#41). */
@@ -155,7 +166,7 @@ export function trackModel(state: TimelineState): TrackModel {
       name: entry.name,
       start,
       end: start + entryOutputDuration(entry, remaps),
-      ...(isSlateEntry(entry) ? { color: entry.color } : {}),
+      ...(isGapEntry(entry) ? { gap: true as const } : isSlateEntry(entry) ? { color: entry.color } : {}),
     }
   })
   const transitions: TrackTransition[] = []

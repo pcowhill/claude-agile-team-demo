@@ -8,7 +8,7 @@ The **media library** is the shelf: every file you import or record sits there a
 
 ## The five sections of the timeline
 
-- **Sequence** — the video's spine. Its entries play one after another, and their combined length, less the transitions that overlap them, is the video's length. A sequence entry is a video clip, a still image, or a **slate**, a solid colour. Transitions live on the boundary between two entries.
+- **Sequence** — the video's spine. Its entries play one after another, and their combined length, less the transitions that overlap them, is the video's length. A sequence entry is a video clip, a still image, a **slate**, a solid colour, or a **gap**, a stretch where no entry plays: the picture there is black and the sequence is silent, while audio tracks, overlays, text and shapes play on over it. Entries close up to one another unless you add a gap between them ([Gaps](timeline.md#gaps)). Transitions live on the boundary between two entries.
 - **Audio** — **audio tracks**: sound clips placed at a start time, trimmed, overlapping freely, mixed with the sequence's own sound.
 - **Overlays** — **overlay layers**: a video or an image placed above the sequence inside a rectangle of the frame — picture-in-picture, a logo, a webcam bubble — with a start time and its own trim or duration.
 - **Shapes** — **shape groups**: rectangles, ellipses, arrows and numbered badges drawn on the picture, shown, faded or drawn on together for a window of time. See [Shapes and annotations](shapes-and-annotations.md).

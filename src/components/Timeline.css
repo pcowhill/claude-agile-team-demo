@@ -205,6 +205,14 @@
   display: inline-block;
 }
 
+/* A gap's thumbnail (#1147): an empty, outlined box, as the Timeline draws it. */
+.clip-thumbnail-gap {
+  display: inline-block;
+  box-sizing: border-box;
+  background: transparent;
+  border: 1px dashed #6a6a6a;
+}
+
 .timeline-entry .clip-name {
   flex: 1;
   overflow: hidden;
@@ -522,6 +530,14 @@
 
 .timeline-entry-bar-slate {
   background: #888;
+}
+
+/* A gap (#1147): its interval outlined, not filled, so the strip shows the
+   space it leaves in the sequence. */
+.timeline-entry-bar-gap {
+  box-sizing: border-box;
+  background: transparent;
+  border: 1px dashed #6a6a6a;
 }
 
 /* Text overlays' coverage bars (#180): no library badge to match (text is

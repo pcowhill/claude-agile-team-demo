@@ -17,7 +17,7 @@ import type { PlayheadSplit } from './lib/playheadSplit'
 import type { Selection, Selections } from './lib/selection'
 import type { AutosaveStore } from './lib/autosave'
 import { extractAudioClip } from './lib/extractAudio'
-import { FREEZE_STILL_DURATION, freezeFrameClip } from './lib/freezeFrame'
+import { FREEZE_STILL_DURATION, freezeFrameClip, freezeTargetAt } from './lib/freezeFrame'
 import { markedExportRange } from './lib/exportVideo'
 import type { FreezeTarget } from './lib/freezeFrame'
 import type { SourceDimensions } from './lib/frameSize'
@@ -29,6 +29,7 @@ import {
   audioTrackFromClip,
   emptyTimeline,
   entryFromClip,
+  gapEntry,
   slateEntry,
   imageOverlayFromClip,
   REPEAT_TO_END_MAX_COPIES,
@@ -969,6 +970,27 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
               })
             }
             onSetSlateColor={(id, color) => dispatchTimeline({ type: 'slate-color-set', id, color })}
+            onAddGap={() => {
+              // Add ▾ → Gap (#1147): a gap at the playhead, placed as a
+              // freeze frame's still is — between the halves of the clip
+              // under it, or at the nearest boundary where the razor
+              // cannot cut — in one action, so one Undo step.
+              const target = freezeTargetAt(
+                timeline,
+                Math.min(playheadRef.current, totalDuration(timeline)),
+                'split',
+              )
+              dispatchTimeline({
+                type: 'gap-inserted',
+                gap: gapEntry(crypto.randomUUID()),
+                placement:
+                  target === null
+                    ? null
+                    : target.kind === 'split'
+                      ? { ...target, newEntryId: crypto.randomUUID() }
+                      : target,
+              })
+            }}
             onSetTransition={(beforeId, afterId, transition) =>
               dispatchTimeline({ type: 'transition-set', beforeId, afterId, transition })
             }

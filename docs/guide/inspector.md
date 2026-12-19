@@ -16,7 +16,7 @@ The selected element's settings, in a panel of their own. Select an element in t
 
 **Where to find it.** The Inspector panel.
 
-**What it does.** Shows the selected element's name and what kind of element it is (*Video clip*, *Still*, *Color slate*, *Audio track*, *Video overlay*, *Image overlay*, *Text overlay* or *Shape group*), followed by its settings. With nothing selected, it says **Select an element in the Timeline or the Timeline List to see its settings.** With several selected, it shows how many, as *2 elements*, and the settings they have in common: see [Several elements at once](#several-elements-at-once).
+**What it does.** Shows the selected element's name and what kind of element it is (*Video clip*, *Still*, *Color slate*, *Gap*, *Audio track*, *Video overlay*, *Image overlay*, *Text overlay* or *Shape group*), followed by its settings. With nothing selected, it says **Select an element in the Timeline or the Timeline List to see its settings.** With several selected, it shows how many, as *2 elements*, and the settings they have in common: see [Several elements at once](#several-elements-at-once).
 
 **Details.** Every kind of element on the timeline shows in the Inspector. A text overlay's name is the first line of its text, as its block in the Timeline shows it. An edit in the Inspector is an ordinary edit: [Undo](undo-redo.md) takes it back, and the Preview shows it at once. Controls that a [plugin](plugins.md) adds appear or disappear in the Inspector exactly as they do in the Timeline List row. With the Visual effects plugin turned off, for example, a picture effect's row reads *(unavailable)* in both places.
 
@@ -28,9 +28,9 @@ The selected element's settings, in a panel of their own. Select an element in t
 
 **What it does.** Arranges the element's settings in groups, each with a **▾** / **▸** to open or close it. Which groups an element has depends on its kind.
 
-A **sequence element** (a video clip, still or color slate):
+A **sequence element** (a video clip, still, color slate or gap):
 
-- **Timing**: In and Out, with **Trim…**, **Cut…** and **Split…**, on a video clip; *Shows for* on a still or slate, and a slate's color.
+- **Timing**: In and Out, with **Trim…**, **Cut…** and **Split…**, on a video clip; *Shows for* on a still or slate, and a slate's color; *Lasts* on a [gap](timeline.md#gaps), which has no other group but **Transition**.
 - **Audio**: Volume, Mute and the fades, on a video clip.
 - **Picture**: the [Picture ▸](timeline.md#picture) treatments (color, orientation, crop, background, spotlight and redaction), on a video clip or a still.
 - **Effects**: the element's zooms, speed segments, pauses, picture effects and volume changes, and the [+ Effect ▾](timeline.md#effect) menu to add one.

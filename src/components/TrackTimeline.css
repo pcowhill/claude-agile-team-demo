@@ -192,6 +192,18 @@
   background: #888;
 }
 
+/* A gap in the sequence (#1147): empty space, outlined so it can be found,
+   selected and deleted. Its picture is black, so the outline stays dim. */
+.tt-block-slate.tt-block-gap {
+  background: transparent;
+  border: 1px dashed #6a6a6a;
+}
+
+.tt-block-gap .tt-block-name {
+  color: #aaa;
+  text-shadow: none;
+}
+
 .tt-block-text {
   background: #a53a7a;
 }

@@ -27,6 +27,8 @@ export const ADD_TEXT = 'Text overlay'
 export const IMPORT_SUBTITLES = 'Subtitles from .srt file…'
 /** Shape groups (#683), added after the three above. */
 export const ADD_SHAPES = 'Shape group'
+/** A gap in the sequence at the playhead (#1147), after Color slate. */
+export const ADD_GAP = 'Gap'
 
 /** Opens Add ▾ if it is not already open, and returns its panel. */
 export async function openAddMenu(): Promise<HTMLElement> {

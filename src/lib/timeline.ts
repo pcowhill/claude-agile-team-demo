@@ -159,6 +159,18 @@ export interface TimelineEntry {
    */
   color?: string
   /**
+   * Present, and true, exactly when the entry is a gap in the sequence
+   * (#1147, ADR 0010): a stretch of the Video track where nothing plays.
+   * A gap is a slate whose color is black (`GAP_COLOR`) and cannot be
+   * changed, so every slate path already draws it black and silent in the
+   * Preview and in every export, under whatever overlays, text, shapes and
+   * audio play over it. The flag changes only what the user is shown and
+   * offered: the Timeline draws it as empty space, the Timeline List as a
+   * "Gap" row with its duration, and `slate-color-set` refuses it. Absent
+   * on every other entry, so gap-free states and files are unchanged.
+   */
+  gap?: true
+  /**
    * Volume of the entry's own audio, 0 to `MAX_VOLUME` (#104, #692). Absent means full volume —
    * the fields are additive so pre-#104 states (and saved files) stay valid.
    */
@@ -555,6 +567,33 @@ export function isSlateEntry(entry: Pick<TimelineEntry, 'kind'>): boolean {
 }
 
 /**
+ * Whether a timeline entry is a gap in the sequence (#1147): a slate that
+ * stands for nothing playing (see `TimelineEntry.gap`). Every gap is also a
+ * slate, so `isSlateEntry` and `isStillEntry` hold for it too.
+ */
+export function isGapEntry(entry: Pick<TimelineEntry, 'kind' | 'gap'>): boolean {
+  return entry.kind === 'slate' && entry.gap === true
+}
+
+/** A gap's picture (#1147): black, as the Preview shows before a sequence starts. */
+export const GAP_COLOR = '#000000'
+
+/**
+ * How long a new gap lasts (#1147): the freeze frame's beat (#379), long
+ * enough to see on the Timeline and to read as a pause. Editable afterwards
+ * like any still's duration (`still-duration-set`).
+ */
+export const DEFAULT_GAP_DURATION = 2
+
+/**
+ * What Add ▾ → Gap inserts (#1147): a black slate marked as a gap, named
+ * "Gap". It references no media, as a slate does not.
+ */
+export function gapEntry(id: string, duration: number = DEFAULT_GAP_DURATION): TimelineEntry {
+  return { ...slateEntry(id, GAP_COLOR, duration), name: 'Gap', gap: true }
+}
+
+/**
  * The color a newly added slate starts with (#143) — the customer's own
  * example ("a red screen before fading into my clip"). Any 24-bit color is
  * settable afterwards via `slate-color-set`.
@@ -720,6 +759,23 @@ export type TimelineAction =
         | { kind: 'split'; entryId: string; atSourceTime: number; newEntryId: string }
         | { kind: 'before'; entryId: string }
         | { kind: 'after'; entryId: string }
+    }
+  | {
+      /**
+       * Add ▾ → Gap (#1147): insert a gap (`gapEntry`) at the playhead,
+       * placed exactly as a freeze frame's still is (`frame-frozen`, whose
+       * placement this shares): between the halves of the entry under the
+       * playhead where the razor can cut, before or after it where it
+       * cannot, and alone in an empty sequence when `placement` is null.
+       * One action, so one undo step removes the gap and rejoins the halves.
+       */
+      type: 'gap-inserted'
+      gap: TimelineEntry
+      placement:
+        | { kind: 'split'; entryId: string; atSourceTime: number; newEntryId: string }
+        | { kind: 'before'; entryId: string }
+        | { kind: 'after'; entryId: string }
+        | null
     }
   | {
       /**
@@ -2731,6 +2787,46 @@ function reduceMarkers(
   }
 }
 
+/**
+ * `entry` inserted at a playhead placement, for `frame-frozen` (#379) and
+ * `gap-inserted` (#1147); the state unchanged when it cannot go there.
+ * 'split' delegates to `entry-split` exactly (same guards, same effect
+ * re-keying) and puts the entry between the halves, on a boundary that is a
+ * fresh hard cut carrying no transition to disturb. 'before' and 'after'
+ * insert without cutting, and normalization drops a transition on the
+ * boundary they separate.
+ */
+function insertedAt(
+  state: TimelineState,
+  entry: TimelineEntry,
+  placement:
+    | { kind: 'split'; entryId: string; atSourceTime: number; newEntryId: string }
+    | { kind: 'before'; entryId: string }
+    | { kind: 'after'; entryId: string },
+): TimelineState {
+  if (state.entries.some((existing) => existing.id === entry.id)) return state
+  if (placement.kind === 'split') {
+    if (placement.newEntryId === entry.id) return state
+    const split = reduceTimelineCollections(state, {
+      type: 'entry-split',
+      id: placement.entryId,
+      atSourceTime: placement.atSourceTime,
+      newEntryId: placement.newEntryId,
+    })
+    if (split === state) return state
+    // The first half kept the original id (the entry-split rule), so the
+    // entry slots in right after it, between the halves.
+    const halfIndex = split.entries.findIndex((each) => each.id === placement.entryId)
+    const entries = [...split.entries.slice(0, halfIndex + 1), entry, ...split.entries.slice(halfIndex + 1)]
+    return withEffects({ ...effectListsOf(split), entries })
+  }
+  const index = state.entries.findIndex((each) => each.id === placement.entryId)
+  if (index === -1) return state
+  const at = placement.kind === 'before' ? index : index + 1
+  const entries = [...state.entries.slice(0, at), entry, ...state.entries.slice(at)]
+  return withEffects({ ...effectListsOf(state), entries })
+}
+
 /** The single-element removal `elements-removed` folds (#1145, step 3), one per kind. */
 function removalOf(element: { kind: SettingsElementKind; id: string }): TimelineAction {
   const { id } = element
@@ -3055,34 +3151,20 @@ function reduceTimelineCollections(
       if (!Number.isFinite(still.duration) || still.duration <= 0) return state
       // A still's window is always [0, duration] (see TimelineEntry).
       if (still.inPoint !== 0 || still.outPoint !== still.duration) return state
-      if (state.entries.some((entry) => entry.id === still.id)) return state
-      if (placement.kind === 'split') {
-        if (placement.newEntryId === still.id) return state
-        // The cut is exactly the razor's: same guards, same effect
-        // re-keying, by delegating to the entry-split case above.
-        const split = reduceTimelineCollections(state, {
-          type: 'entry-split',
-          id: placement.entryId,
-          atSourceTime: placement.atSourceTime,
-          newEntryId: placement.newEntryId,
-        })
-        if (split === state) return state
-        // The first half kept the original id (the entry-split rule), so the
-        // still slots in right after it — between the halves, on a boundary
-        // that is a fresh hard cut carrying no transition to disturb.
-        const halfIndex = split.entries.findIndex((entry) => entry.id === placement.entryId)
-        const entries = [
-          ...split.entries.slice(0, halfIndex + 1),
-          still,
-          ...split.entries.slice(halfIndex + 1),
-        ]
-        return withEffects({ ...effectListsOf(split), entries })
+      return insertedAt(state, still, placement)
+    }
+    case 'gap-inserted': {
+      // A gap (#1147): validated whole, then placed as a freeze's still is.
+      const { gap, placement } = action
+      if (!isGapEntry(gap) || gap.color !== GAP_COLOR) return state
+      if (!Number.isFinite(gap.duration) || gap.duration <= 0) return state
+      if (gap.inPoint !== 0 || gap.outPoint !== gap.duration) return state
+      if (placement === null) {
+        // Nothing to place it against: only an empty sequence takes it alone.
+        if (state.entries.length > 0) return state
+        return withEffects({ ...effectListsOf(state), entries: [gap] })
       }
-      const index = state.entries.findIndex((entry) => entry.id === placement.entryId)
-      if (index === -1) return state
-      const at = placement.kind === 'before' ? index : index + 1
-      const entries = [...state.entries.slice(0, at), still, ...state.entries.slice(at)]
-      return withEffects({ ...effectListsOf(state), entries })
+      return insertedAt(state, gap, placement)
     }
     case 'range-cut':
       return cutRange(state, action)
@@ -3505,6 +3587,9 @@ function reduceTimelineCollections(
       // rejected rather than normalized — the color picker only emits that
       // shape, so anything else is a programmatic caller's mistake.
       if (!isSlateEntry(entry)) return state
+      // A gap's black is what it is, not a choice (#1147): a coloured gap
+      // would be a slate, which the user adds as one.
+      if (isGapEntry(entry)) return state
       if (!isValidSlateColor(action.color)) return state
       if (action.color === entry.color) return state
       const entries = [...state.entries]

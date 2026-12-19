@@ -50,6 +50,7 @@ import {
   rowMenuTrigger,
 } from '../test/timelineRowMenu'
 import {
+  ADD_GAP,
   ADD_SHAPES,
   ADD_SLATE,
   ADD_TEXT,
@@ -3366,9 +3367,11 @@ describe("the timeline header's Add ▾ menu (#418)", () => {
 
     const menu = await openAddMenu()
     // Shape group (#683) joined the three later; it sits beside Text
-    // overlay, the other thing drawn over the picture.
+    // overlay, the other thing drawn over the picture. Gap (#1147) sits
+    // after Color slate, the other item that adds to the sequence.
     expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
       ADD_SLATE,
+      ADD_GAP,
       ADD_TEXT,
       ADD_SHAPES,
       IMPORT_SUBTITLES,
@@ -3420,10 +3423,11 @@ describe("the timeline header's Add ▾ menu (#418)", () => {
     expect(screen.getByRole('button', { name: 'Add' })).toHaveFocus()
   })
 
-  it('reaches the text overlay item by arrowing past the first', async () => {
+  it('reaches the text overlay item by arrowing past the first two', async () => {
     render(<App />)
     screen.getByRole('button', { name: 'Add' }).focus()
-    await userEvent.keyboard('{ArrowDown}{ArrowDown}{Enter}')
+    // Color slate, Gap (#1147), then Text overlay.
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}{ArrowDown}{Enter}')
 
     expect(
       within(screen.getByRole('list', { name: 'Text overlays' })).getAllByRole('listitem'),

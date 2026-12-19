@@ -24,7 +24,7 @@ afterEach(() => {
   deactivate = null
 })
 
-const CORE_ITEMS = ['Color slate', 'Text overlay', 'Shape group', 'Subtitles from .srt file…']
+const CORE_ITEMS = ['Color slate', 'Gap', 'Text overlay', 'Shape group', 'Subtitles from .srt file…']
 
 const menuItems = (menu: HTMLElement) => within(menu).getAllByRole('menuitem').map((item) => item.textContent)
 
@@ -40,7 +40,7 @@ describe('Title templates plugin (#860)', () => {
     expect(module.activate).toBe(activate)
   })
 
-  it('adds Title template… after the four core items, and the deactivate removes it', async () => {
+  it('adds Title template… after the five core items, and the deactivate removes it', async () => {
     render(<App />)
     let menu = await openAddMenu()
     expect(menuItems(menu)).toEqual(CORE_ITEMS)

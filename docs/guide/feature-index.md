@@ -235,6 +235,7 @@ This list is checked against the running editor in CI: a control the app shows a
 
 ## G
 
+- **Gap** — Add ▾; {{DEFAULT_GAP_DURATION}} s at the playhead where no clip plays, black and silent, removed with its ✕ or Delete. [Timeline List › Gaps](timeline.md#gaps)
 - **Glitch** — + Effect ▾ on a sequence entry or overlay, with the Visual effects plugin on; bands of the picture tearing sideways and its red and blue jumping apart in short bursts at irregular moments, for a stretch of the entry or overlay. [Editing video › Glitch](editing-video.md#glitch) · [Plugins › Visual effects](plugins.md#visual-effects) · [Editing video › Visual effects on an overlay](editing-video.md#visual-effects-on-an-overlay)
 - **Glitch end** — Glitch on an expanded sequence entry or overlay; the second of the entry's trimmed range, or of the overlay's time on screen, its stretch runs to. [Editing video › Glitch](editing-video.md#glitch)
 - **Glitch frequency** — Glitch on an expanded sequence entry or overlay; 0 to 100 %, the chance that each eighth of a second glitches. [Editing video › Glitch](editing-video.md#glitch)
@@ -265,6 +266,7 @@ This list is checked against the running editor in CI: a control the app shows a
 ## L
 
 - **Label** — the Title template gallery, Call-out; the words in the yellow box. [Plugins › Title templates](plugins.md#title-templates)
+- **Lasts** — an expanded gap row; how long the gap lasts, in seconds. [Timeline List › Gaps](timeline.md#gaps)
 - **Left edge** — an expanded overlay row; the placement rectangle's left edge, in percent of the frame's width. Also a shape's box in an expanded shape group row (*x*, *y*, *w*, *h*). [Glossary › Placement rectangle](glossary.md#placement-rectangle) · [Shapes and annotations › The shapes in a group](shapes-and-annotations.md#the-shapes-in-a-group)
 - **Left edge of the window** — the panel menu (**≡**) › Move … to an edge of the window; puts the panel to the left of every other panel, at full height. [Panels › Moving a panel to an edge of the window](panels.md#moving-a-panel-to-an-edge-of-the-window)
 - **Left label** — the Title template gallery, the three before / after templates; the words on the left half, *Before* to begin with. [Plugins › Title templates](plugins.md#title-templates)

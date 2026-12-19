@@ -18,7 +18,7 @@ type Locator = import('@playwright/test').Locator
  * frame at both aspects, and an exported frame carries the bar and its text.
  */
 
-const CORE_ITEMS = ['Color slate', 'Text overlay', 'Shape group', 'Subtitles from .srt file…']
+const CORE_ITEMS = ['Color slate', 'Gap', 'Text overlay', 'Shape group', 'Subtitles from .srt file…']
 const ITEM = 'Title template…'
 const LONG_NAME = 'Maximiliana Montgomery-Ashford' // 30 characters
 

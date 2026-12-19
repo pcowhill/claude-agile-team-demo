@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import {
+  ADD_GAP,
   ADD_SLATE,
   ADD_TEXT,
   ADD_SHAPES,
@@ -56,9 +57,11 @@ test('Add ▾ adds a slate by keyboard alone, and offers exactly the three forme
   }
 
   const menu = await openAddMenu(page)
-  // Shape group (#683) joined the three, beside Text overlay.
+  // Shape group (#683) joined the three, beside Text overlay, and Gap
+  // (#1147) after Color slate, the other item that adds to the sequence.
   await expect(menu.getByRole('menuitem')).toHaveText([
     ADD_SLATE,
+    ADD_GAP,
     ADD_TEXT,
     ADD_SHAPES,
     IMPORT_SUBTITLES,
@@ -90,14 +93,16 @@ test('Add ▾ adds a slate by keyboard alone, and offers exactly the three forme
   await expect(page.getByTestId('timeline-total')).toHaveText('0:05')
   await expect(addMenuTrigger(page)).toBeFocused()
 
-  // One item further down is the text overlay, on the same keyboard path.
-  // The two presses are separated by waiting for the first item to hold
-  // focus: the panel focuses it in an effect after paint, so a second
+  // Two items further down, past Gap (#1147), is the text overlay, on the
+  // same keyboard path. Each press waits for the item before it to hold
+  // focus: the panel focuses the first in an effect after paint, so a second
   // ArrowDown sent before that reaches the *trigger* again and merely
   // re-opens the menu on Color slate.
   await page.keyboard.press('ArrowDown')
   await expect(addMenu(page)).toBeVisible()
   await expect(addMenu(page).getByRole('menuitem', { name: ADD_SLATE, exact: true })).toBeFocused()
+  await page.keyboard.press('ArrowDown')
+  await expect(addMenu(page).getByRole('menuitem', { name: ADD_GAP, exact: true })).toBeFocused()
   await page.keyboard.press('ArrowDown')
   await expect(addMenu(page).getByRole('menuitem', { name: ADD_TEXT, exact: true })).toBeFocused()
   await page.keyboard.press('Enter')

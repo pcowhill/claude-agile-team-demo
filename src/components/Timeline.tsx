@@ -70,6 +70,7 @@ import {
   MAX_OVERLAY_SHADOW_OFFSET,
 } from '../lib/overlayShadow'
 import {
+  DEFAULT_GAP_DURATION,
   DEFAULT_TRANSITION_DURATION,
   audioTracksOf,
   boundaryTransitions,
@@ -77,6 +78,7 @@ import {
   defaultZoomFor,
   effectiveDuration,
   entryOutputDuration,
+  isGapEntry,
   isSlateEntry,
   isImageOverlay,
   isStillEntry,
@@ -417,6 +419,11 @@ interface TimelineProps {
   onAddSlate: () => void
   /** Sets a slate's fill color (#143), as lowercase #rrggbb from the picker. */
   onSetSlateColor: (id: string, color: string) => void
+  /**
+   * Add ▾ → Gap (#1147): inserts a gap in the sequence at the playhead.
+   * Optional, so a caller without a playhead offers no Gap item.
+   */
+  onAddGap?: () => void
   onSetTransition: (beforeId: string, afterId: string, transition: TransitionSpec) => void
   onRemoveTransition: (beforeId: string, afterId: string) => void
   /**
@@ -3253,6 +3260,7 @@ const NO_INSPECTOR_GROUPS: Readonly<Record<string, boolean>> = {}
  * the graphical Timeline's blocks use (`BLOCK_KIND_LABELS`), capitalised.
  */
 function inspectedKindLabel(entry: TimelineEntry): string {
+  if (isGapEntry(entry)) return 'Gap'
   if (isSlateEntry(entry)) return 'Color slate'
   if (isStillEntry(entry)) return 'Still'
   return 'Video clip'
@@ -3292,6 +3300,7 @@ export function Timeline({
   onPausePreview,
   onSetStillDuration,
   onAddSlate,
+  onAddGap,
   onSetSlateColor,
   onSetTransition,
   onRemoveTransition,
@@ -3459,6 +3468,16 @@ export function Timeline({
   }, [openContributionId, openContribution])
   const addItems: MenuItem[] = [
     { kind: 'action', label: 'Color slate', onSelect: onAddSlate },
+    ...(onAddGap === undefined
+      ? []
+      : [
+          {
+            kind: 'action',
+            label: 'Gap',
+            title: `Insert a ${DEFAULT_GAP_DURATION}-second gap in the sequence at the playhead`,
+            onSelect: onAddGap,
+          } as MenuItem,
+        ]),
     { kind: 'action', label: 'Text overlay', onSelect: onAddText },
     ...(onAddShapeGroup === undefined
       ? []
@@ -3468,7 +3487,7 @@ export function Timeline({
       label: 'Subtitles from .srt file…',
       onSelect: () => subtitleInputRef.current?.click(),
     },
-    // Plugins' items (#860), after the core four, in registration order.
+    // Plugins' items (#860), after the core five, in registration order.
     ...(onPlaceElements === undefined
       ? []
       : addMenuRegistry.list().map(
@@ -4161,9 +4180,11 @@ export function Timeline({
                 {isStillEntry(entry) ? (
                   /* A still has no source material (#140): no trim window to
                      edit, just the one duration, and no audio to control. A
-                     slate (#143) adds its color, pickable in full 24-bit. */
+                     slate (#143) adds its color, pickable in full 24-bit. A
+                     gap (#1147) is black by definition: its length is all
+                     it has. */
                   inspectorGroup('entry', 'Timing', <div className="timeline-entry-trim">
-                    {isSlateEntry(entry) && (
+                    {isSlateEntry(entry) && !isGapEntry(entry) && (
                       <>
                         <span>Color</span>
                         <input
@@ -4174,7 +4195,7 @@ export function Timeline({
                         />
                       </>
                     )}
-                    <LabelledField text="Shows for">
+                    <LabelledField text={isGapEntry(entry) ? 'Lasts' : 'Shows for'}>
                       <SecondsField
                         label={`Duration of ${position} in seconds`}
                         value={effectiveDuration(entry)}
@@ -4436,7 +4457,9 @@ export function Timeline({
                       ),
                     },
                   ], 'entry')}
-                {inspectorGroup('entry', 'Effects', <>
+                {/* A gap (#1147) is the absence of a picture: nothing to
+                    zoom into or treat, so it has no Effects group. */}
+                {!isGapEntry(entry) && inspectorGroup('entry', 'Effects', <>
                 {(() => {
                   // An entry carries any number of non-overlapping zooms
                   // (#129), each independently editable; the accessible
@@ -6783,7 +6806,9 @@ export function Timeline({
                 <div className="audio-track-strip" aria-hidden="true">
                   <div
                     className={`audio-track-bar ${
-                      isSlateEntry(entry)
+                      isGapEntry(entry)
+                        ? 'timeline-entry-bar-gap'
+                        : isSlateEntry(entry)
                         ? 'timeline-entry-bar-slate'
                         : isStillEntry(entry)
                           ? 'timeline-entry-bar-image'
@@ -6792,7 +6817,7 @@ export function Timeline({
                     data-testid={`timeline-entry-bar-${index}`}
                     style={{
                       ...laneBar(entryStarts[index], entryOutputDuration(entry, remaps)),
-                      ...(isSlateEntry(entry) ? { background: entry.color } : {}),
+                      ...(isSlateEntry(entry) && !isGapEntry(entry) ? { background: entry.color } : {}),
                     }}
                   >
                     {/* The clip's audio amplitude (#230), exactly the audio
@@ -6818,7 +6843,14 @@ export function Timeline({
                       themselves scaled, and a slate's color is its identity —
                       a swatch, no capture. All decorative; the name stays
                       the accessible identification. */}
-                  {isSlateEntry(entry) ? (
+                  {isGapEntry(entry) ? (
+                    /* A gap (#1147) shows nothing: an empty, outlined box. */
+                    <span
+                      className="clip-thumbnail clip-thumbnail-gap"
+                      aria-hidden="true"
+                      data-testid={`timeline-entry-thumbnail-${index}`}
+                    />
+                  ) : isSlateEntry(entry) ? (
                     <span
                       className="clip-thumbnail clip-thumbnail-swatch"
                       style={{ background: entry.color }}

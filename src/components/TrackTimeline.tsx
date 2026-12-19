@@ -39,7 +39,7 @@ import type { TimelineState } from '../lib/timeline'
 import { totalDuration, withRunAt } from '../lib/timeline'
 import { LARGE_STEP_SECONDS, STEP_SECONDS } from '../lib/transport'
 import {
-  BLOCK_KIND_LABELS,
+  blockKindLabel,
   TRACK_TITLES,
   ZOOM_STEP,
   blockTime,
@@ -1018,7 +1018,7 @@ export function TrackTimeline({
   }
 
   const blockLabel = (block: TrackBlock) =>
-    `${block.name}, ${BLOCK_KIND_LABELS[block.kind]}, ${blockTime(block.start, format)} to ${blockTime(block.end, format)}`
+    `${block.name}, ${blockKindLabel(block)}, ${blockTime(block.start, format)} to ${blockTime(block.end, format)}`
 
   // The tracks, memoised on what they are drawn from: a change of the
   // playhead's time re-renders this component but not every block (#1138).
@@ -1086,7 +1086,7 @@ export function TrackTimeline({
                   return (
                     <li
                       key={block.id}
-                      className={`tt-block tt-block-${block.kind}${selectedIds.has(block.id) ? ' tt-block-selected' : ''}${block === dragged || groupStart !== undefined || withClip ? ' tt-block-dragging' : ''}${block === dragged && resize !== null ? ' tt-block-resizing' : ''}`}
+                      className={`tt-block tt-block-${block.kind}${block.gap === true ? ' tt-block-gap' : ''}${selectedIds.has(block.id) ? ' tt-block-selected' : ''}${block === dragged || groupStart !== undefined || withClip ? ' tt-block-dragging' : ''}${block === dragged && resize !== null ? ' tt-block-resizing' : ''}`}
                       aria-current={selectedIds.has(block.id) ? 'true' : undefined}
                       aria-label={blockLabel(block)}
                       title={blockLabel(block)}

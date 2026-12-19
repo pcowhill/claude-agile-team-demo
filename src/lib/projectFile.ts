@@ -20,6 +20,7 @@ import {
   audioTracksOf,
   isSlateEntry,
   isValidSlateColor,
+  GAP_COLOR,
   remapsOf,
   textsOf,
   transitionsOf,
@@ -1078,7 +1079,7 @@ export async function serializeProject(
       // A slate (#143) writes its color and no clipId — it references
       // nothing; slateness is derived from `color` on open, never stored.
       entries: timeline.entries.map(
-        ({ id, clipId, name, duration, inPoint, outPoint, kind, color, volume, muted, fadeIn, fadeOut, colorAdjustments, orientation, crop, backgroundFill, redactions, spotlights, volumeChanges }) => ({
+        ({ id, clipId, name, duration, inPoint, outPoint, kind, color, gap, volume, muted, fadeIn, fadeOut, colorAdjustments, orientation, crop, backgroundFill, redactions, spotlights, volumeChanges }) => ({
           id,
           ...(kind === 'slate' ? {} : { clipId }),
           name,
@@ -1086,6 +1087,10 @@ export async function serializeProject(
           inPoint,
           outPoint,
           ...(kind === 'slate' ? { color } : {}),
+          // A gap (#1147, ADR 0010) is a black slate with this one key more,
+          // written only on a gap, so gap-free projects stay byte-identical.
+          // An older build reads the entry as the black slate it draws as.
+          ...(gap === true ? { gap } : {}),
           ...(volume === undefined ? {} : { volume }),
           ...(muted === undefined ? {} : { muted }),
           // Audio fades (#220) are written only when set (zero fades are
@@ -2218,7 +2223,19 @@ function validateProject(document: Record<string, unknown>): Project {
       }
       entry.kind = 'slate'
       entry.color = color
+      // A gap (#1147) is a black slate marked `gap: true`. Any other value,
+      // or a gap of another colour, could only come from a foreign writer.
+      if (raw.gap !== undefined) {
+        if (raw.gap !== true) throw new Error(`${path}.gap must be true when present`)
+        if (color !== GAP_COLOR) {
+          throw new Error(`${path} is a gap, but its color is "${color}" — a gap is always ${GAP_COLOR}`)
+        }
+        entry.gap = true
+      }
     } else {
+      if (raw.gap !== undefined) {
+        throw new Error(`${path}.gap is set on an entry with a clipId, but only a slate entry can be a gap`)
+      }
       if (!clipIds.has(entry.clipId)) {
         throw new Error(`${path}.clipId "${entry.clipId}" does not match any clip`)
       }

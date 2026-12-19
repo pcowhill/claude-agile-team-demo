@@ -18,7 +18,7 @@ The video's spine — the entries that play one after another and decide how lon
 
 ### Entry
 
-One item in the sequence: a video clip, a still image or a slate. See [The five sections](timeline.md#the-five-sections).
+One item in the sequence: a video clip, a still image, a slate or a gap. See [The five sections](timeline.md#the-five-sections).
 
 ### Track
 
