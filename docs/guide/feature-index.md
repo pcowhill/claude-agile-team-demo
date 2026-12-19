@@ -20,6 +20,7 @@ This list is checked against the running editor in CI: a control the app shows a
 - **↑ (move up)** — a sequence entry's main line; moves the entry up the sequence. [Timeline List › A row](timeline.md#a-row)
 - **↑ / ↓** — jumps the playhead to the previous or next cut, transition edge or chapter marker; on a focused panel divider, moves the divider instead. [Preview and playback › Jumping to cuts](preview-and-playback.md#jumping-to-cuts) · [Panels › Resizing a panel](panels.md#resizing-a-panel)
 - **↓ (move down)** — a sequence entry's main line; moves the entry down the sequence. [Timeline List › A row](timeline.md#a-row)
+- **↺ (reset track height)** — the Timeline panel, beside a track's name once the track has been made taller or shorter; puts it back to the starting height. [Timeline › Track heights](graphical-timeline.md#track-heights)
 - **↻ Loop** — the preview transport, replaying the marked range on repeat; and a visual editor’s scrub row, replaying the zoom’s hold, a redaction or spotlight region’s window, or a shape group’s window. And the Trim window, taking Play trim back to In at Out. [Preview and playback › Loop](preview-and-playback.md#loop) · [Visual editors › Loop](visual-editors.md#loop) · [Editing video › The Trim window](editing-video.md#the-trim-window)
 - **⇤ Mark out** — the preview transport; marks the export range's end at the playhead. [Preview and playback › Export marks](preview-and-playback.md#export-marks)
 - **⇥ Mark in** — the preview transport; marks the export range's start at the playhead. [Preview and playback › Export marks](preview-and-playback.md#export-marks)
@@ -116,7 +117,7 @@ This list is checked against the running editor in CI: a control the app shows a
 - **Closing line** — the Title template gallery, the three end cards; the large line. [Plugins › Title templates](plugins.md#title-templates)
 - **Color** — an expanded text row, and a colour slate's row. [Text and subtitles › The properties](text-and-subtitles.md#the-properties) · [Timeline List › The header](timeline.md#the-header)
 - **Color slate** — Add ▾; a solid colour of any shade, with a duration. [Timeline List › The header](timeline.md#the-header)
-- **Content** — an expanded text row; the words the overlay shows. [Text and subtitles › The properties](text-and-subtitles.md#the-properties)
+- **Content** — an expanded text row, and the Inspector with a text overlay selected; the words the overlay shows. [Text and subtitles › The properties](text-and-subtitles.md#the-properties) · [Inspector › The Name and Content fields](inspector.md#the-name-and-content-fields)
 - **Contrast** — an expanded video or image row › Picture ▸. [Editing video › Colour adjustments](editing-video.md#colour-adjustments)
 - **Copy chapter list** — the export dialog's Range group; the markers in the exported span, as text. [Export › Copying a chapter list](export.md#copying-a-chapter-list)
 - **Copy settings** — a timeline row's ⋯ menu. [Timeline List › Copy settings and Paste settings](timeline.md#copy-settings-and-paste-settings)
@@ -306,7 +307,7 @@ This list is checked against the running editor in CI: a control the app shows a
 
 ## N
 
-- **Name** — the media library's View ▾ › Sort by. Also the Title template gallery, the four lower thirds; the larger line. [Media library › View ▾](media-library.md#view-layout-and-sorting) · [Plugins › Title templates](plugins.md#title-templates)
+- **Name** — the media library's View ▾ › Sort by. Also the Title template gallery, the four lower thirds; the larger line. Also the Inspector, under the heading, for every element but a text overlay; renames it. [Media library › View ▾](media-library.md#view-layout-and-sorting) · [Plugins › Title templates](plugins.md#title-templates) · [Inspector › The Name and Content fields](inspector.md#the-name-and-content-fields)
 - **Name of chapter marker** — the preview, while a marker's name is being edited — a new marker opens on it, and Rename… reopens it; Enter commits, Escape keeps what it had. [Preview and playback › Chapter markers](preview-and-playback.md#chapter-markers)
 - **New Project** — File ▾. [Projects › New Project](projects.md#new-project)
 - **New still or slate duration** — Settings. [Settings › New still or slate duration](settings.md#new-still-or-slate-duration)
@@ -488,6 +489,7 @@ This list is checked against the running editor in CI: a control the app shows a
 - **Title template…** — Add ▾, once the Title templates plugin is enabled; opens the gallery. [Plugins › Title templates](plugins.md#title-templates)
 - **Top edge** — an expanded overlay row; the placement rectangle's top edge, in percent of the frame's height. Also a shape's box in an expanded shape group row (*x*, *y*, *w*, *h*). [Glossary › Placement rectangle](glossary.md#placement-rectangle) · [Shapes and annotations › The shapes in a group](shapes-and-annotations.md#the-shapes-in-a-group)
 - **Top edge of the window** — the panel menu (**≡**) › Move … to an edge of the window; puts the panel above every other panel, at full width and half the height. [Panels › Moving a panel to an edge of the window](panels.md#moving-a-panel-to-an-edge-of-the-window)
+- **Track height** — the Timeline panel, the lower edge of a track's name; drag it to make the track taller or shorter. [Timeline › Track heights](graphical-timeline.md#track-heights)
 - **Transition duration** — a transition control between two entries; how long the overlap lasts. [Editing video › Transitions](editing-video.md#transitions-crossfade-slides-wipes-pushes-fades-irises-and-cross-zoom)
 - **Transition type** — a transition control between two entries; which transition it is. [Editing video › Transitions](editing-video.md#transitions-crossfade-slides-wipes-pushes-fades-irises-and-cross-zoom)
 - **Trim…** — an expanded video sequence entry, video overlay or audio track, beside In and Out; opens the Trim window (for a track, with no picture: its waveform is the strip). Not on an image overlay. [Editing video › The Trim window](editing-video.md#the-trim-window)

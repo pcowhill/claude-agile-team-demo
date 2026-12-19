@@ -114,6 +114,9 @@ async function setUpOtherKinds(page: Page, viewport = { width: 1280, height: 900
  */
 async function expectInspectorFits(page: Page, label: string) {
   const section = inspector(page)
+  // The Name or Content field under the heading (#1190) is measured with
+  // the groups: every single element has one.
+  await expect(section.locator('.inspector-identity'), `${label}: its Name or Content field`).toHaveCount(1)
   const { scrollWidth, clientWidth } = await section.evaluate((element) => ({
     scrollWidth: element.scrollWidth,
     clientWidth: element.clientWidth,
@@ -122,7 +125,11 @@ async function expectInspectorFits(page: Page, label: string) {
   expect(scrollWidth, `${label}: the Inspector scrolls sideways`).toBeLessThanOrEqual(clientWidth + 1)
   const outside = await section.evaluate((element) => {
     const box = element.getBoundingClientRect()
-    return Array.from(element.querySelectorAll('.inspector-group, .inspector-group input, .inspector-group button, .inspector-group select'))
+    return Array.from(
+      element.querySelectorAll(
+        '.inspector-group, .inspector-group input, .inspector-group button, .inspector-group select, .inspector-identity, .inspector-identity input, .inspector-identity textarea',
+      ),
+    )
       .map((each) => ({ each, rect: each.getBoundingClientRect() }))
       .filter(({ rect }) => rect.width > 0 && (rect.left < box.left - 0.5 || rect.right > box.right + 0.5))
       .map(({ each, rect }) => `${each.getAttribute('aria-label') ?? each.className} ${rect.left}–${rect.right}`)
@@ -462,6 +469,124 @@ test.describe('the Inspector (#1140)', () => {
     await expect(inspector(page)).toBeVisible()
     await expect(inspector(page).locator('.inspector-heading')).toHaveText(/Text overlay$/)
   })
+
+  // The field under the heading (#1190): a text overlay's content and every
+  // other kind's name, edited in the Inspector, are the row's edits.
+  test("a text overlay's Content typed in the Inspector reads back from its Timeline List row and its Timeline block", async ({
+    page,
+  }) => {
+    await setUpOtherKinds(page)
+    await viewPanel(page, 'Timeline')
+    await expect(timeline(page)).toBeVisible()
+    const block = timeline(page).locator('.tt-block-text .tt-block-name')
+    await expect(block).toHaveText('Title')
+    await timeline(page).locator('.tt-block-text').dblclick()
+    await expect(inspector(page)).toBeVisible()
+
+    const label = `Content of ${TEXT}`
+    const field = inspector(page).getByRole('textbox', { name: label, exact: true })
+    await expect(field).toHaveValue('Title')
+    await field.fill('Welcome to my Talk!')
+    // Leaving the field commits, as the row's does.
+    await field.press('Tab')
+    await expect(block).toHaveText('Welcome to my Talk!')
+    await expect(inspector(page).locator('.inspector-heading')).toHaveText('Welcome to my Talk!Text overlay')
+    // The row: the Timeline List is a tab behind the Timeline.
+    await showTimelineList(page)
+    const row = list(page).getByRole('textbox', { name: label, exact: true })
+    await expect(row).toHaveValue('Welcome to my Talk!')
+
+    // One undo step.
+    await page.getByRole('button', { name: 'Undo last timeline edit' }).click()
+    await expect(row).toHaveValue('Title')
+    await expect(field).toHaveValue('Title')
+    await page.getByRole('tab', { name: 'Timeline', exact: true }).click()
+    await expect(block).toHaveText('Title')
+  })
+
+  test('a Name typed in the Inspector renames a still and an overlay: the row, the block and the heading follow', async ({
+    page,
+  }, testInfo) => {
+    await setUpOtherKinds(page)
+    // An image for a still on the sequence.
+    await page.getByTestId('clip-file-input').setInputFiles([{ name: STILL, mimeType: 'image/png', buffer: await makeStill(page) }])
+    await page.getByRole('button', { name: `Add ${STILL} to timeline` }).click()
+    await expect(list(page).getByRole('button', { name: `More actions for ${STILL} at position 2` })).toBeVisible()
+    await viewPanel(page, 'Timeline')
+    await expect(timeline(page)).toBeVisible()
+
+    // A sequence element: the still, opened by a double-click on its block.
+    await timeline(page).locator('.tt-block-image').dblclick()
+    await expect(inspector(page).locator('.inspector-heading')).toHaveText(`${STILL}Still`)
+    const stillName = inspector(page).getByRole('textbox', { name: `Name of ${STILL} at position 2`, exact: true })
+    await expect(stillName).toHaveValue(STILL)
+    await page.screenshot({ path: testInfo.outputPath('inspector-name-field.png') })
+    await stillName.fill('Holiday photo')
+    await stillName.press('Enter')
+    await expect(inspector(page).locator('.inspector-heading')).toHaveText('Holiday photoStill')
+    await expect(timeline(page).locator('.tt-block-image .tt-block-name')).toHaveText('Holiday photo')
+    // The row: the Timeline List is a tab behind the Timeline.
+    await showTimelineList(page)
+    await expect(
+      list(page).getByRole('list', { name: 'Sequence', exact: true }).locator(':scope > li').nth(1).locator('.timeline-name'),
+    ).toHaveText('Holiday photo')
+    await expect(list(page).getByRole('button', { name: 'More actions for Holiday photo at position 2' })).toHaveCount(1)
+    await page.getByRole('tab', { name: 'Timeline', exact: true }).click()
+
+    // An overlay: Escape puts the name back, Enter renames it.
+    await timeline(page).locator('.tt-block-video-overlay').dblclick()
+    await expect(inspector(page).locator('.inspector-heading')).toHaveText(`${CLIP}Video overlay`)
+    const overlayName = inspector(page).getByRole('textbox', { name: `Name of ${OVERLAY}`, exact: true })
+    await overlayName.fill('Speaker')
+    await overlayName.press('Escape')
+    await expect(overlayName).toHaveValue(CLIP)
+    await overlayName.fill('Speaker')
+    await overlayName.press('Enter')
+    await expect(inspector(page).locator('.inspector-heading')).toHaveText('SpeakerVideo overlay')
+    await expect(timeline(page).locator('.tt-block-video-overlay .tt-block-name')).toHaveText('Speaker')
+    await showTimelineList(page)
+    await expect(list(page).getByRole('button', { name: 'More actions for overlay Speaker at position 1' })).toHaveCount(1)
+    // One undo step for the rename.
+    await page.getByRole('button', { name: 'Undo last timeline edit' }).click()
+    await expect(list(page).getByRole('button', { name: `More actions for ${OVERLAY}` })).toHaveCount(1)
+    await expect(inspector(page).locator('.inspector-heading')).toHaveText(`${CLIP}Video overlay`)
+    await page.getByRole('tab', { name: 'Timeline', exact: true }).click()
+    await expect(timeline(page).locator('.tt-block-video-overlay .tt-block-name')).toHaveText(CLIP)
+  })
+
+  for (const viewport of [
+    { width: 1280, height: 900 },
+    { width: 360, height: 800 },
+  ]) {
+    test(`at ${viewport.width} px the Name and Content fields lie inside the Inspector and a long value does not widen it`, async ({
+      page,
+    }, testInfo) => {
+      const LONG = 'A very long name for a clip, much wider than the Inspector panel could be on any window. '.repeat(3)
+      await setUpOtherKinds(page, viewport)
+      for (const [position, kindOf] of [
+        [OVERLAY, 'Name of'],
+        [TEXT, 'Content of'],
+      ] as const) {
+        // On a narrow window the Inspector opens as a tab beside the
+        // Timeline List (#1143), so the List is brought back first.
+        await showTimelineList(page)
+        await chooseRowAction(page, position, 'Properties')
+        await expect(inspector(page).locator('.inspector-element')).toBeVisible()
+        const width = await inspector(page).evaluate((element) => element.getBoundingClientRect().width)
+        await expectInspectorFits(page, `${position} at ${viewport.width} px`)
+        // A long value scrolls or wraps inside the field.
+        const field = inspector(page).getByRole('textbox', { name: `${kindOf} ${position}`, exact: true })
+        const stored = await field.inputValue()
+        await field.fill(LONG)
+        await expectInspectorFits(page, `${position} at ${viewport.width} px, a long value typed`)
+        const after = await inspector(page).evaluate((element) => element.getBoundingClientRect().width)
+        expect(Math.abs(after - width), `${position} at ${viewport.width} px: the panel's width`).toBeLessThanOrEqual(0.5)
+        if (position === TEXT) await page.screenshot({ path: testInfo.outputPath(`inspector-content-${viewport.width}.png`) })
+        // Put back, so leaving the field commits nothing.
+        await field.fill(stored)
+      }
+    })
+  }
 
   test("at 360 px the other four kinds' groups fit, with no horizontal scroll", async ({ page }, testInfo) => {
     await setUpOtherKinds(page, { width: 360, height: 800 })

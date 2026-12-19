@@ -128,15 +128,15 @@ A shape group's one group is **Timing and fades**: when it shows (*Shows at*), f
 
 ## Rename…
 
-**Where to find it.** A row's **⋯** › **Rename…**, or a double-click on the row's name.
+**Where to find it.** A row's **⋯** › **Rename…**, or a double-click on the row's name. Or, with the element selected, the **Name** field at the top of the [Inspector](inspector.md#the-name-and-content-fields), which follows the same rules.
 
 **What it does.** Gives a sequence entry, slate, audio track, overlay or shape group the name you want on the timeline.
 
-**Details.** The name becomes a field with the current name selected; Enter or clicking away commits, Escape cancels, an empty name reverts. The new name shows everywhere the row is named — its header, its controls' labels, the preview's now-playing line — is one undo step, and saves with the project. A name too long for its row is shortened with … at the end rather than widening the timeline; hover over it to read it whole. It never touches the library clip the row came from: the clip and each element made from it keep their own names. Text overlays are named by their content and are not renamed here.
+**Details.** The name becomes a field with the current name selected; Enter or clicking away commits, Escape cancels, an empty name reverts. The new name shows everywhere the row is named — its header, its controls' labels, the preview's now-playing line — is one undo step, and saves with the project. A name too long for its row is shortened with … at the end rather than widening the timeline; hover over it to read it whole. It never touches the library clip the row came from: the clip and each element made from it keep their own names. Text overlays are named by their content and are not renamed here: change their words in the row's field or in the Inspector's **Content** field.
 
 A **shape group** is named after its shapes until you rename it (*Ellipse*, *2 ellipses + Arrow*). Its new name shows on its row, while its controls stay labelled by position (*shape group at position 1*). To go back to the name taken from its shapes, empty the field and press Enter.
 
-**Related.** [The ⋯ menu](#the-menu) · [Renaming a clip](media-library.md#renaming-a-clip)
+**Related.** [The ⋯ menu](#the-menu) · [Renaming a clip](media-library.md#renaming-a-clip) · [The Inspector's Name and Content fields](inspector.md#the-name-and-content-fields)
 
 ## Picture ▸
 

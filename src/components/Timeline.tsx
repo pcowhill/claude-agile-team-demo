@@ -217,6 +217,7 @@ import {
 import { Menu } from './Menu'
 import type { MenuItem } from './Menu'
 import { NameField } from './NameField'
+import { InspectorNameField } from './InspectorNameField'
 import { TrimDialog } from './TrimDialog'
 import { SplitDialog } from './SplitDialog'
 import { CutDialog } from './CutDialog'
@@ -6492,42 +6493,88 @@ export function Timeline({
         </div>
       )
     }
-    const inspected = ((): { id: string; name: string; kind: string; body: ReactNode } | null => {
+    // The field under the heading (#1190): what the row's main line edits.
+    // A text overlay's content, in the row's own field and commit; every
+    // other kind's name, with the row's Rename rules. A text overlay has no
+    // name, as in the row: its content names it.
+    const identityField = (text: string, field: ReactNode) => (
+      <div className="inspector-identity">
+        <span className="inspector-identity-label" aria-hidden="true">
+          {text}
+        </span>
+        {field}
+      </div>
+    )
+    const nameField = (id: string, name: string, position: string, clearable = false) =>
+      onRenameElement === undefined
+        ? null
+        : identityField(
+            'Name',
+            <InspectorNameField
+              label={`Name of ${position}`}
+              value={name}
+              allowEmpty={clearable}
+              onCommit={(next) => onRenameElement(id, next)}
+            />,
+          )
+    const inspected = ((): { id: string; name: string; kind: string; identity: ReactNode; body: ReactNode } | null => {
       if (selection === null) return null
       const { kind, id } = selection
       if (kind === 'entry') {
         const index = entries.findIndex((entry) => entry.id === id)
         if (index === -1) return null
         const entry = entries[index]
-        const body = entryBody(entry, index, `${entry.name} at position ${index + 1}`)
-        return { id, name: entry.name, kind: inspectedKindLabel(entry), body }
+        const position = `${entry.name} at position ${index + 1}`
+        const body = entryBody(entry, index, position)
+        return { id, name: entry.name, kind: inspectedKindLabel(entry), identity: nameField(id, entry.name, position), body }
       }
       if (kind === 'audio-track') {
         const index = audioTracks.findIndex((track) => track.id === id)
         if (index === -1) return null
         const track = audioTracks[index]
-        const body = audioTrackBody(track, `audio track ${track.name} at position ${index + 1}`)
-        return { id, name: track.name, kind: 'Audio track', body }
+        const position = `audio track ${track.name} at position ${index + 1}`
+        const body = audioTrackBody(track, position)
+        return { id, name: track.name, kind: 'Audio track', identity: nameField(id, track.name, position), body }
       }
       if (kind === 'video-overlay') {
         const index = videoOverlays.findIndex((overlay) => overlay.id === id)
         if (index === -1) return null
         const overlay = videoOverlays[index]
-        const body = overlayBody(overlay, `overlay ${overlay.name} at position ${index + 1}`)
-        return { id, name: overlay.name, kind: isImageOverlay(overlay) ? 'Image overlay' : 'Video overlay', body }
+        const position = `overlay ${overlay.name} at position ${index + 1}`
+        const body = overlayBody(overlay, position)
+        return {
+          id,
+          name: overlay.name,
+          kind: isImageOverlay(overlay) ? 'Image overlay' : 'Video overlay',
+          identity: nameField(id, overlay.name, position),
+          body,
+        }
       }
       if (kind === 'shape-group') {
         const index = shapeGroups.findIndex((group) => group.id === id)
         if (index === -1) return null
         const group = shapeGroups[index]
-        const body = shapeGroupBody(group, `shape group at position ${index + 1}`)
-        return { id, name: shapeGroupName(group), kind: 'Shape group', body }
+        const position = `shape group at position ${index + 1}`
+        const body = shapeGroupBody(group, position)
+        // Clearable, as in the row (#687): an emptied name returns to the
+        // one taken from its shapes.
+        const name = shapeGroupName(group)
+        return { id, name, kind: 'Shape group', identity: nameField(id, name, position, true), body }
       }
       const index = texts.findIndex((text) => text.id === id)
       if (index === -1) return null
       const text = texts[index]
-      const body = textBody(text, `text overlay at position ${index + 1}`)
-      return { id, name: textName(text.content), kind: 'Text overlay', body }
+      const position = `text overlay at position ${index + 1}`
+      const body = textBody(text, position)
+      const content = identityField(
+        'Content',
+        <TextContentField
+          label={`Content of ${position}`}
+          value={text.content}
+          onCommit={(next) => onUpdateText(text.id, { ...textSpecOf(text), content: next })}
+        />,
+      )
+      return { id, name: textName(text.content), kind: 'Text overlay', identity: content, body }
     })()
     return (
       <section className="panel inspector" aria-label="Inspector">
@@ -6542,6 +6589,7 @@ export function Timeline({
               <span className="inspector-name">{inspected.name}</span>
               <span className="inspector-kind">{inspected.kind}</span>
             </h3>
+            {inspected.identity}
             {inspected.body}
           </div>
         )}

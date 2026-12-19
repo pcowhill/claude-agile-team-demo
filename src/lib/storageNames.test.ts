@@ -17,7 +17,8 @@ import {
  * #1103 retired the preview's two layout names (`…preview-layout` and
  * `…preview-expanded`) along with View ▾'s layouts, deliberately: the panel
  * layout replaced what they stored. A browser that has them keeps them,
- * unread. The panel layout is the new name.
+ * unread. The panel layout is the new name. #1146 added the graphical
+ * Timeline's track heights.
  */
 const LIVE_NAMES = [
   'bvep-autosave',
@@ -25,18 +26,20 @@ const LIVE_NAMES = [
   'browser-video-editor.plugins.enabled',
   'browser-video-editor.library-view',
   'browser-video-editor.panel-layout',
+  'browser-video-editor.track-heights',
 ] as const
 
 /** Each module's exported names, in `LIVE_NAMES`' order. Imported fresh so a
  * stubbed `VITE_PREVIEW_PR` is what the modules see at load. */
 async function namesTheModulesUse(): Promise<string[]> {
   vi.resetModules()
-  const [autosave, settings, plugins, libraryView, panelLayout] = await Promise.all([
+  const [autosave, settings, plugins, libraryView, panelLayout, trackHeights] = await Promise.all([
     import('./autosave'),
     import('./settings'),
     import('./plugins'),
     import('./libraryView'),
     import('./panelLayout'),
+    import('./trackHeights'),
   ])
   return [
     autosave.AUTOSAVE_DB_NAME,
@@ -44,6 +47,7 @@ async function namesTheModulesUse(): Promise<string[]> {
     plugins.ENABLED_PLUGINS_KEY,
     libraryView.LIBRARY_VIEW_KEY,
     panelLayout.PANEL_LAYOUT_KEY,
+    trackHeights.TRACK_HEIGHTS_KEY,
   ]
 }
 
@@ -143,7 +147,7 @@ function storageGuardProblems(source: string): string[] {
 }
 
 describe('the storage-name guard', () => {
-  it('finds every module under src/ and the five that persist something', () => {
+  it('finds every module under src/ and the six that persist something', () => {
     // A broken glob would make the guard pass vacuously.
     expect(Object.keys(SOURCES).length).toBeGreaterThan(100)
     const persisting = Object.keys(SOURCES)
@@ -155,6 +159,7 @@ describe('the storage-name guard', () => {
       '/src/lib/panelLayout.ts',
       '/src/lib/plugins.ts',
       '/src/lib/settings.ts',
+      '/src/lib/trackHeights.ts',
     ])
   })
 

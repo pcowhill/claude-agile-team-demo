@@ -26,6 +26,15 @@ import type { PlayheadStore } from '../lib/playheadStore'
 import { PLAYHEAD_SPLIT_REFUSALS, playheadSplitAt } from '../lib/playheadSplit'
 import type { PlayheadSplit } from '../lib/playheadSplit'
 import {
+  DEFAULT_LANE_PX,
+  draggedLaneHeight,
+  laneHeightOf,
+  loadTrackHeights,
+  saveTrackHeights,
+  withLaneHeight,
+} from '../lib/trackHeights'
+import type { TrackHeights } from '../lib/trackHeights'
+import {
   boxBetween,
   marqueeHits,
   marqueeSelection,
@@ -891,6 +900,55 @@ export function TrackTimeline({
   // button turns it off, and Alt held while dragging suspends it. Like the
   // zoom, the toggle is not saved.
   const [snapping, setSnapping] = useState(true)
+
+  // Track heights (#1146, step 2): each track's row height, dragged at the
+  // lower edge of its header and remembered per browser (trackHeights.ts).
+  const [laneHeights, setLaneHeights] = useState<TrackHeights>(() => loadTrackHeights())
+  useEffect(() => saveTrackHeights(laneHeights), [laneHeights])
+  const laneHeightsRef = useRef(laneHeights)
+  laneHeightsRef.current = laneHeights
+  // The header edge being dragged: which track, its rows, and the row
+  // height and pointer y the drag began at.
+  const heightDrag = useRef<{ kind: TrackKind; lanes: number; from: number; startY: number; pointerId: number } | null>(
+    null,
+  )
+  // Stable across renders, so the memoised tracks below need not redraw
+  // for them: they read the heights through the ref.
+  const [heightEdge] = useState(() => ({
+    down(kind: TrackKind, lanes: number, event: PointerEvent<HTMLElement>) {
+      if (event.button !== 0) return
+      event.preventDefault()
+      event.stopPropagation()
+      event.currentTarget.setPointerCapture?.(event.pointerId)
+      heightDrag.current = {
+        kind,
+        lanes,
+        from: laneHeightOf(laneHeightsRef.current, kind),
+        startY: event.clientY,
+        pointerId: event.pointerId,
+      }
+    },
+    move(event: PointerEvent<HTMLElement>) {
+      const held = heightDrag.current
+      if (held === null || held.pointerId !== event.pointerId) return
+      const height = draggedLaneHeight(held.from, event.clientY - held.startY, held.lanes)
+      setLaneHeights((heights) =>
+        laneHeightOf(heights, held.kind) === height ? heights : withLaneHeight(heights, held.kind, height),
+      )
+    },
+    end() {
+      heightDrag.current = null
+    },
+    reset(kind: TrackKind) {
+      setLaneHeights((heights) => withLaneHeight(heights, kind, DEFAULT_LANE_PX))
+    },
+  }))
+  // The grid's rows: the ruler's, then each track's rows at its height.
+  // Rows past these (the empty timeline's message) take `grid-auto-rows`.
+  const gridRows = [
+    `${DEFAULT_LANE_PX}px`,
+    ...model.tracks.map((track) => `repeat(${Math.max(track.lanes.length, 1)}, ${laneHeightOf(laneHeights, track.kind)}px)`),
+  ].join(' ')
   const blockById = useMemo(() => {
     const blocks = new Map<string, TrackBlock>()
     for (const track of model.tracks) for (const lane of track.lanes) for (const block of lane) blocks.set(block.id, block)
@@ -1025,7 +1083,14 @@ export function TrackTimeline({
   const trackRows = useMemo(
     () =>
       model.tracks.map((track) => (
-        <TrackRow key={track.kind} title={TRACK_TITLES[track.kind]} lanes={track.lanes.length}>
+        <TrackRow
+          key={track.kind}
+          kind={track.kind}
+          title={TRACK_TITLES[track.kind]}
+          lanes={track.lanes.length}
+          height={laneHeightOf(laneHeights, track.kind)}
+          edge={heightEdge}
+        >
           {track.lanes.map((lane, laneIndex) => {
             const laneKey = `${track.kind}-${laneIndex}`
             const tabStop = laneTabStop(laneKey, lane)
@@ -1183,7 +1248,7 @@ export function TrackTimeline({
       )),
     // `x`, `blockLabel` and `laneTabStop` are derived from these each render.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [model, pxPerSecond, format, selectedId, selectedIds, laneFocus, drag, retime?.start, groupStarts, runMoving, resize?.start, resize?.end, rippled, dropped, mediaOver],
+    [model, pxPerSecond, format, selectedId, selectedIds, laneFocus, drag, retime?.start, groupStarts, runMoving, resize?.start, resize?.end, rippled, dropped, mediaOver, laneHeights],
   )
 
   const empty = model.tracks.every((track) => track.lanes.every((lane) => lane.length === 0))
@@ -1205,7 +1270,7 @@ export function TrackTimeline({
       <div
         ref={gridRef}
         className="tt-grid"
-        style={{ width: HEADER_PX + contentWidth }}
+        style={{ width: HEADER_PX + contentWidth, gridTemplateRows: gridRows }}
         onClick={handleGridClick}
         onDoubleClick={handleGridDoubleClick}
         onMouseDown={handleGridMouseDown}
@@ -1354,11 +1419,66 @@ export function TrackTimeline({
 }
 
 /** A track's header, which stays put while the tracks scroll sideways, and its lanes. */
-function TrackRow({ title, lanes, children }: { title: string; lanes: number; children: ReactNode }) {
+/** The header edge's handlers (#1146, step 2), one object for the panel's life. */
+interface HeightEdge {
+  down(kind: TrackKind, lanes: number, event: PointerEvent<HTMLElement>): void
+  move(event: PointerEvent<HTMLElement>): void
+  end(): void
+  reset(kind: TrackKind): void
+}
+
+function TrackRow({
+  kind,
+  title,
+  lanes,
+  height,
+  edge,
+  children,
+}: {
+  kind: TrackKind
+  title: string
+  lanes: number
+  /** Each of the track's rows, in px (#1146, step 2). */
+  height: number
+  edge: HeightEdge
+  children: ReactNode
+}) {
   return (
     <>
-      <div className="tt-header" style={{ gridColumn: 1, gridRow: `span ${lanes}` }}>
+      <div className="tt-header" style={{ gridColumn: 1, gridRow: `span ${Math.max(lanes, 1)}` }}>
         {title}
+        {height !== DEFAULT_LANE_PX && (
+          <button
+            type="button"
+            className="tt-header-reset"
+            aria-label={`Reset the ${title} track's height`}
+            title="Back to the default height"
+            onClick={() => edge.reset(kind)}
+          >
+            ↺
+          </button>
+        )}
+        {/* Its lower edge (#1146, step 2): drag to make the track's rows
+            taller or shorter, double-click for the default height. */}
+        {/* A pointer's grab area, like a block's edges (#1142): hidden
+            from the accessibility tree, as they are. The ↺ button is the
+            control a screen reader meets once a track has been resized. */}
+        <div
+          className="tt-header-edge"
+          data-track={kind}
+          data-height={height}
+          aria-hidden="true"
+          title="Drag to make the track taller or shorter; double-click for the default height"
+          onPointerDown={(event) => edge.down(kind, Math.max(lanes, 1), event)}
+          onPointerMove={(event) => edge.move(event)}
+          onPointerUp={() => edge.end()}
+          onPointerCancel={() => edge.end()}
+          onLostPointerCapture={() => edge.end()}
+          onDoubleClick={(event) => {
+            event.stopPropagation()
+            edge.reset(kind)
+          }}
+        />
       </div>
       {children}
     </>

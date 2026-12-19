@@ -1,6 +1,6 @@
 # Timeline
 
-The project on tracks, as a desktop video editor draws it: the sequence's clips end to end along one row, and the text, shapes, overlays and audio on rows above and below it. This page covers [the tracks](#the-tracks), [the blocks](#the-blocks), [selecting](#selecting), [removing elements](#removing-elements), [splitting at the playhead](#splitting-at-the-playhead), [dragging blocks](#dragging-blocks), [dragging edges](#dragging-edges), [dropping clips from the Media library](#dropping-clips-from-the-media-library), [snapping](#snapping), [the ruler](#the-ruler), [the playhead](#the-playhead) and [zooming and scrolling](#zooming-and-scrolling). It shows the same timeline the [Timeline List](timeline.md) edits, so an edit in either shows in the other at once. It shares the Preview's playhead, and you can move it from the ruler, and it shares one selection with the Timeline List. Dragging a block reorders the video or changes when an element starts, dragging its edge changes how long any of them lasts, and a clip dragged in from the [Media library](media-library.md) lands where you drop it; the Timeline List still has every other edit.
+The project on tracks, as a desktop video editor draws it: the sequence's clips end to end along one row, and the text, shapes, overlays and audio on rows above and below it. This page covers [the tracks](#the-tracks), [the blocks](#the-blocks), [selecting](#selecting), [removing elements](#removing-elements), [splitting at the playhead](#splitting-at-the-playhead), [dragging blocks](#dragging-blocks), [dragging edges](#dragging-edges), [dropping clips from the Media library](#dropping-clips-from-the-media-library), [snapping](#snapping), [the ruler](#the-ruler), [the playhead](#the-playhead), [zooming and scrolling](#zooming-and-scrolling) and [track heights](#track-heights). It shows the same timeline the [Timeline List](timeline.md) edits, so an edit in either shows in the other at once. It shares the Preview's playhead, and you can move it from the ruler, and it shares one selection with the Timeline List. Dragging a block reorders the video or changes when an element starts, dragging its edge changes how long any of them lasts, and a clip dragged in from the [Media library](media-library.md) lands where you drop it; the Timeline List still has every other edit.
 
 ## The tracks
 
@@ -135,3 +135,13 @@ From the keyboard, each lane of a track is one stop for **Tab**. Tabbing into a 
 **Details.** The Timeline starts at Fit, and stays fitted as the panel's width or the project's length changes, until you zoom; **Fit** is lit while it applies. Zoomed in, the tracks scroll sideways inside the panel: by the scroll bar, by a trackpad's sideways swipe, by **Shift** with the mouse wheel, or by the mouse wheel alone when the tracks have nothing to scroll up and down. The track names and the ruler stay in place while the tracks scroll. The zoom is not saved: the Timeline opens at Fit.
 
 **Related.** [Resizing a panel](panels.md#resizing-a-panel)
+
+## Track heights
+
+**Where to find it.** The lower edge of a track's name, at the left of the panel. Over the edge, the pointer becomes an up-and-down arrow.
+
+**What it does.** Drag the edge down to make that track taller, and up to make it shorter. The track's rows and their blocks grow with it. The other tracks keep their heights and move down or up to make room. A track with two rows or more gives each row an equal share, so the edge follows the pointer.
+
+**Details.** A row is {{DEFAULT_LANE_PX}} px tall to start with, and that is also the shortest it goes; the tallest is {{MAX_LANE_PX}} px. A track you have resized shows **↺** beside its name: click it, or double-click the edge, to put that track back to the starting height. Heights are remembered in this browser, as the [panel layout](panels.md) is, so the Timeline opens with them next time, whatever project is open. [Reset panel layout](panels.md#reset-panel-layout) leaves them as they are. They are not saved with the project, and **Undo** does not change them. Dragging an edge does not select anything. Taller tracks can make the tracks taller than the panel: they then scroll up and down inside it, under the ruler.
+
+**Related.** [The tracks](#the-tracks) · [Resizing a panel](panels.md#resizing-a-panel)

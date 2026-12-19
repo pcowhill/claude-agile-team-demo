@@ -153,6 +153,9 @@ export const GUIDE_CONSTANT_NAMES = [
   'REPEAT_TO_END_MAX_COPIES',
   /** How close, in pixels of slider travel, a released seek must land to a cut to snap onto it (#391). */
   'SNAP_PIXELS',
+  /** A graphical Timeline row's starting (and shortest) and tallest heights, in px (#1146). */
+  'DEFAULT_LANE_PX',
+  'MAX_LANE_PX',
   /** The export's automatic frame rate, in frames per second (#179). */
   'EXPORT_FRAME_RATE',
   /** The export dialog's bounds on a typed width or height, in pixels, and on the frame rate (#179). */
