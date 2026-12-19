@@ -18,7 +18,7 @@ Each library row has an **Add** button — its full name is *Add … to timeline
 
 Sequence entries play one after another in the order they are listed. Each sequence entry has **↑** and **↓** on its main line to move it, and every timeline row has **✕** to take it off the timeline; the clip stays in the library. A row's **⋯** menu offers the same moves and removal.
 
-![The Timeline List panel with both clips in the Sequence section: two expanded rows, each with a thumbnail, its name and duration, ↑ ↓ ⋯ ✕, a green coverage bar and its In, Out and Volume fields; + Transition sits between them, and the Total in the header is the two durations added](images/timeline-two-clips.png)
+![The Timeline List panel with both clips in the Sequence section: two expanded rows, each with a thumbnail, its name and duration, ↑ ↓ ⋯ ✕, a green coverage bar and its In, Out and Volume fields; + Transition sits between them, + Fade in from black above the first and + Fade out to black below the second, and the Total in the header is the two durations added](images/timeline-two-clips.png)
 
 ## 3. Trim
 
