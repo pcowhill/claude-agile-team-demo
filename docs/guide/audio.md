@@ -104,9 +104,9 @@ Everything the video sounds like: the sequence's own sound, [audio tracks](#audi
 
 **What it does.** Ramps the source's sound from silence up to its volume over the first seconds it plays, and back down over the last.
 
-**Details.** Both are in seconds, both start at zero, and the ramps are linear. They are measured in the video's own time within the element's window — the seconds you hear — so a speed segment never stretches or squeezes an audible ramp. Together they never exceed the window: the two ramps meet at full volume but never overlap. A fade that falls inside a transition rides the transition's own crossfade — the two multiply, so a fade-out over a crossfade ends earlier and softer, never later or louder. Preview and export draw the identical envelope.
+**Details.** Both are in seconds, both start at zero, and the ramps are linear. They are measured in the video's own time within the element's window — the seconds you hear — so a speed segment never stretches or squeezes an audible ramp. Together they never exceed the window: the two ramps meet at full volume but never overlap. A fade that falls inside a transition rides the transition's own crossfade — the two multiply, so a fade-out over a crossfade ends earlier and softer, never later or louder. Preview and export draw the identical envelope. To fade the whole mix at the very start or end of the video, with the picture, tick **With sound** on a [fade in from black or fade out to black](editing-video.md#fade-in-from-black-and-fade-out-to-black); it multiplies with these fades.
 
-**Related.** [Volume and mute](#volume-and-mute) · [Text: fade-in and fade-out](text-and-subtitles.md#fade-in-and-fade-out)
+**Related.** [Volume and mute](#volume-and-mute) · [Text: fade-in and fade-out](text-and-subtitles.md#fade-in-and-fade-out) · [Fade in from black and fade out to black](editing-video.md#fade-in-from-black-and-fade-out-to-black)
 
 ## Duck others
 

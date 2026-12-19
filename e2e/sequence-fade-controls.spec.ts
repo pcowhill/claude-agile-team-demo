@@ -195,18 +195,22 @@ for (const [width, height] of [
       path: testInfo.outputPath(`fade-in-unset-${width}.png`),
     })
 
-    // Set: each name, length field and ✕.
+    // Set: each name, length field, With sound (#1234) and ✕.
     for (const [control] of adds) await control.click()
     for (const name of ['Fade in from black', 'Fade out to black']) {
       const row = page.getByTestId(`timeline-sequence-fade-${name.startsWith('Fade in') ? 'in' : 'out'}`)
       for (const [control, what] of [
         [row.getByText(name, { exact: true }), `the ${name} label`],
         [page.getByRole('spinbutton', { name: `${name} duration in seconds` }), `the ${name} duration`],
+        [page.getByRole('checkbox', { name: `${name} with sound` }), `the ${name} With sound checkbox`],
+        [row.locator('label', { hasText: 'With sound' }), `the ${name} With sound label`],
         [page.getByRole('button', { name: `Remove ${name.toLowerCase()}` }), `the ${name} ✕`],
       ] as const) {
         await expect(control).toBeVisible()
         await expectWithin(control, panel, { axis: 'x', what: `${what}, ${where('set')}` })
       }
+      // With sound (#1234) reads on one line.
+      await expectNoWrap(row.locator('label', { hasText: 'With sound' }), `the ${name} With sound label, ${where('set')}`)
     }
     await expectNoHorizontalScroll(page, where('set'))
     // The panel at each end, for the author to look at (`development.md`).
