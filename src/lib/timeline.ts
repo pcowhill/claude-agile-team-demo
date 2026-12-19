@@ -530,7 +530,35 @@ export interface TimelineState {
    * exactly as before.
    */
   pictureEffects?: PictureEffect[]
+  /**
+   * Fade in from black at the sequence's start (#1232, the approved #1081):
+   * over its length the whole composed frame rises from black to full.
+   * Saved with the timeline, not on an entry, so it stays at the start when
+   * entries are reordered. Project-level like `markers`, carried across
+   * every other edit by `withProjectFields`, which also clamps it to the
+   * first entry, as a transition is clamped by its neighbours. Present
+   * exactly while a fade is set, so every earlier state (and file) stays
+   * shaped exactly as before.
+   */
+  fadeFromBlack?: SequenceFade
+  /** Fade out to black at the sequence's end (#1232): `fadeFromBlack`'s twin, clamped to the last entry. */
+  fadeToBlack?: SequenceFade
 }
+
+/**
+ * One of the sequence's end fades (#1232). An object rather than a bare
+ * length so that the fade's own options (#1234's "with sound") sit with it.
+ */
+export interface SequenceFade {
+  /** Seconds, above zero, no longer than its end entry or the sequence. */
+  duration: number
+}
+
+/** Which end of the sequence a fade sits at: `in` from black at the start, `out` to black at the end. */
+export type SequenceFadeEnd = 'in' | 'out'
+
+/** The default length of a new sequence fade (#1081): 1 s, as a transition's. */
+export const DEFAULT_SEQUENCE_FADE_DURATION = 1
 
 /** A chapter marker (#487): a name at a sequence time. */
 export interface ChapterMarker {
@@ -1044,6 +1072,14 @@ export type TimelineAction =
   | { type: 'marker-renamed'; id: string; name: string }
   | { type: 'marker-moved'; id: string; time: number }
   | { type: 'marker-removed'; id: string }
+  /**
+   * The sequence's end fades (#1232): set a fade's length (adding it if
+   * absent), or remove it. Each is one edit. A length is clamped to its end
+   * entry and the sequence; a non-positive or non-finite one is refused, and
+   * a change to the length already stored is a same-reference no-op.
+   */
+  | { type: 'sequence-fade-set'; end: SequenceFadeEnd; duration: number }
+  | { type: 'sequence-fade-removed'; end: SequenceFadeEnd }
   /**
    * Shape groups (#683): add, replace whole (timing, fades and shapes — one
    * field commit is one edit), remove. Each is refused when malformed and
@@ -2243,6 +2279,8 @@ export function normalizedTimelineState(
   markers: ChapterMarker[] = [],
   shapeGroups: ShapeGroup[] = [],
   pictureEffects: PictureEffect[] = [],
+  fadeFromBlack?: SequenceFade,
+  fadeToBlack?: SequenceFade,
 ): TimelineState {
   const state = withEffects({
     entries,
@@ -2262,6 +2300,10 @@ export function normalizedTimelineState(
     canvasPreset,
     ...(markers.length === 0 ? {} : { markers: normalizedMarkers(markers) }),
     ...(shapeGroups.length === 0 ? {} : { shapeGroups: shapeGroups.map(clampShapeGroup) }),
+    // The end fades (#1232) are clamped to the entries the file holds, by
+    // `withProjectFields`, as every edit clamps them.
+    fadeFromBlack,
+    fadeToBlack,
   })
 }
 
@@ -2282,8 +2324,18 @@ function withProjectFields(
     canvasPreset?: CanvasPreset
     markers?: ChapterMarker[]
     shapeGroups?: ShapeGroup[]
+    fadeFromBlack?: SequenceFade
+    fadeToBlack?: SequenceFade
   },
 ): TimelineState {
+  // The end fades (#1232) are re-clamped against the new entries, as
+  // `withEffects` re-clamps a transition against its neighbours: an edit
+  // that shortens the first or last entry shortens its fade with it, and a
+  // sequence with no entries keeps none.
+  const fades =
+    fields.fadeFromBlack === undefined && fields.fadeToBlack === undefined
+      ? {}
+      : clampedSequenceFades(next, fields.fadeFromBlack, fields.fadeToBlack)
   const carried = {
     ...(fields.subtitleStyle === undefined ? {} : { subtitleStyle: fields.subtitleStyle }),
     ...(fields.canvasPreset === undefined ? {} : { canvasPreset: fields.canvasPreset }),
@@ -2293,8 +2345,74 @@ function withProjectFields(
     ...(fields.shapeGroups === undefined || fields.shapeGroups.length === 0
       ? {}
       : { shapeGroups: fields.shapeGroups }),
+    ...fades,
   }
   return Object.keys(carried).length === 0 ? next : { ...next, ...carried }
+}
+
+/**
+ * The longest a fade at this end of the sequence may be (#1232): its end
+ * entry's output length (the first entry for a fade-in, the last for a
+ * fade-out), and no more than the sequence. 0 with no entries.
+ */
+export function sequenceFadeRoom(state: TimelineState, end: SequenceFadeEnd): number {
+  const { entries } = state
+  if (entries.length === 0) return 0
+  const entry = end === 'in' ? entries[0] : entries[entries.length - 1]
+  return Math.min(entryOutputDuration(entry, remapsOf(state)), totalDuration(state))
+}
+
+/** The state key that holds the fade at this end. */
+function sequenceFadeKey(end: SequenceFadeEnd): 'fadeFromBlack' | 'fadeToBlack' {
+  return end === 'in' ? 'fadeFromBlack' : 'fadeToBlack'
+}
+
+/** One fade clamped to its room: the same object when it fits, none when there is no room. */
+function clampedSequenceFade(fade: SequenceFade | undefined, room: number): SequenceFade | undefined {
+  if (fade === undefined || !(room > 0)) return undefined
+  return fade.duration <= room ? fade : { ...fade, duration: room }
+}
+
+/** Both fades clamped against `state`'s entries, as keys to spread: an absent fade is no key. */
+function clampedSequenceFades(
+  state: TimelineState,
+  fadeFromBlack: SequenceFade | undefined,
+  fadeToBlack: SequenceFade | undefined,
+): { fadeFromBlack?: SequenceFade; fadeToBlack?: SequenceFade } {
+  const fadeIn = clampedSequenceFade(fadeFromBlack, fadeFromBlack === undefined ? 0 : sequenceFadeRoom(state, 'in'))
+  const fadeOut = clampedSequenceFade(fadeToBlack, fadeToBlack === undefined ? 0 : sequenceFadeRoom(state, 'out'))
+  return {
+    ...(fadeIn === undefined ? {} : { fadeFromBlack: fadeIn }),
+    ...(fadeOut === undefined ? {} : { fadeToBlack: fadeOut }),
+  }
+}
+
+/**
+ * `sequence-fade-set` and `sequence-fade-removed` (#1232). Project-level
+ * like the markers: answered here, and carried (and re-clamped) through
+ * every other edit by `withProjectFields`.
+ */
+function reduceSequenceFade(
+  state: TimelineState,
+  action: Extract<TimelineAction, { type: 'sequence-fade-set' } | { type: 'sequence-fade-removed' }>,
+): TimelineState {
+  const key = sequenceFadeKey(action.end)
+  const current = state[key]
+  if (action.type === 'sequence-fade-removed') {
+    if (current === undefined) return state
+    const next = { ...state }
+    delete next[key]
+    return next
+  }
+  if (!Number.isFinite(action.duration) || action.duration <= 0) return state
+  const duration = Math.min(action.duration, sequenceFadeRoom(state, action.end))
+  if (!(duration > 0) || current?.duration === duration) return state
+  return { ...state, [key]: { ...current, duration } }
+}
+
+/** The sequence's fade at this end (#1232), or undefined when it has none. */
+export function sequenceFadeOf(state: TimelineState, end: SequenceFadeEnd): SequenceFade | undefined {
+  return state[sequenceFadeKey(end)]
 }
 
 export function timelineReducer(state: TimelineState, action: TimelineAction): TimelineState {
@@ -2354,6 +2472,9 @@ export function timelineReducer(state: TimelineState, action: TimelineAction): T
     if (markers === markersOf(state)) return state
     const { markers: _replaced, ...rest } = state
     return markers.length === 0 ? rest : { ...rest, markers }
+  }
+  if (action.type === 'sequence-fade-set' || action.type === 'sequence-fade-removed') {
+    return reduceSequenceFade(state, action)
   }
   if (action.type === 'elements-placed') return placeElements(state, action.texts, action.shapeGroups)
   if (action.type === 'elements-removed') {
@@ -2914,6 +3035,8 @@ function reduceTimelineCollections(
     | { type: 'marker-renamed' }
     | { type: 'marker-moved' }
     | { type: 'marker-removed' }
+    | { type: 'sequence-fade-set' }
+    | { type: 'sequence-fade-removed' }
     | { type: 'shape-group-added' }
     | { type: 'shape-group-updated' }
     | { type: 'shape-group-removed' }

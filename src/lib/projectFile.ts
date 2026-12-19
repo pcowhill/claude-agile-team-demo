@@ -15,6 +15,7 @@ import type {
   TransitionType,
   ZoomEffect,
   ChapterMarker,
+  SequenceFade,
 } from './timeline'
 import {
   audioTracksOf,
@@ -121,6 +122,8 @@ import type { VolumeChange } from './volumeChange'
  *       "subtitleStyle": { x, y, font, size, color, bold, italic }, // (#250)
  *       "canvasPreset": "16:9" | "9:16" | "1:1" | "4:5",          // (#273)
  *       "markers": [{ id, time, name }],                          // (#487)
+ *       "fadeFromBlack": { duration },                            // (#1232)
+ *       "fadeToBlack": { duration },                              // (#1232)
  *       "shapeGroups": [{ id, name?, offset, duration, fadeIn?, fadeOut?,   // name: #687
  *                         drawOn?,                               // (#690)
  *                         shapes: [{ id, kind, x, y, width, height,
@@ -318,7 +321,7 @@ import type { VolumeChange } from './volumeChange'
  */
 export const PROJECT_FORMAT = 'browser-video-editor-project'
 /** The newest schema version this build understands. */
-export const PROJECT_SCHEMA_VERSION = 38
+export const PROJECT_SCHEMA_VERSION = 39
 /** The version written for references-only files, openable by older builds. */
 export const REFERENCES_SCHEMA_VERSION = 1
 /** The version written when embedding media and the library has no images. */
@@ -478,6 +481,13 @@ export const ENTRY_VOLUME_CHANGES_SCHEMA_VERSION = 37
  * keeps its version and its bytes.
  */
 export const OVERLAY_VOLUME_CHANGES_SCHEMA_VERSION = 38
+/**
+ * The version a sequence fade forces (#1232): Fade in from black or Fade
+ * out to black. Version 38 would ignore the timeline's key and play the
+ * video without its fade, so a file holding one refuses it by version; a
+ * fade-free file keeps its version and its bytes.
+ */
+export const SEQUENCE_FADES_SCHEMA_VERSION = 39
 
 /**
  * A library clip as stored in a project file: metadata for re-linking, not
@@ -586,6 +596,12 @@ export interface ProjectTimeline {
    * means none.
    */
   pictureEffects?: PictureEffect[]
+  /**
+   * The sequence's end fades (#1232, schema version 39). Each present
+   * exactly when set, mirroring `TimelineState` where absence means none.
+   */
+  fadeFromBlack?: SequenceFade
+  fadeToBlack?: SequenceFade
   /**
    * Overlay video layers (#145). Present exactly when the file carries any,
    * additive within a schema version exactly like `remaps`.
@@ -963,9 +979,13 @@ export async function serializeProject(
   const hasRenamedClips = library.clips.some(
     (clip) => clip.fileName !== undefined && clip.fileName !== clip.name,
   )
+  // Either end fade (#1232), at its own version.
+  const hasSequenceFades = timeline.fadeFromBlack !== undefined || timeline.fadeToBlack !== undefined
   const document = {
     format: PROJECT_FORMAT,
-    schemaVersion: hasOverlayVolumeChanges
+    schemaVersion: hasSequenceFades
+      ? SEQUENCE_FADES_SCHEMA_VERSION
+      : hasOverlayVolumeChanges
       ? OVERLAY_VOLUME_CHANGES_SCHEMA_VERSION
       : hasEntryVolumeChanges
       ? ENTRY_VOLUME_CHANGES_SCHEMA_VERSION
@@ -1238,6 +1258,13 @@ export async function serializeProject(
       // stores it exactly then), so Auto projects stay byte-identical to
       // earlier output at their lower schema version.
       ...(timeline.canvasPreset === undefined ? {} : { canvasPreset: timeline.canvasPreset }),
+      // The end fades (#1232) are written only while set, at schema version
+      // 39, so fade-free projects stay byte-identical. The field is listed,
+      // not spread, so a state-only key can never leak into a file.
+      ...(timeline.fadeFromBlack === undefined
+        ? {}
+        : { fadeFromBlack: { duration: timeline.fadeFromBlack.duration } }),
+      ...(timeline.fadeToBlack === undefined ? {} : { fadeToBlack: { duration: timeline.fadeToBlack.duration } }),
       // Chapter markers (#487) are written only while any exist, so
       // marker-free projects stay byte-identical to earlier output at their
       // lower schema version. Sorted by time already (the state keeps them so).
@@ -1909,6 +1936,18 @@ const asSubtitleStyle = (value: unknown, path: string): SubtitleStyle | undefine
  * silently falling back to Auto would reshape the frame the file was built
  * against, which is the whole point of storing it.
  */
+/**
+ * A sequence fade (#1232) as stored: `{ duration }`, a length above zero.
+ * Clamping it to its end entry is open-time normalization's, as for a
+ * transition's duration.
+ */
+const asSequenceFade = (value: unknown, path: string): SequenceFade | undefined => {
+  if (value === undefined) return undefined
+  const raw = asRecord(value, path)
+  const duration = asFinite(raw.duration, `${path}.duration`)
+  if (duration <= 0) throw new Error(`${path}.duration must be above zero`)
+  return { duration }
+}
 const asCanvasPreset = (value: unknown, path: string): CanvasPreset | undefined => {
   if (value === undefined) return undefined
   const preset = asString(value, path)
@@ -2634,6 +2673,11 @@ function validateProject(document: Record<string, unknown>): Project {
   // dropped would reshape the project's frame without saying so.
   const canvasPreset = asCanvasPreset(timelineRaw.canvasPreset, 'timeline.canvasPreset')
 
+  // The end fades (#1232, schema version 39): absent in files saved before
+  // them and in every fade-free file since, meaning no fade.
+  const fadeFromBlack = asSequenceFade(timelineRaw.fadeFromBlack, 'timeline.fadeFromBlack')
+  const fadeToBlack = asSequenceFade(timelineRaw.fadeToBlack, 'timeline.fadeToBlack')
+
   // Chapter markers (#487, schema version 19): absent in files saved before
   // them and in every marker-free file since. A name must be a non-empty
   // string and a time a finite non-negative number; ids are unique.
@@ -3034,6 +3078,8 @@ function validateProject(document: Record<string, unknown>): Project {
       ...(texts.length === 0 ? {} : { texts }),
       ...(subtitleStyle === undefined ? {} : { subtitleStyle }),
       ...(canvasPreset === undefined ? {} : { canvasPreset }),
+      ...(fadeFromBlack === undefined ? {} : { fadeFromBlack }),
+      ...(fadeToBlack === undefined ? {} : { fadeToBlack }),
       ...(markers.length === 0 ? {} : { markers }),
       ...(shapeGroups.length === 0 ? {} : { shapeGroups }),
       audioTracks,

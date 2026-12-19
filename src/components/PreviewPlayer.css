@@ -229,6 +229,17 @@
    deterministic for the canvas-based export to reproduce (#142). The
    line-height mirrors TEXT_LINE_HEIGHT in textOverlay.ts, which the export's
    canvas draw consumes — keep the two in step. */
+/* The sequence's end fades (#1232): one black layer over the whole frame,
+   text (z-index 3) included, as the export draws its fade last. Its
+   opacity is set inline from the shared rule. */
+.preview-sequence-fade {
+  position: absolute;
+  inset: 0;
+  z-index: 4;
+  background: #000;
+  pointer-events: none;
+}
+
 .preview-text {
   position: absolute;
   margin: 0;

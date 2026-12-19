@@ -104,6 +104,7 @@ import type {
   TransitionPoint,
   TransitionPolygon,
 } from '../lib/transitionRender'
+import { sequenceFadeAlphaAt } from '../lib/sequenceFade'
 import { canvasFrameSize, frameAspect } from '../lib/frameSize'
 import type { SourceDimensions } from '../lib/frameSize'
 import { IDENTITY_ZOOM, overlayZoomAt, zoomAt } from '../lib/zoom'
@@ -3251,6 +3252,10 @@ export function PreviewPlayer({
   // the published time comes off the incoming element's lagging clock, so the
   // raw location can still name the entry whose transition just ended.
   const location = frontedLocation(timeline, locateInSequence(timeline, sequenceTime), playedIndex)
+  // The end fades (#1232), read from the published time like the text
+  // overlays' opacity, so playing, pausing and scrubbing all show the
+  // instant's fade.
+  const sequenceFadeAlpha = sequenceFadeAlphaAt(timeline, Math.min(sequenceTime, total), total)
   // What the Split control would cut at the playhead (#190), or null where
   // splitting is disabled. Clamped like the seek slider's value, so a
   // published time past the end reads as the end (not splittable).
@@ -4085,6 +4090,17 @@ export function PreviewPlayer({
                       {text.content}
                     </p>
                   ),
+              )}
+              {/* The sequence's end fades (#1232): a full-frame black layer
+                  over everything, text included, at the opacity the export
+                  paints its black fill with (sequenceFade.ts). Mounted only
+                  while a fade darkens the frame. */}
+              {sequenceFadeAlpha > 0 && (
+                <div
+                  className="preview-sequence-fade"
+                  data-testid="preview-sequence-fade"
+                  style={{ opacity: sequenceFadeAlpha }}
+                />
               )}
             </div>
           </div>

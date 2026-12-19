@@ -54,6 +54,7 @@ import type { OverlayBorder } from './overlayBorder'
 import type { OverlayShadow } from './overlayShadow'
 import { shadowRgba } from './overlayShadow'
 import { transitionLayerSpec, transitionRegistry, windRevealPolygons } from './transitionRender'
+import { drawSequenceFade, sequenceFadeAlphaAt } from './sequenceFade'
 import { canvasFrameSize } from './frameSize'
 import type { SourceDimensions } from './frameSize'
 import { overlayZoomAt, zoomAt } from './zoom'
@@ -1148,6 +1149,9 @@ export interface FrameComposer {
 
 export function createFrameComposer(options: FrameComposerOptions): FrameComposer {
   const { context, width, height, timeline, stillSources, overlayReplays } = options
+  // The sequence's length, for its end fades (#1232): the timeline is fixed
+  // for the composer's life, so it is summed once rather than per frame.
+  const sequenceTotal = totalDuration(timeline)
   const createCanvas = options.createCanvas ?? (() => document.createElement('canvas'))
 
   /**
@@ -2250,6 +2254,11 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
       }
       context.globalAlpha = 1
     }
+    // The sequence's end fades (#1232) go over everything, text included:
+    // the composed frame is taken toward black, after the transitions on
+    // its first or last boundary are drawn. The same rule the Preview's
+    // black layer reads. A frame outside both fades draws nothing here.
+    drawSequenceFade(context, sequenceFadeAlphaAt(timeline, sequenceTime, sequenceTotal), width, height)
   }
 
   return { drawFrame, videoFrame, heldVideoFrame, stillFrame, holdOverlayFrames }

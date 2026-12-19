@@ -3432,6 +3432,84 @@ describe('an overlay pixelate area and its grid (#999, #872)', () => {
   })
 })
 
+describe('frame composition of the sequence fades (#1232)', () => {
+  const videoEntry = (id: string, length: number) => ({
+    id,
+    clipId: `c-${id}`,
+    name: `${id}.webm`,
+    duration: 10,
+    url: `blob:${id}`,
+    inPoint: 0,
+    outPoint: length,
+  })
+  /** Two 1 s entries with a 0.5 s crossfade on the first boundary: overlap [0.5, 1). */
+  const crossfaded: TimelineState = {
+    entries: [videoEntry('a', 1), videoEntry('b', 1)],
+    transitions: [{ beforeId: 'a', afterId: 'b', type: 'crossfade', duration: 0.5 }],
+  }
+  const layer = (tag: string) => ({
+    source: { tag } as unknown as CanvasImageSource,
+    sourceWidth: 640,
+    sourceHeight: 360,
+    time: 0,
+  })
+
+  /** The real composer over a 320×180 frame; each fill records the alpha it was drawn at. */
+  const composerFor = (timeline: TimelineState) => {
+    const main = fakeComposerContext()
+    const fillRect = main.context.fillRect.bind(main.context)
+    main.context.fillRect = (x: number, y: number, w: number, h: number) => {
+      fillRect(x, y, w, h)
+      main.ops[main.ops.length - 1] += ` at ${main.context.globalAlpha}`
+    }
+    const composer = createFrameComposer({
+      context: main.context,
+      width: 320,
+      height: 180,
+      timeline,
+      stillSources: new Map(),
+      overlayReplays: [],
+    })
+    return { composer, ops: main.ops }
+  }
+
+  const drawCrossfadeMiddle = (timeline: TimelineState) => {
+    const { composer, ops } = composerFor(timeline)
+    composer.drawFrame(layer('outgoing'), 0, 0.75, {
+      layer: layer('incoming'),
+      index: 1,
+      type: 'crossfade',
+      progress: 0.5,
+    })
+    return ops
+  }
+
+  it('a crossfade on the first boundary still draws both clips, with the fade-in on top of them', () => {
+    const plain = drawCrossfadeMiddle(crossfaded)
+    const faded = drawCrossfadeMiddle({ ...crossfaded, fadeFromBlack: { duration: 1 } })
+    // The crossfade is drawn exactly as without the fade, then the fade:
+    // 0.75 s into a 1 s fade-in leaves the frame at 0.75, so black at 0.25.
+    expect(plain.some((op) => op.startsWith('draw(outgoing'))).toBe(true)
+    expect(plain.some((op) => op.startsWith('draw(incoming'))).toBe(true)
+    expect(faded.slice(0, plain.length)).toEqual(plain)
+    expect(faded.slice(plain.length)).toEqual(['save', 'fill(#000, 0, 0, 320, 180) at 0.25', 'restore'])
+  })
+
+  it('the fade-out darkens the last frames and leaves the middle untouched', () => {
+    const timeline: TimelineState = { ...crossfaded, fadeToBlack: { duration: 0.5 } }
+    // The sequence is 1.5 s long; 1.25 s is half-way through the fade-out.
+    const late = composerFor(timeline)
+    late.composer.drawFrame(layer('incoming'), 1, 1.25)
+    expect(late.ops.slice(-2)).toEqual(['fill(#000, 0, 0, 320, 180) at 0.5', 'restore'])
+    // Before the fade-out begins nothing more is drawn than without it.
+    const before = composerFor(timeline)
+    before.composer.drawFrame(layer('incoming'), 1, 0.9)
+    const plain = composerFor(crossfaded)
+    plain.composer.drawFrame(layer('incoming'), 1, 0.9)
+    expect(before.ops).toEqual(plain.ops)
+  })
+})
+
 describe('frame composition of still overlay layers (#295)', () => {
   const baseEntry = {
     id: 'e1',
