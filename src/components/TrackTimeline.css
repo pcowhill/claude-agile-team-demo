@@ -73,6 +73,15 @@
   background: #3d4580;
 }
 
+/* Split with nothing to split (#1146): greyed, and its tooltip says why.
+   aria-disabled rather than disabled, so the tooltip shows. */
+.tt-zoom-button[aria-disabled='true'],
+.tt-zoom-button[aria-disabled='true']:hover {
+  color: #777;
+  background: #262626;
+  cursor: default;
+}
+
 .tt-ruler {
   grid-column: 2;
   position: sticky;

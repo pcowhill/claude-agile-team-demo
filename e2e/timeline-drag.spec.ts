@@ -130,7 +130,7 @@ async function playheadAt1_5(page: Page): Promise<number> {
 }
 
 test.describe('snapping a dragged block on the Timeline (#1141, part 2)', () => {
-  test('the toolbar holds −, +, Fit and Snap inside its corner, on one row', async ({ page }) => {
+  test('the toolbar holds −, +, Fit, Snap and Split (#1146) inside its corner, on one row', async ({ page }) => {
     await setUp(page)
     const read = await page.evaluate(() => {
       const corner = document.querySelector('.tt-corner')!
@@ -143,7 +143,7 @@ test.describe('snapping a dragged block on the Timeline (#1141, part 2)', () => 
         }),
       }
     })
-    expect(read.buttons.map((button) => button.name)).toEqual(['−', '+', 'Fit', 'Snap'])
+    expect(read.buttons.map((button) => button.name)).toEqual(['−', '+', 'Fit', 'Snap', 'Split'])
     for (const button of read.buttons) {
       expect(button.left, `${button.name} starts inside the corner`).toBeGreaterThanOrEqual(read.corner.left)
       expect(button.right, `${button.name} ends inside the corner`).toBeLessThanOrEqual(read.corner.right)

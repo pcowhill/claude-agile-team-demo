@@ -23,6 +23,8 @@ import { LIBRARY_CLIPS_TYPE, canDropOn, dropStart, sequenceDropIndex, sequenceDr
 import type { MediaDrop } from '../lib/libraryDrop'
 import type { LibraryClip } from '../lib/mediaLibrary'
 import type { PlayheadStore } from '../lib/playheadStore'
+import { PLAYHEAD_SPLIT_REFUSALS, playheadSplitAt } from '../lib/playheadSplit'
+import type { PlayheadSplit } from '../lib/playheadSplit'
 import {
   boxBetween,
   marqueeHits,
@@ -94,11 +96,11 @@ import './TrackTimeline.css'
 
 /**
  * The track headers' column, in px. TrackTimeline.css's `--tt-header` says
- * the same. Wide enough for the top-left toolbar's −, +, Fit and Snap
- * (#1141, part 2: 98px in Chromium), with a few px to spare for another
- * browser's font.
+ * the same. Wide enough for the top-left toolbar's −, +, Fit, Snap and
+ * Split (#1146: 129px in Chromium with its padding; 98px before Split),
+ * with a few px to spare for another browser's font.
  */
-const HEADER_PX = 104
+const HEADER_PX = 136
 /** Room past the last block, so its end is not flush against the panel's edge. */
 const END_PAD_PX = 12
 
@@ -124,6 +126,12 @@ interface TrackTimelineProps {
   onSelectMany?: (selections: Selections) => void
   /** Opens the Inspector on an element (#1140): a double-click on its block. */
   onOpenProperties?: (selection: Selection) => void
+  /**
+   * Split at the playhead (#1146, step 1): the toolbar's **Split** button,
+   * with what `playheadSplitAt` found to cut. The button renders only when
+   * the app supplies this.
+   */
+  onSplitAtPlayhead?: (split: PlayheadSplit) => void
   /**
    * A dropped drag (#1141): a sequence entry moved to an index, or another
    * element given a new start. Or a dropped edge (#1142): an element given
@@ -227,6 +235,7 @@ export function TrackTimeline({
   selections: selectionsProp,
   onSelectMany,
   onOpenProperties,
+  onSplitAtPlayhead,
   onMoveBlock,
   onRemoveSelected,
   mediaDrag = null,
@@ -510,6 +519,9 @@ export function TrackTimeline({
     () => selectionsProp ?? (selection === null ? [] : [selection]),
     [selectionsProp, selection],
   )
+  // What Split at the playhead (#1146) would cut now, or why nothing: the
+  // toolbar's Split button reads it on every frame the playhead moves.
+  const playheadSplit = playheadSplitAt(timeline, selections, time)
   const selectedIds = useMemo(() => new Set(selections.map((each) => each.id)), [selections])
 
   // The keyboard route to the blocks (#1140, part 3). Each lane is one Tab
@@ -1208,7 +1220,7 @@ export function TrackTimeline({
         onFocus={handleGridFocus}
         onKeyDown={handleGridKeyDown}
       >
-        <div className="tt-corner" role="toolbar" aria-label="Timeline zoom and snapping">
+        <div className="tt-corner" role="toolbar" aria-label="Timeline tools">
           <button
             type="button"
             className="tt-zoom-button"
@@ -1248,6 +1260,27 @@ export function TrackTimeline({
           >
             Snap
           </button>
+          {onSplitAtPlayhead !== undefined && (
+            <button
+              type="button"
+              className="tt-zoom-button"
+              data-testid="tt-split"
+              title={
+                'split' in playheadSplit
+                  ? 'Split the selected element, or the clip under the playhead, at the playhead (S)'
+                  : PLAYHEAD_SPLIT_REFUSALS[playheadSplit.refusal]
+              }
+              // aria-disabled, not disabled: a disabled button shows no
+              // tooltip in some browsers, and the tooltip is what says why
+              // there is nothing to split (#1146).
+              aria-disabled={'refusal' in playheadSplit || undefined}
+              onClick={() => {
+                if ('split' in playheadSplit) onSplitAtPlayhead(playheadSplit.split)
+              }}
+            >
+              Split
+            </button>
+          )}
         </div>
         <div
           className="tt-ruler"

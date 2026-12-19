@@ -407,6 +407,7 @@ This list is checked against the running editor in CI: a control the app shows a
 
 ## S
 
+- **S** — splits the selected element, or with nothing selected the clip under the playhead, at the playhead. [Timeline › Splitting at the playhead](graphical-timeline.md#splitting-at-the-playhead)
 - **Saturation** — an expanded video or image row › Picture ▸. [Editing video › Colour adjustments](editing-video.md#colour-adjustments)
 - **Save** — the 💾 button beside File ▾, and File ▾ › Save. [Projects › Save and Save As…](projects.md#save-and-save-as)
 - **Save As…** — File ▾. [Projects › Save and Save As…](projects.md#save-and-save-as)
@@ -445,6 +446,7 @@ This list is checked against the running editor in CI: a control the app shows a
 - **Speed segment end** — a speed segment on an expanded video entry or video overlay; the second of the entry's trimmed range its span runs to. [Editing video › Speed segments and pauses](editing-video.md#speed-segments-and-pauses)
 - **Speed segment factor** — a speed segment on an expanded video entry or video overlay; the × its span plays at — below 1 slower, above 1 faster. [Editing video › Speed segments and pauses](editing-video.md#speed-segments-and-pauses)
 - **Speed segment start** — a speed segment on an expanded video entry or video overlay; the second of the entry's trimmed range its span runs from. [Editing video › Speed segments and pauses](editing-video.md#speed-segments-and-pauses)
+- **Split** — the Timeline panel, at the top left beside **Snap**; splits the selected element, or the clip under the playhead, at the playhead. Greyed, with the reason when pointed at, where there is nothing to split. [Timeline › Splitting at the playhead](graphical-timeline.md#splitting-at-the-playhead)
 - **Split at** — the Split window's field; the split point's time to type, in seconds into the clip. [Editing video › Split…](editing-video.md#split)
 - **Split at playhead** — Frame ▾. [Editing video › Split at playhead](editing-video.md#split-at-playhead)
 - **Split point** — the Split window's strip, the white grip; where the entry, overlay or track will be split. Drag it, click the strip, or use ← →. [Editing video › Split…](editing-video.md#split)

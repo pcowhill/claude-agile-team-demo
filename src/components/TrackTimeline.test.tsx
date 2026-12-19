@@ -21,7 +21,7 @@ import { TrackTimeline } from './TrackTimeline'
  */
 
 const PX_PER_SECOND = 0.5
-const HEADER_PX = 104
+const HEADER_PX = 136
 
 const entry = (id: string, duration: number): TimelineEntry => ({
   id,
@@ -1278,6 +1278,62 @@ describe('dropping clips from the Media library on the graphical Timeline (#1144
     expect(marker()).not.toBeNull()
     rerender(<TrackTimeline timeline={project} mediaDrag={null} onDropMedia={onDropMedia} />)
     expect(marker()).toBeNull()
+  })
+})
+
+describe('Split at the playhead on the graphical Timeline (#1146, step 1)', () => {
+  const split = () => screen.getByRole('button', { name: 'Split' })
+
+  it('splits the selected entry at the playhead', () => {
+    const onSplitAtPlayhead = vi.fn()
+    render(
+      <TrackTimeline
+        timeline={timeline}
+        playhead={createPlayheadStore(4)}
+        selection={{ kind: 'entry', id: 'a' }}
+        onSplitAtPlayhead={onSplitAtPlayhead}
+      />,
+    )
+    expect(split()).not.toHaveAttribute('aria-disabled')
+    expect(split()).toHaveAttribute('title', expect.stringContaining('(S)'))
+    fireEvent.click(split())
+    expect(onSplitAtPlayhead).toHaveBeenCalledExactlyOnceWith({ kind: 'entry', id: 'a', atSourceTime: 4 })
+  })
+
+  it('splits the entry under the playhead with nothing selected', () => {
+    const onSplitAtPlayhead = vi.fn()
+    render(<TrackTimeline timeline={timeline} playhead={createPlayheadStore(13)} onSplitAtPlayhead={onSplitAtPlayhead} />)
+    fireEvent.click(split())
+    expect(onSplitAtPlayhead).toHaveBeenCalledExactlyOnceWith({ kind: 'entry', id: 'b', atSourceTime: 3 })
+  })
+
+  it('with the playhead outside the selected element, changes nothing and says why', () => {
+    const onSplitAtPlayhead = vi.fn()
+    const playhead = createPlayheadStore(13)
+    render(
+      <TrackTimeline
+        timeline={timeline}
+        playhead={playhead}
+        selection={{ kind: 'entry', id: 'a' }}
+        onSplitAtPlayhead={onSplitAtPlayhead}
+      />,
+    )
+    expect(split()).toHaveAttribute('aria-disabled', 'true')
+    expect(split()).toHaveAttribute('title', 'Move the playhead over the selected element to split it')
+    fireEvent.click(split())
+    expect(onSplitAtPlayhead).not.toHaveBeenCalled()
+    // The button follows the playhead: back inside a, it splits again.
+    act(() => {
+      playhead.current = 2
+    })
+    expect(split()).not.toHaveAttribute('aria-disabled')
+    fireEvent.click(split())
+    expect(onSplitAtPlayhead).toHaveBeenCalledExactlyOnceWith({ kind: 'entry', id: 'a', atSourceTime: 2 })
+  })
+
+  it('is absent without the app’s handler', () => {
+    render(<TrackTimeline timeline={timeline} />)
+    expect(screen.queryByRole('button', { name: 'Split' })).toBeNull()
   })
 })
 
