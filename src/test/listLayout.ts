@@ -45,8 +45,32 @@ export const LIST_LAYOUT = {
   restore: {},
 } as const
 
+/**
+ * `LIST_LAYOUT`'s narrow-window twin: the library, the preview and the
+ * Timeline List stacked in one column, as the narrow default stacked them
+ * before #1143. Unit tests of layout operations on a narrow window run on
+ * it (`listLayout` in `listLayoutTree.ts`).
+ */
+export const LIST_NARROW_LAYOUT = {
+  kind: 'arrangement',
+  root: {
+    kind: 'split',
+    direction: 'column',
+    sizes: [0.3, 0.35, 0.35],
+    children: [
+      { kind: 'panel', id: 'library' },
+      { kind: 'panel', id: 'preview' },
+      { kind: 'panel', id: 'timeline' },
+    ],
+  },
+  restore: {},
+} as const
+
 /** `LIST_LAYOUT` as the string the store holds. */
 export const LIST_LAYOUT_JSON = JSON.stringify(LIST_LAYOUT)
+
+/** `LIST_NARROW_LAYOUT` as the string the store holds. */
+export const LIST_NARROW_LAYOUT_JSON = JSON.stringify(LIST_NARROW_LAYOUT)
 
 /** Writes the seed into `storage`: what every unit test starts from. */
 export function seedListLayout(storage: Pick<Storage, 'setItem'> = localStorage): void {

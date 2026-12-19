@@ -66,7 +66,7 @@ test.describe('closing and reopening panels (#1104)', () => {
     await expectNoHorizontalScroll(page, 'only the preview')
 
     // Stacked panels on a narrow window close the same way.
-    await resetPanelLayout(page)
+    await resetPanelLayout(page, { fresh: true })
     await page.setViewportSize({ width: 360, height: 640 })
     await page.goto('./')
     await populate(page)
@@ -137,7 +137,7 @@ test.describe('closing and reopening panels (#1104)', () => {
       await page.setViewportSize(size)
       await page.goto('./')
       // A fresh profile: the first size's layout is forgotten before the second's.
-      await resetPanelLayout(page)
+      await resetPanelLayout(page, { fresh: true })
       await expect(page.getByRole('region', { name: 'Timeline List' })).toBeVisible()
       const fresh = (await layoutBoxes(page)).frames
 

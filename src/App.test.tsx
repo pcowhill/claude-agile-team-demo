@@ -7,6 +7,7 @@ import type { SaveDestination, SavePort } from './lib/saveProject'
 import { chooseClipAction } from './test/clipMenu'
 import { chooseFromFileMenu } from './test/fileMenu'
 import { openPicture } from './test/pictureDisclosure'
+import { LIST_LAYOUT_JSON, LIST_LAYOUT_KEY } from './test/listLayout'
 import {
   COPY_SETTINGS,
   DUPLICATE,
@@ -833,8 +834,12 @@ describe('the Inspector (#1140)', () => {
 })
 
 describe('closing and reopening panels (#1104)', () => {
+  /**
+   * `App`'s preference store, holding the Timeline List layout every test
+   * starts from (#1143, `src/test/listLayout.ts`).
+   */
   function fakeStorage() {
-    const values = new Map<string, string>()
+    const values = new Map<string, string>([[LIST_LAYOUT_KEY, LIST_LAYOUT_JSON]])
     return {
       values,
       getItem: (key: string) => values.get(key) ?? null,
@@ -987,8 +992,9 @@ describe('closing and reopening panels (#1104)', () => {
 })
 
 describe('panel layout (#1103)', () => {
+  /** `App`'s preference store, seeded with the Timeline List layout (#1143, `src/test/listLayout.ts`). */
   function fakeStorage(initial: Record<string, string> = {}) {
-    const values = new Map(Object.entries(initial))
+    const values = new Map(Object.entries({ [LIST_LAYOUT_KEY]: LIST_LAYOUT_JSON, ...initial }))
     return {
       values,
       getItem: (key: string) => values.get(key) ?? null,
@@ -1016,7 +1022,8 @@ describe('panel layout (#1103)', () => {
   const frameOf = (container: HTMLElement, id: string) => container.querySelector(`.panel-frame[data-panel="${id}"]`)
 
   it('puts each of the three panels in a frame with a tab naming it, inside the editor landmark', () => {
-    const { container } = render(<App layoutStorage={fakeStorage()} />)
+    // A fresh profile: nothing stored, so the default arrangement.
+    const { container } = render(<App layoutStorage={fakeStorage({ [LIST_LAYOUT_KEY]: 'null' })} />)
     const main = screen.getByRole('main')
     for (const [id, name] of [
       ['library', 'Media library'],

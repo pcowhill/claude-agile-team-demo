@@ -32,6 +32,10 @@ import {
   windowEdgeAt,
   windowEdgeShare,
 } from './panelLayout'
+// Most of these tests run on the Timeline List layout (`listLayout` in
+// src/test/listLayoutTree.ts), written out so they test the same trees
+// whatever the default becomes (#1143). Tests of the default itself use it.
+import { listArrangement, listLayout } from '../test/listLayoutTree'
 import type { PanelArrangement, PanelId, PanelLayoutStorage, PanelNode, PanelSplit } from './panelLayout'
 
 function fakeStorage(initial: Record<string, string> = {}): PanelLayoutStorage & {
@@ -94,24 +98,24 @@ describe('defaultPanelLayout (#1103)', () => {
 describe('resizeSplit (#1103)', () => {
   it('moves the divider by the dragged distance, changing only its two neighbours', () => {
     // The top row is 900px of room: library 300, preview 600.
-    const next = resizeSplit(defaultPanelLayout(), [0], 0, 200, 900)
+    const next = resizeSplit(listLayout(), [0], 0, 200, 900)
     const [library, preview] = sizesAt(next, [0]).map((share) => share * 900)
     expect(library).toBeCloseTo(500, 9)
     expect(preview).toBeCloseTo(400, 9)
     // The outer split is untouched, and so is the tree it came from.
-    expect(sizesAt(next, [])).toEqual(sizesAt(defaultPanelLayout(), []))
-    expect(sizesAt(defaultPanelLayout(), [0])[0]).toBeCloseTo(1 / 3, 12)
+    expect(sizesAt(next, [])).toEqual(sizesAt(listLayout(), []))
+    expect(sizesAt(listLayout(), [0])[0]).toBeCloseTo(1 / 3, 12)
   })
 
   it('stops a neighbour at the minimum size, on either side', () => {
-    const shrunk = resizeSplit(defaultPanelLayout(), [0], 0, -1000, 900)
+    const shrunk = resizeSplit(listLayout(), [0], 0, -1000, 900)
     expect(sizesAt(shrunk, [0])[0] * 900).toBeCloseTo(MIN_PANEL_PX, 9)
-    const grown = resizeSplit(defaultPanelLayout(), [0], 0, 1000, 900)
+    const grown = resizeSplit(listLayout(), [0], 0, 1000, 900)
     expect(sizesAt(grown, [0])[1] * 900).toBeCloseTo(MIN_PANEL_PX, 9)
   })
 
   it('changes nothing when the room cannot give both neighbours the minimum, or the path is wrong', () => {
-    const layout = defaultPanelLayout()
+    const layout = listLayout()
     expect(resizeSplit(layout, [0], 0, 10, 2 * MIN_PANEL_PX - 1)).toBe(layout)
     expect(resizeSplit(layout, [1], 0, 10, 900)).toBe(layout) // a panel, not a split
     expect(resizeSplit(layout, [0], 1, 10, 900)).toBe(layout) // no divider after the last child
@@ -122,7 +126,7 @@ describe('resizeSplit (#1103)', () => {
 
 describe('parsePanelLayout (#1103)', () => {
   it('accepts a layout it wrote, normalising the shares', () => {
-    const layout = defaultPanelLayout()
+    const layout = listLayout()
     expect(parsePanelLayout(JSON.parse(JSON.stringify(layout)))).toEqual(layout)
     const doubled = { ...layout, sizes: [1.1, 0.9] }
     expect(sizesAt(parsePanelLayout(doubled) as PanelNode, [])).toEqual([0.55, 0.45])
@@ -163,13 +167,13 @@ describe('closing and reopening panels (#1104)', () => {
     ids.reduce(closePanel, arrangement)
 
   it('closing a panel gives its room to its neighbours, which still tile the area', () => {
-    const closed = closePanel(defaultArrangement(), 'timeline')
+    const closed = closePanel(listArrangement(), 'timeline')
     // The top row is all that is left, and it takes the whole area.
-    expect(closed.root).toEqual(splitAt(defaultPanelLayout(), [0]))
+    expect(closed.root).toEqual(splitAt(listLayout(), [0]))
     expect(isPanelOpen(closed, 'timeline')).toBe(false)
     // Three stacked panels: the two left share the closed one's room in
     // proportion to what they had (0.3 : 0.35).
-    const stacked = closePanel(defaultArrangement(true), 'preview')
+    const stacked = closePanel(listArrangement(true), 'preview')
     expect(panelIdsIn(stacked.root!)).toEqual(['library', 'timeline'])
     const [library, timeline] = sizesAt(stacked.root!, [])
     expect(library).toBeCloseTo(0.3 / 0.65, 12)
@@ -187,14 +191,14 @@ describe('closing and reopening panels (#1104)', () => {
     }
     // And from a resized layout, not only the default.
     const resized: PanelArrangement = {
-      root: resizeSplit(resizeSplit(defaultPanelLayout(), [], 0, -100, 600), [0], 0, 150, 900),
+      root: resizeSplit(resizeSplit(listLayout(), [], 0, -100, 600), [0], 0, 150, 900),
       restore: {},
     }
     expectSameTree(openPanel(closePanel(resized, 'preview'), 'preview').root, resized.root)
   })
 
   it('closing every panel leaves nothing, and the first panel opened then fills the area', () => {
-    const empty = close(defaultArrangement(), 'library', 'preview', 'timeline')
+    const empty = close(listArrangement(), 'library', 'preview', 'timeline')
     expect(empty.root).toBeNull()
     expect(openPanel(empty, 'preview').root).toEqual({ kind: 'panel', id: 'preview' })
   })
@@ -203,7 +207,7 @@ describe('closing and reopening panels (#1104)', () => {
     // Library closed beside the preview; then the preview closes too. The
     // library's neighbour no longer exists, so it goes where the default
     // puts it among the open panels: above the timeline.
-    const both = close(defaultArrangement(), 'library', 'preview')
+    const both = close(listArrangement(), 'library', 'preview')
     const library = openPanel(both, 'library')
     expect(library.root).toMatchObject({ kind: 'split', direction: 'column' })
     expect(panelIdsIn(library.root!)).toEqual(['library', 'timeline'])
@@ -218,18 +222,18 @@ describe('closing and reopening panels (#1104)', () => {
   })
 
   it('the user guide, which the default does not hold, opens beside everything: 24rem to the right, or along the bottom on a narrow window (#1106)', () => {
-    const wide = openPanel(defaultArrangement(), 'guide', false, 1280)
+    const wide = openPanel(listArrangement(), 'guide', false, 1280)
     expect(wide.root).toMatchObject({ kind: 'split', direction: 'row' })
     expect(panelIdsIn(wide.root!)).toEqual(['library', 'preview', 'timeline', 'guide'])
-    expectSameTree(splitAt(wide.root!, [])!.children[0], defaultPanelLayout(), 'the editor, untouched beside it')
+    expectSameTree(splitAt(wide.root!, [])!.children[0], listLayout(), 'the editor, untouched beside it')
     expect(sizesAt(wide.root!, [])[1]).toBeCloseTo(OUTSIDE_DEFAULT_WIDTH_PX / 1280, 12)
     // Kept between a fifth and a half of the area.
-    expect(sizesAt(openPanel(defaultArrangement(), 'guide', false, 3840).root!, [])[1]).toBeCloseTo(0.2, 12)
-    expect(sizesAt(openPanel(defaultArrangement(), 'guide', false, 600).root!, [])[1]).toBeCloseTo(0.5, 12)
+    expect(sizesAt(openPanel(listArrangement(), 'guide', false, 3840).root!, [])[1]).toBeCloseTo(0.2, 12)
+    expect(sizesAt(openPanel(listArrangement(), 'guide', false, 600).root!, [])[1]).toBeCloseTo(0.5, 12)
     // No width known: a third.
-    expect(sizesAt(openPanel(defaultArrangement(), 'guide').root!, [])[1]).toBeCloseTo(1 / 3, 12)
+    expect(sizesAt(openPanel(listArrangement(), 'guide').root!, [])[1]).toBeCloseTo(1 / 3, 12)
 
-    const narrow = openPanel(defaultArrangement(true), 'guide', true, 360)
+    const narrow = openPanel(listArrangement(true), 'guide', true, 360)
     expect(narrow.root).toMatchObject({ kind: 'split', direction: 'column' })
     expect(panelIdsIn(narrow.root!)).toEqual(['library', 'preview', 'timeline', 'guide'])
     expect(sizesAt(narrow.root!, [])).toEqual([0.5, 0.5])
@@ -242,7 +246,7 @@ describe('closing and reopening panels (#1104)', () => {
   })
 
   it('opening an open panel and closing a closed one change nothing', () => {
-    const start = defaultArrangement()
+    const start = listArrangement()
     expect(openPanel(start, 'library')).toBe(start)
     const closed = closePanel(start, 'library')
     expect(closePanel(closed, 'library')).toBe(closed)
@@ -252,8 +256,8 @@ describe('closing and reopening panels (#1104)', () => {
 describe('parsePanelArrangement (#1104)', () => {
   it('reads what it wrote: a partial tree, an empty one, and the places of closed panels', () => {
     for (const arrangement of [
-      closePanel(defaultArrangement(), 'timeline'),
-      closePanel(closePanel(defaultArrangement(true), 'library'), 'preview'),
+      closePanel(listArrangement(), 'timeline'),
+      closePanel(closePanel(listArrangement(true), 'library'), 'preview'),
       { root: null, restore: {} },
     ]) {
       const written = JSON.parse(JSON.stringify({ kind: 'arrangement', ...arrangement }))
@@ -262,7 +266,7 @@ describe('parsePanelArrangement (#1104)', () => {
   })
 
   it("reads #1103's bare tree as nothing closed, and refuses a malformed one", () => {
-    expect(parsePanelArrangement(defaultPanelLayout())).toEqual(defaultArrangement())
+    expect(parsePanelArrangement(listLayout())).toEqual(listArrangement())
     expect(parsePanelArrangement({ kind: 'panel', id: 'timeline' })).toBeNull()
     expect(parsePanelArrangement({ kind: 'arrangement', root: { kind: 'panel', id: 'scopes' } })).toBeNull()
     const twice = { kind: 'split', direction: 'row', sizes: [1, 1], children: [
@@ -290,7 +294,7 @@ describe('parsePanelArrangement (#1104)', () => {
 })
 
 describe('docking and stacking panels (#1105)', () => {
-  const desk = defaultPanelLayout()
+  const desk = listLayout()
 
   it('reads the zone under a point: an edge within a quarter of it, the nearest in a corner, else the centre', () => {
     expect(dockZoneAt(0.1, 0.5)).toBe('left')
@@ -458,7 +462,7 @@ describe('docking and stacking panels (#1105)', () => {
 })
 
 describe('reordering tabs and dropping a tab at a place in a tab row (#1127)', () => {
-  const desk = defaultPanelLayout()
+  const desk = listLayout()
   // [Timeline, Media library] stacked along the bottom, the Preview alone above.
   const stacked = dockPanel(desk, 'library', ['timeline'], 'center')
   const stackIn = (root: PanelNode) => {
@@ -592,18 +596,18 @@ describe('the graphical Timeline panel (#1137)', () => {
     })
     expect(loaded === null ? true : isPanelOpen(loaded, 'tracks')).toBe(false)
     // And #1103's bare tree still reads, as nothing but the new panel closed.
-    const bare = JSON.stringify(defaultPanelLayout())
+    const bare = JSON.stringify(listLayout())
     const fromBare = loadPanelLayout(fakeStorage({ [PANEL_LAYOUT_KEY]: bare }))
-    expect(fromBare?.root).toEqual(defaultPanelLayout())
+    expect(fromBare?.root).toEqual(listLayout())
     expect(fromBare === null ? true : isPanelOpen(fromBare, 'tracks')).toBe(false)
   })
 
   it('opens as a tab in front of the Timeline List, wherever that is, and beside everything without it', () => {
-    const opened = openPanel(defaultArrangement(), 'tracks', false, 1280)
+    const opened = openPanel(listArrangement(), 'tracks', false, 1280)
     expect(opened.root).toEqual({
-      ...defaultPanelLayout(),
+      ...listLayout(),
       children: [
-        (defaultPanelLayout() as PanelSplit).children[0],
+        (listLayout() as PanelSplit).children[0],
         { kind: 'stack', ids: ['timeline', 'tracks'], active: 'tracks' },
       ],
     })
@@ -622,7 +626,7 @@ describe('the graphical Timeline panel (#1137)', () => {
       active: 'tracks',
     })
     // With the Timeline List closed, it opens beside everything, as the guide does.
-    const withoutList = openPanel(closePanel(defaultArrangement(), 'timeline'), 'tracks', false, 1280)
+    const withoutList = openPanel(closePanel(listArrangement(), 'timeline'), 'tracks', false, 1280)
     expect(withoutList.root).toMatchObject({ kind: 'split', direction: 'row' })
     expect(panelIdsIn(withoutList.root as PanelNode)).toEqual(['library', 'preview', 'tracks'])
     // Closed and opened again, it goes back to the stack it was closed from.
@@ -640,12 +644,12 @@ describe('the Inspector panel (#1140)', () => {
   })
 
   it('opens on the right at full height beside everything, or along the bottom on a narrow window, and back where it was', () => {
-    const wide = openPanel(defaultArrangement(), 'inspector', false, 1280)
+    const wide = openPanel(listArrangement(), 'inspector', false, 1280)
     expect(wide.root).toMatchObject({ kind: 'split', direction: 'row' })
     expect(panelIdsIn(wide.root!)).toEqual(['library', 'preview', 'timeline', 'inspector'])
-    expectSameTree(splitAt(wide.root!, [])!.children[0], defaultPanelLayout(), 'the editor, untouched beside it')
+    expectSameTree(splitAt(wide.root!, [])!.children[0], listLayout(), 'the editor, untouched beside it')
     expect(sizesAt(wide.root!, [])[1]).toBeCloseTo(OUTSIDE_DEFAULT_WIDTH_PX / 1280, 12)
-    const narrow = openPanel(defaultArrangement(true), 'inspector', true, 360)
+    const narrow = openPanel(listArrangement(true), 'inspector', true, 360)
     expect(narrow.root).toMatchObject({ kind: 'split', direction: 'column' })
     expect(panelIdsIn(narrow.root!)).toEqual(['library', 'preview', 'timeline', 'inspector'])
     expect(openPanel(closePanel(wide, 'inspector'), 'inspector').root).toEqual(wide.root)
@@ -685,7 +689,7 @@ describe('moving a panel to an outer edge of the window (#1165)', () => {
   })
 
   it('puts the panel along each edge: wrapping what is left, or joining it when it already runs along that axis', () => {
-    const layout = defaultPanelLayout() // column[row[library, preview], timeline]
+    const layout = listLayout() // column[row[library, preview], timeline]
     const [libraryShare, previewShare] = (splitAt(layout, [0]) as PanelSplit).sizes
     const rest = { kind: 'split', direction: 'row', children: [leaf('library'), leaf('preview')], sizes: [libraryShare, previewShare] } as PanelNode
     // Left and right: once the timeline leaves, what is left is the row of
@@ -778,7 +782,7 @@ describe('moving a panel to an outer edge of the window (#1165)', () => {
   })
 
   it('every move keeps each open panel exactly once, and parses back', () => {
-    const layouts: PanelNode[] = [defaultPanelLayout(), defaultPanelLayout(true), customerCase]
+    const layouts: PanelNode[] = [listLayout(), listLayout(true), customerCase]
     for (const layout of layouts) {
       for (const id of panelIdsIn(layout)) {
         for (const edge of ['left', 'right', 'top', 'bottom'] as const) {
@@ -846,12 +850,12 @@ describe('panel layout persistence (#1103)', () => {
       },
     }
     expect(loadPanelLayout(throwing)).toBeNull()
-    expect(() => savePanelLayout(defaultArrangement(), throwing)).not.toThrow()
+    expect(() => savePanelLayout(listArrangement(), throwing)).not.toThrow()
   })
 
   it('round-trips a resized layout, with a panel closed (#1104)', () => {
     const storage = fakeStorage()
-    const resized = { root: resizeSplit(defaultPanelLayout(), [], 0, -120, 600), restore: {} }
+    const resized = { root: resizeSplit(listLayout(), [], 0, -120, 600), restore: {} }
     savePanelLayout(resized, storage)
     expect(loadPanelLayout(storage)).toEqual(resized)
     const closed = closePanel(resized, 'timeline')
@@ -861,7 +865,7 @@ describe('panel layout persistence (#1103)', () => {
 
   it('forgets the layout on a reset, so the default applies again (#1104)', () => {
     const storage = fakeStorage()
-    savePanelLayout(closePanel(defaultArrangement(), 'timeline'), storage)
+    savePanelLayout(closePanel(listArrangement(), 'timeline'), storage)
     savePanelLayout(null, storage)
     expect(loadPanelLayout(storage)).toBeNull()
   })
