@@ -222,7 +222,7 @@ test('the playhead keeps up with the picture at 2×, and so does an audio track 
     w.__probe = []
     w.__seeks = []
     el.addEventListener('seeking', () => w.__seeks.push(Math.round(performance.now())))
-    const id = setInterval(() => w.__probe.push([Math.round(performance.now()), Math.round(el.currentTime * 1000)]), 20)
+    const id = setInterval(() => w.__probe.push([Math.round(performance.now()), Math.round(el.currentTime * 1000), el.seeking ? 1 : 0, el.readyState]), 20)
     setTimeout(() => clearInterval(id), 1500)
   })
   const n0 = Date.now()
@@ -275,6 +275,7 @@ test('the playhead keeps up with the picture at 2×, and so does an audio track 
       seeksAt: seeks.map((t) => t - t0).join(' '),
       jumpsAt: samples.slice(1).filter((s, i) => s[1] - samples[i][1] > 300).map((s) => s[0] - t0).join(' '),
       bareSeeks: bare.seeks,
+      states: samples.map((s) => `${s[2]}${s[3]}`).join(' '),
       bareSteps: bareSteps.join(' '),
     }),
   )
