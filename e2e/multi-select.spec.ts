@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
+import { expectNoWrap, expectWithin } from './layout'
 import { ADD_TEXT, chooseFromAddMenu } from './timelineMenu'
 
 /**
@@ -92,6 +93,11 @@ test.describe('several selected elements (#1145, step 1)', () => {
     await expect(inspector(page).getByRole('heading', { name: '2 elements' })).toBeVisible()
     await expect(inspector(page).getByText('Select one element to see and change its settings.')).toBeVisible()
     await expect(inspector(page).getByRole('slider')).toHaveCount(0)
+    // Its heading and note sit inside the panel, the heading on one line.
+    const several = inspector(page).locator('.inspector-element')
+    await expectWithin(several.getByRole('heading'), inspector(page), { what: 'the "2 elements" heading' })
+    await expectWithin(several.locator('.placeholder'), inspector(page), { axis: 'x', what: 'the note under it' })
+    await expectNoWrap(several.locator('.inspector-name'), 'the "2 elements" heading')
 
     // A plain click selects one alone again, and the Inspector shows it.
     await video.nth(1).click()
