@@ -139,7 +139,6 @@ export function createSnapshotSession(): SnapshotSession {
   return session
 }
 
-/** Resolves after `arm` triggers `name` on the element; rejects on error. */
 const PNG_DATA_URL = 'data:image/png;base64,'
 
 /**
@@ -167,6 +166,7 @@ function encodePng(canvas: HTMLCanvasElement): Blob {
   return new Blob([bytes], { type: 'image/png' })
 }
 
+/** Resolves after `arm` triggers `name` on the element; rejects on error. */
 const afterEvent = (element: HTMLMediaElement | HTMLImageElement, name: string, arm: () => void) =>
   new Promise<void>((resolve, reject) => {
     const settle = (error?: Error) => {
