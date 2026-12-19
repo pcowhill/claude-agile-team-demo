@@ -154,11 +154,17 @@ launching one, the coordinator creates it, and links the main checkout's
 
 ```sh
 git -C <repo> fetch -q origin
+git -C <repo> merge -q --ff-only origin/main
 git -C <repo> worktree add -q --detach <scratch>/lane-<n> origin/main
 ln -s <repo>/node_modules <scratch>/lane-<n>/node_modules
 ```
 
-The main checkout stays on `main` and is not touched. `.gitignore`'s
+The main checkout stays on `main`, clean, and is only fast-forwarded. The
+fast-forward is there because a subagent's rules can come from the main
+checkout, and a rule merged during the run would otherwise not reach the
+subagents after it (#1242: #1226's flaky-retry scan, merged mid-run, was
+missed by a review). A fast-forward cannot discard work; if it fails, the
+coordinator stops and reports, as for a tree that is not clean. `.gitignore`'s
 `node_modules` matches the link, so `git status` stays clean. A subagent
 whose branch changes `package.json` or `package-lock.json` first removes
 the link with `rm <scratch>/lane-<n>/node_modules`, with no `-r` and no
@@ -203,7 +209,9 @@ The prompt is the one above, with "of up to X, launched one at a time"
 replaced by "of up to X, in the review lane" (or "in the implementation
 lane") "of a two-lane trial (#1186, `CLAUDE.md`)". Add: "Work only in
 `<scratch>/lane-<n>`; start every command with `cd <scratch>/lane-<n> &&`.
-Run every local test and dev server under
+Read `CLAUDE.md` and every file in `docs/rules/` from
+`<scratch>/lane-<n>`, which is current `origin/main`: a copy already in
+your context may be older. Run every local test and dev server under
 `flock <scratch>/lane-tests.lock`. Name the two-lane trial in your claim
 and review comments. In your final report, list every test failure you
 put down to load."
