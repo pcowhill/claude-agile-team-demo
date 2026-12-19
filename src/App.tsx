@@ -1000,6 +1000,10 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
             onSetTransitionEverywhere={(transition) =>
               dispatchTimeline({ type: 'transition-set-everywhere', transition })
             }
+            onSetSequenceFade={(end, duration) =>
+              dispatchTimeline({ type: 'sequence-fade-set', end, duration })
+            }
+            onRemoveSequenceFade={(end) => dispatchTimeline({ type: 'sequence-fade-removed', end })}
             onAddZoom={(entryId, zoom) =>
               dispatchTimeline({
                 type: 'zoom-added',

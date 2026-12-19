@@ -8,6 +8,7 @@ import type {
   ColorAdjustments,
   ColorLook,
   RemapSpec,
+  SequenceFadeEnd,
   TextOverlaySpec,
   TimelineEntry,
   TimelineState,
@@ -71,6 +72,7 @@ import {
 } from '../lib/overlayShadow'
 import {
   DEFAULT_GAP_DURATION,
+  DEFAULT_SEQUENCE_FADE_DURATION,
   DEFAULT_TRANSITION_DURATION,
   audioTracksOf,
   boundaryTransitions,
@@ -86,6 +88,8 @@ import {
   remapsForEntry,
   rangeCutRipple,
   remapsOf,
+  sequenceFadeOf,
+  sequenceFadeRoom,
   shapeGroupsOf,
   textsOf,
   totalDuration,
@@ -433,6 +437,15 @@ interface TimelineProps {
    * `transition-set-everywhere`. Without it the row shows no such button.
    */
   onSetTransitionEverywhere?: (transition: TransitionSpec) => void
+  /**
+   * The sequence's end fades (#1233, from the approved #1081): sets the
+   * fade in from black (`in`) or out to black (`out`) to a length in
+   * seconds, and removes it — #1232's `sequence-fade-set` and
+   * `sequence-fade-removed`, one Undo step each. Without them the list
+   * shows no **+ Fade in from black** or **+ Fade out to black**.
+   */
+  onSetSequenceFade?: (end: SequenceFadeEnd, duration: number) => void
+  onRemoveSequenceFade?: (end: SequenceFadeEnd) => void
   /** Adds a new zoom to the entry (#129); the id is the caller's to mint. */
   onAddZoom: (entryId: string, zoom: ZoomSpec) => void
   onUpdateZoom: (id: string, zoom: ZoomSpec) => void
@@ -3306,6 +3319,8 @@ export function Timeline({
   onSetTransition,
   onRemoveTransition,
   onSetTransitionEverywhere,
+  onSetSequenceFade,
+  onRemoveSequenceFade,
   onAddZoom,
   onUpdateZoom,
   onRemoveZoom,
@@ -3741,6 +3756,60 @@ export function Timeline({
           <CropEditor subject={subject} position={position} onCommit={commit} onClose={() => setEditingCropKey(null)} />
         )}
       </>
+    )
+  }
+  /**
+   * The sequence's end fades (#1233, from the approved #1081): **+ Fade in
+   * from black** above the first entry and **+ Fade out to black** below
+   * the last, in **+ Transition**'s idiom, since a fade is the sequence's
+   * one boundary with a single side. Once added, a fade shows its length
+   * in seconds, bounded by `sequenceFadeRoom` as the reducer clamps it
+   * (its end entry, and the sequence), and a ✕. Each is one Undo step,
+   * through #1232's actions. Outside the rows, so a collapsed first or
+   * last entry still shows its fade.
+   */
+  const sequenceFadeControl = (end: SequenceFadeEnd) => {
+    if (onSetSequenceFade === undefined || onRemoveSequenceFade === undefined) return null
+    const name = end === 'in' ? 'Fade in from black' : 'Fade out to black'
+    const fade = sequenceFadeOf(timeline, end)
+    return (
+      <div
+        className={`timeline-transition timeline-sequence-fade timeline-sequence-fade-${end}`}
+        data-testid={`timeline-sequence-fade-${end}`}
+      >
+        {fade === undefined ? (
+          <button
+            type="button"
+            className="timeline-transition-add"
+            title={
+              end === 'in'
+                ? 'Start the video from black: the picture rises to full over the fade\'s length'
+                : 'End the video on black: the picture falls to black over the fade\'s length'
+            }
+            onClick={() => onSetSequenceFade(end, DEFAULT_SEQUENCE_FADE_DURATION)}
+          >
+            + {name}
+          </button>
+        ) : (
+          <>
+            <span>{name}</span>
+            <SecondsField
+              label={`${name} duration in seconds`}
+              value={fade.duration}
+              max={sequenceFadeRoom(timeline, end)}
+              onCommit={(duration) => onSetSequenceFade(end, duration)}
+              unit="s"
+            />
+            <button
+              type="button"
+              aria-label={`Remove ${name.toLowerCase()}`}
+              onClick={() => onRemoveSequenceFade(end)}
+            >
+              ✕
+            </button>
+          </>
+        )}
+      </div>
     )
   }
   // The Inspector's collapsible groups (#1140). In the list a group is its
@@ -6827,6 +6896,8 @@ export function Timeline({
             entries.map((entry) => entry.id),
           )}
         {!isFolded('sequence') && (
+        <>
+        {sequenceFadeControl('in')}
         <ol className="timeline-list" aria-label="Sequence">
           {entries.map((entry, index) => {
             const position = `${entry.name} at position ${index + 1}`
@@ -6964,6 +7035,8 @@ export function Timeline({
             )
           })}
         </ol>
+        {sequenceFadeControl('out')}
+        </>
         )}
         </div>
       )}

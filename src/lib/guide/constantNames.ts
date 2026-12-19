@@ -32,6 +32,8 @@ export const GUIDE_CONSTANT_NAMES = [
   'DEFAULT_SHAPE_GROUP_DURATION',
   /** How long a gap added with Add ▾ → Gap lasts, in seconds (#1147). */
   'DEFAULT_GAP_DURATION',
+  /** How long a fade in from black or out to black lasts when first added, in seconds (#1233). */
+  'DEFAULT_SEQUENCE_FADE_DURATION',
   /** How long a shape group switched to Draw on draws on, in seconds, with no fade-in to keep (#690). */
   'DEFAULT_DRAW_ON',
   'SHAPE_DASH_LENGTH',

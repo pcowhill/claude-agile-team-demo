@@ -10,7 +10,7 @@ The arrangement: what plays, when, and how. This page is the map of the panel �
 
 **Details.**
 
-- **Sequence** — the video's spine: video clips, still images and colour slates, playing one after another in the order listed, with no space between them unless you add a [gap](#gaps). Transitions sit on the boundary between two entries. The sequence's length, less the transitions that overlap it, is the video's length — the **Total** in the header.
+- **Sequence** — the video's spine: video clips, still images and colour slates, playing one after another in the order listed, with no space between them unless you add a [gap](#gaps). Transitions sit on the boundary between two entries; a [fade in from black](editing-video.md#fade-in-from-black-and-fade-out-to-black) can sit above the first entry, and a fade out to black below the last. The sequence's length, less the transitions that overlap it, is the video's length — the **Total** in the header.
 - **Audio** — audio tracks: sound clips placed at a start time, trimmed, overlapping freely.
 - **Overlays** — overlay layers: a video or an image inside a rectangle of the frame, with a start time and its own trim or duration.
 - **Shapes** — [shape groups](shapes-and-annotations.md): rectangles, ellipses, arrows and numbered badges drawn on the picture, appearing and disappearing together for a window of time.

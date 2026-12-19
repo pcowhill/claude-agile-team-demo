@@ -422,6 +422,18 @@
   padding: 0.15rem 0.5rem;
 }
 
+/* The sequence's end fades (#1233): a transition control at the list's two
+   ends rather than between rows, so it keeps its own margins instead of
+   tucking under the row above, and its dashed rule faces the entries. */
+.timeline-sequence-fade {
+  margin: 0;
+}
+
+.timeline-sequence-fade-in {
+  border-top: none;
+  border-bottom: 1px dashed #2c2c2c;
+}
+
 /* Use on every boundary (#1059): its label stays on one line; when the row
    is short of room the button wraps whole, as the row's other controls do. */
 .timeline-transition-everywhere {

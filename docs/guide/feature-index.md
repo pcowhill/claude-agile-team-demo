@@ -10,6 +10,8 @@ This list is checked against the running editor in CI: a control the app shows a
 
 - **+ Add shape** — an expanded shape group row; adds a rectangle, an ellipse, an arrow or a numbered badge. [Shapes and annotations › The shapes in a group](shapes-and-annotations.md#the-shapes-in-a-group)
 - **+ Effect** — an expanded sequence entry, overlay or audio track, below its fields. [Timeline List › + Effect ▾](timeline.md#effect)
+- **+ Fade in from black** — the Timeline List's Sequence section, above the first entry; starts the video on black, rising to the full picture. [Editing video › Fade in from black and fade out to black](editing-video.md#fade-in-from-black-and-fade-out-to-black)
+- **+ Fade out to black** — the Timeline List's Sequence section, below the last entry; ends the video by falling to black. [Editing video › Fade in from black and fade out to black](editing-video.md#fade-in-from-black-and-fade-out-to-black)
 - **?** — shows the keyboard cheat sheet. [Keyboard shortcuts](keyboard-shortcuts.md#every-shortcut)
 - **Advanced Editing** — the header's View ▾ › Workspace ▸; the starting layout with the Timeline and Timeline List taller. [Panels › Workspaces](panels.md#workspaces)
 - **Basic Editing** — the header's View ▾ › Workspace ▸; the Media library and Preview over the Timeline List, in front of the Timeline, with no Inspector. [Panels › Workspaces](panels.md#workspaces)
@@ -213,6 +215,8 @@ This list is checked against the running editor in CI: a control the app shows a
 
 - **F** — shows the preview full screen, or leaves it. [Preview and playback › Full screen](preview-and-playback.md#full-screen)
 - **F1** — opens this guide, as a panel. [Keyboard shortcuts](keyboard-shortcuts.md#every-shortcut) · [Panels › The User Guide panel](panels.md#the-user-guide-panel)
+- **Fade in from black duration** — the fade-in control above the Sequence section's first entry, once added; how long the video takes to rise from black, up to the first entry's length. [Editing video › Fade in from black and fade out to black](editing-video.md#fade-in-from-black-and-fade-out-to-black)
+- **Fade out to black duration** — the fade-out control below the Sequence section's last entry, once added; how long the video takes to fall to black, up to the last entry's length. [Editing video › Fade in from black and fade out to black](editing-video.md#fade-in-from-black-and-fade-out-to-black)
 - **Fade-in** — an expanded text row, shape group row and audio track. [Text and subtitles › Fade-in and fade-out](text-and-subtitles.md#fade-in-and-fade-out) · [Shapes and annotations › A group's timing and fades](shapes-and-annotations.md#a-group-s-timing-and-fades) · [Audio › Fade-in and fade-out](audio.md#fade-in-and-fade-out)
 - **Fade-out** — an expanded text row, shape group row and audio track. [Text and subtitles › Fade-in and fade-out](text-and-subtitles.md#fade-in-and-fade-out) · [Shapes and annotations › A group's timing and fades](shapes-and-annotations.md#a-group-s-timing-and-fades) · [Audio › Fade-in and fade-out](audio.md#fade-in-and-fade-out)
 - **File** — the header menu holding the project, plugin, settings and export actions. [Projects › New Project](projects.md#new-project)
@@ -378,6 +382,8 @@ This list is checked against the running editor in CI: a control the app shows a
 - **Remove** — a media library row's ⋯ menu, taking the clip off the shelf; a timeline row's ⋯ menu, taking the element off the timeline as the row's **✕** does; and a chapter marker's menu, taking the marker away. [Media library › Removing a clip](media-library.md#removing-a-clip) · [Timeline List › The ⋯ menu](timeline.md#the-menu) · [Preview and playback › Chapter markers](preview-and-playback.md#chapter-markers)
 - **Remove blur** — a blur on an expanded sequence entry or overlay; takes it away. [Editing video › Vignette and blur](editing-video.md#vignette-and-blur)
 - **Remove chromatic aberration** — Chromatic aberration on an expanded sequence entry or overlay; takes it away. [Editing video › Chromatic aberration](editing-video.md#chromatic-aberration)
+- **Remove fade in from black** — the ✕ on the fade-in control above the Sequence section's first entry. [Editing video › Fade in from black and fade out to black](editing-video.md#fade-in-from-black-and-fade-out-to-black)
+- **Remove fade out to black** — the ✕ on the fade-out control below the Sequence section's last entry. [Editing video › Fade in from black and fade out to black](editing-video.md#fade-in-from-black-and-fade-out-to-black)
 - **Remove film grain** — film grain on an expanded sequence entry or overlay; takes it away. [Editing video › Film grain](editing-video.md#film-grain)
 - **Remove glitch** — Glitch on an expanded sequence entry or overlay; takes it away. [Editing video › Glitch](editing-video.md#glitch)
 - **Remove move** — a Move on an expanded overlay; takes it away. [Editing video › Overlay move](editing-video.md#overlay-move)

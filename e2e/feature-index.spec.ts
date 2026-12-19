@@ -60,7 +60,8 @@ import { showTimelineList } from './timelineListTab'
  * Several controls exist only under a condition (`troubleshooting.md`, *A
  * control is missing*), so the walk creates the condition: it adds a
  * transition between two entries, enables both plugins, turns Duck others
- * on, sets the export marks, expands the preview, and — since #507 — adds a
+ * on, sets the export marks, expands the preview, adds both end fades
+ * (#1233), and — since #507 — adds a
  * zoom and a redaction region, because neither a zoom's fields nor a
  * region's exist until one has been made. Since #525 it adds the other two
  * + Effect ▾ effects for the same reason: a speed segment's three fields
@@ -1035,6 +1036,14 @@ test('every control in the app has a Feature Index entry (#485)', async ({ page 
   await timeline.getByRole('button', { name: /^Add transition/ }).first().click()
   await expect(page.getByRole('combobox', { name: /^Transition type/ })).toBeVisible()
   await record('a transition between two entries', timeline)
+
+  // The sequence's end fades (#1233): a fade's length field and its ✕
+  // exist only once the fade does, as a transition's do.
+  await timeline.getByRole('button', { name: '+ Fade in from black' }).click()
+  await timeline.getByRole('button', { name: '+ Fade out to black' }).click()
+  await expect(timeline.getByRole('spinbutton', { name: /^Fade in from black duration/ })).toBeVisible()
+  await expect(timeline.getByRole('spinbutton', { name: /^Fade out to black duration/ })).toBeVisible()
+  await record('the fades at the sequence ends', timeline)
 
   // Each of these reads what an input just revealed, so it waits for the
   // control to be there with a retrying matcher first: a bare read on the

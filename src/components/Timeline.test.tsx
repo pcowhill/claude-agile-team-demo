@@ -521,6 +521,99 @@ describe('timeline', () => {
     })
   })
 
+  describe('sequence fades in the list (#1233)', () => {
+    const undoButton = () => screen.getByRole('button', { name: 'Undo last timeline edit' })
+    const addTwoClips = async () => {
+      await importClip('a.mp4', 10)
+      await importClip('b.mp4', 20)
+      await userEvent.click(screen.getByRole('button', { name: 'Add a.mp4 to timeline' }))
+      await userEvent.click(screen.getByRole('button', { name: 'Add b.mp4 to timeline' }))
+    }
+    const fadeIn = () => screen.getByRole('button', { name: '+ Fade in from black' })
+    const fadeOut = () => screen.getByRole('button', { name: '+ Fade out to black' })
+    const fadeField = (name: string) =>
+      screen.getByRole('spinbutton', { name: `${name} duration in seconds` })
+
+    it('offers each fade only once the sequence has an entry, at its two ends', async () => {
+      render(<App />)
+      expect(screen.queryByRole('button', { name: '+ Fade in from black' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: '+ Fade out to black' })).not.toBeInTheDocument()
+
+      await addTwoClips()
+
+      // Above the first entry and below the last: outside the list, in
+      // document order around it.
+      const list = sequence()
+      expect(list.contains(fadeIn())).toBe(false)
+      expect(list.contains(fadeOut())).toBe(false)
+      expect(fadeIn().compareDocumentPosition(list) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      expect(fadeOut().compareDocumentPosition(list) & Node.DOCUMENT_POSITION_PRECEDING).toBeTruthy()
+    })
+
+    it('adds a 1 s fade, changes its length clamped to its end entry, and removes it', async () => {
+      render(<App />)
+      await addTwoClips()
+
+      await userEvent.click(fadeIn())
+      expect(fadeField('Fade in from black')).toHaveValue(1)
+      expect(screen.queryByRole('button', { name: '+ Fade in from black' })).not.toBeInTheDocument()
+      // The fade-out is its own control, still unset.
+      expect(fadeOut()).toBeInTheDocument()
+      // A picture fade changes no length (#1232).
+      expect(screen.getByTestId('timeline-total')).toHaveTextContent('0:30')
+
+      // Clamped to the first entry, a.mp4's 10 s.
+      await userEvent.clear(fadeField('Fade in from black'))
+      await userEvent.type(fadeField('Fade in from black'), '99')
+      await userEvent.tab()
+      expect(fadeField('Fade in from black')).toHaveValue(10)
+
+      // The fade-out is bounded by the last entry, b.mp4's 20 s.
+      await userEvent.click(fadeOut())
+      await userEvent.clear(fadeField('Fade out to black'))
+      await userEvent.type(fadeField('Fade out to black'), '99')
+      await userEvent.tab()
+      expect(fadeField('Fade out to black')).toHaveValue(20)
+
+      await userEvent.click(screen.getByRole('button', { name: 'Remove fade in from black' }))
+      expect(fadeIn()).toBeInTheDocument()
+      expect(fadeField('Fade out to black')).toHaveValue(20)
+      await userEvent.click(screen.getByRole('button', { name: 'Remove fade out to black' }))
+      expect(fadeOut()).toBeInTheDocument()
+    })
+
+    it('makes adding, changing and removing a fade one undo step each', async () => {
+      render(<App />)
+      await addTwoClips()
+
+      await userEvent.click(fadeOut())
+      await userEvent.clear(fadeField('Fade out to black'))
+      await userEvent.type(fadeField('Fade out to black'), '2.5')
+      await userEvent.tab()
+      await userEvent.click(screen.getByRole('button', { name: 'Remove fade out to black' }))
+      expect(fadeOut()).toBeInTheDocument()
+
+      await userEvent.click(undoButton())
+      expect(fadeField('Fade out to black')).toHaveValue(2.5)
+      await userEvent.click(undoButton())
+      expect(fadeField('Fade out to black')).toHaveValue(1)
+      await userEvent.click(undoButton())
+      expect(fadeOut()).toBeInTheDocument()
+      // The entries are untouched by the three undos.
+      expect(sequenceNames()).toEqual(['a.mp4', 'b.mp4'])
+    })
+
+    it('stays at the ends when the first or last entry is collapsed', async () => {
+      render(<App />)
+      await addTwoClips()
+      await userEvent.click(fadeIn())
+
+      await userEvent.click(screen.getByRole('button', { name: 'Collapse a.mp4 at position 1' }))
+      expect(fadeField('Fade in from black')).toHaveValue(1)
+      expect(fadeOut()).toBeInTheDocument()
+    })
+  })
+
   describe('zoom effects (#63, #129)', () => {
     it('adds the default zoom to an entry and shows its editable parameters', async () => {
       render(<App />)
