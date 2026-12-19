@@ -142,6 +142,16 @@ const brightness = (frame: ScannedFrame) => (frame.bands.full.r + frame.bands.fu
 
 /** At most this bright reads as black: a fade's black end, after the codec. */
 const NEAR_BLACK = 30
+/**
+ * At most this bright reads as black for the file's **last** frame. The
+ * first frame is drawn at 0 s exactly, but the last is drawn a frame
+ * period or more before the sequence's end, and a 1 s fade-out still lets
+ * 8.5 through per frame at 30 fps. Measured 16, 17, 22 and 23 in four
+ * runs of this spec alone, and 30 in a loaded 30-spec run. 51 is 20% of
+ * full, the frame 0.2 s before the end, and still far below the 255 a
+ * missing fade-out would leave.
+ */
+const NEAR_BLACK_LAST = 51
 /** At least this bright reads as the white slate at full brightness. */
 const FULL_WHITE = 225
 /**
@@ -224,7 +234,7 @@ test('a white slate exports, saves and previews black at its ends and full betwe
   expect(readings.export['end - 1.5']).toBeGreaterThan(FULL_WHITE)
   expect(readings.export['end - 0.5']).toBeGreaterThan(BETWEEN.above)
   expect(readings.export['end - 0.5']).toBeLessThan(BETWEEN.below)
-  expect(readings.export.last).toBeLessThan(NEAR_BLACK)
+  expect(readings.export.last).toBeLessThan(NEAR_BLACK_LAST)
 
   // Save frame draws the exact instant: half at 0.5 s and 3.5 s, full at 1.5 s.
   expect(saved[0.5].mean).toBeGreaterThan(127.5 - PREVIEW_PARITY)
