@@ -160,11 +160,16 @@ ln -s <repo>/node_modules <scratch>/lane-<n>/node_modules
 
 The main checkout stays on `main` and is not touched. `.gitignore`'s
 `node_modules` matches the link, so `git status` stays clean. A subagent
-whose branch changes `package.json` or `package-lock.json` replaces the
-link with its own `npm ci` first. Otherwise the install would write into
-the main checkout's `node_modules`. A branch checked out in one worktree
-cannot be checked out in another. To review or fix such a branch, use
-`git checkout --detach origin/<branch>` and push with
+whose branch changes `package.json` or `package-lock.json` first removes
+the link with `rm <scratch>/lane-<n>/node_modules`, with no `-r` and no
+trailing slash, and only then runs `npm ci`. Both `npm ci` and
+`rm -r <scratch>/lane-<n>/node_modules/` follow the link: `npm ci` run
+over the link emptied the folder it points to, then installed into it
+(measured with npm 10.9.9 on #1211). A branch checked out in one worktree
+cannot be checked out in another, and the main checkout holds `main`. So
+a new branch starts with `git fetch origin` and
+`git checkout -b <branch> origin/main`. To review or fix a PR's branch,
+use `git checkout --detach origin/<branch>` and push with
 `git push origin HEAD:<branch>`.
 
 **One local test run at a time.** Every local test run (`vitest`,
