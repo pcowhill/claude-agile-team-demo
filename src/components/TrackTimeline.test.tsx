@@ -1281,6 +1281,74 @@ describe('dropping clips from the Media library on the graphical Timeline (#1144
   })
 })
 
+describe('track heights on the graphical Timeline (#1146, step 2)', () => {
+  const withAudio: TimelineState = {
+    ...timeline,
+    audioTracks: [
+      { id: 'm', clipId: 'clip-m', name: 'music.wav', url: 'blob:m', duration: 30, offset: 0, inPoint: 0, outPoint: 12 },
+    ],
+  }
+  const edge = (track: string) =>
+    document.querySelector<HTMLElement>(`.tt-header-edge[data-track="${track.toLowerCase()}"]`)!
+  const rows = () => document.querySelector<HTMLElement>('.tt-grid')!.style.gridTemplateRows
+  const dragEdge = (track: string, dy: number) => {
+    fireEvent.pointerDown(edge(track), { pointerId: 1, button: 0, clientY: 100 })
+    fireEvent.pointerMove(edge(track), { pointerId: 1, clientY: 100 + dy })
+    fireEvent.pointerUp(edge(track), { pointerId: 1, clientY: 100 + dy })
+  }
+
+  it('dragging a header\'s lower edge down 30px makes that track\'s rows 30px taller, and the others stay', () => {
+    render(<TrackTimeline timeline={withAudio} />)
+    // The ruler, then Text, Shapes, Overlays, Video and Audio: one row each.
+    expect(rows()).toBe('22px repeat(1, 22px) repeat(1, 22px) repeat(1, 22px) repeat(1, 22px) repeat(1, 22px)')
+    dragEdge('Audio', 30)
+    expect(edge('Audio')).toHaveAttribute('data-height', '52')
+    expect(edge('Video')).toHaveAttribute('data-height', '22')
+    expect(rows()).toBe('22px repeat(1, 22px) repeat(1, 22px) repeat(1, 22px) repeat(1, 22px) repeat(1, 52px)')
+  })
+
+  it('stops at the minimum and the maximum', () => {
+    render(<TrackTimeline timeline={withAudio} />)
+    dragEdge('Video', -40)
+    expect(edge('Video')).toHaveAttribute('data-height', '22')
+    dragEdge('Video', 400)
+    expect(edge('Video')).toHaveAttribute('data-height', '88')
+  })
+
+  it('remembers the heights for the next time the panel opens', () => {
+    const { unmount } = render(<TrackTimeline timeline={withAudio} />)
+    dragEdge('Text', 18)
+    unmount()
+    render(<TrackTimeline timeline={withAudio} />)
+    expect(edge('Text')).toHaveAttribute('data-height', '40')
+  })
+
+  it('↺ and a double-click on the edge each put a track back to the default', () => {
+    render(<TrackTimeline timeline={withAudio} />)
+    expect(screen.queryByRole('button', { name: /track's height$/ })).toBeNull()
+    dragEdge('Audio', 30)
+    dragEdge('Video', 10)
+    fireEvent.click(screen.getByRole('button', { name: "Reset the Audio track's height" }))
+    expect(edge('Audio')).toHaveAttribute('data-height', '22')
+    expect(screen.queryByRole('button', { name: "Reset the Audio track's height" })).toBeNull()
+    expect(edge('Video')).toHaveAttribute('data-height', '32')
+    fireEvent.doubleClick(edge('Video'))
+    expect(edge('Video')).toHaveAttribute('data-height', '22')
+  })
+
+  it('a drag on the edge selects nothing and leaves the selection alone', () => {
+    const onSelect = vi.fn()
+    const onSelectMany = vi.fn()
+    render(
+      <TrackTimeline timeline={withAudio} onSelect={onSelect} onSelectMany={onSelectMany} selection={{ kind: 'entry', id: 'a' }} />,
+    )
+    dragEdge('Audio', 30)
+    fireEvent.click(edge('Audio'))
+    expect(onSelect).not.toHaveBeenCalled()
+    expect(onSelectMany).not.toHaveBeenCalled()
+  })
+})
+
 describe('the graphical Timeline playhead (#1138)', () => {
   it("draws the line at the Preview's time and follows it, clamped to the sequence", () => {
     const playhead = createPlayheadStore()

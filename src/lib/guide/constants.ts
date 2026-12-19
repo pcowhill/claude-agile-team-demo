@@ -105,6 +105,7 @@ import {
   REPEAT_TO_END_MAX_COPIES,
 } from '../timeline'
 import { LARGE_STEP_SECONDS, SNAP_PIXELS, STEP_SECONDS } from '../transport'
+import { DEFAULT_LANE_PX, MAX_LANE_PX } from '../trackHeights'
 import { DEFAULT_OVERLAY_RECT } from '../videoOverlay'
 import type { GuideConstants } from './constantNames'
 
@@ -199,6 +200,8 @@ export function guideConstants(settings: Pick<AppSettings, 'stepSeconds' | 'larg
     FIT_PHOTOS_MIN_SHARE: String(FIT_PHOTOS_MIN_SHARE),
     REPEAT_TO_END_MAX_COPIES: String(REPEAT_TO_END_MAX_COPIES),
     SNAP_PIXELS: String(SNAP_PIXELS),
+    DEFAULT_LANE_PX: String(DEFAULT_LANE_PX),
+    MAX_LANE_PX: String(MAX_LANE_PX),
     EXPORT_FRAME_RATE: String(EXPORT_FRAME_RATE),
     MIN_EXPORT_DIMENSION: String(MIN_EXPORT_DIMENSION),
     MAX_EXPORT_DIMENSION: String(MAX_EXPORT_DIMENSION),
