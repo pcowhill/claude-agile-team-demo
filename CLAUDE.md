@@ -119,9 +119,12 @@ The customer approved two subagents at a time as a **trial**, once
 sharded CI and targeted local runs had been measured (#1178, item F). They
 were measured on 2026-12-19 (#1186; `docs/retrospectives/2026-12-19.md`).
 **Which run is the trial:** the first `Go X` run with X of 6 or more that
-starts while #1186 is open and has no comment headed "Two-lane trial
-run". Every other run, before and after it, goes one at a time as above.
-A smaller X would yield too few merges to compare.
+starts after this section reached `main`, while #1186 is open and has no
+comment headed "Two-lane trial run". A run already under way when this
+section merged is not the trial, even if it reads this file again later:
+its baseline would come from its own first half. Every other run, before
+and after the trial, goes one at a time as above. A smaller X would yield
+too few merges to compare.
 
 **The lanes.** The coordinator keeps at most one subagent in each:
 - The **review lane** takes priorities 1 to 5 in
@@ -130,10 +133,15 @@ A smaller X would yield too few merges to compare.
   a wait" for customer input. It implements nothing new.
 - The **implementation lane** takes priority 6 onward. It leaves 1 to 5 to
   the review lane, which is running alongside it. If `main` is failing, it
-  starts nothing new; it reports and stops.
+  starts nothing new; it reports and stops. One exception: it still runs
+  the "Check again before a wait". The review lane is often idle, and
+  input found then would otherwise wait until the implementation lane
+  returns, an hour or more (#1176). Before answering, it re-reads the
+  thread and answers only what no session has answered yet.
 
-So no customer input is answered twice, no PR has two reviewers, and one
-session at a time opens implementation PRs. Every claim check in
+So no PR has two reviewers, and one session at a time opens
+implementation PRs. Customer input gets two replies only if both lanes
+find it at the same moment, which costs far less than an hour's wait. Every claim check in
 `docs/rules/development.md` and the WIP limit still apply. A PR is
 eligible for a review-lane subagent only if it was opened before that
 subagent was launched. A PR the implementation lane opens is reviewed by a
