@@ -5,6 +5,8 @@ import type { Locator, Page } from '@playwright/test'
 import { comparePixels, decodePng, isRasterNoise } from '../tools/guide/pngPixels'
 import { GUIDE_FIXTURES_DIR, GUIDE_FIXTURE_CLIPS } from './guideFixtures'
 import { enlargeTimeline } from './panelDividers'
+import { showTimelineList } from './timelineListTab'
+import { FRESH_PROFILE } from '../src/test/listLayout'
 
 /**
  * Retakes Quick Start's screenshots (#483, from the customer's change on
@@ -23,7 +25,14 @@ import { enlargeTimeline } from './panelDividers'
  * changes the text's pixels — that is a retake, not a defect.
  */
 const IMAGES_DIR = join('docs', 'guide', 'images')
+
+// The editor as a new browser opens it (#1220), as Quick Start describes it:
+// not the Timeline List layout the e2e config seeds for its specs
+// (`src/test/listLayout.ts`), which no reader's browser starts from.
+test.use({ storageState: FRESH_PROFILE })
 const VIEWPORT = { width: 1280, height: 720 }
+/** The export dialog's shot: tall enough that the whole dialog shows, without its own scroll (#1220). */
+const EXPORT_VIEWPORT_HEIGHT = 800
 
 /** Park the pointer, drop focus, and let the frame settle before a shot. */
 async function settle(page: Page): Promise<void> {
@@ -154,6 +163,9 @@ test('retake the Quick Start screenshots', async ({ page }) => {
   for (const clip of GUIDE_FIXTURE_CLIPS) {
     await page.getByRole('button', { name: `Add ${clip.file} to timeline` }).click()
   }
+  // The tour uses the Timeline List, a tab behind the Timeline in the
+  // default arrangement (#1143): Quick Start says to click its tab first.
+  await showTimelineList(page)
   // The timeline panel takes the window (#1103), so both expanded rows show.
   await enlargeTimeline(page)
   const timeline = page.getByRole('region', { name: 'Timeline List' })
@@ -174,7 +186,12 @@ test('retake the Quick Start screenshots', async ({ page }) => {
     below: 88,
   })
 
-  // 7. Export — the dialog with its format, range and output groups.
+  // 7. Export — the dialog with its format, range and output groups. A
+  // dialog is at most the window's height less 2rem, and at 720px the
+  // export dialog's last note scrolls under its buttons (688px of 718px
+  // content, measured on #1220). The picture is of the whole dialog, so the
+  // window is taller for this one shot.
+  await page.setViewportSize({ width: VIEWPORT.width, height: EXPORT_VIEWPORT_HEIGHT })
   await page.getByRole('button', { name: 'Export Project…' }).click()
   const dialog = page.getByRole('dialog', { name: 'Export project' })
   await expect(dialog).toBeVisible()

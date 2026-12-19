@@ -10,7 +10,7 @@ Click **Import clips** in the Media library and choose one or more video files, 
 
 A file the browser cannot decode is listed under the library with the reason, so nothing disappears silently.
 
-![The editor after importing two clips: the Media library on the left lists interview.webm and b-roll.webm with their durations, the Preview on the right is empty, and the Timeline List below has nothing on it yet](images/editor-after-import.png)
+![The editor after importing two clips: the Media library at the top left lists interview.webm and b-roll.webm with their durations, and the Preview beside it is empty. Below them, the Timeline and Timeline List tabs, with the Timeline in front and nothing on it yet. The Inspector runs down the right edge and asks for a selection](images/editor-after-import.png)
 
 ## 2. Put them on the timeline
 

@@ -75,8 +75,14 @@ describe('pngPixels (#483)', () => {
   })
 
   it('decodes a screenshot Chromium wrote, at its declared size', () => {
-    const decoded = decodePng(readFileSync('docs/guide/images/transition-added.png'))
-    expect(decoded.width).toBeGreaterThan(1000)
+    const file = readFileSync('docs/guide/images/transition-added.png')
+    const decoded = decodePng(file)
+    // The size its IHDR declares (the first chunk, after the 8-byte
+    // signature, its length and its type), not a number from one retake:
+    // the shot's width follows the Timeline List panel's (#1220).
+    expect(decoded.width).toBe(file.readUInt32BE(16))
+    expect(decoded.height).toBe(file.readUInt32BE(20))
+    expect(decoded.width).toBeGreaterThan(100)
     expect(decoded.data.length).toBe(decoded.width * decoded.height * 4)
   })
 
