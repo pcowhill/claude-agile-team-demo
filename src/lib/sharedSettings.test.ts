@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  mixedColorSwatch,
   settingsForEach,
   sharedReading,
   sharedSettingsGroups,
@@ -179,6 +180,15 @@ describe('several texts and several shape groups (#1145, step 5b)', () => {
       { type: 'settings-pasted-to-each', targets: settingsForEach([textOf(short), textOf(long)], 'text-style', { fadeIn: 5 }) },
     )
     expect(next.texts?.map((overlay) => overlay.fadeIn)).toEqual([2, 5])
+  })
+
+  it('gives a mixed Color box a near-black that none of the texts has, so picking black still changes it', () => {
+    const red = textOf(text({ color: '#ff0000' }))
+    const black = textOf(text({ id: 'x2', color: '#000000' }))
+    expect(mixedColorSwatch([red, black])).toBe('#000001')
+    const nearBlack = textOf(text({ id: 'x3', color: '#000001' }))
+    const nextNearBlack = textOf(text({ id: 'x4', color: '#000002' }))
+    expect(mixedColorSwatch([red, black, nearBlack, nextNearBlack])).toBe('#000003')
   })
 
   it('claims only the edited field on an imported subtitle, as its own edit would (#250)', () => {

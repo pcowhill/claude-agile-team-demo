@@ -496,6 +496,12 @@ test.describe("the Inspector's shared text style and shape timing (#1145, step 5
     await page.getByRole('button', { name: 'Undo' }).click()
     await expect(font).toHaveValue('')
     await expect(size).toHaveValue('0.1')
+    // Black, which the mixed Color box reads as, still sets both: the box
+    // holds a near-black, since picking the colour it holds changes nothing.
+    const colorBox = several.getByLabel(`Color of ${who}`)
+    await colorBox.fill('#000000')
+    await expect(colorBox).toHaveValue('#000000')
+    await expect(several.locator('.inspector-mixed')).toHaveCount(0)
 
     // Two shape groups: the first draws on, the second fades.
     await chooseFromAddMenu(page, ADD_SHAPES)

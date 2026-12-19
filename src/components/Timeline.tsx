@@ -175,6 +175,7 @@ import type {
 } from '../lib/settingsClipboard'
 import {
   isSharedFieldGroup,
+  mixedColorSwatch,
   settingsForEach,
   sharedReading,
   sharedSettingsGroups,
@@ -6157,11 +6158,12 @@ export function Timeline({
                   onCommit: (size) => setStyle({ size }),
                 })}
                 {/* A colour box cannot be empty, so a mixed colour shows
-                    black with the word beside it; picking one sets all. */}
+                    a near-black none of them has, with the word beside it;
+                    picking any colour, black included, sets all. */}
                 <input
                   type="color"
                   aria-label={`Color of ${who}`}
-                  value={color.state === 'same' ? color.value : '#000000'}
+                  value={color.state === 'same' ? color.value : mixedColorSwatch(elements)}
                   onChange={(event) => setStyle({ color: event.target.value })}
                 />
                 {color.state === 'mixed' && <span className="inspector-mixed">Mixed</span>}

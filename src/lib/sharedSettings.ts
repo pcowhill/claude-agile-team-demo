@@ -149,3 +149,20 @@ export function timingWithEntrance(timing: ShapeTimingSettings, entrance: ShapeE
   const length = timing.fadeIn > 0 ? timing.fadeIn : Math.min(DEFAULT_DRAW_ON, timing.duration)
   return { ...rest, fadeIn: 0, drawOn: length }
 }
+
+/**
+ * The colour a mixed Color box holds while the selected texts' colours
+ * differ (#1145, step 5b). A colour box cannot be empty, and picking the
+ * colour it already holds fires no change, so a box holding black would
+ * leave no way to set black on all of them (measured in #1214's review).
+ * It holds a near-black that none of them has instead, which reads as
+ * black, so picking black, or any colour one of them has, sets it on all.
+ */
+export function mixedColorSwatch(elements: readonly SelectedElement[]): string {
+  const held = new Set(elements.map((selected) => groupSettingsOf(selected, 'text-style')?.color.toLowerCase()))
+  for (let blue = 1; blue < 256; blue++) {
+    const swatch = `#0000${blue.toString(16).padStart(2, '0')}`
+    if (!held.has(swatch)) return swatch
+  }
+  return '#000001'
+}
