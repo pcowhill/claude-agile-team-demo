@@ -182,6 +182,14 @@ for (const [width, height] of [
       await expectWithin(control, panel, { axis: 'x', what: `${what}, ${where('unset')}` })
       await expectNoWrap(control, `${what}, ${where('unset')}`)
     }
+    // The controls' rows too: a row wider than the panel would scroll the
+    // panel sideways with every button still inside it.
+    for (const end of ['in', 'out']) {
+      await expectWithin(page.getByTestId(`timeline-sequence-fade-${end}`), panel, {
+        axis: 'x',
+        what: `the fade-${end} row, ${where('unset')}`,
+      })
+    }
     await expectNoHorizontalScroll(page, where('unset'))
     await page.getByTestId('timeline-sequence-fade-in').screenshot({
       path: testInfo.outputPath(`fade-in-unset-${width}.png`),
