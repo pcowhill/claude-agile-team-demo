@@ -1,6 +1,6 @@
 # Timeline
 
-The project on tracks, as a desktop video editor draws it: the sequence's clips end to end along one row, and the text, shapes, overlays and audio on rows above and below it. This page covers [the tracks](#the-tracks), [the blocks](#the-blocks), [selecting](#selecting), [removing elements](#removing-elements), [dragging blocks](#dragging-blocks), [dragging edges](#dragging-edges), [dropping clips from the Media library](#dropping-clips-from-the-media-library), [snapping](#snapping), [the ruler](#the-ruler), [the playhead](#the-playhead), [zooming and scrolling](#zooming-and-scrolling) and [track heights](#track-heights). It shows the same timeline the [Timeline List](timeline.md) edits, so an edit in either shows in the other at once. It shares the Preview's playhead, and you can move it from the ruler, and it shares one selection with the Timeline List. Dragging a block reorders the video or changes when an element starts, dragging its edge changes how long any of them lasts, and a clip dragged in from the [Media library](media-library.md) lands where you drop it; the Timeline List still has every other edit.
+The project on tracks, as a desktop video editor draws it: the sequence's clips end to end along one row, and the text, shapes, overlays and audio on rows above and below it. This page covers [the tracks](#the-tracks), [the blocks](#the-blocks), [selecting](#selecting), [removing elements](#removing-elements), [splitting at the playhead](#splitting-at-the-playhead), [dragging blocks](#dragging-blocks), [dragging edges](#dragging-edges), [dropping clips from the Media library](#dropping-clips-from-the-media-library), [snapping](#snapping), [the ruler](#the-ruler), [the playhead](#the-playhead), [zooming and scrolling](#zooming-and-scrolling) and [track heights](#track-heights). It shows the same timeline the [Timeline List](timeline.md) edits, so an edit in either shows in the other at once. It shares the Preview's playhead, and you can move it from the ruler, and it shares one selection with the Timeline List. Dragging a block reorders the video or changes when an element starts, dragging its edge changes how long any of them lasts, and a clip dragged in from the [Media library](media-library.md) lands where you drop it; the Timeline List still has every other edit.
 
 ## The tracks
 
@@ -47,6 +47,18 @@ From the keyboard, each lane of a track is one stop for **Tab**. Tabbing into a 
 **Related.** [Selecting](#selecting) · [Undo and redo](undo-redo.md)
 
 **Shortcuts.** Delete or Backspace in the panel (remove the selected elements).
+
+## Splitting at the playhead
+
+**Where to find it.** **Split**, at the top left of the panel beside **Snap**, or **S** anywhere in the editor.
+
+**What it does.** Cuts the [selected](#selecting) element in two at the playhead: a video clip, a still or a slate on the Video track, a video overlay, or an audio track. With nothing selected, it cuts the clip on the Video track under the playhead instead, as Preview › **Frame ▾** › [Split at playhead](editing-video.md#split-at-playhead) does. The two parts touch, so the video plays on exactly as before, and each part is a block and a row of its own, to trim, move or remove by itself.
+
+**Details.** It is the same cut as the element's [Split…](editing-video.md#split) window makes at that moment, so effects, fades and volume changes follow the same rules. The split is one edit, which one **[Undo](undo-redo.md)** takes back. The element stays selected: its first part keeps the selection. **Split** is greyed out, and **S** does nothing, where there is nothing to split; pointing at the greyed button says why. That is when the playhead is not over the selected element, or is on its start or end, or is inside a [transition](editing-video.md#transitions-crossfade-slides-wipes-pushes-fades-irises-and-cross-zoom)'s overlap; when several elements are selected; and for a text, a shape group or an image overlay, which cannot be split. **S** waits while you type in a field, while a button or another control has the focus, and while a dialog is open, as the [other shortcuts](keyboard-shortcuts.md#when-the-shortcuts-pause) do. A click on a block or on empty track space puts the focus in this panel, where S works. Like **Q** and **W**, it acts on the Preview's playhead, so it does nothing while the Preview is closed or [shows a library clip](media-library.md#preview-a-clip).
+
+**Related.** [Split at playhead](editing-video.md#split-at-playhead) · [Split…](editing-video.md#split) · [Selecting](#selecting) · [The playhead](#the-playhead)
+
+**Shortcuts.** S (split at the playhead).
 
 ## Dragging blocks
 

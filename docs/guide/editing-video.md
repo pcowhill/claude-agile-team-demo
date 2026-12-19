@@ -103,13 +103,15 @@ What the controls on a timeline row do to the picture and its timing: [trimming]
 
 ## Split at playhead
 
-**Where to find it.** Preview › **Frame ▾** › **Split at playhead**.
+**Where to find it.** Preview › **Frame ▾** › **Split at playhead**. The Timeline panel's **Split** button and the **S** key make the same cut, and also cut a selected video overlay or audio track: see [Splitting at the playhead](graphical-timeline.md#splitting-at-the-playhead).
 
 **What it does.** Cuts the sequence entry under the playhead into two entries, each trimmable and removable on its own.
 
 **Details.** An untouched split plays and exports exactly like the original. Effects follow the cut: speed segments and pauses split exactly where the razor falls, and a zoom moves to the half that shows it or splits with it. A [volume change](audio.md#volume-change) is divided the same way, one across the cut becoming one in each half at the same level. The item is disabled at entry boundaries and inside a transition's overlap, where there is nothing to split. To pick the moment on one clip instead of moving the playhead to it, use [Split…](#split) on the clip's row.
 
-**Related.** [Split…](#split) · [Trimming](#trimming) · [Cut out marked range](#cut-out-marked-range) · [Freeze frame](#freeze-frame)
+**Related.** [Split…](#split) · [Splitting at the playhead](graphical-timeline.md#splitting-at-the-playhead) · [Trimming](#trimming) · [Cut out marked range](#cut-out-marked-range) · [Freeze frame](#freeze-frame)
+
+**Shortcuts.** S, which with an element selected cuts that element instead.
 
 ## Split…
 

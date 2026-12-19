@@ -12,6 +12,8 @@ import { mediaDropAction } from './lib/libraryDrop'
 import type { MediaDrop } from './lib/libraryDrop'
 import { createPlayheadStore } from './lib/playheadStore'
 import { anchorOf, selectionExists } from './lib/selection'
+import { playheadSplitAt } from './lib/playheadSplit'
+import type { PlayheadSplit } from './lib/playheadSplit'
 import type { Selection, Selections } from './lib/selection'
 import type { AutosaveStore } from './lib/autosave'
 import { extractAudioClip } from './lib/extractAudio'
@@ -819,6 +821,49 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
     return () => window.removeEventListener('keydown', onKeyDown)
   }, [previewOpen, openShortcutHelp, openGuide])
 
+  // Split at the playhead (#1146, step 1): the Timeline's Split button and
+  // the S key, through the actions the Split… window dispatches, so one
+  // Undo restores the element whole.
+  const handleSplitAtPlayhead = useCallback((split: PlayheadSplit) => {
+    if (split.kind === 'entry') {
+      dispatchTimeline({
+        type: 'entry-split',
+        id: split.id,
+        atSourceTime: split.atSourceTime,
+        newEntryId: crypto.randomUUID(),
+      })
+    } else {
+      dispatchTimeline({
+        type: 'element-split',
+        kind: split.kind,
+        id: split.id,
+        atSourceTime: split.atSourceTime,
+        newId: crypto.randomUUID(),
+      })
+    }
+  }, [])
+
+  // S splits the selected element, or with nothing selected the clip under
+  // the playhead, at the playhead (#1146): app-wide, either case, as I / O
+  // are. It waits behind the transport's guards (a field, a focused
+  // control, a dialog), and like Q / W it acts on the sequence's playhead,
+  // so it does nothing while the Preview is closed (#1104) or shows a
+  // library clip (#403). Where there is nothing to split it does nothing.
+  const sourcing = sourceClip !== null
+  useEffect(() => {
+    if (!previewOpen || sourcing) return
+    const onKeyDown = (event: KeyboardEvent) => {
+      if (event.ctrlKey || event.metaKey || event.altKey) return
+      if (event.key !== 's' && event.key !== 'S') return
+      if (targetClaimsKeys(event.target) || modalDialogOpen(document)) return
+      event.preventDefault()
+      const result = playheadSplitAt(timeline, selected, Math.min(playheadRef.current, totalDuration(timeline)))
+      if ('split' in result) handleSplitAtPlayhead(result.split)
+    }
+    window.addEventListener('keydown', onKeyDown)
+    return () => window.removeEventListener('keydown', onKeyDown)
+  }, [previewOpen, sourcing, timeline, selected, playheadRef, handleSplitAtPlayhead])
+
   const hasFiles = (event: DragEvent) => event.dataTransfer.types.includes('Files')
 
   const handleDragEnter = (event: DragEvent) => {
@@ -1319,6 +1364,7 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
             onSelect={setSelection}
             onSelectMany={setSelections}
             onOpenProperties={openProperties}
+            onSplitAtPlayhead={handleSplitAtPlayhead}
             mediaDrag={mediaDrag}
             onDropMedia={handleDropMedia}
             onMoveBlock={(drop) => {
