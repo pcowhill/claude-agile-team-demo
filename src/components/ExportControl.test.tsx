@@ -1621,6 +1621,169 @@ describe('Export again smaller (#727)', () => {
   })
 })
 
+describe('the File name field (#1258)', () => {
+  const titled: TimelineState = { ...timeline, title: 'Hawaii Vacation 2025' }
+  const nameField = () => screen.getByRole('textbox', { name: 'File name' })
+  const extension = () => screen.getByTestId('export-file-extension')
+  /** Captures what each download anchor was told to save the blob as. */
+  const captureDownloads = () => {
+    const names: string[] = []
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (
+      this: HTMLAnchorElement,
+    ) {
+      names.push(this.download)
+    })
+    return names
+  }
+  const exportsAtOnce = () => vi.fn<DoExport>(() => Promise.resolve(new Blob(['x'])))
+
+  it('starts at sequence-export with no title, and the extension shows beside the field, not in it', async () => {
+    const user = userEvent.setup()
+    render(<ExportControl timeline={timeline} isTypeSupported={recordsEverything} />)
+    await user.click(openButton())
+    expect(nameField()).toHaveValue('sequence-export')
+    expect(extension()).toHaveTextContent('.webm')
+  })
+
+  it("starts at the project's title, through the title's file-name helper", async () => {
+    const user = userEvent.setup()
+    const { unmount } = render(<ExportControl timeline={titled} isTypeSupported={recordsEverything} />)
+    await user.click(openButton())
+    expect(nameField()).toHaveValue('Hawaii Vacation 2025')
+    unmount()
+
+    // Characters no file system accepts are left out of the default.
+    render(
+      <ExportControl timeline={{ ...timeline, title: 'Trip: Maui / Oahu?' }} isTypeSupported={recordsEverything} />,
+    )
+    await user.click(openButton())
+    expect(nameField()).toHaveValue('Trip Maui Oahu')
+  })
+
+  it('the extension follows the format, and changing the format keeps the typed name', async () => {
+    const user = userEvent.setup()
+    render(<ExportControl timeline={timeline} isTypeSupported={recordsEverything} />)
+    await user.click(openButton())
+    await user.clear(nameField())
+    await user.type(nameField(), 'My cut')
+    await user.click(screen.getByRole('radio', { name: 'MP4' }))
+    expect(extension()).toHaveTextContent('.mp4')
+    expect(nameField()).toHaveValue('My cut')
+  })
+
+  it('downloads under the edited name plus the extension, unsafe characters left out', async () => {
+    const user = userEvent.setup()
+    const names = captureDownloads()
+    render(<ExportControl timeline={titled} doExport={exportsAtOnce()} isTypeSupported={recordsEverything} />)
+    await user.click(openButton())
+    await user.click(screen.getByRole('radio', { name: 'MP4' }))
+    await user.clear(nameField())
+    await user.type(nameField(), '  Maui: day 1 / beach  ')
+    await user.click(exportButton())
+    await waitFor(() => expect(names).toEqual(['Maui day 1 beach.mp4']))
+  })
+
+  it('a name typed with its own extension is not given it twice', async () => {
+    const user = userEvent.setup()
+    const names = captureDownloads()
+    render(<ExportControl timeline={timeline} doExport={exportsAtOnce()} isTypeSupported={recordsEverything} />)
+    await user.click(openButton())
+    await user.clear(nameField())
+    await user.type(nameField(), 'Trip.WEBM')
+    await user.click(exportButton())
+    await waitFor(() => expect(names).toEqual(['Trip.webm']))
+  })
+
+  it('a name left empty, or with nothing usable in it, falls back to the default', async () => {
+    const user = userEvent.setup()
+    const names = captureDownloads()
+    render(<ExportControl timeline={titled} doExport={exportsAtOnce()} isTypeSupported={recordsEverything} />)
+    await user.click(openButton())
+    await user.clear(nameField())
+    await user.click(exportButton())
+    await waitFor(() => expect(names).toHaveLength(1))
+
+    await user.click(openButton())
+    expect(nameField()).toHaveValue('Hawaii Vacation 2025')
+    await user.clear(nameField())
+    await user.type(nameField(), ' /:*?"<>| ')
+    await user.click(exportButton())
+    await waitFor(() => expect(names).toEqual(['sequence-export.webm', 'sequence-export.webm']))
+  })
+
+  it('a size-limited export names the file as it was saved', async () => {
+    vi.stubGlobal('AudioContext', class {})
+    const long: TimelineState = {
+      entries: [{ ...timeline.entries[0], duration: 100, outPoint: 100 }],
+      title: 'Hawaii Vacation 2025',
+    }
+    const doExport: DoExport = () => Promise.resolve(new Blob([new Uint8Array(1_234_567)]))
+    const user = userEvent.setup()
+    render(<ExportControl timeline={long} doExport={doExport} isTypeSupported={recordsEverything} />)
+    await user.click(openButton())
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Export size limit' }), '10 MB')
+    await user.click(exportButton())
+    await waitFor(() =>
+      expect(screen.getByTestId('export-size-result')).toHaveTextContent(
+        'Saved Hawaii Vacation 2025.webm: 1.2 MB (limit 10 MB).',
+      ),
+    )
+  })
+
+  it('Each chapter puts the name in front of every chapter file, and the note says so', async () => {
+    const marked: TimelineState = {
+      ...titled,
+      markers: [
+        { id: 'm1', time: 2, name: 'First look' },
+        { id: 'm2', time: 5.5, name: 'The demo' },
+      ],
+    }
+    const user = userEvent.setup()
+    const names = captureDownloads()
+    const doExport = exportsAtOnce()
+    render(<ExportControl timeline={marked} doExport={doExport} isTypeSupported={recordsEverything} />)
+    await user.click(openButton())
+    await user.click(screen.getByTestId('export-scope-chapters'))
+    expect(screen.getByTestId('export-chapter-naming')).toHaveTextContent(
+      'named “Hawaii Vacation 2025 - NN Name”',
+    )
+    await user.click(exportButton())
+    await waitFor(() => expect(doExport).toHaveBeenCalledTimes(3))
+    expect(names).toEqual([
+      'Hawaii Vacation 2025 - 01 Intro.webm',
+      'Hawaii Vacation 2025 - 02 First look.webm',
+      'Hawaii Vacation 2025 - 03 The demo.webm',
+    ])
+    expect(screen.getByRole('list', { name: 'Exported chapters' })).toHaveTextContent(
+      'Hawaii Vacation 2025 - 01 Intro.webm',
+    )
+  })
+
+  it('with no title and the field at its default, chapter files are named as before', async () => {
+    const marked: TimelineState = { ...timeline, markers: [{ id: 'm1', time: 2, name: 'First look' }] }
+    const user = userEvent.setup()
+    const names = captureDownloads()
+    const doExport = exportsAtOnce()
+    render(<ExportControl timeline={marked} doExport={doExport} isTypeSupported={recordsEverything} />)
+    await user.click(openButton())
+    await user.click(screen.getByTestId('export-scope-chapters'))
+    expect(screen.getByTestId('export-chapter-naming')).toHaveTextContent('named “NN Name”')
+    await user.click(exportButton())
+    await waitFor(() => expect(names).toEqual(['01 Intro.webm', '02 First look.webm']))
+  })
+
+  it('is filled in again at every open, from the title as it stands then', async () => {
+    const user = userEvent.setup()
+    const { rerender } = render(<ExportControl timeline={timeline} isTypeSupported={recordsEverything} />)
+    await user.click(openButton())
+    await user.type(nameField(), ' draft')
+    await user.click(screen.getByRole('button', { name: 'Cancel' }))
+    rerender(<ExportControl timeline={titled} isTypeSupported={recordsEverything} />)
+    await user.click(openButton())
+    expect(nameField()).toHaveValue('Hawaii Vacation 2025')
+  })
+})
+
 describe('format-note layout structure (#268)', () => {
   // jsdom computes no layout, so the geometry itself (the note below the
   // radio rows, everything inside the dialog) is evidenced by

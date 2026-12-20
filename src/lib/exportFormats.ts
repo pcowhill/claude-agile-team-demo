@@ -10,6 +10,7 @@ import {
   pickExportMimeType,
 } from './exportVideo'
 import type { ExportOptions } from './exportVideo'
+import { DEFAULT_EXPORT_STEM } from './exportName'
 
 /**
  * The export-format registry — the first plugin extension point (#196, ADR
@@ -201,12 +202,17 @@ export function supportedExportFormats(
     )
 }
 
-/** Download filename for an export; the extension follows the container. */
+/**
+ * Download filename for an export; the extension follows the container.
+ * The stem is the Export dialog's File name (#1258, through `exportStem`),
+ * `sequence-export` when none is given, as every export was named before.
+ */
 export function exportFileName(
   id: string,
+  stem: string = DEFAULT_EXPORT_STEM,
   registry: ExportFormatRegistry = exportFormats,
 ): string {
-  return `sequence-export.${registry.get(id).extension}`
+  return `${stem}.${registry.get(id).extension}`
 }
 
 /**

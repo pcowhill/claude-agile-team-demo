@@ -4,7 +4,7 @@ import type { TimelineState } from '../lib/timeline'
 import { EXPORT_FRAME_RATE, ExportCanceledError, exportedDuration } from '../lib/exportVideo'
 import type { ExportRange } from '../lib/exportVideo'
 import { INTRO_CHAPTER_NAME, formatChapterList } from '../lib/chapterList'
-import { chapterFileName, chapterSpans } from '../lib/chapterExport'
+import { chapterSpans } from '../lib/chapterExport'
 import type { ChapterSpan } from '../lib/chapterExport'
 import { formatDuration } from '../lib/mediaLibrary'
 import { customExportRange, formatTimeInput } from '../lib/exportRangeInput'
@@ -15,6 +15,13 @@ import {
   supportedExportFormats,
 } from '../lib/exportFormats'
 import type { ExportEncodeOptions, ExportFormatSpec } from '../lib/exportFormats'
+import {
+  DEFAULT_EXPORT_STEM,
+  chapterExportFileName,
+  chapterFilePrefix,
+  defaultExportStem,
+  exportStem,
+} from '../lib/exportName'
 import {
   EXPORT_SIZE_PRESETS,
   MAX_EXPORT_DIMENSION,
@@ -128,6 +135,11 @@ type LimitMode = 'none' | 'custom' | `${(typeof SIZE_LIMIT_PRESETS_MB)[number]}`
  */
 interface SingleExportRequest {
   format: string
+  /**
+   * The File name field's text as it will be saved (#1258, `exportStem`),
+   * so Export again smaller writes its file under the first one's name.
+   */
+  stem: string
   options: ChapterEncodeOptions & { range?: ExportRange; bitrates?: SizeLimitBitrates }
   /**
    * The rates the dialog's own estimate worked out at the click, for when
@@ -176,6 +188,8 @@ interface ChapterRun {
   spans: ChapterSpan[]
   format: string
   extension: string
+  /** The File name the run started with (#1258), in front of each chapter's file. */
+  stem: string
   encode: ChapterEncodeOptions
   timeline: TimelineState
   /** What has been written so far, in order, across every resume. */
@@ -268,6 +282,13 @@ export function ExportControl({
    * file came to. Cleared when another export starts or the dialog reopens.
    */
   const [sizeOutcome, setSizeOutcome] = useState<SizeOutcome | null>(null)
+  /**
+   * The File name field (#1258, from the customer's #1249): filled in from
+   * the project's title at every open, or `sequence-export` while it has
+   * none, and one-export state like the settings above. The extension is
+   * not part of it: it follows the format and shows beside the field.
+   */
+  const [nameDraft, setNameDraft] = useState(DEFAULT_EXPORT_STEM)
   // The probe resolves after the dialog opens; it must not overwrite fields
   // the user has already put into a preset or custom state.
   const sizeModeRef = useRef<SizeMode>('auto')
@@ -304,6 +325,7 @@ export function ExportControl({
   const downloadRef = useRef<HTMLAnchorElement>(null)
   const exportRef = useRef<HTMLButtonElement>(null)
   const headingId = useId()
+  const fileNameId = useId()
 
   const releaseChapterUrls = () => {
     for (const url of chapterUrlsRef.current) URL.revokeObjectURL(url)
@@ -360,6 +382,9 @@ export function ExportControl({
     setLimitMode('none')
     setCustomLimitDraft('')
     setSizeOutcome(null)
+    // The project's title as it stands now (#1258), so a rename since the
+    // last export shows in this one's name.
+    setNameDraft(defaultExportStem(timeline.title))
     setOpen(true)
   }
 
@@ -407,6 +432,10 @@ export function ExportControl({
   // valid or not, neither gate nor parameterize the export.
   const selectedSpec = formats.find((spec) => spec.id === format)
   const audioOnly = selectedSpec?.audioOnly === true
+  /** The picked format's extension, shown beside the File name field (#1258). */
+  const extension = selectedSpec?.extension ?? 'webm'
+  /** What the File name field saves as, without the extension (#1258). */
+  const stem = exportStem(nameDraft, extension)
 
   /**
    * The spans an Each chapter run would produce (#529). Always against the
@@ -653,7 +682,7 @@ export function ExportControl({
         // until the next chapter has recorded.
         if (controller.signal.aborted) throw new ExportCanceledError()
         const chapter = { index: span.index, count: run.spans.length, name: span.name }
-        const fileName = chapterFileName(span, run.spans.length, run.extension)
+        const fileName = chapterExportFileName(run.stem, span, run.spans.length, run.extension)
         setStatus({ kind: 'exporting', fraction: 0, chapter })
         const blob = await doExport(timeline, {
           format: run.format,
@@ -704,7 +733,8 @@ export function ExportControl({
     await runChapters({
       spans: chapterRunSpans,
       format,
-      extension: selectedSpec?.extension ?? 'webm',
+      extension,
+      stem,
       encode: encodeOptions(),
       timeline,
       files: [],
@@ -750,8 +780,11 @@ export function ExportControl({
     }
     await runSingleExport({
       // Captured now so the finished download keeps this export's name even
-      // if the picker changed while a slow export recorded.
+      // if the picker changed while a slow export recorded. The name too
+      // (#1258): the field is disabled while it records, but Export again
+      // smaller replays this request after it could have changed.
       format,
+      stem,
       options: {
         // Auto sends no frame override — the export derives the frame from
         // the sources exactly as before (#179); anything else exports at
@@ -788,7 +821,7 @@ export function ExportControl({
     setChapterRun(null)
     const controller = new AbortController()
     abortRef.current = controller
-    const fileName = exportFileName(request.format)
+    const fileName = exportFileName(request.format, request.stem)
     const limitBytes = request.options.sizeLimitBytes
     // The rates the recorder was actually given (#727), which depend on
     // whether sound was captured: reported by the pipeline when it creates
@@ -1029,9 +1062,9 @@ export function ExportControl({
                   </label>
                 )}
                 {scope === 'chapters' && (
-                  <p className="export-format-note">
-                    One file per chapter, named “NN Name”, covering the whole project. Your browser
-                    may ask to allow several downloads.
+                  <p className="export-format-note" data-testid="export-chapter-naming">
+                    One file per chapter, named “{chapterFilePrefix(stem)}NN Name”, covering the whole
+                    project. Your browser may ask to allow several downloads.
                   </p>
                 )}
                 {scope === 'custom' && customRange.error !== null && (
@@ -1240,6 +1273,29 @@ export function ExportControl({
                 )}
               </fieldset>
               )}
+              {/* The File name (#1258, from the customer's #1249): filled in
+                  from the project's title, the extension beside the field
+                  rather than in it, so it follows the format and cannot be
+                  typed wrong. Last before the progress and the actions, so
+                  it sits just above Export. */}
+              <div className="export-file-name-row">
+                <label htmlFor={fileNameId}>File name</label>
+                <span className="export-file-name-field">
+                  <input
+                    id={fileNameId}
+                    type="text"
+                    spellCheck={false}
+                    autoComplete="off"
+                    data-testid="export-file-name"
+                    disabled={exporting}
+                    value={nameDraft}
+                    onChange={(event) => setNameDraft(event.target.value)}
+                  />
+                  <span className="export-file-extension" data-testid="export-file-extension">
+                    .{extension}
+                  </span>
+                </span>
+              </div>
               {/* Which chapter is recording (#529). This is the one export
                   where "how far along" needs two numbers: the bar below shows
                   the current file's fraction, and a run of seven chapters
