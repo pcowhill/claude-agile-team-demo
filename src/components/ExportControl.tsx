@@ -22,6 +22,8 @@ import {
   defaultExportStem,
   exportStem,
 } from '../lib/exportName'
+import { createExportSavePort } from '../lib/exportDestination'
+import type { ExportFileTarget, ExportFolderTarget, ExportSavePort } from '../lib/exportDestination'
 import {
   EXPORT_SIZE_PRESETS,
   MAX_EXPORT_DIMENSION,
@@ -88,6 +90,13 @@ interface ExportControlProps {
    * and is unaffected; null or omitted means nothing was requested.
    */
   openRequest?: { format?: string } | null
+  /**
+   * Where the exported file goes (#1259): the Save window in Chrome and
+   * Edge, the download elsewhere. Defaults to the running browser's, by
+   * feature detection; injectable because no test can drive a native
+   * picker.
+   */
+  savePort?: ExportSavePort
 }
 
 /**
@@ -140,6 +149,12 @@ interface SingleExportRequest {
    * so Export again smaller writes its file under the first one's name.
    */
   stem: string
+  /**
+   * The file picked in the Save window (#1259), where there is one; absent
+   * on the download path. Export again smaller writes to it again, so the
+   * smaller file replaces the one that came out over the limit.
+   */
+  target?: ExportFileTarget
   options: ChapterEncodeOptions & { range?: ExportRange; bitrates?: SizeLimitBitrates }
   /**
    * The rates the dialog's own estimate worked out at the click, for when
@@ -190,6 +205,11 @@ interface ChapterRun {
   extension: string
   /** The File name the run started with (#1258), in front of each chapter's file. */
   stem: string
+  /**
+   * The folder picked for the run (#1259), where the browser has a folder
+   * window; absent on the download path. A resume writes into it too.
+   */
+  folder?: ExportFolderTarget
   encode: ChapterEncodeOptions
   timeline: TimelineState
   /** What has been written so far, in order, across every resume. */
@@ -202,6 +222,16 @@ type ExportStatus =
   | { kind: 'idle' }
   | { kind: 'exporting'; fraction: number; chapter?: ChapterProgress }
   | { kind: 'error'; message: string }
+
+/**
+ * The browser's reason for a failed picker or write (#1259), as the tail of
+ * a sentence: ": The disk is full." or a bare full stop. Read from any
+ * `message`, because a DOMException is not an `Error` in every realm.
+ */
+function reasonOf(error: unknown): string {
+  const message = typeof error === 'object' && error !== null && 'message' in error ? error.message : ''
+  return typeof message === 'string' && message !== '' ? `: ${message.replace(/\.$/, '')}.` : '.'
+}
 
 /**
  * Which format to preselect: the configured default where the browser can
@@ -232,6 +262,7 @@ export function ExportControl({
   isTypeSupported = mediaRecorderSupports,
   probeFrame = automaticExportFrame,
   openRequest = null,
+  savePort,
 }: ExportControlProps) {
   const [open, setOpen] = useState(false)
   const [status, setStatus] = useState<ExportStatus>({ kind: 'idle' })
@@ -326,6 +357,11 @@ export function ExportControl({
   const exportRef = useRef<HTMLButtonElement>(null)
   const headingId = useId()
   const fileNameId = useId()
+  // The running browser's export port (#1259), made once.
+  const defaultPortRef = useRef<ExportSavePort | null>(null)
+  const port = savePort ?? (defaultPortRef.current ??= createExportSavePort())
+  /** Whether Each chapter asks for a folder (#1259) rather than downloading. */
+  const choosesFolder = port.kind === 'file-system-access' && port.pickFolder !== undefined
 
   const releaseChapterUrls = () => {
     for (const url of chapterUrlsRef.current) URL.revokeObjectURL(url)
@@ -637,6 +673,19 @@ export function ExportControl({
   })
 
   /**
+   * Runs a write to a picked file or folder (#1259), and when it fails says
+   * which file could not be saved, ahead of the browser's reason: the
+   * export itself worked, and "Export failed" would say otherwise.
+   */
+  const writeOrSay = async <T,>(fileName: string, write: () => Promise<T>): Promise<T> => {
+    try {
+      return await write()
+    } catch (error) {
+      throw new Error(`Could not save ${fileName}${reasonOf(error)}`, { cause: error })
+    }
+  }
+
+  /**
    * Saves one finished blob under `fileName`, the way the single-file path's
    * hidden anchor does — created, clicked and dropped, with the object URL
    * kept alive until the run is released.
@@ -691,14 +740,19 @@ export function ExportControl({
           signal: controller.signal,
           onProgress: (fraction) => setStatus({ kind: 'exporting', fraction, chapter }),
         })
-        downloadChapter(blob, fileName)
+        // Into the picked folder where there is one (#1259), under the name
+        // it was actually written as: a name already taken there is
+        // numbered rather than overwritten. Otherwise a download, as ever.
+        const savedName =
+          run.folder === undefined ? fileName : await writeOrSay(fileName, () => run.folder!.writeFile(fileName, blob))
+        if (run.folder === undefined) downloadChapter(blob, fileName)
         // Recorded as each file goes out rather than recomputed at the end —
         // the same discipline that captures the single path's name before
         // its run.
         files.push({
           index: span.index,
           name: span.name,
-          fileName,
+          fileName: savedName,
           duration: span.range.end - span.range.start,
           bytes: blob.size,
         })
@@ -725,7 +779,7 @@ export function ExportControl({
     }
   }
 
-  const startChapterExport = async () => {
+  const startChapterExport = async (folder?: ExportFolderTarget) => {
     releaseResult()
     setResult(null)
     setChapterRun(null)
@@ -735,6 +789,7 @@ export function ExportControl({
       format,
       extension,
       stem,
+      ...(folder === undefined ? {} : { folder }),
       encode: encodeOptions(),
       timeline,
       files: [],
@@ -773,10 +828,44 @@ export function ExportControl({
   /** The chapter a stopped run would carry on from: the first one not written. */
   const nextSpan = stoppedRun === null ? null : stoppedRun.spans[stoppedRun.files.length]
 
+  /**
+   * Opens a picker (#1259) and reports what came of it: the target, null
+   * when the user closed the window (nothing starts, and the dialog is left
+   * as it was), or null after saying in the dialog why the window could
+   * not open.
+   */
+  const pick = async <T,>(open: () => Promise<{ kind: 'picked'; target: T } | { kind: 'canceled' }>) => {
+    try {
+      const picked = await open()
+      return picked.kind === 'picked' ? picked.target : null
+    } catch (error) {
+      setStatus({ kind: 'error', message: `The Save window could not open${reasonOf(error)}` })
+      return null
+    }
+  }
+
   const startExport = async () => {
+    // The Save window (#1259) opens first, straight from this click: a
+    // browser opens it only on a user gesture, and closing it must start
+    // nothing and leave the dialog as it was.
     if (scope === 'chapters') {
+      if (port.kind === 'file-system-access' && port.pickFolder !== undefined) {
+        const pickFolder = port.pickFolder
+        const folder = await pick(() => pickFolder())
+        if (folder === null) return
+        await startChapterExport(folder)
+        return
+      }
       await startChapterExport()
       return
+    }
+    let target: ExportFileTarget | undefined
+    if (port.kind === 'file-system-access') {
+      const picked = await pick(() =>
+        port.pickFile(exportFileName(format, stem), extension, selectedSpec?.label ?? extension),
+      )
+      if (picked === null) return
+      target = picked
     }
     await runSingleExport({
       // Captured now so the finished download keeps this export's name even
@@ -785,6 +874,7 @@ export function ExportControl({
       // smaller replays this request after it could have changed.
       format,
       stem,
+      ...(target === undefined ? {} : { target }),
       options: {
         // Auto sends no frame override — the export derives the frame from
         // the sources exactly as before (#179); anything else exports at
@@ -821,7 +911,9 @@ export function ExportControl({
     setChapterRun(null)
     const controller = new AbortController()
     abortRef.current = controller
-    const fileName = exportFileName(request.format, request.stem)
+    // The name the file is saved under: the one kept in the Save window
+    // (#1259), or the File name plus the extension for a download.
+    const fileName = request.target?.name ?? exportFileName(request.format, request.stem)
     const limitBytes = request.options.sizeLimitBytes
     // The rates the recorder was actually given (#727), which depend on
     // whether sound was captured: reported by the pipeline when it creates
@@ -843,8 +935,10 @@ export function ExportControl({
         signal: controller.signal,
         onProgress: (fraction) => setStatus({ kind: 'exporting', fraction }),
       })
-      const url = URL.createObjectURL(blob)
-      resultUrlRef.current = url
+      // Written to the picked file before anything says it is saved (#1259):
+      // a write that fails is this export's failure, reported below.
+      const target = request.target
+      if (target !== undefined) await writeOrSay(fileName, () => target.write(blob))
       setStatus({ kind: 'idle' })
       // A size-limited export keeps the dialog open to state what the file
       // came to (#726); without a limit it closes on the download, as ever.
@@ -857,7 +951,13 @@ export function ExportControl({
           request,
           bitrates: reported ?? request.options.bitrates ?? request.estimated,
         })
-      setResult({ url, fileName })
+      // A download goes out through the hidden anchor; a written file is
+      // already where the user put it.
+      if (target === undefined) {
+        const url = URL.createObjectURL(blob)
+        resultUrlRef.current = url
+        setResult({ url, fileName })
+      }
     } catch (error) {
       if (error instanceof ExportCanceledError) {
         setStatus({ kind: 'idle' })
@@ -1064,7 +1164,10 @@ export function ExportControl({
                 {scope === 'chapters' && (
                   <p className="export-format-note" data-testid="export-chapter-naming">
                     One file per chapter, named “{chapterFilePrefix(stem)}NN Name”, covering the whole
-                    project. Your browser may ask to allow several downloads.
+                    project.{' '}
+                    {choosesFolder
+                      ? 'Export asks for the folder to save them in.'
+                      : 'Your browser may ask to allow several downloads.'}
                   </p>
                 )}
                 {scope === 'custom' && customRange.error !== null && (
@@ -1433,7 +1536,12 @@ export function ExportControl({
                       ))}
                     </ul>
                   )}
-                  {chapterRun.stopped === null ? (
+                  {chapterRun.stopped === null && chapterRun.folder !== undefined ? (
+                    // Written, not downloaded (#1259): nothing a browser could drop.
+                    <p className="export-format-note" data-testid="export-chapter-folder">
+                      Saved in the folder “{chapterRun.folder.name}”.
+                    </p>
+                  ) : chapterRun.stopped === null ? (
                     <p className="export-format-note">
                       Check your downloads folder holds all {chapterRun.files.length}. A browser that
                       asks to allow several downloads may drop the rest if it is refused.

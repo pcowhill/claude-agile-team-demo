@@ -7,6 +7,7 @@ import { join } from 'node:path'
 import { chromium, expect, test } from '@playwright/test'
 import type { Browser, BrowserContext, Page } from '@playwright/test'
 import { frameAt, scanExportedFrames } from './decodedFrame'
+import { NO_FILE_PICKERS_FLAG } from './noFilePickers'
 
 /**
  * An export whose tab is hidden part-way (#1073, from customer feedback
@@ -78,6 +79,8 @@ async function launchHideableChromium(): Promise<HideableBrowser> {
       '--no-first-run',
       '--no-default-browser-check',
       '--no-sandbox',
+      // The download path, as every spec runs it (#1259, e2e/noFilePickers.ts).
+      NO_FILE_PICKERS_FLAG,
       'about:blank',
     ],
     { stdio: 'ignore' },

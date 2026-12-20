@@ -9,6 +9,8 @@ import { FALLBACK_FRAME, presetFrame } from '../lib/frameSize'
 import { slateEntry } from '../lib/timeline'
 import { activate as activateGif } from '../plugins/gif'
 import type { TimelineState } from '../lib/timeline'
+import { numberedFileName } from '../lib/exportDestination'
+import type { ExportSavePort } from '../lib/exportDestination'
 
 const timeline: TimelineState = {
   entries: [
@@ -1781,6 +1783,274 @@ describe('the File name field (#1258)', () => {
     rerender(<ExportControl timeline={titled} isTypeSupported={recordsEverything} />)
     await user.click(openButton())
     expect(nameField()).toHaveValue('Hawaii Vacation 2025')
+  })
+})
+
+describe('the Save window (#1259)', () => {
+  const titled: TimelineState = { ...timeline, title: 'Hawaii Vacation 2025' }
+  const marked: TimelineState = {
+    ...titled,
+    markers: [
+      { id: 'm1', time: 2, name: 'First look' },
+      { id: 'm2', time: 5.5, name: 'The demo' },
+    ],
+  }
+  const nameField = () => screen.getByRole('textbox', { name: 'File name' })
+  const exportsAtOnce = () => vi.fn<DoExport>(() => Promise.resolve(new Blob(['exported'])))
+  /** Counts the download anchors clicked: none, on the Save window's path. */
+  const captureDownloads = () => {
+    const names: string[] = []
+    vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(function (this: HTMLAnchorElement) {
+      names.push(this.download)
+    })
+    return names
+  }
+
+  /**
+   * A fake File System Access port. The Save window returns `saveAs` (the
+   * user's own choice of name) or is closed; the folder numbers the names
+   * listed in `taken`, as the real one does.
+   */
+  const fakePort = (
+    options: {
+      saveAs?: string
+      canceled?: boolean
+      writeFails?: string
+      taken?: string[]
+      noFolderWindow?: boolean
+    } = {},
+  ) => {
+    const written: { name: string; blob: Blob }[] = []
+    const fail = () => {
+      if (options.writeFails !== undefined) throw new DOMException(options.writeFails, 'QuotaExceededError')
+    }
+    const pickFile = vi.fn<Extract<ExportSavePort, { kind: 'file-system-access' }>['pickFile']>(
+      (suggestedName) =>
+        Promise.resolve(
+          options.canceled === true
+            ? { kind: 'canceled' as const }
+            : {
+                kind: 'picked' as const,
+                target: {
+                  name: options.saveAs ?? suggestedName,
+                  write: async (blob: Blob) => {
+                    fail()
+                    written.push({ name: options.saveAs ?? suggestedName, blob })
+                  },
+                },
+              },
+        ),
+    )
+    const pickFolder = vi.fn(() =>
+      Promise.resolve(
+        options.canceled === true
+          ? { kind: 'canceled' as const }
+          : {
+              kind: 'picked' as const,
+              target: {
+                name: 'Trips',
+                writeFile: async (fileName: string, blob: Blob) => {
+                  fail()
+                  const name = options.taken?.includes(fileName) ? numberedFileName(fileName, 1) : fileName
+                  written.push({ name, blob })
+                  return name
+                },
+              },
+            },
+      ),
+    )
+    const port: ExportSavePort = {
+      kind: 'file-system-access',
+      pickFile,
+      ...(options.noFolderWindow === true ? {} : { pickFolder }),
+    }
+    return { port, pickFile, pickFolder, written }
+  }
+
+  it('Export opens the Save window first, with the File name and extension, and writes the file to the one picked', async () => {
+    const user = userEvent.setup()
+    const downloads = captureDownloads()
+    const doExport = exportsAtOnce()
+    const { port, pickFile, written } = fakePort({ saveAs: 'Maui beach.webm' })
+    render(<ExportControl timeline={titled} doExport={doExport} isTypeSupported={recordsEverything} savePort={port} />)
+    await user.click(openButton())
+    await user.click(exportButton())
+    await waitFor(() => expect(written).toHaveLength(1))
+    expect(pickFile).toHaveBeenCalledExactlyOnceWith('Hawaii Vacation 2025.webm', 'webm', 'WebM')
+    // The window opened before the export ran.
+    expect(pickFile.mock.invocationCallOrder[0]).toBeLessThan(doExport.mock.invocationCallOrder[0])
+    expect(written[0].name).toBe('Maui beach.webm')
+    expect(await written[0].blob.text()).toBe('exported')
+    // Nothing downloads, and the dialog closes as it does on a download.
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    expect(downloads).toEqual([])
+    expect(screen.queryByTestId('export-download')).not.toBeInTheDocument()
+  })
+
+  it('closing the Save window starts no export and leaves the dialog as it was', async () => {
+    const user = userEvent.setup()
+    const doExport = exportsAtOnce()
+    const { port, pickFile } = fakePort({ canceled: true })
+    render(<ExportControl timeline={titled} doExport={doExport} isTypeSupported={recordsEverything} savePort={port} />)
+    await user.click(openButton())
+    await user.clear(nameField())
+    await user.type(nameField(), 'Kept')
+    await user.click(screen.getByRole('radio', { name: 'MP4' }))
+    await user.click(exportButton())
+    await waitFor(() => expect(pickFile).toHaveBeenCalledExactlyOnceWith('Kept.mp4', 'mp4', 'MP4'))
+    expect(doExport).not.toHaveBeenCalled()
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(nameField()).toHaveValue('Kept')
+    expect(nameField()).toBeEnabled()
+    expect(screen.getByRole('radio', { name: 'MP4' })).toBeChecked()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
+  it('says so in the dialog when the Save window cannot open, and starts no export', async () => {
+    const user = userEvent.setup()
+    const doExport = exportsAtOnce()
+    const port: ExportSavePort = {
+      kind: 'file-system-access',
+      pickFile: () => Promise.reject(new DOMException('Must be handling a user gesture.', 'SecurityError')),
+    }
+    render(<ExportControl timeline={titled} doExport={doExport} isTypeSupported={recordsEverything} savePort={port} />)
+    await user.click(openButton())
+    await user.click(exportButton())
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'The Save window could not open: Must be handling a user gesture.',
+    )
+    expect(doExport).not.toHaveBeenCalled()
+  })
+
+  it('a write that fails says so, keeps the dialog open, and does not report the file saved', async () => {
+    vi.stubGlobal('AudioContext', class {})
+    const long: TimelineState = { entries: [{ ...timeline.entries[0], duration: 100, outPoint: 100 }] }
+    const user = userEvent.setup()
+    const { port } = fakePort({ saveAs: 'Trip.webm', writeFails: 'The disk is full.' })
+    render(<ExportControl timeline={long} doExport={exportsAtOnce()} isTypeSupported={recordsEverything} savePort={port} />)
+    await user.click(openButton())
+    // Under a Size limit, which would otherwise say "Saved …".
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Export size limit' }), '10 MB')
+    await user.click(exportButton())
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not save Trip.webm: The disk is full.')
+    expect(screen.getByRole('dialog')).toBeInTheDocument()
+    expect(screen.queryByTestId('export-size-result')).not.toBeInTheDocument()
+  })
+
+  it('the size-limit message names the file picked, and Export again smaller writes to it again', async () => {
+    vi.stubGlobal('AudioContext', class {})
+    const long: TimelineState = { entries: [{ ...timeline.entries[0], duration: 100, outPoint: 100 }] }
+    const sizes = [12_500_000, 9_000_000]
+    let call = 0
+    const doExport: DoExport = (_timeline, options) => {
+      options.onBitrates?.(options.bitrates ?? { videoBitsPerSecond: 1_000_000 })
+      return Promise.resolve(new Blob([new Uint8Array(sizes[call++])]))
+    }
+    const user = userEvent.setup()
+    const { port, pickFile, written } = fakePort({ saveAs: 'Trip.webm' })
+    render(<ExportControl timeline={long} doExport={doExport} isTypeSupported={recordsEverything} savePort={port} />)
+    await user.click(openButton())
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Export size limit' }), '10 MB')
+    await user.click(exportButton())
+    await waitFor(() =>
+      expect(screen.getByTestId('export-size-result')).toHaveTextContent(
+        'Saved Trip.webm: 12.5 MB — over the 10 MB limit.',
+      ),
+    )
+    await user.click(screen.getByRole('button', { name: 'Export again smaller' }))
+    await waitFor(() =>
+      expect(screen.getByTestId('export-size-result')).toHaveTextContent('Saved Trip.webm: 9 MB (limit 10 MB).'),
+    )
+    // One Save window: the smaller file replaces the one over the limit.
+    expect(pickFile).toHaveBeenCalledTimes(1)
+    expect(written.map(({ name, blob }) => [name, blob.size])).toEqual([
+      ['Trip.webm', 12_500_000],
+      ['Trip.webm', 9_000_000],
+    ])
+  })
+
+  it('Each chapter asks for a folder once and lists each file under the name it was written as', async () => {
+    const user = userEvent.setup()
+    const downloads = captureDownloads()
+    const doExport = exportsAtOnce()
+    const { port, pickFile, pickFolder, written } = fakePort({
+      taken: ['Hawaii Vacation 2025 - 01 Intro.webm'],
+    })
+    render(<ExportControl timeline={marked} doExport={doExport} isTypeSupported={recordsEverything} savePort={port} />)
+    await user.click(openButton())
+    await user.click(screen.getByTestId('export-scope-chapters'))
+    expect(screen.getByTestId('export-chapter-naming')).toHaveTextContent('Export asks for the folder to save them in.')
+    await user.click(exportButton())
+    await waitFor(() => expect(written).toHaveLength(3))
+    expect(pickFolder).toHaveBeenCalledOnce()
+    expect(pickFolder.mock.invocationCallOrder[0]).toBeLessThan(doExport.mock.invocationCallOrder[0])
+    expect(pickFile).not.toHaveBeenCalled()
+    expect(written.map(({ name }) => name)).toEqual([
+      'Hawaii Vacation 2025 - 01 Intro (1).webm',
+      'Hawaii Vacation 2025 - 02 First look.webm',
+      'Hawaii Vacation 2025 - 03 The demo.webm',
+    ])
+    const list = await screen.findByRole('list', { name: 'Exported chapters' })
+    expect(list).toHaveTextContent('Hawaii Vacation 2025 - 01 Intro (1).webm')
+    expect(screen.getByTestId('export-chapter-folder')).toHaveTextContent('Saved in the folder “Trips”.')
+    expect(list).toHaveTextContent('Hawaii Vacation 2025 - 03 The demo.webm')
+    expect(downloads).toEqual([])
+  })
+
+  it('closing the folder window starts no chapter run', async () => {
+    const user = userEvent.setup()
+    const doExport = exportsAtOnce()
+    const { port, pickFolder } = fakePort({ canceled: true })
+    render(<ExportControl timeline={marked} doExport={doExport} isTypeSupported={recordsEverything} savePort={port} />)
+    await user.click(openButton())
+    await user.click(screen.getByTestId('export-scope-chapters'))
+    await user.click(exportButton())
+    await waitFor(() => expect(pickFolder).toHaveBeenCalledOnce())
+    expect(doExport).not.toHaveBeenCalled()
+    expect(screen.getByTestId('export-scope-chapters')).toBeChecked()
+    expect(screen.queryByTestId('export-chapter-results')).not.toBeInTheDocument()
+  })
+
+  it('a chapter write that fails stops the run there, saying which file, and does not list it', async () => {
+    const user = userEvent.setup()
+    const { port } = fakePort({ writeFails: 'Permission was refused.' })
+    render(<ExportControl timeline={marked} doExport={exportsAtOnce()} isTypeSupported={recordsEverything} savePort={port} />)
+    await user.click(openButton())
+    await user.click(screen.getByTestId('export-scope-chapters'))
+    await user.click(exportButton())
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Stopped at chapter 1 of 3: Intro — Could not save Hawaii Vacation 2025 - 01 Intro.webm: Permission was refused.',
+    )
+    expect(screen.queryByRole('list', { name: 'Exported chapters' })).not.toBeInTheDocument()
+  })
+
+  it('without a folder window, Each chapter downloads as before', async () => {
+    const user = userEvent.setup()
+    const downloads = captureDownloads()
+    const { port, pickFile } = fakePort({ noFolderWindow: true })
+    render(<ExportControl timeline={marked} doExport={exportsAtOnce()} isTypeSupported={recordsEverything} savePort={port} />)
+    await user.click(openButton())
+    await user.click(screen.getByTestId('export-scope-chapters'))
+    await user.click(exportButton())
+    await waitFor(() => expect(downloads).toHaveLength(3))
+    expect(downloads[0]).toBe('Hawaii Vacation 2025 - 01 Intro.webm')
+    expect(pickFile).not.toHaveBeenCalled()
+  })
+
+  it('on the download path no window opens, and the file downloads as before', async () => {
+    const user = userEvent.setup()
+    const downloads = captureDownloads()
+    render(
+      <ExportControl
+        timeline={titled}
+        doExport={exportsAtOnce()}
+        isTypeSupported={recordsEverything}
+        savePort={{ kind: 'download' }}
+      />,
+    )
+    await user.click(openButton())
+    await user.click(exportButton())
+    await waitFor(() => expect(downloads).toEqual(['Hawaii Vacation 2025.webm']))
   })
 })
 

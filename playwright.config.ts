@@ -2,6 +2,7 @@ import { chromium, defineConfig, devices } from '@playwright/test'
 import { resolveChromiumExecutableFromEnvironment } from './tools/chromiumExecutable.ts'
 import { PREVIEW_BASE, PREVIEW_PORT, PREVIEW_PR, PREVIEW_URL } from './e2e/previewBuild.ts'
 import { listLayoutStorageState } from './src/test/listLayout.ts'
+import { NO_FILE_PICKERS_FLAG } from './e2e/noFilePickers.ts'
 
 // The dev server serves under the same base path as GitHub Pages
 // (vite.config.ts), so e2e URLs mirror production paths.
@@ -93,7 +94,13 @@ export default defineConfig({
       name: 'chromium',
       use: {
         ...devices['Desktop Chrome'],
-        ...(executablePath === undefined ? {} : { launchOptions: { executablePath } }),
+        // No File System Access pickers (#1259): headless Chromium rejects
+        // every call as a Cancel, so specs run the download path. See
+        // e2e/noFilePickers.ts.
+        launchOptions: {
+          args: [NO_FILE_PICKERS_FLAG],
+          ...(executablePath === undefined ? {} : { executablePath }),
+        },
       },
     },
     ...(includeFirefox ? [firefoxProject()] : []),
