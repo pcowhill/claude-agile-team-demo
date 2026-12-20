@@ -1652,6 +1652,98 @@ describe('the header File menu (#415)', () => {
   })
 })
 
+describe('the name Save and Save As… suggest (#1257)', () => {
+  const titled: TimelineState = { ...timeline, title: 'Hawaii Vacation 2025' }
+  /** An embedded file opens with no re-link step. */
+  const embedded = new Map<string, ClipMedia>([['c1', { bytes: asciiBytes('embedded-bytes'), mimeType: 'video/mp4' }]])
+
+  /** Renders with the given title; `null` renders the project untitled. */
+  const renderTitled = (port: SavePort, title: string | null = 'Hawaii Vacation 2025', dirty = true) => {
+    const user = userEvent.setup()
+    const onProjectReplaced = vi.fn()
+    render(
+      <ProjectControls
+        library={library}
+        timeline={title === null ? timeline : { ...timeline, title }}
+        dirty={dirty}
+        onSaved={vi.fn()}
+        onProjectReplaced={onProjectReplaced}
+        port={port}
+        createMediaUrl={() => 'blob:restored-c1'}
+        fetchClipMedia={stubClipMedia}
+      />,
+    )
+    return { user, onProjectReplaced }
+  }
+
+  it("the first Save of a titled project suggests the title's file name", async () => {
+    const { port, pickDestination } = stubPort()
+    const { user } = renderTitled(port)
+    await user.click(screen.getByRole('button', { name: /^Save(?! As)/ }))
+    await confirmSaveDialog(user)
+    await waitFor(() => expect(pickDestination).toHaveBeenCalledExactlyOnceWith('Hawaii Vacation 2025.bvep'))
+  })
+
+  it('Save As… suggests the title even after the project was saved under another name', async () => {
+    const { port, pickDestination, writes } = stubPort('picked.bvep')
+    const { user } = renderTitled(port)
+    await chooseFromFileMenu('Save As…', user)
+    await confirmSaveDialog(user)
+    await waitFor(() => expect(writes).toHaveLength(1))
+    await chooseFromFileMenu('Save As…', user)
+    await confirmSaveDialog(user)
+    await waitFor(() => expect(writes).toHaveLength(2))
+    expect(pickDestination.mock.calls).toEqual([['Hawaii Vacation 2025.bvep'], ['Hawaii Vacation 2025.bvep']])
+  })
+
+  it('leaves out of the title the characters no file system accepts', async () => {
+    const { port, pickDestination } = stubPort()
+    const { user } = renderTitled(port, 'Trip: Maui / Oahu?')
+    await chooseFromFileMenu('Save As…', user)
+    await confirmSaveDialog(user)
+    await waitFor(() => expect(pickDestination).toHaveBeenCalledExactlyOnceWith('Trip Maui Oahu.bvep'))
+  })
+
+  it('suggests project.bvep, as before, with no title or a title the helper leaves nothing of', async () => {
+    const untitled = stubPort()
+    let { user } = renderTitled(untitled.port, null)
+    await chooseFromFileMenu('Save As…', user)
+    await confirmSaveDialog(user)
+    await waitFor(() => expect(untitled.pickDestination).toHaveBeenCalledExactlyOnceWith('project.bvep'))
+    cleanup()
+
+    const stripped = stubPort()
+    ;({ user } = renderTitled(stripped.port, '???'))
+    await chooseFromFileMenu('Save As…', user)
+    await confirmSaveDialog(user)
+    await waitFor(() => expect(stripped.pickDestination).toHaveBeenCalledExactlyOnceWith('project.bvep'))
+  })
+
+  it("a project opened from a file keeps that file's name for Save; Save As… suggests the title", async () => {
+    // A port with no way to write the opened file back, so Save has to ask
+    // (#1074): it suggests the opened file's own name, not the title.
+    const { port, pickDestination, writes } = stubPort()
+    // Clean, so opening a file asks nothing first.
+    const { user, onProjectReplaced } = renderTitled(port, 'Hawaii Vacation 2025', false)
+    await user.upload(
+      screen.getByTestId('project-file-input'),
+      new File([(await serializeProject(library, titled, embedded)) as unknown as BlobPart], 'trip.bvep', {
+        type: 'application/gzip',
+      }),
+    )
+    await waitFor(() => expect(onProjectReplaced).toHaveBeenCalledOnce())
+
+    await user.click(screen.getByRole('button', { name: /^Save(?! As)/ }))
+    await waitFor(() => expect(writes).toHaveLength(1))
+    expect(pickDestination).toHaveBeenLastCalledWith('trip.bvep')
+
+    await chooseFromFileMenu('Save As…', user)
+    await confirmSaveDialog(user)
+    await waitFor(() => expect(writes).toHaveLength(2))
+    expect(pickDestination).toHaveBeenLastCalledWith('Hawaii Vacation 2025.bvep')
+  })
+})
+
 describe('crash-safe autosave (#194)', () => {
   /** In-memory AutosaveStore; the IndexedDB one runs only in e2e. */
   function fakeAutosaveStore() {

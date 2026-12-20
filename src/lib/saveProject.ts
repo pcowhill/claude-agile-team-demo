@@ -27,10 +27,24 @@
 
 import type { LibraryClip } from './mediaLibrary'
 import type { ClipMedia } from './projectFile'
+import { projectFileStem } from './projectTitle'
 
 /** Extension of a saved project (the gzip'd JSON of `projectFile.ts`). */
 export const PROJECT_FILE_EXTENSION = '.bvep'
 export const DEFAULT_PROJECT_FILE_NAME = `project${PROJECT_FILE_EXTENSION}`
+
+/**
+ * The project file name the project's title suggests (#1257, from the
+ * customer's #1249; design approved on #1252): the title through #1256's
+ * file-name helper, plus the extension, so *Hawaii Vacation 2025* suggests
+ * *Hawaii Vacation 2025.bvep*. `undefined` for an untitled project, or a
+ * title the helper leaves nothing of, so the caller suggests the name it
+ * always did.
+ */
+export function projectFileNameFromTitle(title: string | undefined): string | undefined {
+  const stem = projectFileStem(title)
+  return stem === undefined ? undefined : `${stem}${PROJECT_FILE_EXTENSION}`
+}
 
 /**
  * What a saved project file carries (#98): 'embed' writes the media bytes

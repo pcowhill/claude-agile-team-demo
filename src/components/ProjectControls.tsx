@@ -23,6 +23,7 @@ import {
   collectClipMedia,
   createSavePort,
   fetchClipMedia as fetchClipMediaFromUrl,
+  projectFileNameFromTitle,
 } from '../lib/saveProject'
 import type { SaveDestination, SaveMode, SavePort } from '../lib/saveProject'
 import type { LibraryClip } from '../lib/mediaLibrary'
@@ -354,11 +355,22 @@ export function ProjectControls({
     // or the write is pending stay unsaved (and keep the dirty flag).
     const snapshot = { clips: library.clips, timeline }
     setStatus({ kind: 'saving' })
+    /**
+     * The name the picker suggests (#1257). Save As… starts from the
+     * project's title when it has one, as the customer asked (#1249): a
+     * new name for a project is what Save As… is for. Plain Save asks only
+     * when it has nowhere to write, and then keeps the file the project was
+     * saved to or opened from (#1074), falling back to the title. Either
+     * way, with neither, the default name.
+     */
+    const titleName = projectFileNameFromTitle(timeline.title)
+    const establishedName = destination?.name ?? openedName ?? undefined
+    const suggestedName =
+      (alwaysPick ? (titleName ?? establishedName) : (establishedName ?? titleName)) ??
+      DEFAULT_PROJECT_FILE_NAME
     /** Asks where the file goes; null when the picker is closed. */
     const pickNew = async () => {
-      const picked = await portRef.current!.pickDestination(
-        destination?.name ?? openedName ?? DEFAULT_PROJECT_FILE_NAME,
-      )
+      const picked = await portRef.current!.pickDestination(suggestedName)
       if (picked.kind === 'canceled') return null
       setDestination(picked.destination)
       return picked.destination

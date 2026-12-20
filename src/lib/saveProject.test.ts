@@ -5,6 +5,7 @@ import {
   collectClipMedia,
   createSavePort,
   fetchClipMedia,
+  projectFileNameFromTitle,
 } from './saveProject'
 
 const bytes = new TextEncoder().encode('project bytes')
@@ -208,6 +209,19 @@ describe('opening a project file through the port (#1074)', () => {
     expect(clicked).toEqual(['trip.bvep'])
     vi.runAllTimers()
     vi.useRealTimers()
+  })
+})
+
+describe('projectFileNameFromTitle (#1257)', () => {
+  it("is the title's file-name stem plus the project extension", () => {
+    expect(projectFileNameFromTitle('Hawaii Vacation 2025')).toBe('Hawaii Vacation 2025.bvep')
+    expect(projectFileNameFromTitle('Trip: Maui / Oahu?')).toBe('Trip Maui Oahu.bvep')
+  })
+
+  it('is undefined for an untitled project and for a title stripped to nothing', () => {
+    expect(projectFileNameFromTitle(undefined)).toBeUndefined()
+    expect(projectFileNameFromTitle('???')).toBeUndefined()
+    expect(projectFileNameFromTitle(' .. ')).toBeUndefined()
   })
 })
 
