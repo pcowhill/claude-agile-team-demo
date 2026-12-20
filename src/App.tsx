@@ -73,6 +73,7 @@ import { TimeFormatContext } from './components/timeFormatContext'
 import { guideConstants } from './lib/guide/constants'
 import { useGuideLocation } from './lib/guide/useGuideLocation'
 import { probeMediaFile } from './lib/probeMedia'
+import { tabTitle } from './lib/projectTitle'
 import type { SavePort } from './lib/saveProject'
 import './App.css'
 
@@ -125,6 +126,25 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
   // unchanged because timeline actions pass straight through the wrapper.
   const [history, dispatchTimeline] = useReducer(timelineHistoryReducer, emptyTimelineHistory)
   const timeline = history.present
+  // The browser tab shows the project's title (#1260, from the customer's
+  // #1249, approved as the design's Question 2a on #1252): *Hawaii Vacation
+  // 2025 — Browser Video Editor*, or the page's own title while untitled.
+  // The page's title is read once, at the first run, rather than written
+  // here, so a host page that embeds the editor (#651) keeps its own name
+  // after the dash. The title follows every change to `timeline.title`:
+  // a rename, Undo and Redo, Open Project…, Restore and New Project all
+  // replace the timeline.
+  const pageTitleRef = useRef<string | null>(null)
+  useEffect(() => {
+    pageTitleRef.current ??= document.title
+    document.title = tabTitle(timeline.title, pageTitleRef.current)
+  }, [timeline.title])
+  useEffect(
+    () => () => {
+      if (pageTitleRef.current !== null) document.title = pageTitleRef.current
+    },
+    [],
+  )
   const [isDragTarget, setIsDragTarget] = useState(false)
   // The editor's panels and their sizes (#1103, from the customer's #1102).
   // They replace the preview's View ▾ layouts (#128, #667): dragging a

@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from './App'
@@ -1341,6 +1341,77 @@ describe('the project title in the header (#1256)', () => {
     const named = await screen.findByRole('button', { name: 'Trip' })
     expect(named).toHaveClass('project-title-named')
     expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument()
+  })
+})
+
+describe('the browser tab shows the project title (#1260)', () => {
+  const PAGE_TITLE = 'Browser Video Editor'
+  beforeEach(() => {
+    // index.html's <title>, which jsdom does not load.
+    document.title = PAGE_TITLE
+  })
+
+  async function rename(user: ReturnType<typeof userEvent.setup>, to: string) {
+    await user.click(screen.getByTitle(/Rename project$/))
+    const field = screen.getByRole('textbox', { name: 'Project title' })
+    await user.clear(field)
+    await user.type(field, `${to}{Enter}`)
+  }
+
+  it('reads the page title while untitled, and follows a rename, Undo, Redo and New Project', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    expect(document.title).toBe(PAGE_TITLE)
+
+    await rename(user, 'Hawaii Vacation 2025')
+    expect(document.title).toBe('Hawaii Vacation 2025 — Browser Video Editor')
+    await rename(user, 'Maui')
+    expect(document.title).toBe('Maui — Browser Video Editor')
+
+    await user.click(screen.getByRole('button', { name: /^Undo/ }))
+    expect(document.title).toBe('Hawaii Vacation 2025 — Browser Video Editor')
+    await user.click(screen.getByRole('button', { name: /^Redo/ }))
+    expect(document.title).toBe('Maui — Browser Video Editor')
+
+    await chooseFromFileMenu('New Project', user)
+    // The rename left unsaved changes, so New Project asks first.
+    await user.click(await screen.findByRole('button', { name: 'Discard and start new' }))
+    expect(screen.getByRole('button', { name: 'Untitled project' })).toBeInTheDocument()
+    expect(document.title).toBe(PAGE_TITLE)
+  })
+
+  it('follows a project opened from a file, and gives the page its title back on unmount', async () => {
+    URL.revokeObjectURL = vi.fn()
+    const writes: Uint8Array<ArrayBuffer>[] = []
+    const destination: SaveDestination = {
+      name: 'project.bvep',
+      write: (bytes: Uint8Array<ArrayBuffer>) => {
+        writes.push(bytes)
+        return Promise.resolve()
+      },
+    }
+    const port: SavePort = {
+      kind: 'file-system-access',
+      pickDestination: vi.fn(() => Promise.resolve({ kind: 'picked' as const, destination })),
+    }
+    const user = userEvent.setup()
+    const { unmount } = render(<App savePort={port} />)
+    await rename(user, 'Trip')
+    await chooseFromFileMenu('Save As…', user)
+    await saveAsReferences(user)
+    await waitFor(() => expect(writes).toHaveLength(1))
+    await chooseFromFileMenu('New Project', user)
+    expect(document.title).toBe(PAGE_TITLE)
+
+    await user.upload(
+      screen.getByTestId('project-file-input'),
+      new File([writes[0] as unknown as BlobPart], 'other.bvep', { type: 'application/gzip' }),
+    )
+    await screen.findByRole('button', { name: 'Trip' })
+    expect(document.title).toBe('Trip — Browser Video Editor')
+
+    unmount()
+    expect(document.title).toBe(PAGE_TITLE)
   })
 })
 

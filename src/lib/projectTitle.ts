@@ -81,3 +81,12 @@ export function projectFileStem(title: string | undefined): string | undefined {
     .replace(/^[\s.]+|[\s.]+$/g, '')
   return stem === '' ? undefined : stem
 }
+
+/**
+ * What the browser tab reads (#1260): `<title> — <page title>`, so
+ * *Hawaii Vacation 2025 — Browser Video Editor*, or the page's own title
+ * alone while the project is untitled.
+ */
+export function tabTitle(title: string | undefined, pageTitle: string): string {
+  return title === undefined ? pageTitle : `${title} — ${pageTitle}`
+}

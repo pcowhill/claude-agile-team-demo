@@ -4,6 +4,7 @@ import {
   normalizeProjectTitle,
   projectFileStem,
   projectTitleFromFileName,
+  tabTitle,
 } from './projectTitle'
 
 describe('normalizeProjectTitle (#1256)', () => {
@@ -26,6 +27,18 @@ describe('normalizeProjectTitle (#1256)', () => {
     expect(normalizeProjectTitle(long)).toBe('x'.repeat(MAX_PROJECT_TITLE_LENGTH))
     const spaceAtCut = `${'y'.repeat(MAX_PROJECT_TITLE_LENGTH - 1)} tail`
     expect(normalizeProjectTitle(spaceAtCut)).toBe('y'.repeat(MAX_PROJECT_TITLE_LENGTH - 1))
+  })
+})
+
+describe('tabTitle (#1260)', () => {
+  it("puts the title in front of the page's own title, after a dash", () => {
+    expect(tabTitle('Hawaii Vacation 2025', 'Browser Video Editor')).toBe(
+      'Hawaii Vacation 2025 — Browser Video Editor',
+    )
+  })
+
+  it("is the page's own title while the project is untitled", () => {
+    expect(tabTitle(undefined, 'Browser Video Editor')).toBe('Browser Video Editor')
   })
 })
 
