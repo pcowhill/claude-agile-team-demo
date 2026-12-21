@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { BUBBLE_GAP, clipBox, placeBubble, WINDOW_MARGIN } from './walkthroughPlacement'
+import { boxesOverlap, BUBBLE_GAP, clipBox, placeBubble, WINDOW_MARGIN } from './walkthroughPlacement'
 import type { Box, BubblePlacement } from './walkthroughPlacement'
 
 /**
@@ -67,6 +67,77 @@ describe('clipBox (#1309)', () => {
   it('with no clips, returns the box itself', () => {
     const box = { left: 5, top: 6, width: 7, height: 8 }
     expect(clipBox(box, [])).toEqual(box)
+  })
+})
+
+/**
+ * The bubble keeps off what the step has open (#1313, from the customer's
+ * note on #1310): View ▾'s menu hangs below the View button, so "below the
+ * control" is right over the Timeline item the step asks for.
+ */
+describe('placeBubble with boxes to avoid (#1313)', () => {
+  const box = (placed: BubblePlacement): Box => ({ left: placed.left, top: placed.top, ...SIZE })
+  // The View button near the top right, its menu open below it, wider than it.
+  const view = { left: 960, top: 6, width: 60, height: 24 }
+  const viewMenu = { left: 960, top: 34, width: 150, height: 190 }
+
+  it('goes on the first side of the control that keeps off the menu', () => {
+    const placed = placeBubble(view, SIZE, VIEW, [viewMenu])
+    expect(placed.side).not.toBe('below')
+    expect(boxesOverlap(box(placed), viewMenu)).toBe(false)
+    expect(overlaps(placed, view)).toBe(false)
+    expect(inside(placed)).toBe(true)
+    // The first side that fits and is clear: above has no room, and to the
+    // right the bubble would cross the menu, so it goes to the left.
+    expect(placed.side).toBe('left')
+    expect(placed.left).toBe(view.left - BUBBLE_GAP - SIZE.width)
+  })
+
+  it('places as before when nothing is avoided, or when the menu is not in the way', () => {
+    expect(placeBubble(view, SIZE, VIEW, [])).toEqual(placeBubble(view, SIZE, VIEW))
+    const elsewhere = { left: 20, top: 500, width: 150, height: 100 }
+    expect(placeBubble(view, SIZE, VIEW, [elsewhere])).toEqual(placeBubble(view, SIZE, VIEW))
+  })
+
+  it('beside the control and the menu together when no side of the control alone is clear', () => {
+    // The View button at the left edge: no room to its left, and the menu
+    // below and to its right. Beside the pair, the bubble goes right of the menu.
+    const leftView = { left: 8, top: 6, width: 60, height: 24 }
+    const menu = { left: 8, top: 34, width: 150, height: 190 }
+    const placed = placeBubble(leftView, SIZE, VIEW, [menu])
+    expect(placed.side).toBe('right')
+    expect(placed.left).toBe(menu.left + menu.width + BUBBLE_GAP)
+    expect(boxesOverlap(box(placed), menu)).toBe(false)
+    expect(overlaps(placed, leftView)).toBe(false)
+    expect(inside(placed)).toBe(true)
+    // Still aligned on the control, slid inside the window: the control's
+    // middle is level with the bubble's edge, where the arrow points.
+    const middle = leftView.top + leftView.height / 2
+    expect(middle).toBeGreaterThanOrEqual(placed.top)
+    expect(middle).toBeLessThanOrEqual(placed.top + SIZE.height)
+  })
+
+  it('keeps off the rest of the menu when the control is an item in it', () => {
+    // + Effect ▾ open, the bubble pointing at its Zoom item.
+    const menu = { left: 680, top: 585, width: 145, height: 90 }
+    const zoom = { left: 686, top: 588, width: 138, height: 22 }
+    const placed = placeBubble(zoom, SIZE, VIEW, [menu])
+    expect(boxesOverlap(box(placed), menu)).toBe(false)
+    expect(overlaps(placed, zoom)).toBe(false)
+    expect(inside(placed)).toBe(true)
+  })
+
+  it('falls back to the old rule when no side keeps off the menu', () => {
+    // A menu filling the window: nowhere is clear of it.
+    const everywhere = { left: 0, top: 0, width: VIEW.width, height: VIEW.height }
+    const target = { left: 600, top: 300, width: 80, height: 24 }
+    expect(placeBubble(target, SIZE, VIEW, [everywhere])).toEqual(placeBubble(target, SIZE, VIEW))
+    expect(placeBubble(null, SIZE, VIEW, [everywhere]).side).toBe('none')
+  })
+
+  it('counts touching edges as clear, not overlapping', () => {
+    expect(boxesOverlap({ left: 0, top: 0, width: 10, height: 10 }, { left: 10, top: 0, width: 10, height: 10 })).toBe(false)
+    expect(boxesOverlap({ left: 0, top: 0, width: 10, height: 10 }, { left: 9, top: 9, width: 10, height: 10 })).toBe(true)
   })
 })
 

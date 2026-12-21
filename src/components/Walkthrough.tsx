@@ -70,6 +70,22 @@ function clippingAncestors(element: Element): Element[] {
   return found
 }
 
+/**
+ * The boxes of the menus open on the page (#1313): what a step has the user
+ * click through, such as View ▾ › Timeline or + Effect ▾ › Zoom, which the
+ * bubble keeps off when it can. Every open `role="menu"` counts, whichever
+ * control opened it. A menu is open for the user to choose from, so
+ * covering any of it is in the way, and the app's menus are in the
+ * document only while open. Read each frame with the control, so the
+ * bubble moves as a menu opens and comes back as it closes.
+ */
+function openMenus(): Box[] {
+  return [...document.querySelectorAll('[role="menu"]')].flatMap((menu) => {
+    const rect = menu.getBoundingClientRect()
+    return rect.width > 0 && rect.height > 0 ? [{ left: rect.left, top: rect.top, width: rect.width, height: rect.height }] : []
+  })
+}
+
 /** An element's client area, inside its borders and scrollbars, in window coordinates. */
 function clientBox(element: Element): Box {
   const rect = element.getBoundingClientRect()
@@ -222,6 +238,7 @@ export function Walkthrough({ walkthrough, timeline, library, selection, panels,
           shown,
           { width: bubble.offsetWidth, height: bubble.offsetHeight },
           { width: window.innerWidth, height: window.innerHeight },
+          openMenus(),
         )
         bubble.style.left = `${placed.left}px`
         bubble.style.top = `${placed.top}px`

@@ -1,7 +1,8 @@
 /**
  * Where a walkthrough's bubble goes (#1303, #1301): beside the control it
  * points at, on whichever side has room, so it never covers that control,
- * and always inside the window. Pure, so the rule is unit-tested; the
+ * and always inside the window. Since #1313 it also keeps off what the step
+ * has open, such as a menu, when it can. Pure, so the rule is unit-tested; the
  * component measures and writes.
  */
 
@@ -32,17 +33,44 @@ const ARROW_INSET = 16
 
 const clamp = (value: number, low: number, high: number): number => Math.max(low, Math.min(high, value))
 
+/** Whether two boxes overlap (touching edges do not). */
+export function boxesOverlap(a: Box, b: Box): boolean {
+  return a.left < b.left + b.width && b.left < a.left + a.width && a.top < b.top + b.height && b.top < a.top + a.height
+}
+
+/** The smallest box holding every one of `boxes` (at least one). */
+function union(boxes: readonly Box[]): Box {
+  const left = Math.min(...boxes.map((box) => box.left))
+  const top = Math.min(...boxes.map((box) => box.top))
+  const right = Math.max(...boxes.map((box) => box.left + box.width))
+  const bottom = Math.max(...boxes.map((box) => box.top + box.height))
+  return { left, top, width: right - left, height: bottom - top }
+}
+
 /**
- * Places a `size` bubble for a control at `target` in a `view` window:
- * below it, else above, else to its right, else its left — the first side
- * where the whole bubble fits inside the window. Along that side it centres
- * on the control, slid to stay inside. With no target, or no side with
- * room, it sits at the bottom centre of the window.
+ * Places a `size` bubble for a control at `target` in a `view` window,
+ * keeping it off the control and, when it can, off every box in `avoid`:
+ * what the step has open for the user to click through to, such as a menu
+ * (#1313, from the customer's note on #1310).
+ *
+ * 1. Beside the control: below it, else above, else to its right, else
+ *    its left. The first side where the whole bubble fits inside the
+ *    window and overlaps nothing in `avoid` wins. Along that side it
+ *    centres on the control, slid to stay inside.
+ * 2. Else beside the control and the avoided boxes together, in the order
+ *    right, left, below, above, so a bubble moved off a menu stays next to
+ *    it. Along that side it still centres on the control, so the arrow
+ *    points at it.
+ * 3. Else as if nothing were avoided: step 1's rule alone (#1303's).
+ *
+ * With no target, or no side with room, it sits at the bottom centre of
+ * the window.
  */
 export function placeBubble(
   target: Box | null,
   size: { width: number; height: number },
   view: { width: number; height: number },
+  avoid: readonly Box[] = [],
 ): BubblePlacement {
   const fallback: BubblePlacement = {
     left: Math.max(WINDOW_MARGIN, (view.width - size.width) / 2),
@@ -51,12 +79,12 @@ export function placeBubble(
     arrow: 0,
   }
   if (target === null) return fallback
-  const right = target.left + target.width
-  const bottom = target.top + target.height
   const centreX = target.left + target.width / 2
   const centreY = target.top + target.height / 2
   const maxLeft = view.width - size.width - WINDOW_MARGIN
   const maxTop = view.height - size.height - WINDOW_MARGIN
+  const fitsAcross = size.width <= view.width - 2 * WINDOW_MARGIN
+  const fitsDown = size.height <= view.height - 2 * WINDOW_MARGIN
 
   const across = (top: number, side: 'below' | 'above'): BubblePlacement => {
     const left = clamp(centreX - size.width / 2, WINDOW_MARGIN, Math.max(WINDOW_MARGIN, maxLeft))
@@ -66,20 +94,35 @@ export function placeBubble(
     const top = clamp(centreY - size.height / 2, WINDOW_MARGIN, Math.max(WINDOW_MARGIN, maxTop))
     return { left, top, side, arrow: clamp(centreY - top, ARROW_INSET, size.height - ARROW_INSET) }
   }
+  /** The placement on `side` of `around`, or null when the bubble does not fit there inside the window. */
+  const on = (side: Exclude<BubbleSide, 'none'>, around: Box): BubblePlacement | null => {
+    const right = around.left + around.width
+    const bottom = around.top + around.height
+    if (side === 'below') return fitsAcross && bottom + BUBBLE_GAP + size.height <= view.height - WINDOW_MARGIN ? across(bottom + BUBBLE_GAP, side) : null
+    if (side === 'above') return fitsAcross && around.top - BUBBLE_GAP - size.height >= WINDOW_MARGIN ? across(around.top - BUBBLE_GAP - size.height, side) : null
+    if (side === 'right') return fitsDown && right + BUBBLE_GAP + size.width <= view.width - WINDOW_MARGIN ? beside(right + BUBBLE_GAP, side) : null
+    return fitsDown && around.left - BUBBLE_GAP - size.width >= WINDOW_MARGIN ? beside(around.left - BUBBLE_GAP - size.width, side) : null
+  }
+  const clear = (placed: BubblePlacement): boolean => {
+    const box = { left: placed.left, top: placed.top, width: size.width, height: size.height }
+    return !boxesOverlap(box, target) && avoid.every((other) => !boxesOverlap(box, other))
+  }
 
-  const fitsAcross = size.width <= view.width - 2 * WINDOW_MARGIN
-  const fitsDown = size.height <= view.height - 2 * WINDOW_MARGIN
-  if (fitsAcross && bottom + BUBBLE_GAP + size.height <= view.height - WINDOW_MARGIN) {
-    return across(bottom + BUBBLE_GAP, 'below')
+  const sides = ['below', 'above', 'right', 'left'] as const
+  if (avoid.length > 0) {
+    for (const side of sides) {
+      const placed = on(side, target)
+      if (placed !== null && clear(placed)) return placed
+    }
+    const around = union([target, ...avoid])
+    for (const side of ['right', 'left', 'below', 'above'] as const) {
+      const placed = on(side, around)
+      if (placed !== null && clear(placed)) return placed
+    }
   }
-  if (fitsAcross && target.top - BUBBLE_GAP - size.height >= WINDOW_MARGIN) {
-    return across(target.top - BUBBLE_GAP - size.height, 'above')
-  }
-  if (fitsDown && right + BUBBLE_GAP + size.width <= view.width - WINDOW_MARGIN) {
-    return beside(right + BUBBLE_GAP, 'right')
-  }
-  if (fitsDown && target.left - BUBBLE_GAP - size.width >= WINDOW_MARGIN) {
-    return beside(target.left - BUBBLE_GAP - size.width, 'left')
+  for (const side of sides) {
+    const placed = on(side, target)
+    if (placed !== null) return placed
   }
   return fallback
 }

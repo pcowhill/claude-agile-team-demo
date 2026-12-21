@@ -74,6 +74,20 @@ async function expectBubbleClear(page: Page, what: string) {
     .toEqual({ inside: true, overlaps: false })
 }
 
+/**
+ * Whether the bubble overlaps the box of the element `selector` finds,
+ * read in one page read so both boxes come from the same frame (#1313).
+ * Null while that element is not on the page.
+ */
+const bubbleOverlaps = (page: Page, selector: string) =>
+  page.evaluate((selector) => {
+    const element = document.querySelector(selector)
+    if (element === null) return null
+    const other = element.getBoundingClientRect()
+    const bubble = document.querySelector('[data-testid="walkthrough"]')!.getBoundingClientRect()
+    return bubble.left < other.right && other.left < bubble.right && bubble.top < other.bottom && other.top < bubble.bottom
+  }, selector)
+
 async function importClip(page: Page) {
   await page.getByTestId('clip-file-input').setInputFiles([
     { name: CLIP, mimeType: 'video/webm', buffer: await readFile(join('e2e', 'fixtures', CLIP)) },
@@ -306,6 +320,60 @@ test.describe('guide walkthroughs (#1303)', () => {
       .toMatchObject({ inside: true })
     await page.screenshot({ path: testInfo.outputPath('walkthrough-centre-scrolled-700x800.png') })
   })
+
+  // The bubble keeps clear of a menu the step has open (#1313, from the
+  // customer's note on #1310): "Open the Timeline: View ▾ › Timeline" used
+  // to sit right over the menu's Timeline item, so it could not be clicked.
+  for (const [width, height] of [
+    [1280, 800],
+    [700, 800],
+  ] as const) {
+    test(`at ${width}×${height} the bubble moves off View ▾'s open menu, and Timeline is clicked through the real pointer (#1313)`, async ({
+      page,
+    }, testInfo) => {
+      await page.setViewportSize({ width, height })
+      await page.goto('./')
+      await importClip(page)
+      await page.getByRole('button', { name: `Add ${CLIP} to timeline` }).click()
+      // Close the Timeline, so the walkthrough's step is to open it.
+      await page.getByRole('button', { name: 'View', exact: true }).click()
+      await page.getByRole('menu', { name: 'View menu' }).getByRole('menuitemcheckbox', { name: 'Timeline', exact: true }).click()
+      await expect(timeline(page)).toHaveCount(0)
+      await startZoomWalkthrough(page)
+      expect(await expectStep(page, 'open-panel:tracks')).toContain('View ▾')
+
+      await page.getByRole('button', { name: 'View', exact: true }).click()
+      const item = page.getByRole('menu', { name: 'View menu' }).getByRole('menuitemcheckbox', { name: 'Timeline', exact: true })
+      await expect(item).toBeVisible()
+      await expect
+        .poll(() => bubbleOverlaps(page, '[role="menu"][aria-label="View menu"]'), {
+          message: `${width}×${height}: the bubble off the open View menu`,
+        })
+        .toBe(false)
+      await expectBubbleClear(page, `${width}×${height}, View ▾ open`)
+      await page.screenshot({ path: testInfo.outputPath(`walkthrough-view-menu-${width}x${height}.png`) })
+      // The real pointer, no force: the click lands on the item, not the bubble.
+      await item.click()
+      await expect(timeline(page)).toBeVisible()
+      await expect(bubble(page)).not.toHaveAttribute('data-step', 'open-panel:tracks')
+    })
+
+    test(`at ${width}×${height} at the Zoom step the bubble keeps off the open + Effect ▾ menu (#1313)`, async ({ page }, testInfo) => {
+      await page.setViewportSize({ width, height })
+      await page.goto('./')
+      await setUp(page)
+      await startZoomWalkthrough(page)
+      await expectStep(page, 'open-effect-menu')
+      await inspector(page).getByRole('button', { name: `+ Effect on ${POSITION}`, exact: true }).click()
+      await expectStep(page, 'choose-effect')
+      await expect(page.getByRole('menu', { name: `+ Effect on ${POSITION}` })).toBeVisible()
+      await expect
+        .poll(() => bubbleOverlaps(page, '[role="menu"]'), { message: `${width}×${height}: the bubble off the + Effect menu` })
+        .toBe(false)
+      await expectBubbleClear(page, `${width}×${height}, choose-effect`)
+      await page.screenshot({ path: testInfo.outputPath(`walkthrough-effect-menu-${width}x${height}.png`) })
+    })
+  }
 
   // Rendered evidence (#1303, a new visible surface): at each size, on a
   // populated project, the bubble lies inside the window and clear of the
