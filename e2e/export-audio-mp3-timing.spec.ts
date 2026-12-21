@@ -81,6 +81,9 @@ interface Decoded {
   onset: number
   /** The last sample above the threshold, in seconds. */
   offset: number
+  level: number
+  steps: number[]
+  crossings: string[]
 }
 
 /** Decodes the file in the page and finds where the tone starts and stops on channel 0. */
@@ -100,11 +103,37 @@ async function decode(page: Page, bytes: Buffer): Promise<Decoded> {
             last = index
           }
         }
+        // MEASUREMENT ONLY (#1108): the peak level 3-15 ms after the onset,
+        // inside the stepped tone's first 20 ms step.
+        let level = 0
+        const from = first + Math.round(0.003 * buffer.sampleRate)
+        const to = first + Math.round(0.015 * buffer.sampleRate)
+        for (let index = from; index < to && index < samples.length; index++) level = Math.max(level, Math.abs(samples[index]))
+        // And the level in each 20 ms step after the onset, to see where the steps fall.
+        const steps: number[] = []
+        for (let step = 0; step < 5; step++) {
+          let peak = 0
+          const a = first + Math.round((0.02 * step + 0.003) * buffer.sampleRate)
+          const b = first + Math.round((0.02 * step + 0.017) * buffer.sampleRate)
+          for (let index = a; index < b && index < samples.length; index++) peak = Math.max(peak, Math.abs(samples[index]))
+          steps.push(peak)
+        }
+        // Where each step up is first heard, in ms after the onset: 20, 40, 60
+        // for a source played from its start; less by what was lost.
+        const crossings = [0.15, 0.25, 0.35].map((bound) => {
+          for (let index = first; index < samples.length; index++) {
+            if (Math.abs(samples[index]) > bound) return (((index - first) / buffer.sampleRate) * 1000).toFixed(1)
+          }
+          return 'none'
+        })
         return {
           duration: buffer.duration,
           sampleRate: buffer.sampleRate,
           onset: first / buffer.sampleRate,
           offset: last / buffer.sampleRate,
+          crossings,
+          level,
+          steps,
         }
       } finally {
         await context.close()
@@ -128,6 +157,23 @@ function toneAfterSilence(silence: number): Buffer {
 }
 
 /**
+ * MEASUREMENT ONLY (#1108): sineWav's tone with its amplitude in 20 ms steps,
+ * a quarter, a half and three quarters of full for the first three steps.
+ * The level heard at the export's onset says which part of the source
+ * played first.
+ */
+function steppedTone(): Buffer {
+  const sampleRate = 8000
+  const wav = sineWav(TONE_SECONDS, sampleRate)
+  const stepFrames = Math.round(0.02 * sampleRate)
+  for (let index = 0; index < 3 * stepFrames; index++) {
+    const scale = (Math.floor(index / stepFrames) + 1) / 4
+    wav.writeInt16LE(Math.round(wav.readInt16LE(44 + index * 2) * scale), 44 + index * 2)
+  }
+  return wav
+}
+
+/**
  * #908's arrangement — a SECONDS slate and a TONE_SECONDS tone at offset 0,
  * Volume VOLUME — exported as MP3 and compared with the reference. With
  * `headTrim`, the track's source carries that much silence first and its
@@ -146,7 +192,7 @@ async function exportAgainstReference(page: Page, browserName: string, headTrim 
     {
       name: 'tone.wav',
       mimeType: 'audio/wav',
-      buffer: headTrim === 0 ? sineWav(TONE_SECONDS) : toneAfterSilence(headTrim),
+      buffer: headTrim === 0 ? steppedTone() : toneAfterSilence(headTrim),
     },
   ])
   await page.getByRole('button', { name: 'Add tone.wav to timeline' }).click()
@@ -174,7 +220,9 @@ async function exportAgainstReference(page: Page, browserName: string, headTrim 
     `[${browserName}] head trim ${headTrim} s. ${exported.sampleRate} Hz. Export: ` +
       `${exported.duration.toFixed(4)} s, tone ${exported.onset.toFixed(4)}–${exported.offset.toFixed(4)} s. ` +
       `Reference: ${reference.duration.toFixed(4)} s, tone ${reference.onset.toFixed(4)}–` +
-      `${reference.offset.toFixed(4)} s. Export lag ${(lag * 1000).toFixed(1)} ms.`,
+      `${reference.offset.toFixed(4)} s. Export lag ${(lag * 1000).toFixed(1)} ms. ` +
+      `PROBE1108 lag=${(lag * 1000).toFixed(1)} level=${exported.level.toFixed(3)} up=${exported.crossings.join(',')} ` +
+      `steps=${exported.steps.map((value) => value.toFixed(3)).join(',')} refsteps=${reference.steps.map((value) => value.toFixed(3)).join(',')}`,
   )
   return { exported, lag }
 }
