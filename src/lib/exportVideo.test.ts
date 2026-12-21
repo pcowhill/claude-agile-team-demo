@@ -20,6 +20,7 @@ import {
   EXPORT_MP4_MIME_CANDIDATES_WITH_AUDIO,
   exportProgressFraction,
   exportRangeCue,
+  ExportCanceledError,
   exportTimeline,
   fitRect,
   initialRemapReplay,
@@ -40,6 +41,7 @@ import {
   timelineChangesRate,
   textDraw,
   timelineHasColorAdjustments,
+  unlessAborted,
   untilCurrentData,
   withLayerColorFilter,
   withFilterFunctions,
@@ -3595,6 +3597,123 @@ describe('frame composition of the progress bar (#1292)', () => {
     expect(withBar.filter((op) => !/^(save|restore|fill\(#(ff0000|000000), [0-9.]+, 171,)/.test(op))).toEqual(
       plain.filter((op) => !/^(save|restore)$/.test(op)),
     )
+  })
+})
+
+/**
+ * A Cancel during the export's setup (#1223). The setup waits on the audio
+ * output starting, which Firefox can take about 2 s over (bounded at
+ * AUDIO_START_TIMEOUT_MS), and on fonts loading; neither watches the
+ * signal, so a Cancel landing there used to wait the whole start out — in
+ * a per-chapter run, past the 5 s the e2e test gives the stopped line.
+ */
+describe('a Cancel during the export\'s setup takes effect at once (#1223)', () => {
+  describe('unlessAborted', () => {
+    it('is the promise itself without a signal', async () => {
+      const promise = Promise.resolve(7)
+      expect(unlessAborted(promise, undefined)).toBe(promise)
+    })
+
+    it('resolves as the promise does when the signal never aborts', async () => {
+      const controller = new AbortController()
+      await expect(unlessAborted(Promise.resolve('done'), controller.signal)).resolves.toBe('done')
+      // An abort after it settled changes nothing, and nothing is released.
+      controller.abort()
+    })
+
+    it('passes the promise\'s own rejection through', async () => {
+      const controller = new AbortController()
+      await expect(unlessAborted(Promise.reject(new Error('no audio')), controller.signal)).rejects.toThrow('no audio')
+    })
+
+    it('rejects with ExportCanceledError as soon as the signal aborts, and releases what the promise resolves to later', async () => {
+      const controller = new AbortController()
+      let finish: (value: string) => void = () => {}
+      const release = vi.fn()
+      const waited = unlessAborted(new Promise<string>((resolve) => (finish = resolve)), controller.signal, release)
+      controller.abort()
+      await expect(waited).rejects.toBeInstanceOf(ExportCanceledError)
+      expect(release).not.toHaveBeenCalled()
+      finish('graph')
+      await Promise.resolve()
+      await Promise.resolve()
+      expect(release).toHaveBeenCalledWith('graph')
+    })
+
+    it('rejects at once on a signal that has already aborted', async () => {
+      const controller = new AbortController()
+      controller.abort()
+      const release = vi.fn()
+      await expect(unlessAborted(Promise.resolve(1), controller.signal, release)).rejects.toBeInstanceOf(
+        ExportCanceledError,
+      )
+      await Promise.resolve()
+      expect(release).toHaveBeenCalledWith(1)
+    })
+  })
+
+  describe('exportTimeline', () => {
+    const videoTimeline: TimelineState = {
+      entries: [{ id: 'e1', clipId: 'c1', name: 'a.webm', duration: 2, url: 'blob:a', inPoint: 0, outPoint: 2 }],
+      transitions: [],
+      zooms: [],
+      texts: [],
+    }
+
+    afterEach(() => {
+      vi.useRealTimers()
+      vi.unstubAllGlobals()
+    })
+
+    /** Starts an export whose audio output has not started yet, and records how it ends. */
+    const exportDuringAudioStart = (fake: ReturnType<typeof fakeAudioContext>, signal: AbortSignal) => {
+      vi.stubGlobal('MediaRecorder', { isTypeSupported: () => true })
+      let outcome: unknown = 'pending'
+      exportTimeline(videoTimeline, { signal, createAudioContext: () => asAudioContext(fake.context) }).then(
+        () => (outcome = 'resolved'),
+        (error: unknown) => (outcome = error),
+      )
+      return () => outcome
+    }
+
+    it('rejects with ExportCanceledError within a tick of the Cancel, not after the audio start\'s bound', async () => {
+      vi.useFakeTimers()
+      const fake = fakeAudioContext('running')
+      // The clock never keeps pace: the start waits out its whole bound.
+      fake.context.clockStalledUntil = Number.POSITIVE_INFINITY
+      const controller = new AbortController()
+      const outcome = exportDuringAudioStart(fake, controller.signal)
+      await vi.advanceTimersByTimeAsync(200)
+      expect(outcome(), 'still starting the audio').toBe('pending')
+
+      controller.abort()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(outcome()).toBeInstanceOf(ExportCanceledError)
+
+      // The start carries on to its bound and falls back, closing its own
+      // context; nothing is left running after it.
+      await vi.advanceTimersByTimeAsync(AUDIO_START_TIMEOUT_MS + AUDIO_CLOCK_WINDOW_MS)
+      expect(fake.context.closed).toBe(true)
+      expect(vi.getTimerCount()).toBe(0)
+    })
+
+    it('disposes of an audio graph that finishes starting after the Cancel', async () => {
+      vi.useFakeTimers()
+      const fake = fakeAudioContext('running')
+      // The clock stalls for 1 s, then keeps pace: the start succeeds, late.
+      fake.context.clockStalledUntil = Date.now() + 1000
+      const controller = new AbortController()
+      const outcome = exportDuringAudioStart(fake, controller.signal)
+      await vi.advanceTimersByTimeAsync(200)
+      controller.abort()
+      await vi.advanceTimersByTimeAsync(0)
+      expect(outcome()).toBeInstanceOf(ExportCanceledError)
+      expect(fake.context.closed, 'still starting').toBe(false)
+
+      await vi.advanceTimersByTimeAsync(1000 + 2 * AUDIO_CLOCK_WINDOW_MS)
+      expect(fake.track.stopped).toBe(true)
+      expect(fake.context.closed).toBe(true)
+    })
   })
 })
 

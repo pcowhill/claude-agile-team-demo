@@ -160,6 +160,47 @@ export class ExportCanceledError extends Error {
   }
 }
 
+/**
+ * `promise`, unless `signal` aborts first: then ExportCanceledError at once
+ * (#1223). The export's setup waits on things that do not watch the signal
+ * — a font loading, the audio output starting, which Firefox can take about
+ * 2 s over and which is bounded only at AUDIO_START_TIMEOUT_MS — and a
+ * Cancel that landed in that wait was held until it ended. `release` gets
+ * whatever `promise` resolves to after the abort has won, so what it built
+ * (an audio graph) is still torn down.
+ */
+export function unlessAborted<T>(
+  promise: Promise<T>,
+  signal: AbortSignal | undefined,
+  release?: (value: T) => void,
+): Promise<T> {
+  if (signal === undefined) return promise
+  return new Promise<T>((resolve, reject) => {
+    const onAbort = () => {
+      promise.then(
+        (value) => release?.(value),
+        () => {},
+      )
+      reject(new ExportCanceledError())
+    }
+    if (signal.aborted) {
+      onAbort()
+      return
+    }
+    signal.addEventListener('abort', onAbort, { once: true })
+    promise.then(
+      (value) => {
+        signal.removeEventListener('abort', onAbort)
+        resolve(value)
+      },
+      (error: unknown) => {
+        signal.removeEventListener('abort', onAbort)
+        reject(error)
+      },
+    )
+  })
+}
+
 /** First supported candidate MIME type, or null when none is. */
 export function pickExportMimeType(
   isSupported: (type: string) => boolean,
@@ -3223,9 +3264,12 @@ export async function exportTimeline(
   // timeline's text uses load before anything is created or drawn; the
   // core fonts need nothing, and an audio-only file draws no text at all.
   if (!audioOnly) {
-    await loadTextFonts(
-      textsOf(timeline).map((text) => text.font),
-      options.fonts,
+    await unlessAborted(
+      loadTextFonts(
+        textsOf(timeline).map((text) => text.font),
+        options.fonts,
+      ),
+      signal,
     )
   }
   const boundaries = boundaryTransitions(timeline)
@@ -3309,17 +3353,24 @@ export async function exportTimeline(
   // A sink-driven export (#198) is soundless (see ExportFrameSink): no audio
   // graph is built, which also leaves the replays muted below — the export
   // never sounds from the speakers.
+  // A Cancel during the audio start ends the export at once (#1223): the
+  // start can hold for seconds, and a graph that finishes starting after the
+  // Cancel is disposed of as soon as it does.
   const audioCapture = sink !== undefined
     ? null
-    : await createAudioCapture(
-        [
-          ...(audioTwins.length > 0 ? audioTwins : replays),
-          ...overlayReplays.map(({ element }, index) => overlayTwins[index] ?? element),
-          ...trackReplays.map(({ element }) => element),
-        ],
-        options.createAudioContext,
-        // An audio sink (#269) taps the same graph the recorder records.
-        audioSink === undefined ? undefined : audioSink.attach,
+    : await unlessAborted(
+        createAudioCapture(
+          [
+            ...(audioTwins.length > 0 ? audioTwins : replays),
+            ...overlayReplays.map(({ element }, index) => overlayTwins[index] ?? element),
+            ...trackReplays.map(({ element }) => element),
+          ],
+          options.createAudioContext,
+          // An audio sink (#269) taps the same graph the recorder records.
+          audioSink === undefined ? undefined : audioSink.attach,
+        ),
+        signal,
+        (capture) => void capture?.dispose(),
       )
   // An audio-only export (#245) exists to carry the mix: without Web Audio
   // there is nothing to record, so it refuses rather than silently falling
