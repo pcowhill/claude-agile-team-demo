@@ -12,6 +12,7 @@ import {
   isStepDone,
   layoutStepFor,
   panelTabTarget,
+  SAMPLE_MEDIA_PLUGIN,
   stepCount,
   VIEW_MENU_TARGET,
   WALKTHROUGHS,
@@ -62,6 +63,7 @@ function world(overrides: Partial<WalkthroughWorld> & { page?: readonly string[]
     panelShowing: (id) => ALL_PANELS.includes(id),
     present: (target: WalkthroughTarget) => page.some((selector) => target.selector.startsWith(selector)),
     acknowledged: new Set(),
+    pluginOn: () => false,
     ...rest,
   }
 }
@@ -80,22 +82,24 @@ const selectedClip = (timeline: Partial<TimelineState> = {}): Partial<Walkthroug
 const shownId = (step: ReturnType<typeof currentStep>): string => (step.kind === 'finish' ? 'finish' : step.step.id)
 
 describe('the shared sequences (#1303)', () => {
-  it('a clip on the timeline: import a video clip, then add it', () => {
-    const [importClip, addClip] = clipOnTimelineSteps
-    expect(importClip.done(world())).toBe(false)
+  it('a clip on the timeline: add a video clip, then add it to the timeline', () => {
+    const steps = Object.fromEntries(clipOnTimelineSteps.map((step) => [step.id, step]))
+    const addClip = steps['add-clip']
+    const addToTimeline = steps['add-to-timeline']
+    expect(addClip.done(world())).toBe(false)
     // Audio alone is not a clip to zoom.
-    expect(importClip.done(world({ library: [{ kind: 'audio', name: 'a.wav' }] }))).toBe(false)
-    expect(importClip.done(world({ library: [{ kind: 'video', name: 'clip.webm' }] }))).toBe(true)
-    expect(addClip.done(world({ library: [{ kind: 'video', name: 'clip.webm' }] }))).toBe(false)
-    expect(addClip.target(world({ library: [{ kind: 'video', name: 'clip.webm' }] }))?.selector).toContain(
+    expect(addClip.done(world({ library: [{ kind: 'audio', name: 'a.wav' }] }))).toBe(false)
+    expect(addClip.done(world({ library: [{ kind: 'video', name: 'clip.webm' }] }))).toBe(true)
+    expect(addToTimeline.done(world({ library: [{ kind: 'video', name: 'clip.webm' }] }))).toBe(false)
+    expect(addToTimeline.target(world({ library: [{ kind: 'video', name: 'clip.webm' }] }))?.selector).toContain(
       '[aria-label="Add clip.webm to timeline"]',
     )
     // A video entry on the timeline does both, even with an empty library.
     const onTimeline = world({ timeline: { entries: [entry({ id: 'e1' })] } })
-    expect(importClip.done(onTimeline)).toBe(true)
     expect(addClip.done(onTimeline)).toBe(true)
+    expect(addToTimeline.done(onTimeline)).toBe(true)
     // A slate is not a clip.
-    expect(addClip.done(world({ timeline: { entries: [entry({ id: 's', kind: 'slate' })] } }))).toBe(false)
+    expect(addToTimeline.done(world({ timeline: { entries: [entry({ id: 's', kind: 'slate' })] } }))).toBe(false)
   })
 
   it('the Inspector on a clip: a video entry selected, its Effects group open', () => {
@@ -131,7 +135,10 @@ describe('the shared sequences (#1303)', () => {
 
   it('every clip effect walkthrough shares the opening, in order', () => {
     expect(clipEffectOpeningSteps.map((step) => step.id)).toEqual([
-      'import-clip',
+      'enable-sample-media',
+      'close-plugins',
+      'add-clip',
+      'close-free-media',
       'add-to-timeline',
       'select-clip',
       'effects-group',
@@ -142,7 +149,7 @@ describe('the shared sequences (#1303)', () => {
 
 describe('the first step not done (#1301)', () => {
   it('starts at the first step of an empty project, and skips what a set-up project has done', () => {
-    expect(shownId(currentStep(ZOOM_WALKTHROUGH, world()))).toBe('import-clip')
+    expect(shownId(currentStep(ZOOM_WALKTHROUGH, world()))).toBe('enable-sample-media')
     expect(shownId(currentStep(ZOOM_WALKTHROUGH, world(selectedClip())))).toBe('open-effect-menu')
     expect(shownId(currentStep(ZOOM_WALKTHROUGH, world({ ...selectedClip(), page: [EFFECTS_OPEN, ZOOM_MENU] })))).toBe(
       'choose-effect',
@@ -200,7 +207,7 @@ describe('layout steps (#1301)', () => {
   it('a layout step is about the first step not done, not a later one', () => {
     // The Inspector is closed, but the clip is not on the timeline yet.
     const closed = world({ panelOpen: (id) => id !== 'inspector', panelShowing: (id) => id !== 'inspector' })
-    expect(shownId(currentStep(ZOOM_WALKTHROUGH, closed))).toBe('import-clip')
+    expect(shownId(currentStep(ZOOM_WALKTHROUGH, closed))).toBe('enable-sample-media')
   })
 })
 
@@ -209,18 +216,111 @@ describe('Step n of m (#1301)', () => {
     const empty = world()
     expect(stepCount(ZOOM_WALKTHROUGH, empty, currentStep(ZOOM_WALKTHROUGH, empty), new Set())).toEqual({
       index: 1,
-      total: 12,
+      total: 13,
     })
     const setUp = world(selectedClip())
     expect(stepCount(ZOOM_WALKTHROUGH, setUp, currentStep(ZOOM_WALKTHROUGH, setUp), new Set())).toEqual({
       index: 1,
       total: 8,
     })
-    const shown = new Set(['import-clip', 'add-to-timeline', 'select-clip'])
+    const shown = new Set(['enable-sample-media', 'add-to-timeline', 'select-clip'])
     expect(stepCount(ZOOM_WALKTHROUGH, setUp, currentStep(ZOOM_WALKTHROUGH, setUp), shown)).toEqual({
       index: 4,
       total: 11,
     })
+  })
+})
+
+/**
+ * The opening offers the sample clips (#1306): with no video clip in the
+ * library, the first step is to add one, from Sample media (#1305) through
+ * Free media…, or one's own through Import clips. These read the "done
+ * when" checks and targets against a world built here; the browser test
+ * follows the same steps in the app.
+ */
+describe('the opening with Sample media (#1306)', () => {
+  const FILE_MENU = '[role="menu"][aria-label="File menu"]'
+  const PLUGINS = '.plugin-manager'
+  const FREE_MEDIA = '.free-media-dialog'
+  const samplesOn = { pluginOn: (id: string) => id === SAMPLE_MEDIA_PLUGIN }
+  const current = (over: Parameters<typeof world>[0] = {}) => {
+    const shown = currentStep(ZOOM_WALKTHROUGH, world(over))
+    if (shown.kind !== 'step') throw new Error(`expected a step, got ${shown.kind}`)
+    return { id: shown.step.id, text: shown.step.text, target: shown.step.target(world(over)) }
+  }
+
+  it('with Sample media off, the first step offers turning it on, or Import clips, and points the way to Enable', () => {
+    const closed = current()
+    expect(closed.id).toBe('enable-sample-media')
+    expect(closed.text).toContain('turn on **Sample media** from **File ▾** › **Plugins…**')
+    expect(closed.text).toContain('**Import clips**')
+    expect(closed.target).toEqual({ selector: '.project-file-menu > .menu-trigger' })
+    // File ▾ open: its Plugins… item.
+    expect(current({ page: [FILE_MENU] }).target).toEqual({ selector: `${FILE_MENU} [role="menuitem"]`, text: 'Plugins…' })
+    // The Plugins dialog open: Sample media's Enable, and its Close step is
+    // not yet needed, so it is not counted.
+    expect(current({ page: [PLUGINS] }).target).toEqual({ selector: `${PLUGINS} [aria-label="Enable Sample media"]` })
+    const closePlugins = clipOnTimelineSteps.find((step) => step.id === 'close-plugins') as WalkthroughStep
+    expect(closePlugins.done(world({ page: [PLUGINS] }))).toBe(true)
+    // Another plugin being on does not do it.
+    expect(current({ pluginOn: (id) => id === 'sound-library' }).id).toBe('enable-sample-media')
+  })
+
+  it('once Sample media is on: close Plugins if it is open, then the step points at Free media… directly', () => {
+    const open = current({ ...samplesOn, page: [PLUGINS] })
+    expect(open.id).toBe('close-plugins')
+    expect(open.target).toEqual({ selector: `${PLUGINS} .dialog-actions > button`, text: 'Close' })
+
+    const on = current(samplesOn)
+    expect(on.id).toBe('add-clip')
+    expect(on.text).toContain('open **Free media…** and **Add** one of the sample **Clips**')
+    expect(on.text).toContain('**Import clips**')
+    expect(on.target).toEqual({ selector: '.library-panel .library-header > button', text: 'Free media…' })
+    // Free media… open: Sample media's Clips section, every clip's Add in
+    // reach. Its Close step waits for a clip to be added.
+    expect(current({ ...samplesOn, page: [FREE_MEDIA] }).target).toEqual({
+      selector: `${FREE_MEDIA} [role="group"][aria-label="Sample media"] section[aria-label="Clips"]`,
+    })
+    const closeFreeMedia = clipOnTimelineSteps.find((step) => step.id === 'close-free-media') as WalkthroughStep
+    expect(closeFreeMedia.done(world({ ...samplesOn, page: [FREE_MEDIA] }))).toBe(true)
+    // Turned off again: back to turning it on.
+    expect(current().id).toBe('enable-sample-media')
+  })
+
+  it('a sample added: close Free media, then add it to the timeline', () => {
+    const added = { ...samplesOn, library: [{ kind: 'video' as const, name: 'Screen demo.webm' }] }
+    const close = current({ ...added, page: [FREE_MEDIA] })
+    expect(close.id).toBe('close-free-media')
+    expect(close.target).toEqual({ selector: `${FREE_MEDIA} .dialog-actions > button`, text: 'Close' })
+    const next = current(added)
+    expect(next.id).toBe('add-to-timeline')
+    expect(next.target?.selector).toContain('[aria-label="Add Screen demo.webm to timeline"]')
+  })
+
+  it('a video already in the library skips the whole opening but Add, with Sample media off or on', () => {
+    const library = [{ kind: 'video' as const, name: 'mine.webm' }]
+    for (const over of [{ library }, { ...samplesOn, library }]) {
+      for (const page of [[], [PLUGINS]]) {
+        expect(current({ ...over, page }).id).toBe('add-to-timeline')
+      }
+    }
+    // An image is not a clip to zoom: the opening stays.
+    expect(current({ library: [{ kind: 'image', name: 'logo.png' }] }).id).toBe('enable-sample-media')
+  })
+
+  it('importing your own clip completes the opening, as in #1303: the steps shown are counted, the rest not', () => {
+    // Step 1 with Sample media off: turning it on, adding a clip, and the
+    // ten after; the two Close steps are done (no dialog) and not counted.
+    const empty = world()
+    expect(stepCount(ZOOM_WALKTHROUGH, empty, currentStep(ZOOM_WALKTHROUGH, empty), new Set())).toEqual({
+      index: 1,
+      total: 13,
+    })
+    // An import instead: on to Add, and Add a clip, never shown, drops out.
+    const imported = world({ library: [{ kind: 'video', name: 'mine.webm' }] })
+    expect(
+      stepCount(ZOOM_WALKTHROUGH, imported, currentStep(ZOOM_WALKTHROUGH, imported), new Set(['enable-sample-media'])),
+    ).toEqual({ index: 2, total: 12 })
   })
 })
 

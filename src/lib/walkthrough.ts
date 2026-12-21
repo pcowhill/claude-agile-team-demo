@@ -70,6 +70,8 @@ export interface WalkthroughWorld {
   present: (target: WalkthroughTarget) => boolean
   /** The settings steps the user moved past with **Next**, by `acknowledgedKey`. */
   acknowledged: ReadonlySet<string>
+  /** Whether the plugin with this catalog id is on (#1306: the opening offers Sample media's clips). */
+  pluginOn: (id: string) => boolean
 }
 
 export interface WalkthroughStep {
@@ -213,18 +215,88 @@ const EFFECTS_GROUP_TOGGLE = 'section.inspector [role="group"][aria-label="Effec
 // ---------------------------------------------------------------------------
 // The shared sequences (#1303). Each later walkthrough reuses them (#1307).
 
+/** Whether the project has a video clip to work on: in the library, or already on the timeline. */
+function hasVideoClip(world: WalkthroughWorld): boolean {
+  return videoEntries(world.timeline).length > 0 || world.library.some((clip) => clip.kind === 'video')
+}
+
+/** The Sample media plugin's catalog id (`src/plugins/catalog.ts`, #1305). */
+export const SAMPLE_MEDIA_PLUGIN = 'sample-media'
+
+/** The header's File ▾, where Plugins… is. */
+const FILE_MENU_TARGET: WalkthroughTarget = { selector: '.project-file-menu > .menu-trigger' }
+const FILE_MENU = '[role="menu"][aria-label="File menu"]'
+/** The Plugins dialog (`PluginManager.tsx`), named by its heading, so found by its class. */
+const PLUGINS_DIALOG = '.plugin-manager'
+/** Free media… (#1304), named by its heading, so found by its class. */
+const FREE_MEDIA_DIALOG = '.free-media-dialog'
+/** A dialog's Close, the only button in its actions row. */
+const closeButtonOf = (dialog: string): WalkthroughTarget => ({ selector: `${dialog} .dialog-actions > button`, text: 'Close' })
+
 /**
- * **A clip on the timeline**, in its import-only form: import a video clip,
- * then add it to the timeline. #1306 offers the sample clips here too.
+ * **A clip on the timeline** (#1303), with the sample clips (#1306, the
+ * design approved in #1301): a brand-new project has nothing to work on,
+ * so the first step offers a sample clip from Sample media (#1305) through
+ * **Free media…**, or one of the user's own through **Import clips**.
+ *
+ * Sample media starts off (#1301, question 5), so while it is off the
+ * first step is to turn it on, pointing at File ▾, then Plugins…, then its
+ * Enable. Each dialog the samples go through is then closed by a step of
+ * its own, since a modal dialog covers the control the next step needs.
+ * A Close step is not done only once its dialog has served (the plugin
+ * on, a clip added), so "Step n of m" grows by one exactly when one is
+ * needed.
+ * Every one of these steps is done once a video clip is in the library, so
+ * importing one's own clip skips them all, as in #1303.
  */
 export const clipOnTimelineSteps: readonly WalkthroughStep[] = [
   {
-    id: 'import-clip',
-    text: 'Add a video clip to work with: click **Import clips** and choose one of your own.',
-    panel: 'library',
-    target: () => ({ selector: '.library-panel .library-header > button', text: 'Import clips' }),
+    id: 'enable-sample-media',
+    text:
+      'Add a video clip to work with: turn on **Sample media** from **File ▾** › **Plugins…** for a sample clip, ' +
+      'or click **Import clips** and choose one of your own.',
+    target: (world) => {
+      const enable = { selector: `${PLUGINS_DIALOG} [aria-label="Enable Sample media"]` }
+      if (world.present(enable)) return enable
+      if (world.present({ selector: FILE_MENU })) return { selector: `${FILE_MENU} [role="menuitem"]`, text: 'Plugins…' }
+      return FILE_MENU_TARGET
+    },
+    done: (world) => hasVideoClip(world) || world.pluginOn(SAMPLE_MEDIA_PLUGIN),
+  },
+  {
+    id: 'close-plugins',
+    text: 'Sample media is on. Close **Plugins**.',
+    target: () => closeButtonOf(PLUGINS_DIALOG),
+    // Needed only once the plugin is on: before that, the step above
+    // points into the open dialog.
     done: (world) =>
-      videoEntries(world.timeline).length > 0 || world.library.some((clip) => clip.kind === 'video'),
+      hasVideoClip(world) || !world.pluginOn(SAMPLE_MEDIA_PLUGIN) || !world.present({ selector: PLUGINS_DIALOG }),
+  },
+  {
+    id: 'add-clip',
+    text:
+      'Add a video clip to work with: open **Free media…** and **Add** one of the sample **Clips**, ' +
+      'or click **Import clips** and choose one of your own.',
+    panel: 'library',
+    target: (world) => {
+      // Sample media's whole Clips section, not one Add: the bubble never
+      // covers what it points at, so every clip's Add stays in reach.
+      const sample = { selector: `${FREE_MEDIA_DIALOG} [role="group"][aria-label="Sample media"] section[aria-label="Clips"]` }
+      if (world.present(sample)) return sample
+      return { selector: '.library-panel .library-header > button', text: 'Free media…' }
+    },
+    done: hasVideoClip,
+  },
+  {
+    id: 'close-free-media',
+    text: 'The clip is in your library. Close **Free media**.',
+    target: () => closeButtonOf(FREE_MEDIA_DIALOG),
+    // Needed only once a clip is in the library: before that, the step
+    // above points into the open dialog.
+    done: (world) =>
+      videoEntries(world.timeline).length > 0 ||
+      !world.library.some((clip) => clip.kind === 'video') ||
+      !world.present({ selector: FREE_MEDIA_DIALOG }),
   },
   {
     id: 'add-to-timeline',

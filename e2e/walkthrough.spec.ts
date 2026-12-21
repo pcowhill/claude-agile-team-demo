@@ -88,6 +88,26 @@ const bubbleOverlaps = (page: Page, selector: string) =>
     return bubble.left < other.right && other.left < bubble.right && bubble.top < other.bottom && other.top < bubble.bottom
   }, selector)
 
+/**
+ * The bubble points at `control`: its outline holds the control's centre.
+ * Read in one page read, so both boxes come from the same frame.
+ */
+async function expectOutlined(control: Locator, what: string) {
+  await expect
+    .poll(
+      () =>
+        control.evaluate((element) => {
+          const box = element.getBoundingClientRect()
+          const outline = document.querySelector('[data-testid="walkthrough-highlight"]')!.getBoundingClientRect()
+          const x = box.left + box.width / 2
+          const y = box.top + box.height / 2
+          return outline.width > 0 && x > outline.left && x < outline.right && y > outline.top && y < outline.bottom
+        }),
+      { message: `the outline around ${what}` },
+    )
+    .toBe(true)
+}
+
 async function importClip(page: Page) {
   await page.getByTestId('clip-file-input').setInputFiles([
     { name: CLIP, mimeType: 'video/webm', buffer: await readFile(join('e2e', 'fixtures', CLIP)) },
@@ -114,10 +134,10 @@ async function setUp(page: Page) {
 }
 
 /** Next through the six settings steps, changing the scale on the first. */
-async function walkSettings(page: Page) {
+async function walkSettings(page: Page, position = POSITION) {
   await expectStep(page, 'zoom-scale')
-  await inspector(page).getByLabel(`Zoom 1 scale of ${POSITION}`).fill('3')
-  await inspector(page).getByLabel(`Zoom 1 scale of ${POSITION}`).press('Enter')
+  await inspector(page).getByLabel(`Zoom 1 scale of ${position}`).fill('3')
+  await inspector(page).getByLabel(`Zoom 1 scale of ${position}`).press('Enter')
   for (const step of ['zoom-scale', 'zoom-centre', 'zoom-at', 'zoom-in', 'zoom-hold', 'zoom-out']) {
     await expectStep(page, step)
     await bubble(page).getByRole('button', { name: 'Next', exact: true }).click()
@@ -135,8 +155,10 @@ test.describe('guide walkthroughs (#1303)', () => {
     await page.goto('./')
     await startZoomWalkthrough(page)
 
-    expect(await expectStep(page, 'import-clip')).toContain('Import clips')
-    await expect(bubble(page)).toContainText('Step 1 of 12')
+    // Sample media is off in a new browser, so the first step offers
+    // turning it on (#1306), or importing a clip, which this test does.
+    expect(await expectStep(page, 'enable-sample-media')).toContain('Import clips')
+    await expect(bubble(page)).toContainText('Step 1 of 13')
     await importClip(page)
     await expectStep(page, 'add-to-timeline')
     await page.getByRole('button', { name: `Add ${CLIP} to timeline` }).click()
@@ -160,6 +182,82 @@ test.describe('guide walkthroughs (#1303)', () => {
     await expect(inspector(page).getByLabel(`Zoom 1 scale of ${POSITION}`)).toHaveValue('3')
     await buttons.click()
     await expect(bubble(page)).toHaveCount(0)
+  })
+
+  // A brand-new project and a new browser: no clip, Sample media off
+  // (#1306). The opening leads through turning the plugin on, adding the
+  // Screen demo from Free media…, and closing each dialog, then on as
+  // before. The bubble points at each control on the way.
+  test('from an empty project with Sample media off, the opening leads through a sample clip to the last bubble (#1306)', async ({
+    page,
+  }, testInfo) => {
+    test.setTimeout(60_000)
+    const sample = 'Screen demo.webm'
+    const position = `${sample} at position 1`
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto('./')
+    await startZoomWalkthrough(page)
+
+    const text = await expectStep(page, 'enable-sample-media')
+    expect(text).toContain('Sample media')
+    expect(text).toContain('Import clips')
+    await expect(bubble(page)).toContainText('Step 1 of 13')
+    const fileButton = page.getByRole('button', { name: 'File', exact: true })
+    await expectOutlined(fileButton, 'File ▾')
+    await fileButton.click()
+    const plugins = page.getByRole('menu', { name: 'File menu' }).getByRole('menuitem', { name: 'Plugins…', exact: true })
+    await expectOutlined(plugins, 'File ▾ › Plugins…')
+    await plugins.click()
+    const enable = page.getByRole('dialog', { name: 'Plugins' }).getByRole('button', { name: 'Enable Sample media' })
+    await expectOutlined(enable, 'Enable Sample media')
+    await expectBubbleClear(page, 'Enable Sample media')
+    await page.screenshot({ path: testInfo.outputPath('walkthrough-enable-sample-media.png') })
+    await enable.click()
+
+    // Closing Plugins is a step now that it is needed: the total grows by one.
+    await expectStep(page, 'close-plugins')
+    await expect(bubble(page)).toContainText('Step 2 of 14')
+    const closePlugins = page.getByRole('dialog', { name: 'Plugins' }).getByRole('button', { name: 'Close', exact: true })
+    await expectOutlined(closePlugins, "the Plugins dialog's Close")
+    await closePlugins.click()
+
+    expect(await expectStep(page, 'add-clip')).toContain('Free media…')
+    await expect(bubble(page)).toContainText('Step 3 of 14')
+    const freeMedia = page.getByRole('button', { name: 'Free media…' })
+    await expectOutlined(freeMedia, 'Free media…')
+    await freeMedia.click()
+    const dialog = page.getByRole('dialog', { name: 'Free media' })
+    // The outline is around the Clips section, and the bubble keeps off it,
+    // so every clip's Add can be pressed.
+    const clips = dialog.getByRole('region', { name: 'Clips' })
+    await expectOutlined(clips, "Sample media's Clips")
+    await expectBubbleClear(page, "Sample media's Clips")
+    const addSample = clips.getByRole('button', { name: 'Add Screen demo to the library' })
+    await page.screenshot({ path: testInfo.outputPath('walkthrough-add-sample.png') })
+    await addSample.click()
+    await expect(dialog.getByRole('status')).toHaveText('Added Screen demo to the library.')
+
+    await expectStep(page, 'close-free-media')
+    await expect(bubble(page)).toContainText('Step 4 of 15')
+    const closeFreeMedia = dialog.getByRole('button', { name: 'Close', exact: true })
+    await expectOutlined(closeFreeMedia, "Free media's Close")
+    await closeFreeMedia.click()
+
+    await expectStep(page, 'add-to-timeline')
+    await page.getByRole('button', { name: `Add ${sample} to timeline` }).click()
+    await expectStep(page, 'select-clip')
+    await timeline(page).locator('.tt-block').first().dblclick()
+    await expectStep(page, 'open-effect-menu')
+    // Six steps shown before it, the Effects group skipped as it opened.
+    await expect(bubble(page)).toContainText('Step 7 of 14')
+    await inspector(page).getByRole('button', { name: `+ Effect on ${position}`, exact: true }).click()
+    await expectStep(page, 'choose-effect')
+    await page.getByRole('menu', { name: `+ Effect on ${position}` }).getByRole('menuitem', { name: 'Zoom', exact: true }).click()
+    await walkSettings(page, position)
+
+    await expect(bubble(page)).toHaveAttribute('data-step', 'finish')
+    await expect(bubble(page)).toContainText('Done: your clip zooms in')
+    await expect(inspector(page).getByLabel(`Zoom 1 scale of ${position}`)).toHaveValue('3')
   })
 
   test('from a set-up project it starts at + Effect ▾, and going backwards brings earlier steps back', async ({

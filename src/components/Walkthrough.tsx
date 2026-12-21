@@ -1,8 +1,9 @@
-import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { MediaKind } from '../lib/mediaLibrary'
 import type { PanelArrangement } from '../lib/panelLayout'
+import type { PluginRuntime } from '../lib/plugins'
 import { isPanelOpen, isPanelShowing } from '../lib/panelLayout'
 import type { Selection } from '../lib/selection'
 import type { TimelineState } from '../lib/timeline'
@@ -10,6 +11,7 @@ import { acknowledgedKey, currentStep, findTarget, stepCount } from '../lib/walk
 import type { CurrentStep, Walkthrough as WalkthroughSpec, WalkthroughWorld } from '../lib/walkthrough'
 import { clipBox, placeBubble } from '../lib/walkthroughPlacement'
 import type { Box } from '../lib/walkthroughPlacement'
+import { pluginRuntime } from '../plugins/runtime'
 import './Walkthrough.css'
 
 /**
@@ -32,6 +34,8 @@ export interface WalkthroughProps {
   panels: PanelArrangement
   /** End walkthrough, Close, and Escape in the bubble. */
   onEnd: () => void
+  /** Injectable for tests; the app uses its plugin runtime singleton. Steps read which plugins are on (#1306). */
+  runtime?: PluginRuntime
 }
 
 /** A step's text, with its `**bold**` control names. */
@@ -99,7 +103,15 @@ function clientBox(element: Element): Box {
 
 const stepKey = (current: CurrentStep): string => (current.kind === 'finish' ? 'finish' : current.step.id)
 
-export function Walkthrough({ walkthrough, timeline, library, selection, panels, onEnd }: WalkthroughProps) {
+export function Walkthrough({
+  walkthrough,
+  timeline,
+  library,
+  selection,
+  panels,
+  onEnd,
+  runtime = pluginRuntime,
+}: WalkthroughProps) {
   const [acknowledged, setAcknowledged] = useState<ReadonlySet<string>>(() => new Set())
   const [shown, setShown] = useState<ReadonlySet<string>>(() => new Set())
   // Bumped when the page changes what a step reads (below).
@@ -107,6 +119,9 @@ export function Walkthrough({ walkthrough, timeline, library, selection, panels,
   const bubbleRef = useRef<HTMLElement>(null)
   const highlightRef = useRef<HTMLDivElement>(null)
   const arrowRef = useRef<HTMLDivElement>(null)
+  // A plugin turned on or off is a change the steps read (#1306: the
+  // opening waits for Sample media), so it re-renders the walkthrough.
+  const pluginsVersion = useSyncExternalStore(runtime.subscribe, () => runtime.version)
 
   const world = useMemo<WalkthroughWorld>(
     () => ({
@@ -117,8 +132,13 @@ export function Walkthrough({ walkthrough, timeline, library, selection, panels,
       panelShowing: (id) => isPanelShowing(panels, id),
       present: (target) => findTarget(target) !== null,
       acknowledged,
+      pluginOn: (id) => runtime.isEnabled(id),
     }),
-    [timeline, library, selection, panels, acknowledged],
+    // pluginsVersion is not read in here: `pluginOn` reads the runtime
+    // live. It is a dependency so a plugin turned on or off makes a new
+    // world, and what is memoized on the world reads it afresh.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    [timeline, library, selection, panels, acknowledged, runtime, pluginsVersion],
   )
   // Read in render, not memoized on `world`: the page is part of what it reads.
   const current = currentStep(walkthrough, world)

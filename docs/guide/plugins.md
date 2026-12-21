@@ -195,7 +195,7 @@ The **Images** section lists two stills, each with its size in pixels:
 
 Enabling the plugin downloads only the list. Each sample is a file of its own, downloaded only when you add it, and none is larger than about 300 kB. An added sample is an ordinary clip: it is saved with your project like any import. It does not need the plugin, and it stays in the library when the plugin is disabled, so no project depends on it.
 
-**Related.** [Free media](media-library.md#free-media) · [Importing clips](media-library.md#importing-clips) · [Sound library](#sound-library)
+**Related.** [Free media](media-library.md#free-media) · [Importing clips](media-library.md#importing-clips) · [Sound library](#sound-library) · [Walkthroughs](panels.md#walkthroughs-show-me-in-my-project), which offer a sample clip when a project has none
 
 ## Font pack
 
