@@ -142,11 +142,11 @@ The gallery works from the keyboard: the arrow keys move between templates, **Ta
 
 ## Sound library
 
-**Where to find it.** **File ▾** › **Plugins…** › *Sound library*; once enabled, the media library header › **Sound library…**, beside **Import clips**.
+**Where to find it.** **File ▾** › **Plugins…** › *Sound library*; once enabled, the media library header › [**Free media…**](media-library.md#free-media), beside **Import clips**, whose **Sounds** and **Music** sections it provides.
 
 **What it does.** Lists short sound effects, such as a whoosh, a click or a ding, and background music tracks, and adds the one you choose to the media library as an ordinary audio clip.
 
-**Details.** **Sound library…** opens a list of 13 effects in four groups, each with its length:
+**Details.** In **Free media…**, the **Sounds** section lists 13 effects in four groups, each with its length:
 - **Transitions:** Whoosh, Swoosh out, Riser.
 - **Clicks and keys:** Click, Double click, Pop, Typing, Camera shutter.
 - **Alerts:** Ding, Notification, Success, Error.
@@ -154,7 +154,7 @@ The gallery works from the keyboard: the arrow keys move between templates, **Ta
 
 None is longer than about 2 seconds.
 
-Below them, a **Music** group lists six background music tracks, each with its mood and its length in minutes and seconds:
+Below them, the **Music** section lists six background music tracks, each with its mood and its length in minutes and seconds:
 - **Still water** (*Calm*, 1:29): warm, slow chords and a soft electric-piano arpeggio, with no drums.
 - **Bright side** (*Upbeat*, 1:21): a plucked guitar pattern over bass, kick, clap and hats.
 - **Late night notes** (*Lo-fi*, 1:18): mellow electric-piano chords on a lazy, swung beat, with a quiet vinyl crackle.

@@ -1,6 +1,6 @@
 # Media library
 
-The shelf the rest of the editor works from: every file you import or record sits here as a **clip**, untouched, until you place it on [the timeline](timeline.md). This page covers [importing](#importing-clips) and [what shows while a file imports](#while-a-file-imports), the [two views](#list-and-thumbnail-views) and the [View ▾](#view-layout-and-sorting) menu, [selecting several clips at once](#selecting-several-clips), [previewing a clip](#preview-a-clip) on its own, [Add](#add) and the [⋯ menu](#the-menu), [renaming](#renaming-a-clip), [a clip's properties](#a-clip-s-properties), [downloading](#downloading-a-clip) and [removing](#removing-a-clip). Recording into the library has its own page: [Recording](recording.md). How the library relates to the timeline is in [Concepts](concepts.md#the-media-library-and-the-timeline).
+The shelf the rest of the editor works from: every file you import or record sits here as a **clip**, untouched, until you place it on [the timeline](timeline.md). This page covers [importing](#importing-clips) and [what shows while a file imports](#while-a-file-imports), [Free media…](#free-media), the [two views](#list-and-thumbnail-views) and the [View ▾](#view-layout-and-sorting) menu, [selecting several clips at once](#selecting-several-clips), [previewing a clip](#preview-a-clip) on its own, [Add](#add) and the [⋯ menu](#the-menu), [renaming](#renaming-a-clip), [a clip's properties](#a-clip-s-properties), [downloading](#downloading-a-clip) and [removing](#removing-a-clip). Recording into the library has its own page: [Recording](recording.md). How the library relates to the timeline is in [Concepts](concepts.md#the-media-library-and-the-timeline).
 
 Library changes are not undo steps. Importing, renaming and removing clips change the project (the file saves them, and the 💾 button shows the unsaved dot), but Undo and Redo cover the timeline only; see [Edits and everything else](concepts.md#edits-and-everything-else).
 
@@ -12,9 +12,19 @@ Library changes are not undo steps. Importing, renaming and removing clips chang
 
 **Details.** The picker accepts video, audio and image files and lets you choose several at once; dropping files anywhere on the page does the same, and the page highlights while you drag over it. The kind is read from the file's type as the browser reports it, and from the extension when the browser reports none: `mp3`, `wav`, `m4a`, `aac`, `ogg`, `oga`, `opus`, `flac` and `weba` are audio, `png`, `jpg`, `jpeg`, `webp`, `gif`, `bmp` and `avif` are images, and anything else is tried as video. A video or audio file is read for its duration, an image for its width and height in pixels. Reading a file's metadata gives up after a short wait rather than hanging, and reports the file in the failure list. The same file can be imported again, so an import that failed can be retried after the file is fixed.
 
-For a sound effect or a background music track you do not have a file for, enable the [Sound library](plugins.md#sound-library) plugin. Its sounds and tracks are added through this same import, as ordinary audio clips.
+For a sound effect or a background music track you do not have a file for, enable the [Sound library](plugins.md#sound-library) plugin and use [Free media…](#free-media). Its sounds and tracks are added through this same import, as ordinary audio clips.
 
-**Related.** [While a file imports](#while-a-file-imports) · [The failure list](#the-failure-list) · [Recording](recording.md) · [Sound library](plugins.md#sound-library) · [Quick Start](quick-start.md#1-import-your-clips)
+**Related.** [While a file imports](#while-a-file-imports) · [The failure list](#the-failure-list) · [Recording](recording.md) · [Free media](#free-media) · [Sound library](plugins.md#sound-library) · [Quick Start](quick-start.md#1-import-your-clips)
+
+## Free media
+
+**Where to find it.** Media library › **Free media…**, right after **Import clips**. It is there while at least one media plugin is on: today that is the [Sound library](plugins.md#sound-library), enabled from **File ▾** › **Plugins…**.
+
+**What it does.** Opens one list of media you may use for free, with a section for each kind the plugins that are on provide: **Sounds** and **Music** from the Sound library. **Add** on a row puts that item in the library as an ordinary clip, through the same import as [Import clips](#importing-clips).
+
+**Details.** The list scrolls inside the dialog, and a line under it says when an item has been added, or why it could not be downloaded. The dialog stays open, so you can add several items in a row. **Close**, **Esc** or a click outside the dialog closes it. With every media plugin off there is no **Free media…** button, and what you added stays in the library. Each plugin's page says what its sections hold: the Sound library's is [Plugins › Sound library](plugins.md#sound-library).
+
+**Related.** [Importing clips](#importing-clips) · [Sound library](plugins.md#sound-library) · [Plugins](plugins.md)
 
 ## While a file imports
 
@@ -177,4 +187,4 @@ Values that have to be read from the file show *Reading…* for a moment; a valu
 
 ## When the list grows
 
-The list of clips never grows past its own panel. Once it would, it scrolls on its own while the title, Import clips, Record ▾, View ▾ (and **Sound library…**, when its [plugin](plugins.md#sound-library) is on) and the selection controls stay at the top, so a large import never pushes the timeline aside or spills over it. To see more of the list at once, [make the panel taller](panels.md#resizing-a-panel). A small gap separates the rows from the scrollbar while the list scrolls.
+The list of clips never grows past its own panel. Once it would, it scrolls on its own while the title, Import clips, Record ▾, View ▾ (and [**Free media…**](#free-media), when a media [plugin](plugins.md#sound-library) is on) and the selection controls stay at the top, so a large import never pushes the timeline aside or spills over it. To see more of the list at once, [make the panel taller](panels.md#resizing-a-panel). A small gap separates the rows from the scrollbar while the list scrolls.

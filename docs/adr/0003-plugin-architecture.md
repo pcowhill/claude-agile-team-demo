@@ -271,14 +271,26 @@ extension point is built until a concrete plugin needs it**.
   apply to text or shapes. No dependencies.
 - **Media Library header contributions** (`libraryHeaderContributions` in
   `src/lib/libraryHeader.ts`, built in #861 because the Sound library
-  plugin the customer picked on #856 needs it). A contribution is
-  `{ id, label, Dialog }`: a button after **Import clips**, in registration
-  order, and the dialog it opens. The dialog receives `onImportFiles`, the
-  same function Import clips and voice-over recording use, and hands it
-  `File`s. So a plugin's media arrives as ordinary library clips: probed,
-  named, saved and reopened like any import. The registry follows the
-  others (`register`/`unregister`/`find`/`list`/`subscribe`/`version`), and
-  the header holds the open dialog by id, so disabling the plugin closes it.
+  plugin the customer picked on #856 needs it). Since #1304 (the design
+  the customer approved on #1301) every source shares **one** header
+  button, **Free media…**, after **Import clips**, shown while at least one
+  source is registered. A contribution is `{ id, name, Content }`: the
+  source's sections, rendered in core's `FreeMediaDialog` inside a group
+  named `name`, in registration order. A source may give several sections
+  (the Sound library's **Sounds** and **Music**), each a
+  `section.free-media-section` with an `<h4>` of its title. `Content`
+  receives `onImportFiles`, the same function Import clips and voice-over
+  recording use, and hands it `File`s, and `onStatus`, the dialog's one
+  status line. So a plugin's media arrives as ordinary library clips:
+  probed, named, saved and reopened like any import. The registry follows
+  the others (`register`/`unregister`/`find`/`list`/`subscribe`/
+  `version`). Disabling a plugin while the dialog is open takes its
+  sections out, and the last source leaving closes the dialog. Before
+  #1304 a contribution was `{ id, label, Dialog }`, a button and a dialog
+  per source. One button replaced it because a second source, Sample
+  media (#1305), was coming, and #1300 asked for one generic name.
+  `Content` stays in the plugin's lazy chunk, and only the dialog's frame
+  is core.
   #856 called this a *media-source registry* that stickers (idea 11) could
   share, but idea 11 was not approved, so it carries only what one source
   needs. A sticker source would fit it unchanged, because it also hands back

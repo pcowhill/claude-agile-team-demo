@@ -33,6 +33,9 @@ export interface LibrarySound {
   url: string
 }
 
+/** The category of the music beds (#869): Free media… lists them as their own section, **Music** (#1304). */
+export const MUSIC_CATEGORY = 'Music'
+
 /** Every sound with a file, in manifest order (grouped by category). */
 export const SOUNDS: readonly LibrarySound[] = manifest.sounds.flatMap((sound) => {
   const url = URLS[`./sounds/${sound.file}`]

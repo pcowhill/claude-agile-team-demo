@@ -1028,13 +1028,13 @@ test('every control in the app has a Feature Index entry (#485)', async ({ page 
   await page.keyboard.press('Escape')
   await expect(gallery).toHaveCount(0)
 
-  // The media library header with every plugin on: Sound library adds a
-  // button, and its dialog is a surface of its own (#861).
+  // The media library header with every plugin on: the media plugins add
+  // Free media…, and its dialog is a surface of its own (#861, #1304).
   await record('the media library with every plugin on', library)
-  await library.getByRole('button', { name: 'Sound library…', exact: true }).click()
-  const sounds = page.getByRole('dialog', { name: 'Sound library' })
+  await library.getByRole('button', { name: 'Free media…', exact: true }).click()
+  const sounds = page.getByRole('dialog', { name: 'Free media' })
   await expect(sounds).toBeVisible()
-  await record('the Sound library dialog', sounds)
+  await record('the Free media dialog', sounds)
   await page.keyboard.press('Escape')
   await expect(sounds).toHaveCount(0)
 
