@@ -181,7 +181,7 @@ The list works from the keyboard. Opening it puts the focus on the first **▶**
 **What it does.** Gives you sample clips and images to try the editor with, before you have a recording of your own, and adds the one you choose to the media library as an ordinary clip or image.
 
 **Details.** In **Free media…**, the **Clips** section lists three videos, each 1280 × 720 with its length:
-- **Screen demo** (20 s): a made-up notes app. A pointer moves and clicks, a sentence is typed into a field, and **Save** is pressed. It suits [zooms](editing-video.md#zooms), a [spotlight](editing-video.md#spotlight) and [redacting](editing-video.md#redact-a-region) the phone number and code on it.
+- **Screen demo** (20 s): a made-up notes app. A pointer moves and clicks, a sentence is typed into a field, and **Save** is pressed. It suits [zooms](editing-video.md#zooms), a [spotlight](editing-video.md#spotlight-a-region) and [redacting](editing-video.md#redact-a-region) the phone number and code on it.
 - **Moving shapes** (15 s): coloured circles, squares and a ring drifting over a changing gradient. It suits transitions, speed changes and cropping.
 - **Countdown** (10 s, with sound): large numbers counting down from 10, with a sweep round a dial and a soft tone on each second. It has sound, so it suits volume, fades and Duck others.
 

@@ -2,6 +2,7 @@ import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import { chooseClipAction } from './clipMenu'
 import { chooseFromFileMenu } from './fileMenu'
+import { expectNoHorizontalScroll, expectNoWrap, expectWithin } from './layout'
 
 type Page = import('@playwright/test').Page
 type Locator = import('@playwright/test').Locator
@@ -57,13 +58,15 @@ const LISTED: Record<string, { kind: 'Video' | 'Image'; seconds?: number; size: 
 const isSampleFile = (request: import('@playwright/test').Request) =>
   request.resourceType() !== 'script' && /\/sampleMedia\/samples\/[^/?]+\.(webm|png)(\?|$)/.test(request.url())
 
-async function enableSampleMedia(page: Page) {
+async function enablePlugins(page: Page, plugins: readonly string[] = ['Sample media']) {
   await chooseFromFileMenu(page, 'Plugins…')
   const dialog = page.getByRole('dialog', { name: 'Plugins' })
   await expect(dialog).toBeVisible()
-  await page.getByRole('button', { name: 'Enable Sample media' }).click()
-  // The toggle flips only once the chunk has loaded and activate ran.
-  await expect(page.getByRole('button', { name: 'Disable Sample media' })).toBeVisible()
+  for (const plugin of plugins) {
+    await page.getByRole('button', { name: `Enable ${plugin}` }).click()
+    // The toggle flips only once the chunk has loaded and activate ran.
+    await expect(page.getByRole('button', { name: `Disable ${plugin}` })).toBeVisible()
+  }
   await dialog.getByRole('button', { name: 'Close' }).click()
 }
 
@@ -85,7 +88,7 @@ test('Free media… lists the Clips and Images, and each file downloads only whe
   })
   await page.goto('./')
   await expect(page.getByRole('button', { name: 'Free media…' })).toHaveCount(0)
-  await enableSampleMedia(page)
+  await enablePlugins(page)
   const dialog = await openFreeMedia(page)
   const source = dialog.getByRole('group', { name: 'Sample media' })
   await expect(source.getByRole('region')).toHaveText([/^Clips/, /^Images/])
@@ -108,7 +111,7 @@ test('Free media… lists the Clips and Images, and each file downloads only whe
 test('each sample, once added, is an ordinary clip of its kind, at its listed length and size', async ({ page }) => {
   test.setTimeout(120_000)
   await page.goto('./')
-  await enableSampleMedia(page)
+  await enablePlugins(page)
   const dialog = await openFreeMedia(page)
   for (const sample of MANIFEST.samples) {
     await dialog.getByRole('button', { name: `Add ${sample.name} to the library` }).click()
@@ -144,3 +147,52 @@ test('each sample, once added, is an ordinary clip of its kind, at its listed le
   await expect(outPoint).toBeVisible()
   await expect.poll(async () => Math.abs(Number(await outPoint.inputValue()) - 10)).toBeLessThanOrEqual(0.5)
 })
+
+for (const viewport of [
+  { width: 1280, height: 720 },
+  { width: 360, height: 640 },
+]) {
+  test(`with the Sound library on too, the sample rows fit at ${viewport.width}px: each on one line, inside the list, Add as tall as a sound's`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize(viewport)
+    await page.goto('./')
+    // Both media plugins: the list is populated with every section (#534).
+    await enablePlugins(page, ['Sound library', 'Sample media'])
+    const where = `at ${viewport.width}px`
+    const dialog = await openFreeMedia(page)
+    const list = dialog.getByTestId('free-media-list')
+    await expect(dialog.getByRole('region')).toHaveText([/^Sounds/, /^Music/, /^Clips/, /^Images/])
+    const rows = dialog.locator('.sample-media-row')
+    await expect(rows).toHaveCount(MANIFEST.samples.length)
+    await expectNoHorizontalScroll(page, `with Free media… open ${where}`)
+
+    // Name, details and Add each on one line. Checked part by part: over
+    // the whole row, Add (centred on the row) would bridge a wrapped name.
+    await dialog.getByRole('region', { name: 'Clips' }).scrollIntoViewIfNeeded()
+    await expectNoWrap(dialog.locator('.sample-media-row > *'), `a sample row's part ${where}`)
+    // And the three parts share one line, read in one page read.
+    const offLine = await rows.evaluateAll((nodes) =>
+      nodes.flatMap((row) => {
+        const boxes = [...row.children].map((child) => child.getBoundingClientRect())
+        const lowestTop = Math.max(...boxes.map((box) => box.top))
+        const highestBottom = Math.min(...boxes.map((box) => box.bottom))
+        return lowestTop < highestBottom ? [] : [row.textContent]
+      }),
+    )
+    expect(offLine, `rows whose parts are not on one line ${where}`).toEqual([])
+    for (let index = 0; index < MANIFEST.samples.length; index++) {
+      await rows.nth(index).scrollIntoViewIfNeeded()
+      await expectWithin(rows.nth(index), list, { what: `sample row ${index + 1} ${where}` })
+    }
+    // A sample's Add is as tall as a sound's, so the two sources' rows line
+    // up in the one list (#792's height, which this chunk sets for itself).
+    const heights = await dialog
+      .locator('.sound-library-row button, .sample-media-row button')
+      .evaluateAll((nodes) => [...new Set(nodes.map((node) => Math.round(node.getBoundingClientRect().height)))])
+    expect(heights, `the Add and ▶ heights across both sources ${where}`).toHaveLength(1)
+
+    await dialog.getByRole('region', { name: 'Clips' }).scrollIntoViewIfNeeded()
+    await dialog.screenshot({ path: testInfo.outputPath(`free-media-samples-${viewport.width}.png`) })
+  })
+}

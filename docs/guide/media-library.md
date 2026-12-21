@@ -20,7 +20,7 @@ For a sound effect or a background music track you do not have a file for, enabl
 
 **Where to find it.** Media library › **Free media…**, right after **Import clips**. It is there while at least one media plugin is on: the [Sound library](plugins.md#sound-library) or [Sample media](plugins.md#sample-media), each enabled from **File ▾** › **Plugins…**.
 
-**What it does.** Opens one list of media you may use for free, with a section for each kind the plugins that are on provide: **Sounds** and **Music** from the Sound library, and **Clips** and **Images** from Sample media, in that order. **Add** on a row puts that item in the library as an ordinary clip, through the same import as [Import clips](#importing-clips).
+**What it does.** Opens one list of media you may use for free, with a section for each kind the plugins that are on provide: **Sounds** and **Music** from the Sound library, and **Clips** and **Images** from Sample media. **Add** on a row puts that item in the library as an ordinary clip, through the same import as [Import clips](#importing-clips).
 
 **Details.** The list scrolls inside the dialog, and a line under it says when an item has been added, or why it could not be downloaded. The dialog stays open, so you can add several items in a row. **Close**, **Esc** or a click outside the dialog closes it. With every media plugin off there is no **Free media…** button, and what you added stays in the library. Each plugin's page says what its sections hold: [Plugins › Sound library](plugins.md#sound-library) and [Plugins › Sample media](plugins.md#sample-media).
 

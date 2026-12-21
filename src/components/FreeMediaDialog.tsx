@@ -26,7 +26,8 @@ export function FreeMediaDialog({ sources, onImportFiles, onClose }: FreeMediaDi
   const listRef = useRef<HTMLDivElement>(null)
 
   // On open only: the first button in the list, which is the first source's
-  // first ▶. The host passes a new `onClose` on every render, and Add
+  // first ▶ (the Sound library) or Add (Sample media, #1305). The host
+  // passes a new `onClose` on every render, and Add
   // re-renders the host (its clip list changes), so focusing in the Escape
   // effect below would send focus, and the scrolled list, back to the top
   // after every Add (#889's review).

@@ -49,6 +49,11 @@ const healthyManifest = (): Manifest => ({
     src: 'src/plugins/soundLibrary/index.ts',
     imports: ['_shared-def.js'],
   },
+  'src/plugins/sampleMedia/index.ts': {
+    file: 'assets/index-sam.js',
+    src: 'src/plugins/sampleMedia/index.ts',
+    imports: ['_shared-def.js'],
+  },
   'src/plugins/visualEffects/index.ts': {
     file: 'assets/index-def.js',
     src: 'src/plugins/visualEffects/index.ts',
@@ -83,6 +88,7 @@ const PLUGIN_KEYS = [
   'src/plugins/moreFormats/index.ts',
   'src/plugins/titleTemplates/index.ts',
   'src/plugins/soundLibrary/index.ts',
+  'src/plugins/sampleMedia/index.ts',
   'src/plugins/visualEffects/index.ts',
   'src/plugins/fontPack/index.ts',
 ]
@@ -154,6 +160,7 @@ describe('findLazyChunkProblems (#197)', () => {
       'src/plugins/moreFormats/index.ts',
       'src/plugins/titleTemplates/index.ts',
       'src/plugins/soundLibrary/index.ts',
+      'src/plugins/sampleMedia/index.ts',
       'src/plugins/visualEffects/index.ts',
       'src/plugins/fontPack/index.ts',
     ])
