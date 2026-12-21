@@ -67,6 +67,12 @@ export interface MenuRadioGroup {
   kind: 'radio-group'
   /** The group's heading, shown above its items and used as its name. */
   label: string
+  /**
+   * Leaves the heading unshown while the group keeps `label` as its
+   * accessible name (#1286): for a group whose menu already says what its
+   * choices are, as the library's View ▾ does for List and Thumbnails.
+   */
+  hideLabel?: boolean
   value: string
   options: readonly MenuRadioOption[]
   onChange: (value: string) => void
@@ -464,9 +470,11 @@ function MenuPanel({
           case 'radio-group':
             return (
               <div key={index} role="group" aria-label={item.label} className="menu-group">
-                <span className="menu-group-label" aria-hidden="true">
-                  {item.label}
-                </span>
+                {item.hideLabel !== true && (
+                  <span className="menu-group-label" aria-hidden="true">
+                    {item.label}
+                  </span>
+                )}
                 {item.options.map((option) => {
                   const checked = option.value === item.value
                   return (

@@ -52,7 +52,7 @@ For a sound effect or a background music track you do not have a file for, enabl
 
 **What it does.** Switches between the two views, and sorts the clips by **Name**, **Type** or **Length**.
 
-**Details.** The *View* group is always offered, so the layout can be chosen before anything is imported. The *Sort by* group appears only while the library holds more than one clip. Picking a key sorts ascending and marks it with ↑; picking the same key again reverses the order and shows ↓. Sorting rearranges the library's stored clip order, so the new order is what a saved project keeps; it is not a setting that keeps re-applying itself, and clips imported later join the end.
+**Details.** The menu opens on **List** and **Thumbnails**, with no heading above them, and they are always offered, so the layout can be chosen before anything is imported. The *Sort by* group appears below them, under its own heading, only while the library holds more than one clip. Picking a key sorts ascending and marks it with ↑; picking the same key again reverses the order and shows ↓. Sorting rearranges the library's stored clip order, so the new order is what a saved project keeps; it is not a setting that keeps re-applying itself, and clips imported later join the end.
 
 **Related.** [List and Thumbnail views](#list-and-thumbnail-views)
 

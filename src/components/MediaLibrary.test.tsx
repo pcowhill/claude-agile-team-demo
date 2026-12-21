@@ -18,6 +18,7 @@ import {
   chooseView,
   closeClipMenu,
   openClipMenu,
+  openViewMenu,
   clipMenuItem,
   closeViewMenu,
   queryClipMenuItem,
@@ -1340,6 +1341,27 @@ describe('the row menu and View ▾ (#416)', () => {
       'Type',
       'Length',
     ])
+  })
+  it('shows no View heading above List and Thumbnails, keeps the group named View, and keeps the Sort by heading (#1286)', async () => {
+    render(<App />)
+    const headings = async () => {
+      const menu = await openViewMenu()
+      const view = within(menu).getByRole('group', { name: 'View' })
+      const sort = within(menu).queryByRole('group', { name: 'Sort by' })
+      const found = {
+        first: menu.querySelector('[role="menuitemradio"], .menu-group-label')?.textContent,
+        view: view.querySelector('.menu-group-label')?.textContent ?? null,
+        sort: sort?.querySelector('.menu-group-label')?.textContent ?? null,
+      }
+      await closeViewMenu()
+      return found
+    }
+    // Empty, one clip and several: List is the first row every time.
+    expect(await headings()).toEqual({ first: '✓List', view: null, sort: null })
+    await importAs('a.mp4', 'video')
+    expect(await headings()).toEqual({ first: '✓List', view: null, sort: null })
+    await importAs('b.mp3', 'audio')
+    expect(await headings()).toEqual({ first: '✓List', view: null, sort: 'Sort by' })
   })
 })
 

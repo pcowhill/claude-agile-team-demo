@@ -253,6 +253,12 @@ export function MediaLibrary({
     {
       kind: 'radio-group',
       label: 'View',
+      // No visible heading (#1286, the customer's #1284): the menu is
+      // already View ▾, and the app's other View menus have none. The
+      // group keeps "View" as its accessible name. Sort by keeps its
+      // heading: below the separator, its keys would otherwise read as
+      // more layouts.
+      hideLabel: true,
       value: view,
       options: VIEW_CONTROLS.map((control) => ({ value: control.view, label: control.label })),
       onChange: (value) => onSetView(value as LibraryView),

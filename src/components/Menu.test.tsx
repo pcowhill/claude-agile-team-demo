@@ -201,6 +201,37 @@ describe('Menu (#412)', () => {
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
   })
 
+  it("a radio group shows its heading unless hideLabel is set, and keeps its name and its keys either way (#1286)", async () => {
+    const group = (label: string, hideLabel?: boolean): MenuItem => ({
+      kind: 'radio-group',
+      label,
+      hideLabel,
+      value: 'a',
+      options: [
+        { value: 'a', label: `${label} A` },
+        { value: 'b', label: `${label} B` },
+      ],
+      onChange: () => {},
+    })
+    render(
+      <Menu
+        label="File"
+        menuLabel="File menu"
+        items={[group('Shown'), { kind: 'separator' }, group('Unshown', true)]}
+      />,
+    )
+    await userEvent.click(trigger())
+    const shown = within(panel()).getByRole('group', { name: 'Shown' })
+    const unshown = within(panel()).getByRole('group', { name: 'Unshown' })
+    expect(shown.querySelector('.menu-group-label')).toHaveTextContent('Shown')
+    expect(unshown.querySelector('.menu-group-label')).toBeNull()
+    expect(unshown.firstElementChild).toHaveAccessibleName('Unshown A')
+    // The arrows still reach the unshown group's options.
+    expect(within(shown).getByRole('menuitemradio', { name: 'Shown A' })).toHaveFocus()
+    await userEvent.keyboard('{ArrowDown}{ArrowDown}')
+    expect(within(unshown).getByRole('menuitemradio', { name: 'Unshown A' })).toHaveFocus()
+  })
+
   it('a checkbox item shows its state, is reached by the arrows, and choosing it calls back with the other state and closes (#1104)', async () => {
     const user = userEvent.setup()
     const onChange = vi.fn()
