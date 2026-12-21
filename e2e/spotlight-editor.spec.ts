@@ -295,6 +295,12 @@ test('the Preview slider spans the window, Loop drives it, and Show result dims 
   await expect(editor.getByTestId('frame-editor-shade')).toHaveCount(0)
   const sample = () =>
     image.evaluate((element: HTMLImageElement) => {
+      // A still the result render is replacing has no pixels yet, and a
+      // 0×0 canvas reads transparent black, which the poll below would
+      // take for the dimmed outside (#1272). Report it unloaded instead,
+      // which no condition accepts, as `shape-editor.spec.ts`'s
+      // `sampleStill` does (#733).
+      if (!element.complete || element.naturalWidth === 0 || element.naturalHeight === 0) return null
       const canvas = document.createElement('canvas')
       canvas.width = element.naturalWidth
       canvas.height = element.naturalHeight
@@ -312,14 +318,23 @@ test('the Preview slider spans the window, Loop drives it, and Show result dims 
       // The region covers 35–65 % across and 40–60 % down.
       return { inside: at(0.5, 0.5), outside: at(0.1, 0.1), width: canvas.width }
     })
+  // Inside and outside from one read of a loaded still, so both come from
+  // the same picture (`quality-and-ci.md`). 220 × 0.4 = 88 outside, give
+  // or take the PNG round trip.
   await expect
-    .poll(async () => (await sample()).outside.r, { message: 'the result still outside the region' })
-    .toBeLessThan(120)
-  const { inside, outside, width } = await sample()
-  expect(width).toBeGreaterThan(0)
-  // 220 × 0.4 = 88, give or take the PNG round trip.
-  expect(outside.r).toBeGreaterThan(70)
-  expect(inside.r, `inside the region the still reads ${JSON.stringify(inside)}`).toBeGreaterThan(200)
+    .poll(
+      async () => {
+        const read = await sample()
+        if (read === null) return 'the still has not loaded'
+        const { inside, outside } = read
+        return {
+          outside: outside.r > 70 && outside.r < 120 ? 'dimmed' : `not dimmed: ${JSON.stringify(outside)}`,
+          inside: inside.r > 200 ? 'undimmed' : `not undimmed: ${JSON.stringify(inside)}`,
+        }
+      },
+      { message: 'the result: dimmed outside the region, undimmed inside it' },
+    )
+    .toEqual({ outside: 'dimmed', inside: 'undimmed' })
   await editor.screenshot({ path: testInfo.outputPath('spotlight-editor-result.png') })
 })
 

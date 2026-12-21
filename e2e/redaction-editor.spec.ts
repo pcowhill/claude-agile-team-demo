@@ -375,6 +375,11 @@ test('the Preview slider spans the window, Loop drives it, and Show result paint
   await expect(editor.getByTestId('frame-editor-rect')).toHaveCount(0)
   const sample = () =>
     image.evaluate((element: HTMLImageElement) => {
+      // A still the result render is replacing has no pixels yet, and a
+      // 0×0 canvas reads transparent black, which is what the poll below
+      // waits for (#1272). Report it unloaded instead, which no condition
+      // accepts, as `shape-editor.spec.ts`'s `sampleStill` does (#733).
+      if (!element.complete || element.naturalWidth === 0 || element.naturalHeight === 0) return null
       const canvas = document.createElement('canvas')
       canvas.width = element.naturalWidth
       canvas.height = element.naturalHeight
@@ -392,15 +397,22 @@ test('the Preview slider spans the window, Loop drives it, and Show result paint
       // The region covers 35–65 % across and 40–60 % down.
       return { inside: at(0.5, 0.5), outside: at(0.1, 0.1), width: canvas.width }
     })
+  // Inside and outside from one read of a loaded still, so both come from
+  // the same picture (`quality-and-ci.md`).
   await expect
-    .poll(async () => (await sample()).inside, { message: 'the result still inside the region' })
-    .toEqual({ r: 0, g: 0, b: 0 })
-  const { outside, width } = await sample()
-  expect(width).toBeGreaterThan(0)
-  expect(outside.r, `outside the region the still reads ${JSON.stringify(outside)}`).toBeGreaterThan(
-    180,
-  )
-  expect(outside.g).toBeLessThan(60)
+    .poll(
+      async () => {
+        const read = await sample()
+        if (read === null) return 'the still has not loaded'
+        const { inside, outside } = read
+        return {
+          inside,
+          outsideRed: outside.r > 180 && outside.g < 60 ? 'red' : `not red: ${JSON.stringify(outside)}`,
+        }
+      },
+      { message: 'the result: black inside the region, red outside it' },
+    )
+    .toEqual({ inside: { r: 0, g: 0, b: 0 }, outsideRed: 'red' })
   await editor.screenshot({ path: testInfo.outputPath('redaction-editor-result.png') })
 })
 
