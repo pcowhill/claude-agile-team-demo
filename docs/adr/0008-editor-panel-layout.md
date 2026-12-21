@@ -162,7 +162,10 @@ build on them.
   hidden preview playing sound and answering Space. `?` and F1, which the
   preview's key handler owned, are answered by the app while the Preview
   is closed. Previewing a library clip reopens the Preview, since that is
-  where the clip shows.
+  where the clip shows. The playhead is the exception to starting
+  afresh (#1268): it lives in the app's playhead store, which outlives
+  the Preview, so the Timeline's ruler moves it while the Preview is
+  closed and a reopened Preview starts at it.
 - **Reset panel layout forgets the stored layout** rather than storing
   the default. The editor then behaves as a fresh profile does, and on a
   narrow window it follows the window across 700 px again. The storage

@@ -1,5 +1,15 @@
 import { describe, expect, it, vi } from 'vitest'
-import { createPlayheadStore } from './playheadStore'
+import { clampToSequence, createPlayheadStore } from './playheadStore'
+
+describe('clampToSequence (#1268)', () => {
+  it('keeps a time inside the sequence, and puts one past its end at the end', () => {
+    expect(clampToSequence(3, 10)).toBe(3)
+    expect(clampToSequence(12, 10)).toBe(10)
+    expect(clampToSequence(-1, 10)).toBe(0)
+    // An empty sequence has one place for the playhead: its start.
+    expect(clampToSequence(4, 0)).toBe(0)
+  })
+})
 
 describe('the shared playhead (#1138)', () => {
   it('reads like a ref, and tells each subscriber when the time changes, once per change', () => {

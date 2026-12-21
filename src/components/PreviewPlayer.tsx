@@ -1,6 +1,7 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties, PointerEvent as ReactPointerEvent, RefObject } from 'react'
 import type { TimelineEntry, TimelineState, ChapterMarker } from '../lib/timeline'
+import { clampToSequence } from '../lib/playheadStore'
 import {
   audioTracksOf,
   boundaryTransitions,
@@ -1864,7 +1865,11 @@ export function PreviewPlayer({
   // (cueElement). At most one per element: a newer cue removes it (#607).
   const pendingCueRef = useRef(new WeakMap<HTMLVideoElement, () => void>())
   const [playing, setPlaying] = useState(false)
-  const [sequenceTime, setSequenceTime] = useState(0)
+  // A Preview opened again starts where the playhead stands (#1268): the
+  // playhead outlives a closed Preview panel, and the Timeline's ruler moves
+  // it meanwhile. Read once, on mount; from then on this component owns it.
+  const [startTime] = useState(() => clampToSequence(playheadRef?.current ?? 0, totalDuration(timeline)))
+  const [sequenceTime, setSequenceTime] = useState(startTime)
   /** Q's trim, waiting for the trimmed timeline to land the playhead (#754). */
   const trimLandingRef = useRef<PlayheadTrim | null>(null)
   // A layout effect, so a subscriber to the playhead (the graphical
@@ -2980,6 +2985,18 @@ export function PreviewPlayer({
       seekPreviewRef.current = null
     }
   }, [seekPreviewRef])
+  // Mounted at a playhead past the start (#1268), the Preview cues there as
+  // a seek to it would: the frame, the second video under a transition, the
+  // audio tracks and the video overlays. The idle cue below would show only
+  // the frame. At the start there is nothing to move, which keeps a first
+  // mount as it was. A library clip shown instead (#403) cues nothing here;
+  // Back to sequence returns to this time.
+  const startSeekRef = useRef(startTime > 0 && !sourceMode)
+  useEffect(() => {
+    if (!startSeekRef.current) return
+    startSeekRef.current = false
+    seekRef.current(startTime)
+  }, [startTime])
 
   // Snap on committed seek (#391): only when the pointer releases the slider
   // — never on intermediate drag positions (scrubbing stays live and free)
@@ -3194,7 +3211,7 @@ export function PreviewPlayer({
   // The published position, readable outside the reactive graph: the
   // idle-cue effect below must not re-run on every published frame (that is
   // just playback), only when the content or idleness changes.
-  const sequenceTimeRef = useRef(0)
+  const sequenceTimeRef = useRef(startTime)
   useEffect(() => {
     sequenceTimeRef.current = sequenceTime
   }, [sequenceTime])

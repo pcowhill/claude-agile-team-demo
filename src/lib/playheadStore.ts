@@ -36,3 +36,13 @@ export function createPlayheadStore(initial = 0): PlayheadStore {
     },
   }
 }
+
+/**
+ * `time` held inside a sequence `total` seconds long: the rule the Preview
+ * applies to its own position after an edit, and the one the app applies
+ * while the Preview is closed (#1268), when the playhead still moves and
+ * edits still shorten the sequence under it.
+ */
+export function clampToSequence(time: number, total: number): number {
+  return Math.min(Math.max(time, 0), Math.max(total, 0))
+}

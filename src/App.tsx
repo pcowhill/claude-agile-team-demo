@@ -1,4 +1,4 @@
-import { Suspense, cloneElement, lazy, useCallback, useEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react'
+import { Suspense, cloneElement, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react'
 import type { DragEvent } from 'react'
 import { MediaLibrary } from './components/MediaLibrary'
 import { PreviewPlayer } from './components/PreviewPlayer'
@@ -11,7 +11,7 @@ import { openAutosaveStore } from './lib/autosave'
 import { blockDropAction } from './lib/blockDrag'
 import { mediaDropAction } from './lib/libraryDrop'
 import type { MediaDrop } from './lib/libraryDrop'
-import { createPlayheadStore } from './lib/playheadStore'
+import { clampToSequence, createPlayheadStore } from './lib/playheadStore'
 import { anchorOf, selectionExists } from './lib/selection'
 import { playheadSplitAt } from './lib/playheadSplit'
 import type { PlayheadSplit } from './lib/playheadSplit'
@@ -681,13 +681,16 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
   // offers the validated range they currently form (markedExportRange, the
   // one shared rule).
   const [markIn, setMarkIn] = useState<number | null>(null)
-  // The preview's playhead (#683), read on demand by Add ▾ › Shape group,
+  // The sequence's playhead (#683), read on demand by Add ▾ › Shape group,
   // and subscribed to by the graphical Timeline, which draws it (#1138).
-  // The Preview writes it; App never re-renders for it.
+  // The Preview writes it while it is open; App never re-renders for it.
+  // It outlives the Preview panel (#1268): a closed Preview leaves it where
+  // it was, and a reopened one starts from it.
   const [playheadRef] = useState(createPlayheadStore)
   // Seeks the preview's sequence (#1138), filled in by the preview: the
   // Timeline's ruler scrubs through it, and the Preview stays the one owner
-  // of playback. Null while the Preview panel is closed.
+  // of playback. Null while the Preview panel is closed, when the ruler
+  // moves the playhead itself (`seekSequence` below).
   const seekPreviewRef = useRef<((time: number) => void) | null>(null)
   // The one selection (#1139), shared by the graphical Timeline, the
   // Timeline List and the visual editors. Session state: not in the
@@ -868,12 +871,14 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
   // S splits the selected element, or with nothing selected the clip under
   // the playhead, at the playhead (#1146): app-wide, either case, as I / O
   // are. It waits behind the transport's guards (a field, a focused
-  // control, a dialog), and like Q / W it acts on the sequence's playhead,
-  // so it does nothing while the Preview is closed (#1104) or shows a
-  // library clip (#403). Where there is nothing to split it does nothing.
+  // control, a dialog), and it acts on the sequence's playhead, so it does
+  // nothing while the Preview shows a library clip (#403). With the Preview
+  // closed it still splits, as the Split button does: the playhead moves
+  // without the Preview since #1268, which is what had kept S off (#1104).
+  // Where there is nothing to split it does nothing.
   const sourcing = sourceClip !== null
   useEffect(() => {
-    if (!previewOpen || sourcing) return
+    if (sourcing) return
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.ctrlKey || event.metaKey || event.altKey) return
       if (event.key !== 's' && event.key !== 'S') return
@@ -884,7 +889,30 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
     }
     window.addEventListener('keydown', onKeyDown)
     return () => window.removeEventListener('keydown', onKeyDown)
-  }, [previewOpen, sourcing, timeline, selected, playheadRef, handleSplitAtPlayhead])
+  }, [sourcing, timeline, selected, playheadRef, handleSplitAtPlayhead])
+
+  // The playhead with the Preview closed (#1268). The Preview keeps its own
+  // position inside the sequence after an edit; while it is closed nothing
+  // does, so an edit that shortens the sequence past the playhead (a clip
+  // removed, another project opened) brings it back to the new end here,
+  // by the same rule. A layout effect, so the Timeline's line moves before
+  // the edit is painted.
+  useLayoutEffect(() => {
+    if (previewOpen) return
+    playheadRef.current = clampToSequence(playheadRef.current, totalDuration(timeline))
+  }, [previewOpen, timeline, playheadRef])
+  // The Timeline's ruler asks the Preview to seek, so the frame follows;
+  // with the Preview closed there is nothing to cue, and the ruler moves
+  // the playhead itself (#1268). Either way the Preview stays the one owner
+  // of playback while it is open.
+  const seekSequence = useCallback(
+    (time: number) => {
+      const seekPreview = seekPreviewRef.current
+      if (seekPreview !== null) seekPreview(time)
+      else playheadRef.current = clampToSequence(time, totalDuration(timeline))
+    },
+    [playheadRef, timeline],
+  )
 
   const hasFiles = (event: DragEvent) => event.dataTransfer.types.includes('Files')
 
@@ -1411,7 +1439,7 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
               // sequence, so a library clip's source preview (#403) gives
               // way to it, as Back would.
               handleExitSourcePreview()
-              seekPreviewRef.current?.(time)
+              seekSequence(time)
             }}
             stepSeconds={settings.stepSeconds}
             largeStepSeconds={settings.largeStepSeconds}

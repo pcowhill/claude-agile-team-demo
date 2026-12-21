@@ -81,7 +81,8 @@ import './TrackTimeline.css'
  * The playhead (#1138) is the Preview's: the line across the tracks is
  * drawn at the time the Preview publishes (`playhead`), and the ruler
  * scrubs by asking the Preview to seek (`onSeek`). The Preview stays the
- * one owner of playback.
+ * one owner of playback. With the Preview closed, the app moves the
+ * playhead itself on the same `onSeek` (#1268), and the line follows.
  *
  * The selection (#1139) is the app's, shared with the Timeline List and the
  * visual editors: a click on a block selects its element (`onSelect`), and

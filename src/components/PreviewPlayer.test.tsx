@@ -6,6 +6,7 @@ import type { LibraryClip } from '../lib/mediaLibrary'
 import { snapshotTimelineFrame } from '../lib/frameSnapshot'
 import { automaticExportFrame } from '../lib/exportSettings'
 import { pictureEffectRegistry } from '../lib/pictureEffect'
+import { createPlayheadStore } from '../lib/playheadStore'
 import { chooseFromFrameMenu, frameMenuItem, openFrameMenu } from '../test/frameMenu'
 
 // The frame capture behind Save frame and Freeze frame (#237/#379) draws on
@@ -3977,6 +3978,36 @@ describe("an overlay's picture effects in the preview (#872, step 3a)", () => {
     expect(card().style.clipPath).toBe('')
     seekTo('3.5')
     expect(screen.queryByTestId('preview-overlay-look-0')).toBeNull()
+  })
+})
+
+describe('a Preview mounted at the playhead (#1268)', () => {
+  const twoClips: TimelineState = {
+    entries: [
+      { id: 'e1', clipId: 'c1', name: 'first.webm', duration: 10, url: 'blob:first', inPoint: 0, outPoint: 10 },
+      { id: 'e2', clipId: 'c2', name: 'second.webm', duration: 10, url: 'blob:second', inPoint: 0, outPoint: 10 },
+    ],
+  }
+  const slider = () => screen.getByRole('slider', { name: 'Seek within sequence' })
+
+  it('starts where the playhead stands, not at 0, and keeps it there', () => {
+    const playheadRef = createPlayheadStore(13.5)
+    render(<PreviewPlayer timeline={twoClips} playheadRef={playheadRef} />)
+    expect(Number((slider() as HTMLInputElement).value)).toBeCloseTo(13.5, 2)
+    expect(screen.getByTestId('preview-position')).toHaveTextContent(/^0:14 \//)
+    expect(playheadRef.current).toBe(13.5)
+  })
+
+  it('starts at the end when the playhead stands past it, and writes that back', () => {
+    const playheadRef = createPlayheadStore(42)
+    render(<PreviewPlayer timeline={twoClips} playheadRef={playheadRef} />)
+    expect(Number((slider() as HTMLInputElement).value)).toBe(20)
+    expect(playheadRef.current).toBe(20)
+  })
+
+  it('starts at 0 with no playhead to read, as before', () => {
+    render(<PreviewPlayer timeline={twoClips} />)
+    expect(Number((slider() as HTMLInputElement).value)).toBe(0)
   })
 })
 
