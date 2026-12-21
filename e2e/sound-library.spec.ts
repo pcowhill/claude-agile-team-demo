@@ -7,8 +7,9 @@ type Page = import('@playwright/test').Page
 type Locator = import('@playwright/test').Locator
 
 /**
- * The Sound library plugin (#861): the Media Library header's Sound library…
- * lists short CC0 effects, and Add imports one as an ordinary audio clip.
+ * The Sound library plugin (#861): its short CC0 effects and music beds are
+ * the Sounds and Music sections of the Media Library header's Free media…
+ * (#1304), and Add imports one as an ordinary audio clip.
  * Exercised through the real chain: the manager loads the lazy chunk, the
  * button joins the header, Add downloads exactly one file through the dev
  * server and the app's own import path probes it, and the clip previews and
@@ -62,24 +63,27 @@ const headerControls = (page: Page): Promise<string[]> =>
     )
 
 async function openSoundLibrary(page: Page): Promise<Locator> {
-  await page.getByRole('button', { name: 'Sound library…' }).click()
-  const dialog = page.getByRole('dialog', { name: 'Sound library' })
+  await page.getByRole('button', { name: 'Free media…' }).click()
+  const dialog = page.getByRole('dialog', { name: 'Free media' })
   await expect(dialog).toBeVisible()
   return dialog
 }
 
-test('the header offers Sound library… only while the plugin is enabled, and disabling keeps added clips', async ({
+test('the header offers Free media… only while the plugin is enabled, and disabling keeps added clips (#1304)', async ({
   page,
 }) => {
   await page.goto('./')
   const before = await headerControls(page)
   expect(before[0]).toBe('Import clips')
-  expect(before).not.toContain('Sound library…')
+  expect(before).not.toContain('Free media…')
 
   await setSoundLibrary(page, true)
-  expect(await headerControls(page)).toEqual([before[0], 'Sound library…', ...before.slice(1)])
+  // One Free media… after Import clips, and no Sound library… of its own.
+  expect(await headerControls(page)).toEqual([before[0], 'Free media…', ...before.slice(1)])
 
   const dialog = await openSoundLibrary(page)
+  // The Sound library's two sections, in the one dialog.
+  await expect(dialog.getByRole('group', { name: 'Sound library' }).getByRole('region')).toHaveText([/^Sounds/, /^Music/])
   await dialog.getByRole('button', { name: 'Add Pop to the library' }).click()
   await expect(page.getByRole('button', { name: 'Add Pop.webm to timeline' })).toBeVisible()
   await dialog.getByRole('button', { name: 'Close' }).click()
@@ -167,9 +171,9 @@ test('the dialog works from the keyboard alone, Escape closes it, and closing st
 }) => {
   await page.goto('./')
   await setSoundLibrary(page, true)
-  await page.getByRole('button', { name: 'Sound library…' }).focus()
+  await page.getByRole('button', { name: 'Free media…' }).focus()
   await page.keyboard.press('Enter')
-  const dialog = page.getByRole('dialog', { name: 'Sound library' })
+  const dialog = page.getByRole('dialog', { name: 'Free media' })
   await expect(dialog).toBeVisible()
   const first = MANIFEST.sounds[0]
   await expect(dialog.getByRole('button', { name: `Play ${first.name}` })).toBeFocused()
@@ -225,7 +229,7 @@ test('adding a sound keeps focus on its Add and the list where it was scrolled, 
   await page.goto('./')
   await setSoundLibrary(page, true)
   const dialog = await openSoundLibrary(page)
-  const list = dialog.getByTestId('sound-library-list')
+  const list = dialog.getByTestId('free-media-list')
   // The last sound, scrolled into view: the list is scrolled, and the first
   // ▶, where focus used to land after every Add, is above the fold.
   const last = MANIFEST.sounds[MANIFEST.sounds.length - 1]
@@ -311,7 +315,7 @@ test('the Music category lists each bed with its mood and length, and a bed down
 
 for (const viewport of [
   { width: 1280, height: 720 },
-  { width: 360, height: 740 },
+  { width: 360, height: 640 },
 ]) {
   test(`the populated list fits at ${viewport.width}px: the dialog in the viewport, the list scrolling, every row on one line`, async ({
     page,
@@ -333,10 +337,10 @@ for (const viewport of [
     expect(box.x + box.width, `${inViewport}: right edge outside`).toBeLessThanOrEqual(viewport.width + 1)
     expect(box.y, `${inViewport}: top edge outside`).toBeGreaterThanOrEqual(0)
     expect(box.y + box.height, `${inViewport}: bottom edge outside`).toBeLessThanOrEqual(viewport.height + 1)
-    await expectNoHorizontalScroll(page, `with the sound library open ${where}`)
+    await expectNoHorizontalScroll(page, `with Free media… open ${where}`)
 
     // The list scrolls inside the dialog rather than overflowing it.
-    const list = dialog.getByTestId('sound-library-list')
+    const list = dialog.getByTestId('free-media-list')
     await expectWithin(list, dialog, { what: `the list ${where}` })
     const scroll = await list.evaluate((node) => ({
       scrollHeight: node.scrollHeight,
@@ -361,6 +365,16 @@ for (const viewport of [
       }),
     )
     expect(offLine, `rows whose parts are not on one line ${where}`).toEqual([])
+    // The section titles (Sounds, Music) and the categories inside Sounds
+    // each lie inside the list, on one line, once scrolled to (#1304).
+    const headings = dialog.locator('.free-media-section > h4, .sound-library-category > h5')
+    await expect(headings).toHaveText(['Sounds', ...new Set(MANIFEST.sounds.filter((sound) => sound.category !== 'Music').map((sound) => sound.category)), 'Music'])
+    await expectNoWrap(headings, `a Free media heading ${where}`)
+    for (const heading of await headings.all()) {
+      await heading.scrollIntoViewIfNeeded()
+      await expectWithin(heading, list, { what: `the heading "${await heading.textContent()}" ${where}` })
+    }
+    await list.evaluate((node) => node.scrollTo(0, 0))
     const clean: number[] = []
     for (let index = 0; index < MANIFEST.sounds.length; index++) {
       await expectWithin(rows.nth(index), list, { axis: 'x', what: `sound row ${index + 1} ${where}` })
@@ -380,10 +394,10 @@ for (const viewport of [
     }
     await style.evaluate((node) => (node as Element).remove())
 
-    await dialog.screenshot({ path: testInfo.outputPath(`sound-library-${viewport.width}.png`) })
+    await dialog.screenshot({ path: testInfo.outputPath(`free-media-${viewport.width}.png`) })
     // And with the list scrolled to the music beds (#869), whose rows carry a mood.
     await dialog.getByRole('region', { name: 'Music' }).scrollIntoViewIfNeeded()
-    await dialog.screenshot({ path: testInfo.outputPath(`sound-library-music-${viewport.width}.png`) })
+    await dialog.screenshot({ path: testInfo.outputPath(`free-media-music-${viewport.width}.png`) })
 
     // The header, on a populated library (`development.md`: an empty panel
     // cannot overflow): three sounds added through the dialog itself.
@@ -429,15 +443,15 @@ for (const viewport of [
     // "…" drawn in a taller fallback font or not, as button-clusters.spec
     // checks for the header without it.
     const header = page.locator('.library-header button, .library-header select')
-    const cleanHeight = await expectAlignedLines(header, `the library header with Sound library… ${where}`)
+    const cleanHeight = await expectAlignedLines(header, `the library header with Free media… ${where}`)
     const tallStyle = await page.addStyleTag({
       content: '.library-header > button:nth-of-type(2) { font-size: 150% !important; }',
     })
-    const tallHeight = await expectAlignedLines(header, `the library header with Sound library… ${where}, taller glyphs`)
+    const tallHeight = await expectAlignedLines(header, `the library header with Free media… ${where}, taller glyphs`)
     expect(Math.abs(tallHeight - cleanHeight), `a taller "…" changed the header's height ${where}`).toBeLessThanOrEqual(1)
     await tallStyle.evaluate((node) => (node as Element).remove())
     await page.getByRole('region', { name: 'Media library' }).screenshot({
-      path: testInfo.outputPath(`library-with-sound-library-${viewport.width}.png`),
+      path: testInfo.outputPath(`library-with-free-media-${viewport.width}.png`),
     })
     await expectWithin(page.locator('.library-header'), page.getByRole('region', { name: 'Media library' }), {
       axis: 'x',

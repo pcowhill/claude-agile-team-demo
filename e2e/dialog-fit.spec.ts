@@ -198,6 +198,43 @@ test.describe('Tall dialogs fit the window (#948)', () => {
     )
   })
 
+  // Free media… (#1304), populated: the Sound library's every sound and
+  // track listed. Its list scrolls on its own, so on a short window the
+  // dialog stays inside the window, heading and Close on screen, and the
+  // overlay and the page never scroll.
+  for (const [width, height] of [
+    [1280, 400],
+    [360, 640],
+  ] as const) {
+    test(`Free media… stays inside a ${width}×${height} window, its heading and Close on screen (#1304)`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height })
+      await page.goto('./')
+      await chooseFromFileMenu(page, 'Plugins…')
+      const plugins = page.getByRole('dialog', { name: 'Plugins' })
+      await plugins.getByRole('button', { name: 'Enable Sound library', exact: true }).click()
+      await expect(plugins.getByRole('button', { name: 'Disable Sound library', exact: true })).toBeVisible()
+      await plugins.getByRole('button', { name: 'Close' }).click()
+      await page.getByRole('button', { name: 'Free media…', exact: true }).click()
+      const dialog = page.getByRole('dialog', { name: 'Free media' })
+      await expect(dialog.locator('.sound-library-row').first()).toBeVisible()
+      const fit = await measure(dialog)
+      const where = `Free media at ${width}×${height}: ${JSON.stringify(fit)}`
+      expect(fit.dialog.top, `${where}: the dialog's top margin`).toBeGreaterThanOrEqual(MARGIN - TOLERANCE)
+      expect(fit.dialog.bottom, `${where}: the dialog's bottom margin`).toBeLessThanOrEqual(
+        fit.window - MARGIN + TOLERANCE,
+      )
+      expect(fit.lastButton.bottom, `${where}: Close in the dialog`).toBeLessThanOrEqual(fit.dialog.bottom + TOLERANCE)
+      expect(fit.overlay.scrollHeight, `${where}: the overlay does not scroll`).toBeLessThanOrEqual(
+        fit.overlay.clientHeight + TOLERANCE,
+      )
+      expect(fit.page.scrollHeight, `${where}: the page does not scroll`).toBeLessThanOrEqual(
+        fit.page.clientHeight + TOLERANCE,
+      )
+    })
+  }
+
   test("the Trim window's rows keep their spacing inside the body", async ({ page }) => {
     // The Trim family's window is a flex column with a 0.6rem gap
     // (TrimDialog.css). Its rows moved into `.dialog-body` with #948, and

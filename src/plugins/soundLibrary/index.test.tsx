@@ -6,8 +6,10 @@ import { libraryHeaderContributions } from '../../lib/libraryHeader'
 import type { ProbedMedia } from '../../lib/probeMedia'
 import { builtInPlugins } from '../catalog'
 import { activate, SOUND_LIBRARY_ITEM_ID } from './index'
-import { SoundLibraryDialog } from './SoundLibraryDialog'
-import { formatSoundLength, SOUNDS } from './sounds'
+import { FreeMediaDialog } from '../../components/FreeMediaDialog'
+import type { LibraryHeaderContentProps } from '../../lib/libraryHeader'
+import { SoundLibraryContent } from './SoundLibraryContent'
+import { formatSoundLength, MUSIC_CATEGORY, SOUNDS } from './sounds'
 import type { LibrarySound } from './sounds'
 import manifest from './sounds/manifest.json'
 
@@ -66,6 +68,31 @@ const twoSounds: LibrarySound[] = [
   { id: 'click', name: 'Click', category: 'Clicks and keys', duration: 0.128, licence: 'CC0-1.0', source: 's', url: '/sounds/click.webm' },
 ]
 
+/** A music bed beside them, for the one-preview-across-sections check. */
+const bed: LibrarySound = {
+  id: 'bed',
+  name: 'Bed',
+  category: 'Music',
+  mood: 'Calm',
+  duration: 80,
+  licence: 'CC0-1.0',
+  source: 's',
+  url: '/sounds/bed.webm',
+}
+
+type ContentOptions = Partial<Pick<Parameters<typeof SoundLibraryContent>[0], 'sounds' | 'fetchSound' | 'createAudio'>>
+
+/**
+ * The plugin's sections inside the core Free media… dialog (#1304), as the
+ * header opens them: the status line and Close are the dialog's.
+ */
+function renderInDialog(options: ContentOptions, onImportFiles = vi.fn(), onClose = vi.fn()) {
+  const Content = (props: LibraryHeaderContentProps) => <SoundLibraryContent {...props} {...options} />
+  return render(
+    <FreeMediaDialog sources={[{ id: 'sound-library:test', name: 'Sound library', Content }]} onImportFiles={onImportFiles} onClose={onClose} />,
+  )
+}
+
 describe('Sound library plugin (#861)', () => {
   it('is a catalog entry with a lazy load, and needs no projectUses', async () => {
     const spec = builtInPlugins.find((plugin) => plugin.id === 'sound-library')
@@ -92,15 +119,32 @@ describe('Sound library plugin (#861)', () => {
     }
   })
 
-  it('adds Sound library… right after Import clips, and the deactivate removes it', () => {
+  it('adds Free media… right after Import clips, and no Sound library…; the deactivate removes it (#1304)', () => {
     render(<App probeMedia={probeMedia} />)
-    expect(screen.queryByRole('button', { name: 'Sound library…' })).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Free media…' })).toBeNull()
     enable()
-    expect(libraryHeaderContributions.find(SOUND_LIBRARY_ITEM_ID)?.label).toBe('Sound library…')
-    const button = screen.getByRole('button', { name: 'Sound library…' })
+    expect(libraryHeaderContributions.find(SOUND_LIBRARY_ITEM_ID)?.name).toBe('Sound library')
+    const button = screen.getByRole('button', { name: 'Free media…' })
     expect(screen.getByRole('button', { name: 'Import clips' }).nextElementSibling).toBe(button)
-    disable()
     expect(screen.queryByRole('button', { name: 'Sound library…' })).toBeNull()
+    disable()
+    expect(screen.queryByRole('button', { name: 'Free media…' })).toBeNull()
+  })
+
+  it('Free media… opens one dialog with the Sounds and Music sections, in that order (#1304)', async () => {
+    enable()
+    render(<App probeMedia={probeMedia} />)
+    await userEvent.click(screen.getByRole('button', { name: 'Free media…' }))
+    const dialog = screen.getByRole('dialog', { name: 'Free media' })
+    const source = within(dialog).getByRole('group', { name: 'Sound library' })
+    expect(within(source).getAllByRole('region').map((section) => section.getAttribute('aria-label'))).toEqual([
+      'Sounds',
+      'Music',
+    ])
+    expect(within(source).getAllByRole('heading', { level: 4 }).map((heading) => heading.textContent)).toEqual([
+      'Sounds',
+      'Music',
+    ])
   })
 
   it('Add imports the sound as an ordinary clip under its name, and it stays when the plugin is disabled', async () => {
@@ -108,8 +152,8 @@ describe('Sound library plugin (#861)', () => {
     try {
       enable()
       render(<App probeMedia={probeMedia} />)
-      await userEvent.click(screen.getByRole('button', { name: 'Sound library…' }))
-      const dialog = screen.getByRole('dialog', { name: 'Sound library' })
+      await userEvent.click(screen.getByRole('button', { name: 'Free media…' }))
+      const dialog = screen.getByRole('dialog', { name: 'Free media' })
       await userEvent.click(within(dialog).getByRole('button', { name: 'Add Whoosh to the library' }))
       expect(await within(dialog).findByText('Added Whoosh to the library.')).toBeInTheDocument()
       expect(fetchSpy).toHaveBeenCalledTimes(1)
@@ -118,10 +162,10 @@ describe('Sound library plugin (#861)', () => {
       await waitFor(() => expect(within(clips).getAllByRole('listitem')).toHaveLength(1))
       expect(within(clips).getByText('Whoosh.webm')).toBeInTheDocument()
       // The dialog stays open for the next sound.
-      expect(screen.getByRole('dialog', { name: 'Sound library' })).toBeInTheDocument()
+      expect(screen.getByRole('dialog', { name: 'Free media' })).toBeInTheDocument()
 
       disable()
-      expect(screen.queryByRole('dialog', { name: 'Sound library' })).toBeNull()
+      expect(screen.queryByRole('dialog', { name: 'Free media' })).toBeNull()
       expect(within(clips).getByText('Whoosh.webm')).toBeInTheDocument()
     } finally {
       fetchSpy.mockRestore()
@@ -133,12 +177,12 @@ describe('disabling Sound library while its dialog is open (#861)', () => {
   it('closes the dialog, and enabling the plugin again does not reopen it', async () => {
     enable()
     render(<App probeMedia={probeMedia} />)
-    await userEvent.click(screen.getByRole('button', { name: 'Sound library…' }))
-    expect(screen.getByRole('dialog', { name: 'Sound library' })).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Free media…' }))
+    expect(screen.getByRole('dialog', { name: 'Free media' })).toBeInTheDocument()
     disable()
-    expect(screen.queryByRole('dialog', { name: 'Sound library' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: 'Free media' })).toBeNull()
     enable()
-    expect(screen.queryByRole('dialog', { name: 'Sound library' })).toBeNull()
+    expect(screen.queryByRole('dialog', { name: 'Free media' })).toBeNull()
   })
 })
 
@@ -148,8 +192,8 @@ describe('adding a sound keeps the user\'s place in the list (#889 review)', () 
     try {
       enable()
       render(<App probeMedia={probeMedia} />)
-      await userEvent.click(screen.getByRole('button', { name: 'Sound library…' }))
-      const dialog = screen.getByRole('dialog', { name: 'Sound library' })
+      await userEvent.click(screen.getByRole('button', { name: 'Free media…' }))
+      const dialog = screen.getByRole('dialog', { name: 'Free media' })
       // Not the first sound: the first ▶ is where focus used to land.
       const last = SOUNDS[SOUNDS.length - 1]
       const add = within(dialog).getByRole('button', { name: `Add ${last.name} to the library` })
@@ -167,7 +211,7 @@ describe('adding a sound keeps the user\'s place in the list (#889 review)', () 
     let finish: (response: Response) => void = () => {}
     const fetchSound = vi.fn(() => new Promise<Response>((resolve) => (finish = resolve)))
     const onImportFiles = vi.fn()
-    render(<SoundLibraryDialog onImportFiles={onImportFiles} onClose={vi.fn()} sounds={twoSounds} fetchSound={fetchSound} />)
+    renderInDialog({ sounds: twoSounds, fetchSound }, onImportFiles)
     const add = screen.getByRole('button', { name: 'Add Click to the library' })
     await userEvent.click(add)
     expect(add).toHaveAttribute('aria-disabled', 'true')
@@ -183,9 +227,9 @@ describe('adding a sound keeps the user\'s place in the list (#889 review)', () 
 })
 
 describe('the Music category (#869)', () => {
-  it('lists the music beds last, each with its name, its mood and its length in minutes and seconds', () => {
-    render(<SoundLibraryDialog onImportFiles={vi.fn()} onClose={vi.fn()} fetchSound={vi.fn()} />)
-    const music = SOUNDS.filter((sound) => sound.category === 'Music')
+  it('lists the music beds in the Music section, last, each with its name, its mood and its length in minutes and seconds', () => {
+    renderInDialog({ fetchSound: vi.fn() })
+    const music = SOUNDS.filter((sound) => sound.category === MUSIC_CATEGORY)
     expect(music.length).toBeGreaterThanOrEqual(5)
     expect(music.length).toBeLessThanOrEqual(8)
     // Last, after every effect.
@@ -221,12 +265,14 @@ describe('the Music category (#869)', () => {
   })
 })
 
-describe('the Sound library dialog (#861)', () => {
-  it('lists every sound under its category with its length, the first Play focused', () => {
-    render(<SoundLibraryDialog onImportFiles={vi.fn()} onClose={vi.fn()} fetchSound={vi.fn()} />)
-    const categories = [...new Set(SOUNDS.map((sound) => sound.category))]
+describe('the Sound library\'s sections in Free media… (#861, #1304)', () => {
+  it('lists every effect in Sounds under its category with its length, the first Play focused', () => {
+    renderInDialog({ fetchSound: vi.fn() })
+    const sounds = screen.getByRole('region', { name: 'Sounds' })
+    const categories = [...new Set(SOUNDS.filter((sound) => sound.category !== MUSIC_CATEGORY).map((sound) => sound.category))]
+    expect(within(sounds).getAllByRole('heading', { level: 5 }).map((heading) => heading.textContent)).toEqual(categories)
     for (const category of categories) {
-      const section = screen.getByRole('region', { name: category })
+      const section = within(sounds).getByRole('group', { name: category })
       const names = within(section)
         .getAllByRole('listitem')
         .map((row) => row.querySelector('.sound-library-name')?.textContent)
@@ -241,7 +287,7 @@ describe('the Sound library dialog (#861)', () => {
   it('Add fetches only that file and hands the library a File named for the sound', async () => {
     const onImportFiles = vi.fn()
     const fetchSound = vi.fn(() => okResponse('opus'))
-    render(<SoundLibraryDialog onImportFiles={onImportFiles} onClose={vi.fn()} sounds={twoSounds} fetchSound={fetchSound} />)
+    renderInDialog({ sounds: twoSounds, fetchSound }, onImportFiles)
     await userEvent.click(screen.getByRole('button', { name: 'Add Click to the library' }))
     await screen.findByText('Added Click to the library.')
     expect(fetchSound).toHaveBeenCalledTimes(1)
@@ -256,19 +302,17 @@ describe('the Sound library dialog (#861)', () => {
   it('a failed download imports nothing and says why', async () => {
     const onImportFiles = vi.fn()
     const fetchSound = vi.fn(() => Promise.resolve(new Response('', { status: 404 })))
-    render(<SoundLibraryDialog onImportFiles={onImportFiles} onClose={vi.fn()} sounds={twoSounds} fetchSound={fetchSound} />)
+    renderInDialog({ sounds: twoSounds, fetchSound }, onImportFiles)
     await userEvent.click(screen.getByRole('button', { name: 'Add Whoosh to the library' }))
     expect(await screen.findByText('Whoosh could not be downloaded: the server answered 404.')).toBeInTheDocument()
     expect(onImportFiles).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: 'Add Whoosh to the library' })).not.toHaveAttribute('aria-disabled')
   })
 
-  it('plays one preview at a time, stops on a second press, and stops when the dialog closes', async () => {
+  it('plays one preview at a time, across Sounds and Music, stops on a second press, and stops when the dialog closes', async () => {
     const audio = fakeAudio()
     const createAudio = vi.fn(() => audio as unknown as HTMLAudioElement)
-    const { unmount } = render(
-      <SoundLibraryDialog onImportFiles={vi.fn()} onClose={vi.fn()} sounds={twoSounds} fetchSound={vi.fn()} createAudio={createAudio} />,
-    )
+    const { unmount } = renderInDialog({ sounds: [...twoSounds, bed], fetchSound: vi.fn(), createAudio })
     // Nothing is fetched or streamed until ▶ is pressed.
     expect(createAudio).not.toHaveBeenCalled()
     await userEvent.click(screen.getByRole('button', { name: 'Play Whoosh' }))
@@ -291,18 +335,14 @@ describe('the Sound library dialog (#861)', () => {
     act(() => audio.onended?.())
     expect(screen.getByRole('button', { name: 'Play Click' })).toBeInTheDocument()
 
+    // A bed in Music replaces an effect in Sounds on the same element.
     await userEvent.click(screen.getByRole('button', { name: 'Play Whoosh' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Play Bed' }))
+    expect(audio.src).toBe('/sounds/bed.webm')
+    expect(screen.getByRole('button', { name: 'Play Whoosh' })).toHaveAttribute('aria-pressed', 'false')
+    expect(createAudio).toHaveBeenCalledTimes(1)
     unmount()
     expect(audio.paused).toBe(true)
     expect(audio.src).toBe('')
-  })
-
-  it('Escape and Close close it', async () => {
-    const onClose = vi.fn()
-    render(<SoundLibraryDialog onImportFiles={vi.fn()} onClose={onClose} sounds={twoSounds} fetchSound={vi.fn()} />)
-    await userEvent.keyboard('{Escape}')
-    expect(onClose).toHaveBeenCalledTimes(1)
-    await userEvent.click(screen.getByRole('button', { name: 'Close' }))
-    expect(onClose).toHaveBeenCalledTimes(2)
   })
 })

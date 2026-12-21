@@ -228,7 +228,7 @@ export function mediaLibraryReducer(
  * row whose name has shrunk to its floor has no width to spare: `0:00.9`
  * (50px at the row's font in Chromium) moved such rows' buttons onto a
  * second line, where `0.9s` (33.5px) is narrower than the `0:01` (35.4px)
- * it replaces. The Sound library dialog's `0.1 s` has a space the row
+ * it replaces. The Sound library's rows in Free media… show `0.1 s`, a space the row
  * cannot afford.
  *
  * Only the library's length column uses this. `formatDuration` also draws
