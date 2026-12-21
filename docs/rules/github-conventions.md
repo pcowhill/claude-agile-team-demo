@@ -15,7 +15,7 @@
 | `tech-debt` | Necessary engineering improvement without direct feature value. |
 | `blocked` | Cannot proceed; a comment must say what blocks it and link the blocker. |
 | `process` | Changes to how the AI team works (rules, CI strategy, workflow). See `process-improvement.md`. |
-| `flake-watch` | With `bug`: a flaky test seen once and not reproduced, watched for recurrence. Closed after five clean CI runs of the job, or for an e2e spec its browser's shard jobs, that run it (#588, #1182), unless it recurred after an earlier close (#968) or was reproduced on demand (#1003), which are measured instead. See `quality-and-ci.md`. |
+| `flake-watch` | With `bug`: a flaky test seen once and not reproduced, watched for recurrence. Closed after five clean CI runs of the job, or for an e2e spec its browser's shard jobs, that run it (#588, #1182), and no sooner than 24 hours after the last sighting (#1316), unless it recurred after an earlier close (#968) or was reproduced on demand (#1003), which are measured instead. See `quality-and-ci.md`. |
 | `customer-preview` | The customer wants to try this change on a preview URL before it merges (#1075, #1077). Put on an issue by the customer, or by the **Customer feedback with preview** template; carried onto derived issues and the PR. A passing review of such a PR does not merge it. See "Customer-preview PRs" in `review.md`. |
 
 Keep the taxonomy small. Add a new label only for a clear, durable purpose,

@@ -39,7 +39,8 @@ worse than no test, because it manufactures false confidence.
 - Flaky tests are bugs: file an issue, and fix or quarantine them
   deliberately — never by deleting coverage to get green.
 - **A flake nobody can reproduce expires after five clean CI runs**
-  (customer-directed, #588). A sighting can be a flaky retry in a green
+  (customer-directed, #588), and no sooner than 24 hours after it was
+  last seen (#1316). A sighting can be a flaky retry in a green
   job, which the reviewer finds by reading the shard summaries of the PR
   run and of `main`'s latest push runs before merging (`review.md`,
   "Reviewing a PR", #1224, #1275). A failure seen
@@ -76,9 +77,13 @@ worse than no test, because it manufactures false confidence.
     where the reporter's summary names the failed and flaky tests. For a
     browser's shards, that is all three shards' logs. A successful unit job
     needs no log: vitest does not retry.
-  - **At five clean runs**, close the issue as `not_planned`, listing the
-    five runs. Short of five, comment the count and its runs, but only
-    when it has moved since the last such comment.
+  - **At five clean runs, and no sooner than 24 hours after the last
+    sighting**, close the issue as `not_planned`, listing the five runs.
+    Short of five, comment the count and its runs, but only when it has
+    moved since the last such comment. When the fifth run comes before
+    the 24 hours are up, the comment says so ("5 of 5; closes after
+    <time>"). The first session to orient after that time closes the
+    issue, unless the test has failed again in the meantime.
   - **A measured cause ends the watch, and the count does not.** Once the
     failure has been explained by a measurement and a fix can be named, it
     is no longer a flake nobody can reproduce, so this rule stops applying.
@@ -141,6 +146,22 @@ worse than no test, because it manufactures false confidence.
   session can re-read. The watch existed before this rule as "close it
   after a few weeks of green suites", and #442 carried that for more than
   two months: a date judged by feel never arrived, and a count does.
+  **The 24-hour floor** (#1316) exists because under `Go X` a run starts
+  every 10 to 15 minutes, so five clean runs had come to take about an
+  hour. #1281, #1274, #1294 and #1192 each closed by count 51 to 74
+  minutes after filing. An hour of green runs says little about a flake
+  that fails one run in ten: such a flake passes five runs in a row more
+  than half the time (0.9⁵ ≈ 0.59). Of the six recurrences after a close
+  by count that this file and #1316 record, five came within 24 hours
+  of the close:
+  - #788, 44 min after;
+  - #1294, 1 h 23 min after;
+  - #989, about 2 h after;
+  - #741, about 4 h after;
+  - #967, about 5 h after.
+
+  The sixth, #1223, came about 58 h after. The floor keeps the
+  customer's five and only ever holds a watch open longer.
 - **A flake fix that changes the test's shape greps for that shape**
   (#1068). Sometimes a flaky test is fixed by changing how the test
   samples, waits or reads, not by changing the app. Then the fix's author
