@@ -126,8 +126,11 @@ corner's anti-aliased pixels one shade apart between otherwise identical
 runs — so a retake rewrites a file only when the UI changed; the run
 prints *unchanged*, *kept* or *rewritten* for each image. A retake on
 another machine differs in the text's pixels (its fonts), which is a
-retake, not a defect. Keep the set small — the current budget is stated
-in the PR that last retook it — and the pictures in Quick Start only;
+retake, not a defect. So an image is not called stale until the command
+has been run at the commit that last wrote it, as
+`docs/rules/development.md` describes (#1276). Keep the set small — the
+current budget is stated in the PR that last retook it — and the
+pictures in Quick Start only;
 `tools/guide/guideContent.test.ts` counts them.
 
 ## The Feature Index

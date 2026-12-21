@@ -318,6 +318,31 @@ does. Do not write ADRs for trivial or easily reversed choices.
   headers without running the command, so the stale
   `editor-after-import.png` surfaced only when #1238's author ran it for
   that PR's own images. It became #1239, done in #1240.
+  **Before an image is called stale, rule out the machine** (#1276). The
+  app's text uses `system-ui`, so containers with different fonts draw
+  the same tree a few pixels apart, and the command reports that as
+  `rewritten` too. So before a session files an image as stale, retakes
+  one its own change does not alter, or names a commit as the cause, it
+  runs the command at the commit that last wrote the image, in a
+  worktree:
+
+  ```sh
+  IMG=docs/guide/images/editor-after-import.png
+  C=$(git log -1 --format=%h -- "$IMG") W=$(mktemp -d)
+  git worktree add -q --detach "$W" "$C" && ln -s "$PWD/node_modules" "$W/node_modules"
+  (cd "$W" && npm run -s guide:screenshots | grep png)
+  git worktree remove --force "$W"
+  ```
+
+  If the image reads `rewritten` at its own commit too, the difference is
+  this machine's fonts, not the code. The image is neither filed nor
+  retaken for it, and the PR body or the issue quotes that run. An image
+  the PR's own change alters is still retaken. The check took 6.4 s, and
+  the worktree leaves the checkout clean. Both of the 2026-12-21
+  retrospective's stale-screenshot bugs were fonts. #1261 measured it
+  before anything was retaken. #1269 did not, and #1271 merged a retake
+  credited to #1262's second commit, when the image already read
+  `rewritten — 2687` at the commit that wrote it.
 - **A PR for a `customer-preview` issue carries the label too.** The
   label on the PR is what makes the deploy build its preview (#1087) and
   what tells the reviewer not to merge on a passing review (`review.md`,
