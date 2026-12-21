@@ -261,6 +261,52 @@ test.describe('guide walkthroughs (#1303)', () => {
     expect(follows).toBe('Show me in my project')
   })
 
+  test('at 700×800 a control scrolled out of its panel is not outlined outside that panel (#1309)', async ({
+    page,
+  }, testInfo) => {
+    // The narrow arrangement: the Inspector is a tab of the bottom stack, so
+    // opening the zoom editor inline scrolls the panel and carries the
+    // centre field up out of its visible box.
+    await page.setViewportSize({ width: 700, height: 800 })
+    await page.goto('./')
+    await importClip(page)
+    await page.getByRole('button', { name: `Add ${CLIP} to timeline` }).click()
+    await timeline(page).locator('.tt-block').first().click()
+    await page.getByRole('tab', { name: 'Inspector', exact: true }).click()
+    await startZoomWalkthrough(page)
+    await expectStep(page, 'open-effect-menu')
+    await inspector(page).getByRole('button', { name: `+ Effect on ${POSITION}`, exact: true }).click()
+    await page.getByRole('menu', { name: `+ Effect on ${POSITION}` }).getByRole('menuitem', { name: 'Zoom', exact: true }).click()
+    await expectStep(page, 'zoom-scale')
+    await bubble(page).getByRole('button', { name: 'Next', exact: true }).click()
+    await expectStep(page, 'zoom-centre')
+    await inspector(page).getByRole('button', { name: `Adjust Zoom 1 of ${POSITION} visually`, exact: true }).click()
+    await expect(page.getByTestId('walkthrough')).toHaveAttribute('data-step', 'zoom-centre')
+
+    // The outline, where it shows at all, lies inside the Inspector panel's
+    // visible box; the panel and the outline read in one page read. 1 px for
+    // sub-pixel edges.
+    await expect
+      .poll(
+        () =>
+          inspector(page).evaluate((region) => {
+            const outline = document.querySelector<HTMLElement>('[data-testid="walkthrough-highlight"]')!
+            const panel = region.getBoundingClientRect()
+            if (outline.hidden) return { inside: true, outline: 'hidden' }
+            const box = outline.getBoundingClientRect()
+            const inside =
+              box.left >= panel.left - 1 &&
+              box.top >= panel.top - 1 &&
+              box.right <= panel.right + 1 &&
+              box.bottom <= panel.bottom + 1
+            return { inside, outline: JSON.stringify({ box, panel }) }
+          }),
+        { message: 'the outline inside the Inspector panel after Adjust visually…' },
+      )
+      .toMatchObject({ inside: true })
+    await page.screenshot({ path: testInfo.outputPath('walkthrough-centre-scrolled-700x800.png') })
+  })
+
   // Rendered evidence (#1303, a new visible surface): at each size, on a
   // populated project, the bubble lies inside the window and clear of the
   // outlined control, at a step in the Timeline, one in the Inspector and

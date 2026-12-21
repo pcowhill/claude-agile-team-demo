@@ -8,7 +8,8 @@ import type { Selection } from '../lib/selection'
 import type { TimelineState } from '../lib/timeline'
 import { acknowledgedKey, currentStep, findTarget, stepCount } from '../lib/walkthrough'
 import type { CurrentStep, Walkthrough as WalkthroughSpec, WalkthroughWorld } from '../lib/walkthrough'
-import { placeBubble } from '../lib/walkthroughPlacement'
+import { clipBox, placeBubble } from '../lib/walkthroughPlacement'
+import type { Box } from '../lib/walkthroughPlacement'
 import './Walkthrough.css'
 
 /**
@@ -42,6 +43,43 @@ function richText(text: string): ReactNode {
 
 /** How long a moved bubble lets clicks through: longer than a double-click's interval. */
 const SETTLE_MS = 600
+
+/** How far the outline stands off its control, on every side. */
+const OUTLINE_OFFSET = 3
+
+/**
+ * The ancestors whose overflow clips `element`: a panel's scrolling body,
+ * a list. Read once per step, since these styles do not change while it
+ * shows; their boxes are read every frame (#1309). Overflow clips only
+ * along the chain of containing blocks, so a `position: fixed` box, such
+ * as an open menu's panel, escapes every ancestor. An absolutely
+ * positioned box skips the ancestors between it and its positioned one.
+ * A transformed ancestor that holds a fixed box is not modelled: none of
+ * the app's controls sit in one.
+ */
+function clippingAncestors(element: Element): Element[] {
+  const found: Element[] = []
+  let position = getComputedStyle(element).position
+  for (let node = element.parentElement; node !== null && node !== document.body; node = node.parentElement) {
+    if (position === 'fixed') break
+    const style = getComputedStyle(node)
+    if (position === 'absolute' && style.position === 'static') continue
+    if (style.overflowX !== 'visible' || style.overflowY !== 'visible') found.push(node)
+    position = style.position
+  }
+  return found
+}
+
+/** An element's client area, inside its borders and scrollbars, in window coordinates. */
+function clientBox(element: Element): Box {
+  const rect = element.getBoundingClientRect()
+  return {
+    left: rect.left + element.clientLeft,
+    top: rect.top + element.clientTop,
+    width: element.clientWidth,
+    height: element.clientHeight,
+  }
+}
 
 const stepKey = (current: CurrentStep): string => (current.kind === 'finish' ? 'finish' : current.step.id)
 
@@ -140,25 +178,48 @@ export function Walkthrough({ walkthrough, timeline, library, selection, panels,
   }, [key])
 
   // Follow the control as panels resize and lists scroll: one read a frame
-  // while the walkthrough runs, written straight to the two elements.
+  // while the walkthrough runs, written straight to the two elements. Only
+  // the part of the control its panel shows counts (#1309): the outline is
+  // fixed to the window, so a control scrolled out of its panel would
+  // otherwise be outlined over whatever lies beyond the panel. Part shown,
+  // the outline is cut at the panel's edge; none shown, there is no outline
+  // and the bubble waits at the bottom of the window, as for a missing
+  // control, until the control is scrolled back.
   useLayoutEffect(() => {
     let frame = 0
+    const ancestors = element === null ? [] : clippingAncestors(element)
     const place = () => {
       const bubble = bubbleRef.current
       const highlight = highlightRef.current
       const arrow = arrowRef.current
       if (bubble !== null && highlight !== null && arrow !== null) {
         const rect = element?.isConnected === true ? element.getBoundingClientRect() : null
-        const visible = rect !== null && rect.width > 0 && rect.height > 0
-        highlight.hidden = !visible
-        if (visible) {
-          highlight.style.left = `${rect.left - 3}px`
-          highlight.style.top = `${rect.top - 3}px`
-          highlight.style.width = `${rect.width + 6}px`
-          highlight.style.height = `${rect.height + 6}px`
+        const clips = [
+          ...ancestors.map(clientBox),
+          { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight },
+        ]
+        const shown = rect === null || rect.width <= 0 || rect.height <= 0 ? null : clipBox(rect, clips)
+        const outline =
+          rect === null || shown === null
+            ? null
+            : clipBox(
+                {
+                  left: rect.left - OUTLINE_OFFSET,
+                  top: rect.top - OUTLINE_OFFSET,
+                  width: rect.width + 2 * OUTLINE_OFFSET,
+                  height: rect.height + 2 * OUTLINE_OFFSET,
+                },
+                clips,
+              )
+        highlight.hidden = outline === null
+        if (outline !== null) {
+          highlight.style.left = `${outline.left}px`
+          highlight.style.top = `${outline.top}px`
+          highlight.style.width = `${outline.width}px`
+          highlight.style.height = `${outline.height}px`
         }
         const placed = placeBubble(
-          visible ? rect : null,
+          shown,
           { width: bubble.offsetWidth, height: bubble.offsetHeight },
           { width: window.innerWidth, height: window.innerHeight },
         )

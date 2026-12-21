@@ -83,3 +83,26 @@ export function placeBubble(
   }
   return fallback
 }
+
+/**
+ * The part of `box` that lies inside every one of `clips`, or null when
+ * none of it does (#1309). The clips are the boxes of the control's
+ * scrolling ancestors and the window: a control scrolled out of its panel
+ * is outside its panel's box, so it has no visible part, and the outline
+ * drawn from it never spills over the panels around it. A clip is the
+ * ancestor's client area, inside its borders and scrollbars.
+ */
+export function clipBox(box: Box, clips: readonly Box[]): Box | null {
+  let left = box.left
+  let top = box.top
+  let right = box.left + box.width
+  let bottom = box.top + box.height
+  for (const clip of clips) {
+    left = Math.max(left, clip.left)
+    top = Math.max(top, clip.top)
+    right = Math.min(right, clip.left + clip.width)
+    bottom = Math.min(bottom, clip.top + clip.height)
+  }
+  if (right <= left || bottom <= top) return null
+  return { left, top, width: right - left, height: bottom - top }
+}
