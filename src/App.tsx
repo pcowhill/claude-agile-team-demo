@@ -602,6 +602,23 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
     [stillDuration],
   )
 
+  // The selection bar's ⋯ › Add as overlay (#1279): the selected videos and
+  // images exactly as a drop of them on the Overlays track at 0:00 places
+  // them (#1144), back to back from the sequence's start, as one
+  // `clips-added` and so one Undo step. The library passes only clips that
+  // have a picture, which is what the drop accepts.
+  const handleAddOverlays = useCallback(
+    (clips: LibraryClip[]) => {
+      const action = mediaDropAction(
+        clips,
+        { track: 'overlays', start: 0 },
+        { stillDuration, newId: () => crypto.randomUUID() },
+      )
+      if (action !== null) dispatchTimeline(action)
+    },
+    [stillDuration],
+  )
+
   // Media dragged from the library onto the Timeline (#1144): the clips
   // being dragged, which the Timeline reads to say which tracks take them,
   // and the one edit a drop makes there.
@@ -638,22 +655,37 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
   // Extract a video clip's audio into a new library clip (#154). Async (it
   // re-blobs the clip's bytes under a fresh URL); a failure lands in the
   // library's dismissible failure list, exactly like a failed import.
-  const handleExtractAudio = useCallback((clip: LibraryClip) => {
-    void (async () => {
-      try {
-        dispatch({ type: 'clip-added', clip: await extractAudioClip(clip, crypto.randomUUID()) })
-      } catch {
-        dispatch({
-          type: 'import-failed',
-          failure: {
-            id: crypto.randomUUID(),
-            name: clip.name,
-            reason: `Could not extract the audio from "${clip.name}".`,
-          },
-        })
-      }
-    })()
+  const extractAudioOf = useCallback(async (clip: LibraryClip) => {
+    try {
+      dispatch({ type: 'clip-added', clip: await extractAudioClip(clip, crypto.randomUUID()) })
+    } catch {
+      dispatch({
+        type: 'import-failed',
+        failure: {
+          id: crypto.randomUUID(),
+          name: clip.name,
+          reason: `Could not extract the audio from "${clip.name}".`,
+        },
+      })
+    }
   }, [])
+  const handleExtractAudio = useCallback(
+    (clip: LibraryClip) => {
+      void extractAudioOf(clip)
+    },
+    [extractAudioOf],
+  )
+  // The selection bar's ⋯ › Extract audio (#1279): each selected video's
+  // extraction in turn, so the new clips arrive in library order, and a
+  // failure is reported as the row's is while the others still go ahead.
+  const handleExtractClipsAudio = useCallback(
+    (clips: LibraryClip[]) => {
+      void (async () => {
+        for (const clip of clips) await extractAudioOf(clip)
+      })()
+    },
+    [extractAudioOf],
+  )
 
   // Freeze frame (#379): the captured PNG becomes an ordinary library image
   // clip (the #154 derive-a-clip pattern), and ONE timeline action places
@@ -1368,8 +1400,10 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
             onAddToTimeline={handleAddToTimeline}
             onAddClipsToTimeline={handleAddClipsToTimeline}
             onAddOverlay={handleAddOverlay}
+            onAddOverlays={handleAddOverlays}
             onDragClips={setMediaDrag}
             onExtractAudio={handleExtractAudio}
+            onExtractClipsAudio={handleExtractClipsAudio}
             onPreviewClip={handlePreviewClip}
             onRenameClip={(clip, name) => dispatch({ type: 'clip-renamed', id: clip.id, name })}
             onRemoveClip={handleRemoveClip}

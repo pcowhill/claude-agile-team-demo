@@ -159,7 +159,7 @@ Everything the video sounds like: the sequence's own sound, [audio tracks](#audi
 
 ## Extract audio
 
-**Where to find it.** Media library › a video clip's **⋯** › **Extract audio**.
+**Where to find it.** Media library › a video clip's **⋯** › **Extract audio**, or, for several videos at once, the selection bar's **⋯** › **Extract audio** ([Selecting several clips](media-library.md#selecting-several-clips)).
 
 **What it does.** Makes a new audio clip from the video's sound, so the sound can be placed as an audio track on its own — trimmed, faded and ducked independently of the picture.
 

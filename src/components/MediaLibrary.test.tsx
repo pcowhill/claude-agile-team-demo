@@ -699,6 +699,159 @@ describe('media library multi-select (#292)', () => {
   })
 })
 
+describe("the selection bar's ⋯ menu (#1279)", () => {
+  beforeEach(() => {
+    probeMock.mockReset()
+    extractMock.mockReset()
+  })
+
+  const MORE = 'More actions for the selected clips'
+  /** Opens the bar's ⋯ and returns its item named `name`, the menu left open. */
+  const barItem = async (name: string) => {
+    if (screen.queryByRole('menu', { name: MORE }) === null) {
+      await userEvent.click(within(bar()!).getByRole('button', { name: MORE }))
+    }
+    return within(screen.getByRole('menu', { name: MORE })).getByRole('menuitem', { name })
+  }
+  const startOf = (name: string, position: number) =>
+    Number(
+      (
+        screen.getByRole('spinbutton', {
+          name: `Start time of overlay ${name} at position ${position} in seconds`,
+        }) as HTMLInputElement
+      ).value,
+    )
+  const MIXED: Array<[string, Kind]> = [
+    ['a.mp4', 'video'],
+    ['b.mp3', 'audio'],
+    ['c.png', 'image'],
+    ['d.mp4', 'video'],
+  ]
+
+  it('sits after Clear and offers Add as overlay and Extract audio, by keyboard too', async () => {
+    render(<App />)
+    await importClips(MIXED)
+    await userEvent.click(selectAll())
+
+    const controls = within(bar()!)
+      .getAllByRole('button')
+      .filter((button) => button.closest('[role="menu"]') === null)
+      .map((button) => button.getAttribute('aria-label') ?? button.textContent)
+    expect(controls).toEqual(['Add to timeline', 'Remove selected clips', 'Clear', MORE])
+
+    within(bar()!).getByRole('button', { name: MORE }).focus()
+    await userEvent.keyboard('{ArrowDown}')
+    const menu = screen.getByRole('menu', { name: MORE })
+    expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
+      'Add as overlay',
+      'Extract audio',
+    ])
+    expect(within(menu).getByRole('menuitem', { name: 'Add as overlay' })).toHaveFocus()
+    await userEvent.keyboard('{ArrowDown}')
+    expect(within(menu).getByRole('menuitem', { name: 'Extract audio' })).toHaveFocus()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('menu', { name: MORE })).toBeNull()
+  })
+
+  it('Add as overlay places the videos and the image back to back from 0:00, as one Undo step, and clears the selection', async () => {
+    render(<App />)
+    await importClips(MIXED)
+    await userEvent.click(selectAll())
+
+    await userEvent.click(await barItem('Add as overlay'))
+
+    // Three overlays in library order; the audio clip is skipped.
+    const layers = within(screen.getByRole('list', { name: 'Overlay layers' })).getAllByRole('listitem')
+    expect(layers).toHaveLength(3)
+    expect(layers[0]).toHaveTextContent('a.mp4')
+    expect(layers[1]).toHaveTextContent('c.png')
+    expect(layers[2]).toHaveTextContent('d.mp4')
+    expect(screen.queryByRole('list', { name: 'Audio tracks' })).toBeNull()
+    // Back to back: each starts where the one before it ends.
+    const still = Number(
+      (
+        screen.getByRole('spinbutton', {
+          name: 'Duration of overlay c.png at position 2 in seconds',
+        }) as HTMLInputElement
+      ).value,
+    )
+    expect(startOf('a.mp4', 1)).toBe(0)
+    expect(startOf('c.png', 2)).toBe(7)
+    expect(startOf('d.mp4', 3)).toBe(7 + still)
+    expect(bar()).toBeNull()
+
+    // One Undo removes all three.
+    fireEvent.keyDown(window, { key: 'z', ctrlKey: true })
+    expect(screen.queryByRole('list', { name: 'Overlay layers' })).toBeNull()
+  })
+
+  it('Extract audio adds one audio clip per selected video, in library order, and clears the selection', async () => {
+    // The second extraction resolves first: the new clips still arrive in
+    // library order, because each waits for the one before it.
+    let releaseFirst: () => void = () => {}
+    extractMock.mockImplementation(async (source, id) => {
+      if (source.name === 'a.mp4') await new Promise<void>((resolve) => (releaseFirst = resolve))
+      return { id, name: `${source.name} (audio)`, duration: 7, url: `blob:${id}`, kind: 'audio', extractedFrom: source.name }
+    })
+    render(<App />)
+    await importClips(MIXED)
+    await userEvent.click(selectAll())
+
+    await userEvent.click(await barItem('Extract audio'))
+    expect(bar()).toBeNull()
+    expect(extractMock).toHaveBeenCalledTimes(1)
+    expect(extractMock.mock.calls[0][0].name).toBe('a.mp4')
+    releaseFirst()
+
+    await screen.findByText('d.mp4 (audio)')
+    expect(extractMock.mock.calls.map(([source]) => source.name)).toEqual(['a.mp4', 'd.mp4'])
+    const names = within(screen.getByRole('list', { name: 'Imported clips' }))
+      .getAllByRole('listitem')
+      .map((item) => item.querySelector('.clip-name')?.textContent)
+    expect(names).toEqual(['a.mp4', 'b.mp3', 'c.png', 'd.mp4', 'a.mp4 (audio)', 'd.mp4 (audio)'])
+  })
+
+  it('a failed extraction is reported, and the other videos still go ahead', async () => {
+    extractMock.mockImplementation(async (source, id) => {
+      if (source.name === 'a.mp4') throw new Error('unreadable')
+      return { id, name: `${source.name} (audio)`, duration: 7, url: `blob:${id}`, kind: 'audio', extractedFrom: source.name }
+    })
+    render(<App />)
+    await importClips(MIXED)
+    await userEvent.click(selectAll())
+
+    await userEvent.click(await barItem('Extract audio'))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Could not extract the audio from "a.mp4".')
+    expect(await screen.findByText('d.mp4 (audio)')).toBeInTheDocument()
+  })
+
+  it('greys out an item none of the selected clips qualifies for, with the reason as its tooltip', async () => {
+    render(<App />)
+    await importClips([
+      ['b.mp3', 'audio'],
+      ['c.png', 'image'],
+    ])
+
+    // Only audio: neither item applies.
+    await userEvent.click(rowBox('b.mp3'))
+    expect(await barItem('Add as overlay')).toBeDisabled()
+    expect(await barItem('Add as overlay')).toHaveAttribute('title', 'None of the selected clips is a video or an image')
+    expect(await barItem('Extract audio')).toBeDisabled()
+    expect(await barItem('Extract audio')).toHaveAttribute('title', 'None of the selected clips is a video')
+    await userEvent.keyboard('{Escape}')
+
+    // Only an image: it can be an overlay, but has no sound to extract.
+    await userEvent.click(rowBox('b.mp3'))
+    await userEvent.click(rowBox('c.png'))
+    expect(await barItem('Add as overlay')).toBeEnabled()
+    expect(await barItem('Extract audio')).toBeDisabled()
+    expect(await barItem('Extract audio')).toHaveAttribute('title', 'None of the selected clips is a video')
+    await userEvent.keyboard('{Escape}')
+    expect(bar()).toHaveTextContent('1 selected')
+  })
+})
+
 describe('media library thumbnail view (#311)', () => {
   beforeEach(() => {
     probeMock.mockReset()

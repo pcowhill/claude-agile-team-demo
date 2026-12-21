@@ -57,6 +57,12 @@ interface MediaLibraryProps {
   /** Adds a video (#145) or image (#294) clip as an overlay layer above the sequence. */
   onAddOverlay: (clip: LibraryClip) => void
   /**
+   * The selection bar's ⋯ › Add as overlay (#1279): video and image clips,
+   * in library order, back to back from the sequence's start, as one
+   * undoable step. Only clips with a picture are passed.
+   */
+  onAddOverlays: (clips: LibraryClip[]) => void
+  /**
    * A clip dragged out of the library (#1144), to drop on the Timeline:
    * the clips being dragged, or null when the drag ends. A clip that is
    * part of the selection carries the whole selection with it, in library
@@ -66,6 +72,11 @@ interface MediaLibraryProps {
   onDragClips?: (clips: readonly LibraryClip[] | null) => void
   /** Extracts a video clip's audio into a new library clip (#154). */
   onExtractAudio: (clip: LibraryClip) => void
+  /**
+   * The selection bar's ⋯ › Extract audio (#1279): `onExtractAudio` for each
+   * video clip, in the order given. Only video clips are passed.
+   */
+  onExtractClipsAudio: (clips: LibraryClip[]) => void
   /**
    * Shows a clip alone in the preview panel without adding it to the
    * timeline (#403). Optional so tests predating the source preview keep
@@ -145,7 +156,9 @@ export function MediaLibrary({
   onAddClipsToTimeline,
   onDragClips,
   onAddOverlay,
+  onAddOverlays,
   onExtractAudio,
+  onExtractClipsAudio,
   onPreviewClip,
   onRenameClip,
   onRemoveClip,
@@ -223,6 +236,47 @@ export function MediaLibrary({
   const addSelectedToTimeline = () => {
     onAddClipsToTimeline(selected)
     dispatchSelection({ type: 'cleared' })
+  }
+  /**
+   * The selection bar's ⋯ items (#1279, the customer's #1277): the row ⋯'s
+   * actions that had no batch form. Each acts on the selected clips it
+   * applies to — the same kinds a row offers it for — and skips the rest.
+   * When none of them qualifies the item is greyed out with the reason as
+   * its tooltip, rather than hidden, so the menu reads the same whatever is
+   * selected. Like Add to timeline, each clears the selection. A later item
+   * is one more entry here.
+   */
+  const selectionMenuItems = (): MenuItem[] => {
+    const pictures = selected.filter((clip) => clip.kind !== 'audio')
+    const videos = selected.filter((clip) => clip.kind === 'video')
+    return [
+      {
+        kind: 'action',
+        label: 'Add as overlay',
+        disabled: pictures.length === 0,
+        title:
+          pictures.length === 0
+            ? 'None of the selected clips is a video or an image'
+            : 'Add the selected videos and images as overlays, one after another from the start',
+        onSelect: () => {
+          onAddOverlays(pictures)
+          dispatchSelection({ type: 'cleared' })
+        },
+      },
+      {
+        kind: 'action',
+        label: 'Extract audio',
+        disabled: videos.length === 0,
+        title:
+          videos.length === 0
+            ? 'None of the selected clips is a video'
+            : "Add each selected video's sound to the library as an audio clip",
+        onSelect: () => {
+          onExtractClipsAudio(videos)
+          dispatchSelection({ type: 'cleared' })
+        },
+      },
+    ]
   }
   // The last sort applied (#123). Sorting is an action on the stored list,
   // not a persistent view — this only marks which key a repeat click would
@@ -709,6 +763,16 @@ export function MediaLibrary({
                 <button type="button" onClick={() => dispatchSelection({ type: 'cleared' })}>
                   Clear
                 </button>
+                {/* The batch forms of a row's ⋯ actions (#1279), after
+                    Clear, as a row's ⋯ sits after its actions. */}
+                <Menu
+                  label="⋯"
+                  caret={false}
+                  ariaLabel="More actions for the selected clips"
+                  menuLabel="More actions for the selected clips"
+                  className="clip-selection-more"
+                  items={selectionMenuItems()}
+                />
               </div>
             )}
           </div>

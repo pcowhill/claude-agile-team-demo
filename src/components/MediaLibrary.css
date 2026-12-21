@@ -304,9 +304,39 @@
   font-variant-numeric: tabular-nums;
 }
 
-.clip-selection-bar button {
+/* Direct children only: the ⋯ menu's items (#1279) are buttons inside the
+   bar too. The bar's buttons share one height, as the row's cluster does
+   (#792): the ⋯ glyph comes from a fallback symbol font that differs by
+   platform, so a height left to the line box would let it stand taller
+   than the words. 1.375rem is what the words' line box measured before
+   (22.2px in Chromium), so they do not move. For the words it is a
+   minimum: in a library panel too narrow for "Add to timeline" on one
+   line, its words wrap inside a taller button, as they did before, rather
+   than spilling out of a fixed one. The ⋯ never wraps, so its height is
+   fixed, as the row's ⋯ is: a minimum would let a taller fallback glyph
+   grow it (`e2e/button-clusters.spec.ts` enlarges the glyphs to check). */
+.clip-selection-bar > button,
+.clip-selection-bar > .clip-selection-more > .menu-trigger {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-height: 1.375rem;
   font-size: 0.8rem;
-  padding: 0.1rem 0.5rem;
+  padding: 0 0.5rem;
+  line-height: 1;
+}
+
+.clip-selection-bar > .clip-selection-more > .menu-trigger {
+  height: 1.375rem;
+  min-width: 2rem;
+  padding-left: 0.45rem;
+  padding-right: 0.45rem;
+}
+
+/* Menu's wrapper is inline-block, which keeps the line's strut under the
+   trigger; a flex wrapper is exactly the trigger's box (as .clip-more). */
+.clip-selection-bar > .clip-selection-more {
+  display: inline-flex;
 }
 
 .clip-select {

@@ -60,13 +60,18 @@ For a sound effect or a background music track you do not have a file for, enabl
 
 **Where to find it.** The checkbox on each row or card, and **Select all** above the list.
 
-**What it does.** Selects any number of clips so they can be added to the timeline, [dragged onto it](graphical-timeline.md#dropping-clips-from-the-media-library), or removed, in one go.
+**What it does.** Selects any number of clips so they can be added to the timeline, [dragged onto it](graphical-timeline.md#dropping-clips-from-the-media-library), added as overlays, have their audio extracted, or be removed, in one go.
 
-**Details.** A row's checkbox is faded until you hover over it or start selecting. Clicking one selects that clip; **Shift+click** selects the range from the last clip you clicked to this one; **Select all** selects or clears every clip, and shows a partial mark while only some are selected. While anything is selected a bar appears with the count and three actions:
+**Details.** A row's checkbox is faded until you hover over it or start selecting. Clicking one selects that clip; **Shift+click** selects the range from the last clip you clicked to this one; **Select all** selects or clears every clip, and shows a partial mark while only some are selected. While anything is selected a bar appears with the count and these actions:
 
 - **Add to timeline** places every selected clip in library order as one undo step — videos and images as sequence entries, audio clips as audio tracks — and clears the selection.
 - **Remove** asks first: *Remove 3 clips?*, and the message says how many timeline entries made from them go too. Confirming removes them all at once.
 - **Clear** drops the selection without doing anything.
+- **⋯**, named *More actions for the selected clips*, opens a menu with the batch forms of two of a row's [⋯](#the-menu) items. Each acts on the selected clips it applies to, skips the others, and clears the selection:
+  - **Add as overlay** places every selected video and image as an overlay, in library order, one after another from the start of the sequence: the first starts at 0:00 and each of the others where the one before it ends, as [dropping them on the Overlays track](graphical-timeline.md#dropping-clips-from-the-media-library) at 0:00 does. Audio clips are skipped. One **[Undo](undo-redo.md)** takes them all back.
+  - **Extract audio** makes a new audio clip from each selected video's sound, in library order, named as a row's [Extract audio](audio.md#extract-audio) names it. Images and audio clips are skipped. A video whose sound cannot be extracted is reported in the library's failure list, and the others still go ahead.
+
+  An item that none of the selected clips can take is greyed out, and its tooltip says why: *None of the selected clips is a video or an image*, or *None of the selected clips is a video*.
 
 **Related.** [Add](#add) · [Removing a clip](#removing-a-clip)
 

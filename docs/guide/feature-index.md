@@ -28,6 +28,7 @@ This list is checked against the running editor in CI: a control the app shows a
 - **⇥ Mark in** — the preview transport; marks the export range's start at the playhead. [Preview and playback › Export marks](preview-and-playback.md#export-marks)
 - **≡ (panel menu)** — the right end of a panel's row of tabs; moves, stacks, reorders or closes the panel showing there, without a pointer. [Panels › Moving a panel](panels.md#moving-a-panel) · [Panels › Stacking panels](panels.md#stacking-panels)
 - **⋯ menu** — a timeline row's main line, and a media library row. [Timeline List › The ⋯ menu](timeline.md#the-menu) · [Media library › The ⋯ menu](media-library.md#the-menu)
+- **⋯ menu of the selected clips** — the media library's selection bar, after Clear; Add as overlay and Extract audio for every selected clip they apply to. [Media library › Selecting several clips](media-library.md#selecting-several-clips)
 - **⏭ (next cut)** — the preview transport. [Preview and playback › Jumping to cuts](preview-and-playback.md#jumping-to-cuts)
 - **⏮ (previous cut)** — the preview transport. [Preview and playback › Jumping to cuts](preview-and-playback.md#jumping-to-cuts)
 - **⏮ In** — the Trim window; moves the playhead to the In clamp. [Editing video › The Trim window](editing-video.md#the-trim-window)
@@ -54,7 +55,7 @@ This list is checked against the running editor in CI: a control the app shows a
 - **Add** — a media library row; appends the clip to the sequence, or adds it as a track. [Media library › Add](media-library.md#add)
 - **Add a redaction region** — an expanded video or image row › Picture ▸ › Redact; the **+ Add region** button. [Editing video › Redact a region](editing-video.md#redact-a-region)
 - **Add a spotlight region** — an expanded video or image row › Picture ▸ › Spotlight; the **+ Add region** button. [Editing video › Spotlight a region](editing-video.md#spotlight-a-region)
-- **Add as overlay** — a media library row's ⋯ menu. [Media library › The ⋯ menu](media-library.md#the-menu)
+- **Add as overlay** — a media library row's ⋯ menu, or the selection bar's ⋯ for the selected videos and images. [Media library › The ⋯ menu](media-library.md#the-menu) · [Media library › Selecting several clips](media-library.md#selecting-several-clips)
 - **Add chapter marker at playhead** — Frame ▾. [Preview and playback › Chapter markers](preview-and-playback.md#chapter-markers)
 - **Add to the library** — the Sound library dialog, on each sound; downloads that one sound and adds it to the media library as an audio clip. [Plugins › Sound library](plugins.md#sound-library)
 - **Add to timeline** — a media library row's ⋯ menu; the same as the row's **Add**. [Media library › Add](media-library.md#add)
@@ -209,7 +210,7 @@ This list is checked against the running editor in CI: a control the app shows a
 - **Export size preset** — the export dialog's Output group. [Export › Output settings](export.md#output-settings)
 - **Export width** — the export dialog's Output group. [Export › Output settings](export.md#output-settings)
 - **Exported chapters** — the export dialog, after an Each chapter run has finished or stopped; the list of files it wrote, with each one's number, name, filename and length. [Export › Exporting each chapter as its own file](export.md#exporting-each-chapter-as-its-own-file)
-- **Extract audio** — a media library row's ⋯ menu. [Audio › Extract audio](audio.md#extract-audio)
+- **Extract audio** — a media library row's ⋯ menu, or the selection bar's ⋯ for the selected videos. [Audio › Extract audio](audio.md#extract-audio) · [Media library › Selecting several clips](media-library.md#selecting-several-clips)
 
 ## F
 
