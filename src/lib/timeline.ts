@@ -25,6 +25,8 @@ import {
 } from './overlayBorder'
 import type { OverlayShadow } from './overlayShadow'
 import { normalizeProjectTitle } from './projectTitle'
+import type { ProgressBar } from './progressBar'
+import { DEFAULT_PROGRESS_BAR, isValidProgressBar, normalizeProgressBar, progressBarsEqual } from './progressBar'
 import {
   isValidOverlayShadowInput,
   normalizeOverlayShadow,
@@ -554,6 +556,17 @@ export interface TimelineState {
    * form, so every earlier state (and file) stays shaped exactly as before.
    */
   title?: string
+  /**
+   * The project's progress bar (#1292, from the approved #1237): one bar
+   * along the bottom or top of the frame that fills as the sequence plays,
+   * with a tick at each chapter marker. Project-level like `markers`, and
+   * at most one, so a field rather than a collection; carried across every
+   * other edit by `withProjectFields`. Its length follows the sequence, so
+   * no edit has to retime it. Present exactly while the project has a bar,
+   * in `normalizeProgressBar`'s form, so every earlier state (and file)
+   * stays shaped exactly as before.
+   */
+  progressBar?: ProgressBar
 }
 
 /**
@@ -1111,6 +1124,17 @@ export type TimelineAction =
    * same-reference no-op.
    */
   | { type: 'title-set'; title: string }
+  /**
+   * The progress bar (#1292): add one (with the defaults, or the bar given),
+   * change some of its fields, or remove it. Each is one edit. Adding is
+   * refused while the project has a bar, since it holds at most one;
+   * changing or removing is refused while it has none. A malformed bar or
+   * change is refused, a thickness out of range is clamped, and a change
+   * that leaves every field as it was is a same-reference no-op.
+   */
+  | { type: 'progress-bar-added'; bar?: ProgressBar }
+  | { type: 'progress-bar-changed'; changes: Partial<ProgressBar> }
+  | { type: 'progress-bar-removed' }
   /**
    * Shape groups (#683): add, replace whole (timing, fades and shapes — one
    * field commit is one edit), remove. Each is refused when malformed and
@@ -2313,6 +2337,7 @@ export function normalizedTimelineState(
   fadeFromBlack?: SequenceFade,
   fadeToBlack?: SequenceFade,
   title?: string,
+  progressBar?: ProgressBar,
 ): TimelineState {
   const state = withEffects({
     entries,
@@ -2338,6 +2363,8 @@ export function normalizedTimelineState(
     fadeToBlack,
     // The title (#1256), as deserialization already normalized it.
     title,
+    // The progress bar (#1292), likewise.
+    progressBar,
   })
 }
 
@@ -2361,6 +2388,7 @@ function withProjectFields(
     fadeFromBlack?: SequenceFade
     fadeToBlack?: SequenceFade
     title?: string
+    progressBar?: ProgressBar
   },
 ): TimelineState {
   // The end fades (#1232) are re-clamped against the new entries, as
@@ -2383,6 +2411,9 @@ function withProjectFields(
     ...fades,
     // The title (#1256) likewise.
     ...(fields.title === undefined ? {} : { title: fields.title }),
+    // The progress bar (#1292) likewise: its length follows the sequence,
+    // so it is carried as it stands.
+    ...(fields.progressBar === undefined ? {} : { progressBar: fields.progressBar }),
   }
   return Object.keys(carried).length === 0 ? next : { ...next, ...carried }
 }
@@ -2456,6 +2487,38 @@ function reduceSequenceFade(
   const duration = Math.min(action.duration, sequenceFadeRoom(state, action.end))
   if (!(duration > 0) || current?.duration === duration) return state
   return { ...state, [key]: { ...current, duration } }
+}
+
+/**
+ * `progress-bar-added`, `-changed` and `-removed` (#1292). Project-level
+ * like the title: answered here, and carried through every other edit by
+ * `withProjectFields`.
+ */
+function reduceProgressBar(
+  state: TimelineState,
+  action: Extract<
+    TimelineAction,
+    { type: 'progress-bar-added' } | { type: 'progress-bar-changed' } | { type: 'progress-bar-removed' }
+  >,
+): TimelineState {
+  const current = state.progressBar
+  if (action.type === 'progress-bar-removed') {
+    if (current === undefined) return state
+    const { progressBar: _removed, ...rest } = state
+    return rest
+  }
+  if (action.type === 'progress-bar-added') {
+    // At most one bar a project (#1237): a second add is refused.
+    if (current !== undefined) return state
+    const bar = action.bar ?? DEFAULT_PROGRESS_BAR
+    if (!isValidProgressBar(bar)) return state
+    return { ...state, progressBar: normalizeProgressBar(bar) }
+  }
+  if (current === undefined) return state
+  const merged = { ...current, ...action.changes }
+  if (!isValidProgressBar(merged)) return state
+  const next = normalizeProgressBar(merged)
+  return progressBarsEqual(next, current) ? state : { ...state, progressBar: next }
 }
 
 /** The sequence's fade at this end (#1232), or undefined when it has none. */
@@ -2535,6 +2598,13 @@ export function timelineReducer(state: TimelineState, action: TimelineAction): T
     if (title === state.title) return state
     const { title: _replaced, ...rest } = state
     return title === undefined ? rest : { ...rest, title }
+  }
+  if (
+    action.type === 'progress-bar-added' ||
+    action.type === 'progress-bar-changed' ||
+    action.type === 'progress-bar-removed'
+  ) {
+    return reduceProgressBar(state, action)
   }
   if (action.type === 'elements-placed') return placeElements(state, action.texts, action.shapeGroups)
   if (action.type === 'elements-removed') {
@@ -3099,6 +3169,9 @@ function reduceTimelineCollections(
     | { type: 'sequence-fade-removed' }
     | { type: 'sequence-fade-sound-set' }
     | { type: 'title-set' }
+    | { type: 'progress-bar-added' }
+    | { type: 'progress-bar-changed' }
+    | { type: 'progress-bar-removed' }
     | { type: 'shape-group-added' }
     | { type: 'shape-group-updated' }
     | { type: 'shape-group-removed' }

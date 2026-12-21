@@ -18,6 +18,7 @@ import {
   isSlateEntry,
   isStillEntry,
   remapsForEntry,
+  markersOf,
   remapsOf,
   shapeGroupsOf,
   textsOf,
@@ -55,6 +56,7 @@ import type { OverlayShadow } from './overlayShadow'
 import { shadowRgba } from './overlayShadow'
 import { transitionLayerSpec, transitionRegistry, windRevealPolygons } from './transitionRender'
 import { drawSequenceFade, sequenceFadeAlphaAt } from './sequenceFade'
+import { drawProgressBar } from './progressBar'
 import { canvasFrameSize } from './frameSize'
 import type { SourceDimensions } from './frameSize'
 import { overlayZoomAt, zoomAt } from './zoom'
@@ -1152,6 +1154,9 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
   // The sequence's length, for its end fades (#1232): the timeline is fixed
   // for the composer's life, so it is summed once rather than per frame.
   const sequenceTotal = totalDuration(timeline)
+  // The chapter markers' times, for the progress bar's ticks (#1292): fixed
+  // for the composer's life like the length above.
+  const progressBarMarkerTimes = markersOf(timeline).map((marker) => marker.time)
   const createCanvas = options.createCanvas ?? (() => document.createElement('canvas'))
 
   /**
@@ -2233,6 +2238,19 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
     // like text — outside every zoom and slide above. The one routine the
     // preview's canvas calls too, so the two cannot disagree.
     drawShapeGroups(context, shapeGroupsOf(timeline), sequenceTime, width, height)
+    // The progress bar (#1292) goes above the shapes and below text, so a
+    // subtitle placed low is not hidden by it (#1237). It measures the
+    // whole sequence, so a marked-range export draws it against the
+    // sequence's length, as the end fades are. Nothing without a bar.
+    drawProgressBar(
+      context,
+      timeline.progressBar,
+      progressBarMarkerTimes,
+      sequenceTime,
+      sequenceTotal,
+      width,
+      height,
+    )
     // Text overlays (#142) draw last, above the composed frame — the
     // preview's documented stacking order (#139): video/still layers first
     // (transitions and zooms apply to those), then overlays in add order.

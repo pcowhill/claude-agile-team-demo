@@ -195,6 +195,7 @@ export function restoreProject(project: Project, urls: ReadonlyMap<string, strin
       project.timeline.fadeFromBlack,
       project.timeline.fadeToBlack,
       project.timeline.title,
+      project.timeline.progressBar,
     ),
   }
 }

@@ -44,6 +44,7 @@ import fixtureV37EntryVolumeChangesReferencesBase64 from './fixtures/project-v37
 import fixtureV38OverlayVolumeChangesReferencesBase64 from './fixtures/project-v38-overlay-volume-changes-references.bvep.base64?raw'
 import fixtureV39SequenceFadesReferencesBase64 from './fixtures/project-v39-sequence-fades-references.bvep.base64?raw'
 import fixtureV40SequenceFadeSoundReferencesBase64 from './fixtures/project-v40-sequence-fade-sound-references.bvep.base64?raw'
+import fixtureV41ProgressBarReferencesBase64 from './fixtures/project-v41-progress-bar-references.bvep.base64?raw'
 import type { MediaLibraryState } from './mediaLibrary'
 import { normalizedTimelineState, timelineReducer } from './timeline'
 import type { TimelineState } from './timeline'
@@ -77,6 +78,7 @@ import {
   OVERLAY_VOLUME_CHANGES_SCHEMA_VERSION,
   SEQUENCE_FADES_SCHEMA_VERSION,
   SEQUENCE_FADE_SOUND_SCHEMA_VERSION,
+  PROGRESS_BAR_SCHEMA_VERSION,
   PICTURE_EFFECTS_SCHEMA_VERSION,
   BADGE_SHAPES_SCHEMA_VERSION,
   DRAW_ON_SCHEMA_VERSION,
@@ -1194,8 +1196,9 @@ describe('project file versioning', () => {
     // changes (#1025); version 37 a video entry's volume changes (#1026);
     // version 38 a video overlay's volume changes (#1027); version 39 the
     // sequence's fade in from black and fade out to black (#1232); version
-    // 40 an end fade's With sound (#1234).
-    expect(PROJECT_SCHEMA_VERSION).toBe(40)
+    // 40 an end fade's With sound (#1234); version 41 the progress bar
+    // (#1292).
+    expect(PROJECT_SCHEMA_VERSION).toBe(41)
     expect(REFERENCES_SCHEMA_VERSION).toBe(1)
     expect(EMBEDDED_SCHEMA_VERSION).toBe(2)
     expect(IMAGES_SCHEMA_VERSION).toBe(3)
@@ -6141,6 +6144,133 @@ describe('an end fade\'s With sound in project files (#1234, schema version 40)'
     if (!result.ok) return
     expect(result.project.timeline.fadeFromBlack).toEqual({ duration: 1, withSound: true })
     expect(result.project.timeline.fadeToBlack).toEqual({ duration: 0.75 })
+    expect(result.project.timeline.entries).toEqual(expectedProject.timeline.entries)
+  })
+})
+
+describe('the progress bar in project files (#1292, schema version 41)', () => {
+  const progressBar = {
+    position: 'top' as const,
+    thickness: 0.02,
+    color: '#ff0000',
+    trackColor: '#000000',
+    trackOpacity: 0.5,
+    chapterTicks: false,
+  }
+  const withBar: TimelineState = { ...timeline, progressBar }
+
+  it('writes version 41 exactly when the project has a bar, and round-trips every field', async () => {
+    const bytes = await serializeProject(library, withBar)
+    const document = await gunzipJson(bytes)
+    expect(document.schemaVersion).toBe(PROGRESS_BAR_SCHEMA_VERSION)
+    expect(PROGRESS_BAR_SCHEMA_VERSION).toBe(41)
+    expect((document.timeline as Record<string, unknown>).progressBar).toEqual(progressBar)
+    expect(await deserializeProject(bytes)).toEqual({
+      ok: true,
+      project: { ...expectedProject, timeline: { ...expectedProject.timeline, progressBar } },
+    })
+  })
+
+  it('a project without a bar keeps its version and its bytes, with no progressBar key', async () => {
+    const without = await gunzipJson(await serializeProject(library, timeline))
+    expect(without.schemaVersion).toBeLessThan(PROGRESS_BAR_SCHEMA_VERSION)
+    expect(JSON.stringify(without)).not.toContain('progressBar')
+  })
+
+  it('writes only the bar\'s fields, so a stray state key never reaches the file', async () => {
+    const stray = { ...withBar, progressBar: { ...progressBar, hovered: true } as typeof progressBar }
+    const document = await gunzipJson(await serializeProject(library, stray))
+    expect((document.timeline as Record<string, unknown>).progressBar).toEqual(progressBar)
+  })
+
+  it('carries the bar into the reopened state', async () => {
+    const result = await deserializeProject(await serializeProject(library, withBar))
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    const { timeline: stored } = result.project
+    const reopened = normalizedTimelineState(
+      stored.entries.map((entry) => ({ ...entry, url: `blob:${entry.clipId}` })),
+      stored.transitions,
+      stored.zooms,
+      [],
+      [],
+      [],
+      [],
+      undefined,
+      undefined,
+      [],
+      [],
+      [],
+      undefined,
+      undefined,
+      undefined,
+      stored.progressBar,
+    )
+    expect(reopened.progressBar).toEqual(progressBar)
+  })
+
+  it('opens a thickness out of range clamped and colours lowercased, as the reducer keeps them', async () => {
+    const withStored = (stored: unknown) => ({
+      ...validDocument(),
+      schemaVersion: PROGRESS_BAR_SCHEMA_VERSION,
+      timeline: { ...validDocument().timeline, progressBar: stored },
+    })
+    const result = await deserializeProject(
+      await gzipJson(withStored({ ...progressBar, thickness: 0.9, color: '#FF00AA' })),
+    )
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.project.timeline.progressBar).toEqual({ ...progressBar, thickness: 0.1, color: '#ff00aa' })
+  })
+
+  it('refuses a malformed bar by its path', async () => {
+    const withStored = (stored: unknown) => ({
+      ...validDocument(),
+      schemaVersion: PROGRESS_BAR_SCHEMA_VERSION,
+      timeline: { ...validDocument().timeline, progressBar: stored },
+    })
+    await expectRefusal(await gzipJson(withStored(1)), 'timeline.progressBar must be an object')
+    await expectRefusal(
+      await gzipJson(withStored({ ...progressBar, position: 'left' })),
+      'timeline.progressBar.position "left" is unknown',
+    )
+    await expectRefusal(await gzipJson(withStored({ ...progressBar, thickness: 'thin' })), 'timeline.progressBar.thickness')
+    await expectRefusal(
+      await gzipJson(withStored({ ...progressBar, color: 'red' })),
+      'timeline.progressBar.color must be a #rrggbb colour',
+    )
+    await expectRefusal(
+      await gzipJson(withStored({ ...progressBar, trackColor: '#00000' })),
+      'timeline.progressBar.trackColor must be a #rrggbb colour',
+    )
+    await expectRefusal(
+      await gzipJson(withStored({ ...progressBar, trackOpacity: 2 })),
+      'timeline.progressBar.trackOpacity must be between 0 and 1',
+    )
+    await expectRefusal(
+      await gzipJson(withStored({ ...progressBar, chapterTicks: 'yes' })),
+      'timeline.progressBar.chapterTicks',
+    )
+  })
+
+  it('a file at the previous version, 40, opens with no bar', async () => {
+    const bytes = Uint8Array.from(atob(fixtureV40SequenceFadeSoundReferencesBase64.trim()), (char) =>
+      char.charCodeAt(0),
+    )
+    const result = await deserializeProject(bytes)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect('progressBar' in result.project.timeline).toBe(false)
+  })
+
+  it('deserializes the committed v41 progress-bar fixture', async () => {
+    const bytes = Uint8Array.from(atob(fixtureV41ProgressBarReferencesBase64.trim()), (char) =>
+      char.charCodeAt(0),
+    )
+    const result = await deserializeProject(bytes)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    expect(result.project.timeline.progressBar).toEqual(progressBar)
     expect(result.project.timeline.entries).toEqual(expectedProject.timeline.entries)
   })
 })

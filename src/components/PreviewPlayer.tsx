@@ -28,6 +28,8 @@ import { RANGE_CUT_EPSILON } from '../lib/rangeCut'
 import { fontRegistry, textActiveAt, textFontStack, textOpacityAt } from '../lib/textOverlay'
 import { activeShapeGroups, drawShapeGroups } from '../lib/shapes'
 import type { ShapeGroup } from '../lib/shapes'
+import { drawProgressBar } from '../lib/progressBar'
+import type { ProgressBar } from '../lib/progressBar'
 import { outputTimeAtSource, rateAtSourceTime, remapPlaybackAt } from '../lib/remap'
 import {
   DEFAULT_REVIEW_RATE,
@@ -1270,6 +1272,61 @@ function ShapeLayer({ groups, time }: { groups: readonly ShapeGroup[]; time: num
 }
 
 /**
+ * The project's progress bar (#1292), drawn on one frame-sized canvas by
+ * the export's own routine (`drawProgressBar`), so the Preview, Save frame
+ * and every export draw the same bar — the ShapeLayer pattern. Mounted
+ * after the shape layer at the same z-index, so it paints above the shapes
+ * and below text, as the export stacks it. Rendered only while the project
+ * has a bar, so a project without one previews exactly as before.
+ */
+function ProgressBarLayer({
+  bar,
+  markerTimes,
+  time,
+  total,
+}: {
+  bar: ProgressBar
+  markerTimes: readonly number[]
+  time: number
+  total: number
+}) {
+  const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (canvas === null) return
+    const paint = () => {
+      // Unlaid-out (or jsdom) canvases have no box to draw into.
+      if (canvas.clientWidth <= 0 || canvas.clientHeight <= 0) return
+      // Device pixels, so a thin bar stays crisp; its thickness is a
+      // fraction of the frame's height, so the proportion is the export's.
+      const scale = window.devicePixelRatio || 1
+      const width = Math.round(canvas.clientWidth * scale)
+      const height = Math.round(canvas.clientHeight * scale)
+      if (canvas.width !== width) canvas.width = width
+      if (canvas.height !== height) canvas.height = height
+      const context = canvas.getContext('2d')
+      if (context === null) return
+      context.clearRect(0, 0, width, height)
+      drawProgressBar(context, bar, markerTimes, time, total, width, height)
+    }
+    paint()
+    // A resize while paused redraws at the new size, as ShapeLayer does.
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(paint)
+    observer.observe(canvas)
+    return () => observer.disconnect()
+  }, [bar, markerTimes, time, total])
+  return (
+    <canvas
+      ref={canvasRef}
+      className="preview-shapes"
+      data-testid="preview-progress-bar"
+      aria-hidden="true"
+    />
+  )
+}
+
+/**
  * An overlay's outline (#791) in frame fractions: the visible picture —
  * `overlayPictureRect`, the rule the export draws the mask, border and
  * shadow on — given the source's probed dimensions and the frame. Before
@@ -1917,6 +1974,13 @@ export function PreviewPlayer({
 
   const total = totalDuration(timeline)
   const markers = markersOf(timeline)
+  // The progress bar's tick times (#1292): a stable list while the markers
+  // are unchanged, so the bar's canvas repaints on time, not every render.
+  const storedMarkers = timeline.markers
+  const progressBarMarkerTimes = useMemo(
+    () => (storedMarkers ?? []).map((marker) => marker.time),
+    [storedMarkers],
+  )
   const namingMarker =
     namingMarkerId === null ? null : (markers.find((marker) => marker.id === namingMarkerId) ?? null)
   // Frame ▾'s item and the M key (#487) share this: a new marker at the
@@ -4074,6 +4138,15 @@ export function PreviewPlayer({
                 groups={shapeGroupsOf(timeline)}
                 time={Math.min(sequenceTime, total)}
               />
+              {/* The progress bar (#1292): above the shapes, below text. */}
+              {timeline.progressBar !== undefined && (
+                <ProgressBarLayer
+                  bar={timeline.progressBar}
+                  markerTimes={progressBarMarkerTimes}
+                  time={Math.min(sequenceTime, total)}
+                  total={total}
+                />
+              )}
               {/* Text overlays (#139): items whose window covers the published
                   sequence time, drawn above the composed frame. Stacking order,
                   bottom to top: video/still layers (transitions and zooms apply

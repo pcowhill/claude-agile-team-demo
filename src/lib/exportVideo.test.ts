@@ -3510,6 +3510,94 @@ describe('frame composition of the sequence fades (#1232)', () => {
   })
 })
 
+describe('frame composition of the progress bar (#1292)', () => {
+  const entry = {
+    id: 'a',
+    clipId: 'c-a',
+    name: 'a.webm',
+    duration: 10,
+    url: 'blob:a',
+    inPoint: 0,
+    outPoint: 4,
+  }
+  /** A subtitle along the bottom, over the bar's area. */
+  const subtitle: TextOverlay = {
+    id: 'sub',
+    content: 'Subtitle',
+    offset: 0,
+    duration: 4,
+    x: 0.5,
+    y: 0.97,
+    font: 'sans',
+    size: 0.05,
+    color: '#ffff00',
+    bold: false,
+    italic: false,
+    subtitle: true,
+  }
+  const bar = {
+    position: 'bottom' as const,
+    thickness: 0.05,
+    color: '#ff0000',
+    trackColor: '#000000',
+    trackOpacity: 0.5,
+    chapterTicks: true,
+  }
+  const layer = {
+    source: { tag: 'picture' } as unknown as CanvasImageSource,
+    sourceWidth: 320,
+    sourceHeight: 180,
+    time: 0,
+  }
+
+  /** The real composer over a 320×180 frame; text draws are recorded in order too. */
+  const drawAt = (timeline: TimelineState, sequenceTime: number) => {
+    const main = fakeComposerContext()
+    main.context.fillText = ((text: string) => {
+      main.ops.push(`text(${text})`)
+    }) as typeof main.context.fillText
+    const composer = createFrameComposer({
+      context: main.context,
+      width: 320,
+      height: 180,
+      timeline,
+      stillSources: new Map(),
+      overlayReplays: [],
+    })
+    composer.drawFrame(layer, 0, sequenceTime)
+    return main.ops
+  }
+
+  it('draws the bar above the picture and below a subtitle placed over it', () => {
+    const ops = drawAt({ entries: [entry], texts: [subtitle], progressBar: bar }, 1)
+    const picture = ops.findIndex((op) => op.startsWith('draw(picture'))
+    const filled = ops.indexOf('fill(#ff0000, 0, 171, 80, 9)')
+    const track = ops.indexOf('fill(#000000, 80, 171, 240, 9)')
+    const text = ops.indexOf('text(Subtitle)')
+    expect(picture).toBeGreaterThanOrEqual(0)
+    expect(filled).toBeGreaterThan(picture)
+    expect(track).toBeGreaterThan(filled)
+    expect(text).toBeGreaterThan(track)
+  })
+
+  it('cuts a tick at each chapter marker, against the whole sequence', () => {
+    const ops = drawAt({ entries: [entry], progressBar: bar, markers: [{ id: 'm', time: 2, name: 'Middle' }] }, 3)
+    // 3 s of 4: 240 px filled, with a 2 px gap at 160 (0.5% of 320 is 1.6, under the 2 px floor).
+    expect(ops).toContain('fill(#ff0000, 0, 171, 159, 9)')
+    expect(ops).toContain('fill(#ff0000, 161, 171, 79, 9)')
+    expect(ops).toContain('fill(#000000, 240, 171, 80, 9)')
+  })
+
+  it('a project without a bar is drawn with exactly the calls it always was', () => {
+    const plain = drawAt({ entries: [entry], texts: [subtitle] }, 1)
+    expect(plain.some((op) => op.includes('#ff0000'))).toBe(false)
+    const withBar = drawAt({ entries: [entry], texts: [subtitle], progressBar: bar }, 1)
+    expect(withBar.filter((op) => !/^(save|restore|fill\(#(ff0000|000000), [0-9.]+, 171,)/.test(op))).toEqual(
+      plain.filter((op) => !/^(save|restore)$/.test(op)),
+    )
+  })
+})
+
 describe('frame composition of still overlay layers (#295)', () => {
   const baseEntry = {
     id: 'e1',

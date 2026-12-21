@@ -83,6 +83,8 @@ import { isCanvasPreset } from './frameSize'
 import { MAX_VOLUME } from './volume'
 import type { VolumeChange } from './volumeChange'
 import { normalizeProjectTitle } from './projectTitle'
+import type { ProgressBar } from './progressBar'
+import { isValidProgressBar, normalizeProgressBar } from './progressBar'
 
 /**
  * The project file format (#75): everything needed to reopen a project and
@@ -126,6 +128,8 @@ import { normalizeProjectTitle } from './projectTitle'
  *       "fadeFromBlack": { duration, withSound? },                // (#1232; withSound: #1234)
  *       "fadeToBlack": { duration, withSound? },                  // (#1232; withSound: #1234)
  *       "title": "Hawaii Vacation 2025",                         // (#1256; no version bump)
+ *       "progressBar": { position, thickness, color, trackColor, // (#1292)
+ *                        trackOpacity, chapterTicks },
  *       "shapeGroups": [{ id, name?, offset, duration, fadeIn?, fadeOut?,   // name: #687
  *                         drawOn?,                               // (#690)
  *                         shapes: [{ id, kind, x, y, width, height,
@@ -323,7 +327,7 @@ import { normalizeProjectTitle } from './projectTitle'
  */
 export const PROJECT_FORMAT = 'browser-video-editor-project'
 /** The newest schema version this build understands. */
-export const PROJECT_SCHEMA_VERSION = 40
+export const PROJECT_SCHEMA_VERSION = 41
 /** The version written for references-only files, openable by older builds. */
 export const REFERENCES_SCHEMA_VERSION = 1
 /** The version written when embedding media and the library has no images. */
@@ -497,6 +501,13 @@ export const SEQUENCE_FADES_SCHEMA_VERSION = 39
  * a picture-only fade keeps version 39 and its bytes.
  */
 export const SEQUENCE_FADE_SOUND_SCHEMA_VERSION = 40
+/**
+ * The version a progress bar forces (#1292). Version 40 would ignore the
+ * timeline's key and export the video without its bar, so a file holding
+ * one refuses it by version; a file without one keeps its version and its
+ * bytes.
+ */
+export const PROGRESS_BAR_SCHEMA_VERSION = 41
 
 /**
  * A library clip as stored in a project file: metadata for re-linking, not
@@ -618,6 +629,11 @@ export interface ProjectTimeline {
    * untitled, which loses nothing it would render.
    */
   title?: string
+  /**
+   * The project's progress bar (#1292, schema version 41). Present exactly
+   * when the project has one, mirroring `TimelineState`.
+   */
+  progressBar?: ProgressBar
   /**
    * Overlay video layers (#145). Present exactly when the file carries any,
    * additive within a schema version exactly like `remaps`.
@@ -1000,9 +1016,13 @@ export async function serializeProject(
   // An end fade with sound (#1234), above that.
   const hasSequenceFadeSound =
     timeline.fadeFromBlack?.withSound === true || timeline.fadeToBlack?.withSound === true
+  // A progress bar (#1292), above that.
+  const hasProgressBar = timeline.progressBar !== undefined
   const document = {
     format: PROJECT_FORMAT,
-    schemaVersion: hasSequenceFadeSound
+    schemaVersion: hasProgressBar
+      ? PROGRESS_BAR_SCHEMA_VERSION
+      : hasSequenceFadeSound
       ? SEQUENCE_FADE_SOUND_SCHEMA_VERSION
       : hasSequenceFades
       ? SEQUENCE_FADES_SCHEMA_VERSION
@@ -1291,6 +1311,11 @@ export async function serializeProject(
       // untitled, which mis-renders nothing, so refusing the whole file
       // there would cost more than the name it protects.
       ...(timeline.title === undefined ? {} : { title: timeline.title }),
+      // The progress bar (#1292) is written only while the project has one,
+      // at version 41, so projects without one stay byte-identical. Its
+      // fields are listed (`normalizeProgressBar`), so no state-only key
+      // can leak into a file.
+      ...(timeline.progressBar === undefined ? {} : { progressBar: normalizeProgressBar(timeline.progressBar) }),
       // Chapter markers (#487) are written only while any exist, so
       // marker-free projects stay byte-identical to earlier output at their
       // lower schema version. Sorted by time already (the state keeps them so).
@@ -1981,6 +2006,34 @@ const asSequenceFade = (value: unknown, path: string): SequenceFade | undefined 
 /** A sequence fade as written (#1232, #1234): its fields listed, so no state-only key leaks into a file. */
 const storedSequenceFade = (fade: SequenceFade): SequenceFade =>
   fade.withSound === true ? { duration: fade.duration, withSound: true } : { duration: fade.duration }
+/**
+ * The progress bar (#1292) as stored: every field, each of its type. A
+ * thickness outside the range is clamped, as the reducer clamps one, rather
+ * than refused; anything else malformed refuses the file by its path.
+ */
+const asProgressBar = (value: unknown, path: string): ProgressBar | undefined => {
+  if (value === undefined) return undefined
+  const raw = asRecord(value, path)
+  const position = asString(raw.position, `${path}.position`)
+  if (position !== 'bottom' && position !== 'top') throw new Error(`${path}.position "${position}" is unknown`)
+  const asColor = (field: 'color' | 'trackColor'): string => {
+    const color = asString(raw[field], `${path}.${field}`)
+    if (!/^#[0-9a-f]{6}$/i.test(color)) throw new Error(`${path}.${field} must be a #rrggbb colour`)
+    return color
+  }
+  const bar = {
+    position,
+    thickness: asFinite(raw.thickness, `${path}.thickness`),
+    color: asColor('color'),
+    trackColor: asColor('trackColor'),
+    trackOpacity: asFraction(raw.trackOpacity, `${path}.trackOpacity`),
+    chapterTicks: asBoolean(raw.chapterTicks, `${path}.chapterTicks`),
+  }
+  // Every field is checked above; this is the model's own rule, so the two
+  // cannot disagree on what a bar is.
+  if (!isValidProgressBar(bar)) throw new Error(`${path} is malformed`)
+  return normalizeProgressBar(bar)
+}
 const asCanvasPreset = (value: unknown, path: string): CanvasPreset | undefined => {
   if (value === undefined) return undefined
   const preset = asString(value, path)
@@ -2719,6 +2772,10 @@ function validateProject(document: Record<string, unknown>): Project {
       ? undefined
       : normalizeProjectTitle(asString(timelineRaw.title, 'timeline.title'))
 
+  // The progress bar (#1292, schema version 41): absent in files saved
+  // before it and in every file without one since.
+  const progressBar = asProgressBar(timelineRaw.progressBar, 'timeline.progressBar')
+
   // Chapter markers (#487, schema version 19): absent in files saved before
   // them and in every marker-free file since. A name must be a non-empty
   // string and a time a finite non-negative number; ids are unique.
@@ -3122,6 +3179,7 @@ function validateProject(document: Record<string, unknown>): Project {
       ...(fadeFromBlack === undefined ? {} : { fadeFromBlack }),
       ...(fadeToBlack === undefined ? {} : { fadeToBlack }),
       ...(title === undefined ? {} : { title }),
+      ...(progressBar === undefined ? {} : { progressBar }),
       ...(markers.length === 0 ? {} : { markers }),
       ...(shapeGroups.length === 0 ? {} : { shapeGroups }),
       audioTracks,
