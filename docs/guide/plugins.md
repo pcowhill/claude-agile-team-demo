@@ -170,7 +170,7 @@ Each is a bed to play under a voice: it keeps one tempo and one key, has no sing
 
 Enabling the plugin downloads only the list. Each sound or track is a file of its own, downloaded only when you play or add it: an effect is at most a few tens of kilobytes, and a music track under 1 MB. An added sound is an ordinary clip: it is saved with your project like any import. It does not need the plugin, and it stays in the library when the plugin is disabled, so no project depends on it.
 
-The list works from the keyboard. Opening it puts the focus on the first **▶**. **Tab** moves through each row's **▶** and **Add**, **Enter** or **Space** presses one, and **Esc** closes the list.
+The list works from the keyboard. Opening it puts the focus on the list's first button: the first **▶** when the Sound library's sections come first, or the first sample's **Add** when [Sample media](#sample-media)'s do. **Tab** moves through each row's **▶** and **Add**, **Enter** or **Space** presses one, and **Esc** closes the list.
 
 **Related.** [Importing clips](media-library.md#importing-clips) · [Audio tracks](audio.md#audio-tracks)
 
