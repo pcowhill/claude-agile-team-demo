@@ -57,6 +57,13 @@ test.describe('the Export dialog’s File name (#1258)', () => {
       // A long name scrolls inside its box: neither it nor the extension
       // leaves the dialog, and the dialog does not grow for it.
       await field.fill('A very long name for an export, much longer than the field is wide, '.repeat(3))
+      // Measured where a user sees it, scrolled to: at 360×640 the dialog's
+      // body scrolls, and the row sits below its fold until it is scrolled
+      // into view. Focusing the field scrolls it there, but Firefox can apply
+      // that scroll after fill() resolves: 3 of 120 attempts read the body
+      // still at scrollTop 0 and the label 75 px below the dialog (#1294).
+      // So the row is scrolled to here, rather than left to that timing.
+      await dialog.locator('.export-file-name-row').scrollIntoViewIfNeeded()
       for (const [locator, what] of [
         [dialog.locator('.export-file-name-row label'), 'File name label'],
         [field, 'File name field'],
