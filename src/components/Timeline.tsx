@@ -3800,17 +3800,6 @@ export function Timeline({
     )
   }
   /**
-   * The sequence's end fades (#1233, from the approved #1081): **+ Fade in
-   * from black** above the first entry and **+ Fade out to black** below
-   * the last, in **+ Transition**'s idiom, since a fade is the sequence's
-   * one boundary with a single side. Once added, a fade shows its length
-   * in seconds, bounded by `sequenceFadeRoom` as the reducer clamps it
-   * (its end entry, and the sequence), a **With sound** checkbox (#1234)
-   * that fades the whole mix with the picture, unticked by default, and a
-   * ✕. Each is one Undo step, through #1232's and #1234's actions. Outside
-   * the rows, so a collapsed first or last entry still shows its fade.
-   */
-  /**
    * The progress bar's row (#1293): the project's one bar (#1292), under
    * the header with the project-level controls, since it belongs to no
    * section. Position, thickness, colour, the track's colour and opacity
@@ -3898,6 +3887,17 @@ export function Timeline({
       </div>
     )
   }
+  /**
+   * The sequence's end fades (#1233, from the approved #1081): **+ Fade in
+   * from black** above the first entry and **+ Fade out to black** below
+   * the last, in **+ Transition**'s idiom, since a fade is the sequence's
+   * one boundary with a single side. Once added, a fade shows its length
+   * in seconds, bounded by `sequenceFadeRoom` as the reducer clamps it
+   * (its end entry, and the sequence), a **With sound** checkbox (#1234)
+   * that fades the whole mix with the picture, unticked by default, and a
+   * ✕. Each is one Undo step, through #1232's and #1234's actions. Outside
+   * the rows, so a collapsed first or last entry still shows its fade.
+   */
   const sequenceFadeControl = (end: SequenceFadeEnd) => {
     if (onSetSequenceFade === undefined || onRemoveSequenceFade === undefined) return null
     const name = end === 'in' ? 'Fade in from black' : 'Fade out to black'
