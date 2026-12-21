@@ -308,7 +308,8 @@ jobs:
       # here, in one job (#586); with a job per browser the job's log is
       # already one browser's (#1047), and with shards one shard's.
       - name: Browser tests
-        run: npm run test:e2e -- --project=${{ matrix.project }} --shard=${{ matrix.shard }}/3
+        # MEASUREMENT ONLY (#1108): never merged. The MP3 timing spec alone (its tests log each export's lag), 25 repeats a shard, no retries.
+        run: npm run test:e2e -- --project=${{ matrix.project }} e2e/export-audio-mp3-timing.spec.ts --repeat-each=25 --retries=0 --reporter=line --workers=2
 
       - uses: actions/upload-artifact@v4
         if: failure()
