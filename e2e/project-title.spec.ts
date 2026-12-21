@@ -130,6 +130,60 @@ async function fieldTextCentre(page: Page): Promise<number> {
   )
 }
 
+/** A title whose glyphs reach below the baseline: j, p, q, g and y (#1298, from the customer's #1296). */
+const DESCENDERS = 'Jumping pigs quietly'
+
+/**
+ * The first and last rows of the rename field's content box that hold the
+ * text's ink, and the box's height, in the screenshot's pixels: an input
+ * exposes no box for its text, so its ink is the measure, as in
+ * `fieldTextCentre` above. `null` with no ink yet.
+ */
+async function fieldInkRows(page: Page): Promise<{ first: number; last: number; height: number } | null> {
+  const field = page.getByRole('textbox', { name: 'Project title' })
+  const content = await field.evaluate((element) => {
+    const rect = element.getBoundingClientRect()
+    const style = getComputedStyle(element)
+    const left = rect.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft)
+    const right = rect.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight)
+    const top = rect.top + parseFloat(style.borderTopWidth)
+    const bottom = rect.bottom - parseFloat(style.borderBottomWidth)
+    return { x: left, y: top, width: right - left, height: bottom - top }
+  })
+  const png = (await page.screenshot({ clip: content })).toString('base64')
+  return page.evaluate(async (png) => {
+    const bytes = Uint8Array.from(atob(png), (char) => char.charCodeAt(0))
+    const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+    const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
+    const context = canvas.getContext('2d')!
+    context.drawImage(bitmap, 0, 0)
+    const { data, width, height } = context.getImageData(0, 0, bitmap.width, bitmap.height)
+    // The background is the box's commonest colour: a corner pixel can be
+    // the rounded border's anti-aliased edge.
+    const counts = new Map<number, number>()
+    for (let at = 0; at < data.length; at += 4) {
+      const key = (data[at] << 16) | (data[at + 1] << 8) | data[at + 2]
+      counts.set(key, (counts.get(key) ?? 0) + 1)
+    }
+    const background = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0]
+    const [r, g, b] = [(background >> 16) & 255, (background >> 8) & 255, background & 255]
+    let first = Infinity
+    let last = -Infinity
+    // A few pixels in from each side, clear of the border's rounded corners.
+    for (let y = 0; y < height; y++) {
+      for (let x = 4; x < width - 4; x++) {
+        const at = (y * width + x) * 4
+        const difference = Math.abs(data[at] - r) + Math.abs(data[at + 1] - g) + Math.abs(data[at + 2] - b)
+        if (difference > 96) {
+          first = Math.min(first, y)
+          last = Math.max(last, y)
+        }
+      }
+    }
+    return last < first ? null : { first, last, height }
+  }, png)
+}
+
 test.describe('the project title in the header (#1256)', () => {
   test('reads Untitled project in a faded grey; mouse-over hints at renaming; once named it is white', async ({
     page,
@@ -239,6 +293,70 @@ test.describe('the project title in the header (#1256)', () => {
         .toBeLessThanOrEqual(TEXT_CENTRE_TOLERANCE)
       await field.press('Escape')
       await expect(title(page)).toHaveText('Trip')
+    })
+  }
+
+  for (const [width, height] of [
+    [1280, 720],
+    [360, 640],
+  ] as const) {
+    test(`at ${width}×${height} the title shows its descenders whole, shown and while renaming (#1298)`, async ({
+      page,
+    }) => {
+      await page.setViewportSize({ width, height })
+      await page.goto('./')
+      await populate(page)
+      await rename(page, DESCENDERS)
+      const where = `${width}×${height}`
+
+      // Shown: the text's content area (its ascent to its descent, which
+      // is what a Range's box measures) lies inside the box that clips it
+      // for the "…". Before #1298 the box was the font size tall, 15 px,
+      // and the text's area overhung it by 2 px at the bottom and the top
+      // (Chromium), so the box cut off j, p, q and g. 0.5 px for
+      // sub-pixel edges.
+      const fit = await page.locator('.project-title-text').evaluate((span) => {
+        const range = document.createRange()
+        range.selectNodeContents(span)
+        const text = range.getBoundingClientRect()
+        const box = span.getBoundingClientRect()
+        return { textTop: text.top, textBottom: text.bottom, boxTop: box.top, boxBottom: box.bottom }
+      })
+      const said = (what: string) => `${where}: ${what} ${JSON.stringify(fit)}`
+      expect(fit.textBottom, said("the text's bottom inside its box")).toBeLessThanOrEqual(fit.boxBottom + 0.5)
+      expect(fit.textTop, said("the text's top inside its box")).toBeGreaterThanOrEqual(fit.boxTop - 0.5)
+      await test.info().attach(`title at ${where}`, {
+        body: await page.locator('.app-header').screenshot(),
+        contentType: 'image/png',
+      })
+
+      // Renaming: the field draws the same height of ink as the same field
+      // made too tall to cut anything, so it cuts nothing off. (Its ink
+      // reaches the last row inside its border, 16 rows in a 20-row box in
+      // Chromium, which is why nothing less direct would do.) The caret is
+      // hidden and the selection collapsed, as in the centring test above,
+      // so only the text's pixels differ from the background.
+      await title(page).click()
+      const field = page.getByRole('textbox', { name: 'Project title' })
+      await expect(field).toBeFocused()
+      await field.press('End')
+      await page.addStyleTag({ content: '.project-title-editing .clip-name-field { caret-color: transparent }' })
+      let inField = 0
+      await expect
+        .poll(async () => {
+          const rows = await fieldInkRows(page)
+          inField = rows === null ? 0 : rows.last - rows.first + 1
+          return inField
+        })
+        .toBeGreaterThan(0)
+      await page.addStyleTag({ content: '.project-title-editing .clip-name-field { height: 3rem }' })
+      await expect
+        .poll(async () => {
+          const rows = await fieldInkRows(page)
+          return rows === null ? 0 : rows.last - rows.first + 1
+        }, { message: `${where}: the rename field's ink, ${inField} rows, against a field too tall to cut it` })
+        .toBe(inField)
+      await field.press('Escape')
     })
   }
 

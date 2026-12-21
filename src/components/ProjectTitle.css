@@ -37,11 +37,19 @@
   cursor: text;
 }
 
+/* The text's own line is the font's full height (#1298, from the
+   customer's #1296). The button's `line-height: 1` made this box only as
+   tall as the font size, and its `overflow: hidden`, there for the "…",
+   then cut the bottoms of j, p, q and g (and the tops of tall glyphs),
+   2 px each way in Chromium. `normal` is the font's ascent, descent and
+   gap, so the glyphs fit; the box stays well inside the button's 1.5rem,
+   which still sets the header's height. */
 .project-title-text {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+  line-height: normal;
 }
 
 /* Named: the header's own text colour (index.css), white on the dark bar. */
