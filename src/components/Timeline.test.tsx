@@ -11,6 +11,7 @@ import { deserializeProject } from '../lib/projectFile'
 import { computeLevels } from '../lib/audioLevels'
 import type { SavePort } from '../lib/saveProject'
 import { chooseClipAction, clipMenuItem, queryClipMenuItem } from '../test/clipMenu'
+import { chooseFromFrameMenu } from '../test/frameMenu'
 import {
   appliedPictureGroups,
   openPicture,
@@ -51,6 +52,7 @@ import {
 } from '../test/timelineRowMenu'
 import {
   ADD_GAP,
+  ADD_PROGRESS_BAR,
   ADD_SHAPES,
   ADD_SLATE,
   ADD_TEXT,
@@ -3504,6 +3506,7 @@ describe("the timeline header's Add ▾ menu (#418)", () => {
       ADD_GAP,
       ADD_TEXT,
       ADD_SHAPES,
+      ADD_PROGRESS_BAR,
       IMPORT_SUBTITLES,
     ])
     // No separators: all three add something, and none is destructive.
@@ -5575,6 +5578,122 @@ describe('Use on every boundary on a transition row (#1059)', () => {
     expect(useEverywhere(FIRST)).toBeDisabled()
     await userEvent.click(useEverywhere(FIRST))
     expect(screen.getByRole('button', { name: `Add transition ${SECOND}` })).toBeInTheDocument()
+  })
+})
+
+describe('the progress bar: Add ▾ › Progress bar and its row (#1293)', () => {
+  const undoButton = () => screen.getByRole('button', { name: 'Undo last timeline edit' })
+  const row = () => screen.getByTestId('timeline-progress-bar')
+  const position = () => screen.getByRole('combobox', { name: 'Progress bar position' })
+  const thickness = () =>
+    screen.getByRole('spinbutton', { name: 'Progress bar thickness (percent of frame height)' })
+  const colour = () => screen.getByLabelText('Progress bar colour')
+  const trackColour = () => screen.getByLabelText('Progress bar track colour')
+  const trackOpacity = () => screen.getByRole('spinbutton', { name: 'Progress bar track opacity (percent)' })
+  const ticks = () => screen.queryByRole('checkbox', { name: 'Progress bar chapter ticks' })
+  const commit = async (field: HTMLElement, value: string) => {
+    await userEvent.clear(field)
+    await userEvent.type(field, value)
+    await userEvent.tab()
+  }
+  const addBar = async () => {
+    render(<App />)
+    // A slate, so the Preview has a frame to draw the bar on.
+    await chooseFromAddMenu(ADD_SLATE)
+    await chooseFromAddMenu(ADD_PROGRESS_BAR)
+  }
+
+  it('adds the bar with the defaults, which the Preview draws, and greys the item out while it exists', async () => {
+    render(<App />)
+    await chooseFromAddMenu(ADD_SLATE)
+    expect(screen.queryByTestId('timeline-progress-bar')).toBeNull()
+    expect(screen.queryByTestId('preview-progress-bar')).toBeNull()
+
+    const menu = await openAddMenu()
+    const item = within(menu).getByRole('menuitem', { name: ADD_PROGRESS_BAR })
+    expect(item).toBeEnabled()
+    expect(item).toHaveAttribute('title', expect.stringMatching(/^Add a bar along the bottom of the video/))
+    await userEvent.click(item)
+
+    // #1292's defaults: bottom, 1% thick, white over a 40% black track.
+    expect(position()).toHaveValue('bottom')
+    expect(thickness()).toHaveValue(1)
+    expect(colour()).toHaveValue('#ffffff')
+    expect(trackColour()).toHaveValue('#000000')
+    expect(trackOpacity()).toHaveValue(40)
+    // The Preview mounts its bar layer at once.
+    expect(screen.getByTestId('preview-progress-bar')).toBeInTheDocument()
+
+    // At most one bar a project: the item stays, greyed out, and says why.
+    const again = within(await openAddMenu()).getByRole('menuitem', { name: ADD_PROGRESS_BAR })
+    expect(again).toBeDisabled()
+    expect(again).toHaveAttribute('title', expect.stringMatching(/already has a progress bar/))
+    await closeAddMenu()
+    expect(screen.getAllByTestId('timeline-progress-bar')).toHaveLength(1)
+  })
+
+  it('changes each field, the thickness clamped to 0.5–10%, each change one Undo step', async () => {
+    await addBar()
+
+    await userEvent.selectOptions(position(), 'top')
+    expect(position()).toHaveValue('top')
+    await commit(thickness(), '3')
+    expect(thickness()).toHaveValue(3)
+    fireEvent.change(colour(), { target: { value: '#ff0000' } })
+    expect(colour()).toHaveValue('#ff0000')
+    fireEvent.change(trackColour(), { target: { value: '#0000ff' } })
+    expect(trackColour()).toHaveValue('#0000ff')
+    // 0% is a transparent track.
+    await commit(trackOpacity(), '0')
+    expect(trackOpacity()).toHaveValue(0)
+
+    // Clamped by the reducer, and the field shows what it kept.
+    await commit(thickness(), '20')
+    expect(thickness()).toHaveValue(10)
+    await commit(thickness(), '0.1')
+    expect(thickness()).toHaveValue(0.5)
+
+    // Seven changes, seven steps back, in order.
+    await userEvent.click(undoButton())
+    expect(thickness()).toHaveValue(10)
+    await userEvent.click(undoButton())
+    expect(thickness()).toHaveValue(3)
+    await userEvent.click(undoButton())
+    expect(trackOpacity()).toHaveValue(40)
+    await userEvent.click(undoButton())
+    expect(trackColour()).toHaveValue('#000000')
+    await userEvent.click(undoButton())
+    expect(colour()).toHaveValue('#ffffff')
+    await userEvent.click(undoButton())
+    expect(thickness()).toHaveValue(1)
+    await userEvent.click(undoButton())
+    expect(position()).toHaveValue('bottom')
+    // And the add itself.
+    await userEvent.click(undoButton())
+    expect(screen.queryByTestId('timeline-progress-bar')).toBeNull()
+  })
+
+  it('offers Chapter ticks only while the project has markers; ✕ removes the bar and Undo brings it back', async () => {
+    await addBar()
+    expect(ticks()).toBeNull()
+
+    // Frame ▾ › Add chapter marker at playhead, then Enter keeps its name.
+    chooseFromFrameMenu('preview-add-marker')
+    await userEvent.keyboard('{Enter}')
+    expect(ticks()).toBeChecked()
+    await userEvent.click(ticks()!)
+    expect(ticks()).not.toBeChecked()
+
+    await userEvent.click(within(row()).getByRole('button', { name: 'Remove progress bar' }))
+    expect(screen.queryByTestId('timeline-progress-bar')).toBeNull()
+    expect(screen.queryByTestId('preview-progress-bar')).toBeNull()
+    expect(within(await openAddMenu()).getByRole('menuitem', { name: ADD_PROGRESS_BAR })).toBeEnabled()
+    await closeAddMenu()
+
+    await userEvent.click(undoButton())
+    expect(row()).toBeInTheDocument()
+    // The bar comes back as it was removed, ticks off.
+    expect(ticks()).not.toBeChecked()
   })
 })
 

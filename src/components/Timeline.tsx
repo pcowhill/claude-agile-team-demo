@@ -84,6 +84,7 @@ import {
   isSlateEntry,
   isImageOverlay,
   isStillEntry,
+  markersOf,
   pictureEffectsForEntry,
   remapsForEntry,
   rangeCutRipple,
@@ -164,6 +165,8 @@ import {
   withShapeEntrance,
 } from '../lib/shapes'
 import { addMenuContributions } from '../lib/addMenu'
+import { MAX_PROGRESS_BAR_THICKNESS, MIN_PROGRESS_BAR_THICKNESS } from '../lib/progressBar'
+import type { ProgressBar, ProgressBarPosition } from '../lib/progressBar'
 import type { AddMenuRegistry, PlacedElements } from '../lib/addMenu'
 import {
   SETTINGS_GROUPS,
@@ -500,6 +503,17 @@ interface TimelineProps {
   onAddShapeGroup?: () => void
   onUpdateShapeGroup?: (id: string, group: ShapeGroupSpec) => void
   onRemoveShapeGroup?: (id: string) => void
+  /**
+   * The project's progress bar (#1293, the controls for #1292's bar): Add ▾
+   * › Progress bar adds one with the defaults, the bar's row changes some
+   * of its fields, and its ✕ removes it — #1292's `progress-bar-added`,
+   * `progress-bar-changed` and `progress-bar-removed`, one Undo step each.
+   * Without `onAddProgressBar` Add ▾ offers no Progress bar; without the
+   * other two the row is not drawn.
+   */
+  onAddProgressBar?: () => void
+  onChangeProgressBar?: (changes: Partial<ProgressBar>) => void
+  onRemoveProgressBar?: () => void
   /**
    * Places what an Add ▾ contribution's dialog returns (#860), such as a
    * title template, at the Preview time as one edit. The caller mints ids
@@ -3346,6 +3360,9 @@ export function Timeline({
   onAddShapeGroup,
   onUpdateShapeGroup,
   onRemoveShapeGroup,
+  onAddProgressBar,
+  onChangeProgressBar,
+  onRemoveProgressBar,
   onPlaceElements,
   addMenuRegistry = addMenuContributions,
   frameSize = { width: 1920, height: 1080 },
@@ -3505,6 +3522,23 @@ export function Timeline({
     ...(onAddShapeGroup === undefined
       ? []
       : [{ kind: 'action', label: 'Shape group', onSelect: onAddShapeGroup } as MenuItem]),
+    // The progress bar (#1293): a project holds at most one (#1237), so
+    // the item is greyed out while it has one, and its title says where
+    // the bar is edited instead.
+    ...(onAddProgressBar === undefined
+      ? []
+      : [
+          {
+            kind: 'action',
+            label: 'Progress bar',
+            disabled: timeline.progressBar !== undefined,
+            title:
+              timeline.progressBar !== undefined
+                ? 'This project already has a progress bar: change or remove it in its row under the header'
+                : 'Add a bar along the bottom of the video that fills as it plays, with a gap at each chapter marker',
+            onSelect: onAddProgressBar,
+          } as MenuItem,
+        ]),
     {
       kind: 'action',
       label: 'Subtitles from .srt file…',
@@ -3776,6 +3810,94 @@ export function Timeline({
    * ✕. Each is one Undo step, through #1232's and #1234's actions. Outside
    * the rows, so a collapsed first or last entry still shows its fade.
    */
+  /**
+   * The progress bar's row (#1293): the project's one bar (#1292), under
+   * the header with the project-level controls, since it belongs to no
+   * section. Position, thickness, colour, the track's colour and opacity
+   * (0% is a transparent track), Chapter ticks while the project has
+   * markers, and ✕. Each field commits one `progress-bar-changed`, one
+   * Undo step; the reducer clamps the thickness and the field shows what
+   * it kept.
+   */
+  const progressBarRow = () => {
+    const bar = timeline.progressBar
+    if (bar === undefined || onChangeProgressBar === undefined || onRemoveProgressBar === undefined) return null
+    // Tenths of a percent: the thinnest bar is 0.5%.
+    const thicknessPercent = Math.round(bar.thickness * 1000) / 10
+    return (
+      <div className="timeline-progress-bar" data-testid="timeline-progress-bar">
+        <span className="timeline-progress-bar-name">Progress bar</span>
+        <LabelledField text="Position">
+          <select
+            aria-label="Progress bar position"
+            value={bar.position}
+            onChange={(event) => onChangeProgressBar({ position: event.target.value as ProgressBarPosition })}
+          >
+            <option value="bottom">Bottom</option>
+            <option value="top">Top</option>
+          </select>
+        </LabelledField>
+        <LabelledField text="Thickness">
+          <SecondsField
+            label="Progress bar thickness (percent of frame height)"
+            value={thicknessPercent}
+            min={MIN_PROGRESS_BAR_THICKNESS * 100}
+            max={MAX_PROGRESS_BAR_THICKNESS * 100}
+            step={0.5}
+            onCommit={(percent) => onChangeProgressBar({ thickness: percent / 100 })}
+            unit="%"
+          />
+        </LabelledField>
+        <LabelledField text="Colour">
+          <input
+            type="color"
+            aria-label="Progress bar colour"
+            title="The filled part of the bar"
+            value={bar.color}
+            onChange={(event) => onChangeProgressBar({ color: event.target.value })}
+          />
+        </LabelledField>
+        {/* A colour and its opacity are one item (#683), so a narrow row
+            never strands the opacity away from its swatch. */}
+        <LabelledField text="Track">
+          <input
+            type="color"
+            aria-label="Progress bar track colour"
+            title="The part of the bar still to fill"
+            value={bar.trackColor}
+            onChange={(event) => onChangeProgressBar({ trackColor: event.target.value })}
+          />
+          <SecondsField
+            label="Progress bar track opacity (percent)"
+            value={Math.round(bar.trackOpacity * 100)}
+            max={100}
+            step={5}
+            onCommit={(percent) => onChangeProgressBar({ trackOpacity: percent / 100 })}
+            unit="%"
+          />
+        </LabelledField>
+        {/* Ticks are gaps at chapter markers, so the box is offered only
+            while there are markers to cut them at (#1293). */}
+        {markersOf(timeline).length > 0 && (
+          <label
+            className="timeline-mute timeline-progress-bar-ticks"
+            title="Cut a small gap in the bar at each chapter marker"
+          >
+            <input
+              type="checkbox"
+              aria-label="Progress bar chapter ticks"
+              checked={bar.chapterTicks}
+              onChange={(event) => onChangeProgressBar({ chapterTicks: event.target.checked })}
+            />
+            Chapter ticks
+          </label>
+        )}
+        <button type="button" aria-label="Remove progress bar" title="Remove the progress bar" onClick={onRemoveProgressBar}>
+          ✕
+        </button>
+      </div>
+    )
+  }
   const sequenceFadeControl = (end: SequenceFadeEnd) => {
     if (onSetSequenceFade === undefined || onRemoveSequenceFade === undefined) return null
     const name = end === 'in' ? 'Fade in from black' : 'Fade out to black'
@@ -6906,6 +7028,8 @@ export function Timeline({
           )}
         </div>
       )}
+
+      {progressBarRow()}
 
       {entries.length === 0 ? (
         <p className="placeholder">

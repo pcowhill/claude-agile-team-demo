@@ -8,7 +8,7 @@ import { chooseClipAction, openClipMenu } from './clipMenu'
 import { chooseFromFileMenu } from './fileMenu'
 import { chooseFromFrameMenu } from './frameMenu'
 import { openPicture } from './pictureDisclosure'
-import { ADD_SHAPES, ADD_SLATE, ADD_TEXT, openAddMenu, subtitleStyleToggle } from './timelineMenu'
+import { ADD_PROGRESS_BAR, ADD_SHAPES, ADD_SLATE, ADD_TEXT, openAddMenu, subtitleStyleToggle } from './timelineMenu'
 import { chooseEffect, openEffectMenu, openRowMenu } from './timelineRowMenu'
 import { sineWav } from './sineWav'
 import { showTimelineList } from './timelineListTab'
@@ -61,7 +61,7 @@ import { showTimelineList } from './timelineListTab'
  * control is missing*), so the walk creates the condition: it adds a
  * transition between two entries, enables both plugins, turns Duck others
  * on, sets the export marks, expands the preview, adds both end fades
- * (#1233), and — since #507 — adds a
+ * (#1233) and a progress bar (#1293), and — since #507 — adds a
  * zoom and a redaction region, because neither a zoom's fields nor a
  * region's exist until one has been made. Since #525 it adds the other two
  * + Effect ▾ effects for the same reason: a speed segment's three fields
@@ -792,6 +792,12 @@ test('every control in the app has a Feature Index entry (#485)', async ({ page 
   const addMenuShapes = await openAddMenu(page)
   await addMenuShapes.getByRole('menuitem', { name: ADD_SHAPES, exact: true }).click()
   await expect(addMenuShapes).toHaveCount(0)
+  // The progress bar (#1293): its row exists only once the project has a
+  // bar, and its Chapter ticks only once a marker does, which the walk
+  // adds below, before the timeline is recorded.
+  const addMenuBar = await openAddMenu(page)
+  await addMenuBar.getByRole('menuitem', { name: ADD_PROGRESS_BAR, exact: true }).click()
+  await expect(addMenuBar).toHaveCount(0)
   await timeline.getByRole('button', { name: 'Add a shape to shape group at position 1' }).click()
   const addShapeMenu = page.getByRole('menu', { name: 'Add a shape to shape group at position 1' })
   await record('+ Add shape ▾', addShapeMenu)

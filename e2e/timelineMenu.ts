@@ -29,6 +29,8 @@ export const IMPORT_SUBTITLES = 'Subtitles from .srt file…'
 export const ADD_SHAPES = 'Shape group'
 /** A gap in the sequence at the playhead (#1147), after Color slate. */
 export const ADD_GAP = 'Gap'
+/** The project's progress bar (#1293), after Shape group. */
+export const ADD_PROGRESS_BAR = 'Progress bar'
 
 // Exact: "Add" is a substring of the media library's "Add <clip> to
 // timeline" and of the timeline's own "Add transition between 1 and 2".

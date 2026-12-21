@@ -34,6 +34,14 @@ export const GUIDE_CONSTANT_NAMES = [
   'DEFAULT_GAP_DURATION',
   /** How long a fade in from black or out to black lasts when first added, in seconds (#1233). */
   'DEFAULT_SEQUENCE_FADE_DURATION',
+  /** The progress bar's thickness, as a percentage of the frame's height: new, thinnest and thickest (#1293). */
+  'PROGRESS_BAR_THICKNESS',
+  'PROGRESS_BAR_MIN_THICKNESS',
+  'PROGRESS_BAR_MAX_THICKNESS',
+  /** A new progress bar's track opacity, as a percentage (#1293). */
+  'PROGRESS_BAR_TRACK_OPACITY',
+  /** The gap a chapter tick cuts in the progress bar, as a percentage of the frame's width (#1293). */
+  'PROGRESS_BAR_TICK_GAP',
   /** How long a shape group switched to Draw on draws on, in seconds, with no fade-in to keep (#690). */
   'DEFAULT_DRAW_ON',
   'SHAPE_DASH_LENGTH',

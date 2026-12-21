@@ -106,6 +106,12 @@ import {
   FIT_PHOTOS_MIN_SHARE,
   REPEAT_TO_END_MAX_COPIES,
 } from '../timeline'
+import {
+  DEFAULT_PROGRESS_BAR,
+  MAX_PROGRESS_BAR_THICKNESS,
+  MIN_PROGRESS_BAR_THICKNESS,
+  PROGRESS_BAR_TICK_GAP,
+} from '../progressBar'
 import { LARGE_STEP_SECONDS, SNAP_PIXELS, STEP_SECONDS } from '../transport'
 import { DEFAULT_LANE_PX, MAX_LANE_PX } from '../trackHeights'
 import { DEFAULT_OVERLAY_RECT } from '../videoOverlay'
@@ -120,6 +126,8 @@ import type { GuideConstants } from './constantNames'
  */
 /** A fraction as the whole percentage the prose states (0.1 → "10"). */
 const percent = (fraction: number): string => String(Math.round(fraction * 100))
+/** A fraction as a percentage to a tenth, for the progress bar's sizes (0.005 → "0.5"). */
+const tenthsOfPercent = (fraction: number): string => String(Math.round(fraction * 1000) / 10)
 
 export function guideConstants(settings: Pick<AppSettings, 'stepSeconds' | 'largeStepSeconds'>): GuideConstants {
   return {
@@ -131,6 +139,11 @@ export function guideConstants(settings: Pick<AppSettings, 'stepSeconds' | 'larg
     DEFAULT_SHAPE_GROUP_DURATION: String(DEFAULT_SHAPE_GROUP_DURATION),
     DEFAULT_GAP_DURATION: String(DEFAULT_GAP_DURATION),
     DEFAULT_SEQUENCE_FADE_DURATION: String(DEFAULT_SEQUENCE_FADE_DURATION),
+    PROGRESS_BAR_THICKNESS: tenthsOfPercent(DEFAULT_PROGRESS_BAR.thickness),
+    PROGRESS_BAR_MIN_THICKNESS: tenthsOfPercent(MIN_PROGRESS_BAR_THICKNESS),
+    PROGRESS_BAR_MAX_THICKNESS: tenthsOfPercent(MAX_PROGRESS_BAR_THICKNESS),
+    PROGRESS_BAR_TRACK_OPACITY: percent(DEFAULT_PROGRESS_BAR.trackOpacity),
+    PROGRESS_BAR_TICK_GAP: tenthsOfPercent(PROGRESS_BAR_TICK_GAP),
     DEFAULT_DRAW_ON: String(DEFAULT_DRAW_ON),
     SHAPE_DASH_LENGTH: String(LINE_DASH_FACTORS.dashed[0]),
     SHAPE_DASH_GAP: String(LINE_DASH_FACTORS.dashed[1]),

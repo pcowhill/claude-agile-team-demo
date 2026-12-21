@@ -1152,6 +1152,9 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
               dispatchTimeline({ type: 'shape-group-updated', id, group })
             }
             onRemoveShapeGroup={(id) => dispatchTimeline({ type: 'shape-group-removed', id })}
+            onAddProgressBar={() => dispatchTimeline({ type: 'progress-bar-added' })}
+            onChangeProgressBar={(changes) => dispatchTimeline({ type: 'progress-bar-changed', changes })}
+            onRemoveProgressBar={() => dispatchTimeline({ type: 'progress-bar-removed' })}
             onPlaceElements={(elements) =>
               dispatchTimeline({
                 type: 'elements-placed',

@@ -112,6 +112,52 @@
   margin-bottom: 0.5rem;
 }
 
+/* The progress bar's row (#1293): the project's one bar, under the header
+   beside the subtitle style, since it belongs to no section. It wraps
+   between its labelled pairs, as a row's controls do, so a narrow panel
+   grows it downwards rather than sideways. */
+.timeline-progress-bar {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 0.4rem;
+  margin-bottom: 0.5rem;
+  padding: 0.3rem 0.5rem;
+  border: 1px solid #2c2c2c;
+  border-radius: 4px;
+  color: #aaa;
+  font-size: 0.8rem;
+}
+
+.timeline-progress-bar-name {
+  color: #ddd;
+  white-space: nowrap;
+}
+
+.timeline-progress-bar input[type='number'] {
+  width: 4.5rem;
+  padding: 0.15rem 0.3rem;
+  border: 1px solid #2c2c2c;
+  border-radius: 4px;
+  background: #1a1a1a;
+  color: inherit;
+  font: inherit;
+  font-variant-numeric: tabular-nums;
+}
+
+.timeline-progress-bar select {
+  padding: 0.15rem 0.3rem;
+  border: 1px solid #2c2c2c;
+  border-radius: 4px;
+  background: #1a1a1a;
+  color: inherit;
+  font: inherit;
+}
+
+.timeline-progress-bar-ticks {
+  white-space: nowrap;
+}
+
 /* A disclosure reads as a heading you can open, not as an action: no
    button chrome, and the marker sits tight against the label. */
 .timeline-disclosure {

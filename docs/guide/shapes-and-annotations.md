@@ -1,6 +1,6 @@
 # Shapes and annotations
 
-Rectangles, ellipses, arrows and numbered badges drawn on the picture: a red circle with a clear centre around the button you are talking about, a box around a setting, a highlight over a line of text, an arrow pointing at the thing to click, numbered dots walking through the clicks in order. Shapes come in **shape groups**. A group's shapes appear and disappear together, so three circles meant for the same moment are one row, not three. This page covers [adding a shape group](#adding-a-shape-group), [a group's timing and fades](#a-group-s-timing-and-fades), [drawing the shapes on](#drawing-the-shapes-on), [the shapes in a group](#the-shapes-in-a-group), [a shape's style](#a-shape-s-style), [arrows and lines](#arrows-and-lines), [numbered badges](#numbered-badges), [drawing shapes on the picture](#drawing-shapes-on-the-picture) and [how shapes render](#how-shapes-render). Where the Shapes section sits on the timeline is on [Timeline List](timeline.md#the-five-sections).
+Rectangles, ellipses, arrows and numbered badges drawn on the picture: a red circle with a clear centre around the button you are talking about, a box around a setting, a highlight over a line of text, an arrow pointing at the thing to click, numbered dots walking through the clicks in order. Shapes come in **shape groups**. A group's shapes appear and disappear together, so three circles meant for the same moment are one row, not three. This page covers [adding a shape group](#adding-a-shape-group), [a group's timing and fades](#a-group-s-timing-and-fades), [drawing the shapes on](#drawing-the-shapes-on), [the shapes in a group](#the-shapes-in-a-group), [a shape's style](#a-shape-s-style), [arrows and lines](#arrows-and-lines), [numbered badges](#numbered-badges), [drawing shapes on the picture](#drawing-shapes-on-the-picture) and [how shapes render](#how-shapes-render). The [progress bar](#progress-bar), a bar along the edge of the video that fills as it plays, is drawn on the picture too, and has its own section at the end. Where the Shapes section sits on the timeline is on [Timeline List](timeline.md#the-five-sections).
 
 ## Adding a shape group
 
@@ -173,3 +173,26 @@ A dashed or dotted border is drawn on dashed or dotted. Once the draw-on time is
 **Details.** Shapes are drawn above the picture — the sequence with its transitions, zooms, spotlights and redactions, and the overlay layers — and **below text**, so a caption placed on a box stays readable. They are placed on the output frame, like text: a shape stays where you put it on the screen and does not move with a zoom or a slide. Where two groups overlap, the one that starts later is drawn on top; groups that start together keep their order in the Shapes section. The same drawing is used by the preview, every export format, [Save frame as PNG…](preview-and-playback.md#the-frame-menu) and the [Animated GIF](export.md#animated-gif-plugin) plugin. Shape groups are saved with the project and the autosave.
 
 **Related.** [How text renders](text-and-subtitles.md#how-text-renders) · [The output frame](concepts.md#the-output-frame)
+
+## Progress bar
+
+**Where to find it.** Timeline List header › **Add ▾** › **Progress bar**. Once added, the bar's settings are in the **Progress bar** row under the header.
+
+**What it does.** Draws a bar along the bottom or the top of the video that fills from left to right as the video plays, so a viewer can see how far through it they are. A small gap at each chapter marker shows where the chapters are.
+
+**Details.** A project has one bar at most. Once it has one, **Add ▾** › **Progress bar** is greyed out, and the bar is changed in its row. A new bar runs along the bottom, {{PROGRESS_BAR_THICKNESS}}% of the frame's height thick. Its filled part is white, over a black track at {{PROGRESS_BAR_TRACK_OPACITY}}% opacity, and chapter ticks are on. The row has:
+
+- **Position**: **Bottom** or **Top**.
+- **Thickness**: a percentage of the frame's height, from {{PROGRESS_BAR_MIN_THICKNESS}}% to {{PROGRESS_BAR_MAX_THICKNESS}}%. A number outside that range is brought inside it.
+- **Colour**: the filled part.
+- **Track**: the colour of the part still to fill, and its opacity. At 0% the track is transparent, and only the filled part shows.
+- **Chapter ticks**: shown only while the project has [chapter markers](preview-and-playback.md#chapter-markers). When ticked, a gap {{PROGRESS_BAR_TICK_GAP}}% of the frame's width wide is cut through the bar at each marker, in the filled part and the track alike, and the picture shows through it. A marker at the very start of the video, or at or past its end, cuts no gap.
+- **✕** removes the bar.
+
+The bar measures the whole video. At each moment it is filled by the share of the video played so far, and it follows the video's length as you cut, trim and add, with nothing to update. An export of a [marked range](preview-and-playback.md#export-marks) also draws it against the whole video, so a range covering the second half starts half full.
+
+The bar is drawn above the picture, the overlays and the [shapes](#how-shapes-render), and below text and subtitles, so a subtitle placed low stays readable over it. A [fade from or to black](editing-video.md#fade-in-from-black-and-fade-out-to-black) darkens it with the rest of the picture. The Preview, every export format and [Save frame as PNG…](preview-and-playback.md#the-frame-menu) draw the same bar.
+
+Adding the bar, each change to it and removing it are one undo step each. The bar is saved with the project and the autosave. An older version of the editor cannot open a project that has a bar, and says the project was saved by a newer version.
+
+**Related.** [Chapter markers](preview-and-playback.md#chapter-markers) · [The header](timeline.md#the-header) · [How shapes render](#how-shapes-render)

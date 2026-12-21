@@ -18,7 +18,8 @@ type Locator = import('@playwright/test').Locator
  * frame at both aspects, and an exported frame carries the bar and its text.
  */
 
-const CORE_ITEMS = ['Color slate', 'Gap', 'Text overlay', 'Shape group', 'Subtitles from .srt file…']
+// Progress bar (#1293) sits after Shape group.
+const CORE_ITEMS = ['Color slate', 'Gap', 'Text overlay', 'Shape group', 'Progress bar', 'Subtitles from .srt file…']
 const ITEM = 'Title template…'
 const LONG_NAME = 'Maximiliana Montgomery-Ashford' // 30 characters
 

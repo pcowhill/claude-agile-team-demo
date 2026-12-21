@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import {
   ADD_GAP,
+  ADD_PROGRESS_BAR,
   ADD_SLATE,
   ADD_TEXT,
   ADD_SHAPES,
@@ -59,11 +60,14 @@ test('Add ▾ adds a slate by keyboard alone, and offers exactly the three forme
   const menu = await openAddMenu(page)
   // Shape group (#683) joined the three, beside Text overlay, and Gap
   // (#1147) after Color slate, the other item that adds to the sequence.
+  // Progress bar (#1293) after Shape group, the other thing drawn on the
+  // picture.
   await expect(menu.getByRole('menuitem')).toHaveText([
     ADD_SLATE,
     ADD_GAP,
     ADD_TEXT,
     ADD_SHAPES,
+    ADD_PROGRESS_BAR,
     IMPORT_SUBTITLES,
   ])
   // Escape returns focus to the trigger — the menu-button contract (#412).

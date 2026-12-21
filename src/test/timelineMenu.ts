@@ -29,6 +29,8 @@ export const IMPORT_SUBTITLES = 'Subtitles from .srt file…'
 export const ADD_SHAPES = 'Shape group'
 /** A gap in the sequence at the playhead (#1147), after Color slate. */
 export const ADD_GAP = 'Gap'
+/** The project's progress bar (#1293), after Shape group. */
+export const ADD_PROGRESS_BAR = 'Progress bar'
 
 /** Opens Add ▾ if it is not already open, and returns its panel. */
 export async function openAddMenu(): Promise<HTMLElement> {
