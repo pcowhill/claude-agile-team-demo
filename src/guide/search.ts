@@ -13,10 +13,38 @@ import { shortcutsFor } from '../lib/shortcuts'
  *
  * Passages are what a hit points at: a section title, a heading, or one
  * body block (paragraph, list, table…) under its nearest heading. Several
- * words in a query must all match the same passage. Ranking is by kind —
- * title over heading over body — then by document order, so the answer to
- * "duck others" is the heading named that, not the paragraph that mentions
- * it in passing.
+ * words in a query must all match the same passage.
+ *
+ * **Ranking** (#1315, from the customer's note on #1310: `zoom` found
+ * *Zooming and scrolling* before *Zooms*). Hits are sorted by these keys,
+ * each one deciding only between hits the keys before it left equal:
+ *
+ * 1. **Kind**: title, then heading, then body. The answer to "duck others"
+ *    is the heading named that, not a paragraph that mentions it.
+ * 2. **The words in a row** (a query of two or more words): a passage
+ *    where they match words next to each other, in the query's order,
+ *    first. `saved where` finds *What is saved where* before *Where the
+ *    file is saved*, wherever each page sits in the keys below.
+ * 3. **Reference pages last**: Quick Start, Concepts, Keyboard shortcuts,
+ *    Troubleshooting, Glossary and the Feature Index (tier 2 in
+ *    `PAGE_TIERS`) come after every other page's hits of the same kind.
+ * 4. **Names the query**: every term is a whole word of the passage, or
+ *    that word with a plural `s` or `es` (`zoom` names *Zooms*), rather
+ *    than only the start of a longer word (*Zooming*). So `save` finds
+ *    *Save and Save As…* before *Where the file is saved*.
+ * 5. **Page tier** (`PAGE_TIERS`): pages about something you add to a
+ *    video (effects, transitions, text, shapes, audio, export, tier 0)
+ *    before the rest of the editor (tier 1, any page not in the table).
+ * 6. **Share of the passage** (titles and headings only): the matched
+ *    words over all its words, leaving out a few small words such as
+ *    *and* and *the* (`MINOR_WORDS`), higher first. So *Zooms* comes
+ *    before *Transitions: …, irises and cross-zoom*. Body passages skip
+ *    this key, since a paragraph's length says little about its topic.
+ * 7. **Document order**, the order of the guide's pages and of the
+ *    passages in each.
+ *
+ * So a new page lands where its tier puts it. A new heading that names a
+ * feature in a word or two ranks near the top of its tier for that word.
  */
 
 export type PassageKind = 'title' | 'heading' | 'body'
@@ -138,18 +166,53 @@ function matchRanges(text: string, terms: readonly string[]): [number, number][]
 }
 
 const RANK: Record<PassageKind, number> = { title: 0, heading: 1, body: 2 }
+
+/**
+ * Each guide page's tier for ranking (keys 3 and 5 above), by section id: 0 for
+ * pages about what you add to a video, 2 for supplementary and reference
+ * pages. Any page not listed is tier 1: the editor's panels, the timeline,
+ * playback, projects, plugins, settings.
+ */
+export const PAGE_TIERS: Readonly<Record<string, number>> = {
+  'editing-video': 0,
+  'visual-editors': 0,
+  'text-and-subtitles': 0,
+  'shapes-and-annotations': 0,
+  audio: 0,
+  export: 0,
+  'quick-start': 2,
+  concepts: 2,
+  'keyboard-shortcuts': 2,
+  troubleshooting: 2,
+  glossary: 2,
+  'feature-index': 2,
+}
+
+/** Words left out of a heading's length for key 6: they name nothing. */
+const MINOR_WORDS: ReadonlySet<string> = new Set(['a', 'an', 'and', 'the', 'of', 'to', 'in', 'on', 'at', 'for', 'from', 'with', 'or', 'by', 'as', 'your'])
+
+/** Whether `word` is `term` itself, or its plural. */
+const names = (word: string, term: string): boolean => word === term || word === `${term}s` || word === `${term}es`
 const SNIPPET_BEFORE = 40
 const SNIPPET_LENGTH = 140
 
+/** The sort keys of a hit, in the order the doc comment above gives them. */
+type HitKeys = [kind: number, inRow: number, reference: number, named: number, tier: number, share: number, order: number]
+
+/** Whether the terms match consecutive words, in order (key 2). */
+const inARow = (words: readonly string[], terms: readonly string[]): boolean =>
+  words.some((_, start) => terms.every((term, offset) => words[start + offset]?.startsWith(term) === true))
+
 /**
- * The passages every term matches, best first: by kind, then in document
- * order. Each hit carries a snippet around its first match and the ranges
- * to highlight within it. An empty query matches nothing.
+ * The passages every term matches, best first, by the ranking in the
+ * comment at the top of this file. Each hit carries a snippet around its
+ * first match and the ranges to highlight within it. An empty query
+ * matches nothing.
  */
 export function searchGuide(passages: readonly Passage[], query: string, limit = 20): SearchHit[] {
   const terms = queryTerms(query)
   if (terms.length === 0) return []
-  const hits: { rank: number; order: number; hit: SearchHit }[] = []
+  const hits: { keys: HitKeys; hit: SearchHit }[] = []
   passages.forEach((passage, order) => {
     const lower = passage.text.toLowerCase()
     const words = Array.from(lower.matchAll(WORD), (match) => match[0])
@@ -164,8 +227,20 @@ export function searchGuide(passages: readonly Passage[], query: string, limit =
     const shifted = ranges
       .filter(([from, to]) => from >= start && to <= end)
       .map(([from, to]): [number, number] => [from - start + leading.length, to - start + leading.length])
-    hits.push({ rank: RANK[passage.kind], order, hit: { passage, snippet, ranges: shifted } })
+    const named = terms.every((term) => words.some((word) => names(word, term)))
+    const counted = words.filter((word) => !MINOR_WORDS.has(word))
+    const matched = counted.filter((word) => terms.some((term) => word.startsWith(term))).length
+    const share = passage.kind === 'body' || counted.length === 0 ? 0 : -matched / counted.length
+    const tier = PAGE_TIERS[passage.section] ?? 1
+    const inRow = terms.length > 1 && inARow(words, terms)
+    const keys: HitKeys = [RANK[passage.kind], inRow ? 0 : 1, tier === 2 ? 1 : 0, named ? 0 : 1, tier, share, order]
+    hits.push({ keys, hit: { passage, snippet, ranges: shifted } })
   })
-  hits.sort((a, b) => a.rank - b.rank || a.order - b.order)
+  hits.sort((a, b) => {
+    for (let index = 0; index < a.keys.length; index++) {
+      if (a.keys[index] !== b.keys[index]) return a.keys[index] - b.keys[index]
+    }
+    return 0
+  })
   return hits.slice(0, limit).map((entry) => entry.hit)
 }

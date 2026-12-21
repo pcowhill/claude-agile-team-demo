@@ -258,6 +258,19 @@ describe('search (#478 §5)', () => {
     expect(within(guide).getByRole('article')).toBeInTheDocument()
   })
 
+  it('`zoom` lists Editing video › Zooms first, and Enter opens it (#1315)', async () => {
+    const user = userEvent.setup()
+    render(<App />)
+    pressOnWindow('F1')
+    const guide = await panel()
+    await user.type(within(guide).getByRole('searchbox', { name: 'Search the user guide' }), 'zoom')
+    const results = within(guide).getByRole('list', { name: 'Search results' })
+    const [firstHit] = within(results).getAllByRole('button')
+    expect(firstHit).toHaveTextContent(/^Editing video › Zooms$/)
+    await user.keyboard('{Enter}')
+    expect(window.location.hash).toBe('#guide/editing-video/zooms')
+  })
+
   it('says so when nothing matches', async () => {
     const user = userEvent.setup()
     render(<App />)

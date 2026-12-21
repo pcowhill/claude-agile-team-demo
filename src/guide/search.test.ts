@@ -1,7 +1,10 @@
 import { describe, expect, it } from 'vitest'
+import guide from 'virtual:user-guide'
 import type { GuideDocument } from '../lib/guide/document'
 import type { GuideConstants } from '../lib/guide/constantNames'
-import { buildIndex, queryTerms, renderedText, searchGuide } from './search'
+import { guideConstants } from '../lib/guide/constants'
+import { buildIndex, PAGE_TIERS, queryTerms, renderedText, searchGuide } from './search'
+import type { Passage } from './search'
 
 const constants: GuideConstants = {
   HISTORY_LIMIT: '100',
@@ -181,6 +184,102 @@ describe('buildIndex (#478 §5)', () => {
   })
 })
 
+/**
+ * Ranking within a kind (#1315, from the customer's note on #1310): `zoom`
+ * found *Timeline › Zooming and scrolling* before *Editing video › Zooms*.
+ * The keys are in `search.ts`'s doc comment. The fixtures here take one key
+ * at a time. The real guide's tests pin the first hit of queries a user
+ * might type.
+ */
+describe('ranking within a kind (#1315)', () => {
+  const heading = (section: string, text: string, order = ''): Passage => ({
+    section,
+    sectionTitle: section,
+    anchor: `${text}${order}`,
+    heading: text,
+    kind: 'heading',
+    text,
+  })
+  const first = (passages: Passage[], query: string) => searchGuide(passages, query).map((hit) => hit.passage.text)
+
+  it('a heading that names the query beats one that only starts with it, wherever it comes', () => {
+    expect(first([heading('timeline', 'Zooming and scrolling'), heading('timeline', 'Zooms')], 'zoom')).toEqual([
+      'Zooms',
+      'Zooming and scrolling',
+    ])
+    // A plural names it; "es" too. Every term must be named.
+    expect(first([heading('timeline', 'Boxed in'), heading('timeline', 'Boxes')], 'box')).toEqual(['Boxes', 'Boxed in'])
+    expect(
+      first([heading('timeline', 'Duck others'), heading('timeline', 'Ducking others'), heading('timeline', 'Duck otherwise')], 'duck other'),
+    ).toEqual(['Duck others', 'Ducking others', 'Duck otherwise'])
+  })
+
+  it("a page about what you add to a video before the editor's other pages, and reference pages last", () => {
+    expect(PAGE_TIERS['editing-video']).toBe(0)
+    expect(PAGE_TIERS.glossary).toBe(2)
+    expect(PAGE_TIERS.timeline).toBeUndefined()
+    const order = searchGuide([heading('glossary', 'Crop'), heading('timeline', 'Crop'), heading('editing-video', 'Crop')], 'crop').map(
+      (hit) => hit.passage.section,
+    )
+    expect(order).toEqual(['editing-video', 'timeline', 'glossary'])
+    // A reference page's named heading still comes after another page's
+    // heading that only starts with the word.
+    expect(
+      searchGuide([heading('glossary', 'Trim'), heading('editing-video', 'Trimming')], 'trim').map((hit) => hit.passage.section),
+    ).toEqual(['editing-video', 'glossary'])
+  })
+
+  it('words in a row, in the query\'s order, come first, even on a reference page', () => {
+    expect(first([heading('export', 'Where the file is saved'), heading('concepts', 'What is saved where')], 'saved where')).toEqual([
+      'What is saved where',
+      'Where the file is saved',
+    ])
+    // One word is always "in a row": the key leaves single words to the others.
+    expect(searchGuide([heading('concepts', 'Saved'), heading('export', 'Saved')], 'saved')[0].passage.section).toBe('export')
+  })
+
+  it('then the larger share of the heading, small words left out, then document order', () => {
+    expect(
+      first([heading('editing-video', 'Transitions: crossfade, wipes and cross-zoom'), heading('editing-video', 'Zooms')], 'zoom'),
+    ).toEqual(['Zooms', 'Transitions: crossfade, wipes and cross-zoom'])
+    // "and" does not count, so these are both one word in two: document order.
+    expect(first([heading('audio', 'Volume and mute'), heading('audio', 'Volume change')], 'volume')).toEqual([
+      'Volume and mute',
+      'Volume change',
+    ])
+  })
+
+  describe('on the real guide', () => {
+    const passages = buildIndex(guide, guideConstants({ stepSeconds: 0.1, largeStepSeconds: 1 }))
+    const top = (query: string) => {
+      const [hit] = searchGuide(passages, query)
+      return `${hit.passage.section} › ${hit.passage.heading ?? hit.passage.sectionTitle}`
+    }
+
+    it('`zoom` finds Editing video › Zooms first', () => {
+      expect(top('zoom')).toBe('editing-video › Zooms')
+    })
+
+    it.each([
+      ['fade', 'text-and-subtitles › Fade-in and fade-out'],
+      ['speed', 'editing-video › Speed segments and pauses'],
+      ['crop', 'editing-video › Crop'],
+      ['text', 'text-and-subtitles › Text and subtitles'],
+      ['export', 'export › Export'],
+      ['split', 'editing-video › Split…'],
+      ['undo', 'undo-redo › Undo and redo'],
+      ['transition', 'editing-video › Transitions: crossfade, slides, wipes, pushes, fades, irises and cross-zoom'],
+      ['trim', 'editing-video › The Trim window'],
+      ['volume', 'audio › Volume and mute'],
+      ['save', 'projects › Save and Save As…'],
+      ['duck', 'audio › Duck others'],
+      ['saved where', 'concepts › What is saved where'],
+    ])('`%s` finds %s first', (query, expected) => {
+      expect(top(query)).toBe(expected)
+    })
+  })
+})
+
 describe('searchGuide (#478 §5)', () => {
   const passages = buildIndex(fixture, constants)
 
@@ -189,12 +288,14 @@ describe('searchGuide (#478 §5)', () => {
     expect(hits.map((hit) => hit.passage.text)).toEqual([
       'Ducks and drakes',
       'Duck others',
-      'Everything about sound: volume, fades and ducking.',
+      // The paragraph that names "Duck" before the one that only has
+      // "ducking", though it comes later (#1315).
       'With Duck others on, every other source drops to 25% while the track plays.',
+      'Everything about sound: volume, fades and ducking.',
     ])
   })
 
-  it('ranks a title above a heading above a body match, then document order', () => {
+  it('ranks a title above a heading above a body match', () => {
     const kinds = searchGuide(passages, 'duck').map((hit) => hit.passage.kind)
     expect(kinds).toEqual(['title', 'heading', 'body', 'body'])
   })
