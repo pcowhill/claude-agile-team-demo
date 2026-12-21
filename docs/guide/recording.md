@@ -6,9 +6,9 @@ Record straight into the media library — a voice-over from the [microphone](#m
 
 **Where to find it.** Media library › **Record ▾**, beside Import clips.
 
-**What it does.** Lists the sources this browser can record — **Microphone**, **Screen**, **Webcam**, **Screen + camera** and **System audio** — and starts a capture when one is chosen.
+**What it does.** Lists the sources this browser can record, in three groups divided by lines: the computer, **Screen** and **System audio**; a device, **Webcam** and **Microphone**; and the two together, **Screen + camera**. It starts a capture when one is chosen.
 
-**Details.** Each source appears only where the browser can provide it. Microphone and Webcam need the browser's media-capture and recording support; Screen needs screen capture as well, which most mobile browsers and any page not served securely lack; Screen + camera needs both; System audio needs screen capture and a browser that can share sound through it, which Firefox cannot. Where neither the microphone nor the screen can be captured the whole menu is hidden rather than shown disabled. The menu is a normal menu-button: it opens on click or ArrowDown, the arrows move, Enter chooses and Escape closes.
+**Details.** Each source appears only where the browser can provide it. Microphone and Webcam need the browser's media-capture and recording support; Screen needs screen capture as well, which most mobile browsers and any page not served securely lack; Screen + camera needs both; System audio needs screen capture and a browser that can share sound through it, which Firefox cannot. A dividing line appears only between two groups that both have a source to offer, so in Firefox the first group is **Screen** alone. Where neither the microphone nor the screen can be captured the whole menu is hidden rather than shown disabled. The menu is a normal menu-button: it opens on click or ArrowDown, the arrows move over the sources and pass the dividing lines, Enter chooses and Escape closes.
 
 **Related.** [The recording dialog](#the-recording-dialog) · [Permissions and failures](#permissions-and-failures)
 

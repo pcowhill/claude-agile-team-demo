@@ -454,90 +454,106 @@ export function RecordControl({
   // The screen sources also carry the Settings' quality (#853); the
   // microphone and the camera have no use for it.
   const deferredScreen = { deferStart: true, screenQuality }
-  const sources: MenuItem[] = []
-  if (supported) {
-    sources.push({
-      kind: 'action',
-      label: 'Microphone',
-      onSelect: () =>
-        void begin(
-          async () => ({
-            kind: 'single',
-            source: 'microphone',
-            session: await startRecording(undefined, deferred),
-          }),
-          SOURCE_LABELS.microphone.failure,
-        ),
-    })
-  }
-  if (screenSupported) {
-    sources.push({
-      kind: 'action',
-      label: 'Screen',
-      onSelect: () =>
-        // The share-ended hook routes through stopRef so the browser's
-        // "stop sharing" concludes the then-current capture exactly as the
-        // Stop button would.
-        void begin(
-          async () => ({
-            kind: 'single',
-            source: 'screen',
-            session: await startScreenCapture(() => stopRef.current(), undefined, deferredScreen),
-          }),
-          SOURCE_LABELS.screen.failure,
-        ),
-    })
-  }
-  if (supported) {
-    sources.push({
-      kind: 'action',
-      label: 'Webcam',
-      onSelect: () =>
-        void begin(
-          async () => ({
-            kind: 'single',
-            source: 'webcam',
-            session: await startWebcamCapture(undefined, deferred),
-          }),
-          SOURCE_LABELS.webcam.failure,
-        ),
-    })
-  }
-  if (screenCameraSupported && onRecordedPair !== undefined) {
-    sources.push({
-      kind: 'action',
-      label: 'Screen + camera',
-      onSelect: () =>
-        void begin(
-          async () => ({
-            kind: 'pair',
-            session: await startScreenCameraCapture(
-              () => stopRef.current(),
-              undefined,
-              deferredScreen,
-            ),
-          }),
-          PAIR_LABELS.failure,
-        ),
-    })
-  }
-  if (systemAudioSupported) {
-    sources.push({
-      kind: 'action',
-      label: 'System audio',
-      onSelect: () =>
-        // Shared through the screen picker (#878), so the browser's "stop
-        // sharing" concludes it as it does a screen take.
-        void begin(
-          async () => ({
-            kind: 'single',
-            source: 'system-audio',
-            session: await startSystemAudioCapture(() => stopRef.current(), undefined, deferred),
-          }),
-          SOURCE_LABELS['system-audio'].failure,
-        ),
-    })
-  }
+  const screen: MenuItem | null = screenSupported
+    ? {
+        kind: 'action',
+        label: 'Screen',
+        onSelect: () =>
+          // The share-ended hook routes through stopRef so the browser's
+          // "stop sharing" concludes the then-current capture exactly as the
+          // Stop button would.
+          void begin(
+            async () => ({
+              kind: 'single',
+              source: 'screen',
+              session: await startScreenCapture(() => stopRef.current(), undefined, deferredScreen),
+            }),
+            SOURCE_LABELS.screen.failure,
+          ),
+      }
+    : null
+  const systemAudio: MenuItem | null = systemAudioSupported
+    ? {
+        kind: 'action',
+        label: 'System audio',
+        onSelect: () =>
+          // Shared through the screen picker (#878), so the browser's "stop
+          // sharing" concludes it as it does a screen take.
+          void begin(
+            async () => ({
+              kind: 'single',
+              source: 'system-audio',
+              session: await startSystemAudioCapture(() => stopRef.current(), undefined, deferred),
+            }),
+            SOURCE_LABELS['system-audio'].failure,
+          ),
+      }
+    : null
+  const webcam: MenuItem | null = supported
+    ? {
+        kind: 'action',
+        label: 'Webcam',
+        onSelect: () =>
+          void begin(
+            async () => ({
+              kind: 'single',
+              source: 'webcam',
+              session: await startWebcamCapture(undefined, deferred),
+            }),
+            SOURCE_LABELS.webcam.failure,
+          ),
+      }
+    : null
+  const microphone: MenuItem | null = supported
+    ? {
+        kind: 'action',
+        label: 'Microphone',
+        onSelect: () =>
+          void begin(
+            async () => ({
+              kind: 'single',
+              source: 'microphone',
+              session: await startRecording(undefined, deferred),
+            }),
+            SOURCE_LABELS.microphone.failure,
+          ),
+      }
+    : null
+  const screenCamera: MenuItem | null = screenCameraSupported && onRecordedPair !== undefined
+    ? {
+        kind: 'action',
+        label: 'Screen + camera',
+        onSelect: () =>
+          void begin(
+            async () => ({
+              kind: 'pair',
+              session: await startScreenCameraCapture(
+                () => stopRef.current(),
+                undefined,
+                deferredScreen,
+              ),
+            }),
+            PAIR_LABELS.failure,
+          ),
+      }
+    : null
+  // Three groups, in the customer's order (#1287, from #1284): recording
+  // the computer (Screen, System audio), recording a device (Webcam,
+  // Microphone), and the mix of the two (Screen + camera). The computer
+  // comes first because most users record their screen or its sound. A
+  // source the platform cannot provide is left out, and a separator goes
+  // only between two groups that both still hold an item, so none is ever
+  // first, last or doubled (in Firefox, which cannot record system audio,
+  // the first group is Screen alone).
+  const groups: Array<Array<MenuItem | null>> = [
+    [screen, systemAudio],
+    [webcam, microphone],
+    [screenCamera],
+  ]
+  const sources: MenuItem[] = groups
+    .map((group) => group.filter((item): item is MenuItem => item !== null))
+    .filter((group) => group.length > 0)
+    .flatMap((group, index) => (index === 0 ? group : [{ kind: 'separator' } as MenuItem, ...group]))
 
   const canPause = capture?.session.canPause === true
 

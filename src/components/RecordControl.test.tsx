@@ -828,15 +828,15 @@ describe('system audio recording (#878)', () => {
     return screen.getByRole('menu', { name: 'Recording sources' })
   }
 
-  it('is offered last, after Screen + camera, only where display audio can be shared', async () => {
+  it('is offered after Screen, in the computer group (#1287), only where display audio can be shared', async () => {
     const { unmount } = render(<App />)
     const menu = await openRecordMenu()
     expect(within(menu).getAllByRole('menuitem').map((item) => item.textContent)).toEqual([
-      'Microphone',
       'Screen',
-      'Webcam',
-      'Screen + camera',
       'System audio',
+      'Webcam',
+      'Microphone',
+      'Screen + camera',
     ])
     unmount()
 
@@ -915,6 +915,117 @@ describe('system audio recording (#878)', () => {
     expect(session.cancel).toHaveBeenCalled()
     expect(session.stop).not.toHaveBeenCalled()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+})
+
+describe("Record ▾'s order and groups (#1287)", () => {
+  /**
+   * The open menu, top to bottom: each item's text, and "—" for a separator.
+   */
+  const menuShape = async () => {
+    await userEvent.click(screen.getByRole('button', { name: 'Record' }))
+    const menu = screen.getByRole('menu', { name: 'Recording sources' })
+    return Array.from(menu.querySelectorAll('[role="menuitem"], [role="separator"]')).map((node) =>
+      node.getAttribute('role') === 'separator' ? '—' : node.textContent,
+    )
+  }
+  const control = (props: {
+    supported: boolean
+    screenSupported: boolean
+    screenCameraSupported: boolean
+    systemAudioSupported: boolean
+    pair: boolean
+  }) => (
+    <RecordControl
+      existingNames={[]}
+      onRecorded={() => {}}
+      onRecordedPair={props.pair ? () => {} : undefined}
+      onFailed={() => {}}
+      supported={props.supported}
+      screenSupported={props.screenSupported}
+      screenCameraSupported={props.screenCameraSupported}
+      systemAudioSupported={props.systemAudioSupported}
+    />
+  )
+  const ALL = {
+    supported: true,
+    screenSupported: true,
+    screenCameraSupported: true,
+    systemAudioSupported: true,
+    pair: true,
+  }
+
+  it('with every source: the computer, then a device, then the mix, a separator between each', async () => {
+    render(control(ALL))
+    expect(await menuShape()).toEqual([
+      'Screen',
+      'System audio',
+      '—',
+      'Webcam',
+      'Microphone',
+      '—',
+      'Screen + camera',
+    ])
+  })
+
+  it('in the app, the same order and separators', async () => {
+    render(<App />)
+    expect(await menuShape()).toEqual([
+      'Screen',
+      'System audio',
+      '—',
+      'Webcam',
+      'Microphone',
+      '—',
+      'Screen + camera',
+    ])
+  })
+
+  // No combination leaves a separator first, last or next to another.
+  it.each([
+    [
+      'no system audio (Firefox): Screen alone in the first group',
+      { ...ALL, systemAudioSupported: false },
+      ['Screen', '—', 'Webcam', 'Microphone', '—', 'Screen + camera'],
+    ],
+    [
+      'no screen capture: Webcam and Microphone, no separator',
+      { ...ALL, screenSupported: false, screenCameraSupported: false, systemAudioSupported: false },
+      ['Webcam', 'Microphone'],
+    ],
+    [
+      'no onRecordedPair: no Screen + camera, no trailing separator',
+      { ...ALL, pair: false },
+      ['Screen', 'System audio', '—', 'Webcam', 'Microphone'],
+    ],
+    [
+      'no getUserMedia: the computer group and nothing after it',
+      { ...ALL, supported: false, screenCameraSupported: false },
+      ['Screen', 'System audio'],
+    ],
+    [
+      'only Screen + camera beside the devices: no empty first group',
+      { ...ALL, screenSupported: false, systemAudioSupported: false },
+      ['Webcam', 'Microphone', '—', 'Screen + camera'],
+    ],
+  ])('%s', async (_name, props, shape) => {
+    render(control(props))
+    expect(await menuShape()).toEqual(shape)
+  })
+
+  it('the arrow keys move over the items and skip the separators', async () => {
+    render(control(ALL))
+    const trigger = screen.getByRole('button', { name: 'Record' })
+    trigger.focus()
+    await userEvent.keyboard('{ArrowDown}')
+    const visited = [document.activeElement?.textContent]
+    for (let step = 0; step < 4; step++) {
+      await userEvent.keyboard('{ArrowDown}')
+      visited.push(document.activeElement?.textContent)
+    }
+    expect(visited).toEqual(['Screen', 'System audio', 'Webcam', 'Microphone', 'Screen + camera'])
+    await userEvent.keyboard('{ArrowUp}')
+    expect(document.activeElement).toHaveTextContent('Microphone')
   })
 })
 

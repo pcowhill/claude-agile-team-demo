@@ -16,6 +16,7 @@ withFakeMedia(test)
 
 test('the Record menu is keyboard-operable end to end: ArrowDown opens, arrows move, Enter starts, Escape closes (#412)', async ({
   page,
+  browserName,
 }) => {
   await page.goto('./')
   const trigger = page.getByRole('button', { name: 'Record' })
@@ -24,9 +25,14 @@ test('the Record menu is keyboard-operable end to end: ArrowDown opens, arrows m
   const menu = page.getByRole('menu', { name: 'Recording sources' })
   await expect(menu).toBeVisible()
   await expect(trigger).toHaveAttribute('aria-expanded', 'true')
-  await expect(page.getByRole('menuitem', { name: 'Microphone' })).toBeFocused()
-  await page.keyboard.press('ArrowDown')
   await expect(page.getByRole('menuitem', { name: 'Screen', exact: true })).toBeFocused()
+  // System audio follows Screen where display audio can be shared
+  // (Chromium; never Firefox, #579). The next ArrowDown passes over the
+  // separator after the computer group to Webcam (#1287).
+  if (browserName === 'chromium') {
+    await page.keyboard.press('ArrowDown')
+    await expect(page.getByRole('menuitem', { name: 'System audio' })).toBeFocused()
+  }
   await page.keyboard.press('ArrowDown')
   await expect(page.getByRole('menuitem', { name: 'Webcam' })).toBeFocused()
   await page.keyboard.press('Enter')
