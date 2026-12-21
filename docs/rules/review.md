@@ -64,31 +64,50 @@ Evaluate against:
 - security, where relevant
 - UX, where relevant
 - CI / check results (all required checks must pass)
-- **flaky retries in that CI run** (#1224). A Playwright test that fails
-  and then passes on retry leaves its job green. The only trace is a
-  `flaky` line in that shard's log summary. So before merging, read the
-  browser shards' summaries of the PR head's `ci.yml` run:
+- **flaky retries in that CI run, and in `main`'s** (#1224, #1275). A
+  Playwright test that fails and then passes on retry leaves its job
+  green. The only trace is a `flaky` line in that shard's log summary. So
+  before merging, read the browser shards' summaries of the PR head's
+  `ci.yml` run, and of the push runs for the last three commits on
+  `main`:
 
   ```sh
   R=repos/pcowhill/claude-agile-team-demo
-  SHA=$(gh api $R/pulls/<n> --jq .head.sha)
-  RUN=$(gh api "$R/actions/runs?head_sha=$SHA" --jq '.workflow_runs[] | select(.path == ".github/workflows/ci.yml") | .id' | head -1)
-  for j in $(gh api $R/actions/runs/$RUN/jobs --jq '.jobs[] | select(.name | startswith("Browser")) | .id'); do
-    gh api $R/actions/jobs/$j/logs | awk '/^[^ ]+Z +[0-9]+ (flaky|failed)$/ { p = 1; print; next }
-      p && /^[^ ]+Z +\[/ { print; next } { p = 0 }'
+  HEAD_SHA=$(gh api $R/pulls/<n> --jq .head.sha)
+  for C in $HEAD_SHA $(gh api "$R/commits?sha=main&per_page=3" --jq '.[].sha'); do
+    RUN=$(gh api "$R/actions/runs?head_sha=$C&status=completed" --jq '.workflow_runs[]
+      | select(.path == ".github/workflows/ci.yml" and .event != "workflow_dispatch") | .id' | head -1)
+    echo "${C:0:7}: run ${RUN:-not completed yet}"
+    for j in $([ -n "$RUN" ] && gh api $R/actions/runs/$RUN/jobs --jq '.jobs[] | select(.name | startswith("Browser")) | .id'); do
+      gh api $R/actions/jobs/$j/logs | awk '/^[^ ]+Z +[0-9]+ (flaky|failed)$/ { p = 1; print; next }
+        p && /^[^ ]+Z +\[/ { print; next } { p = 0 }'
+    done
   done
   ```
 
-  It prints nothing for a clean run. For a flaky retry, it prints the count
-  line and, under it, one line per test. A count above 1 lists that many
-  tests, so the command prints the whole list, not only the line after the
-  count: in run 50057848832's `Browser tests (Firefox)` job (before the
-  shards), `3 failed` is followed by three tests. Each test it names is
-  recorded under the flake-watch rule in `quality-and-ci.md`:
+  It prints one line per commit naming its run, and nothing under it for
+  a clean run. For a flaky retry, it prints the count line and, under it,
+  one line per test. A count above 1 lists that many tests, so the command
+  prints the whole list, not only the line after the count: in run
+  50057848832's `Browser tests (Firefox)` job (before the shards),
+  `3 failed` is followed by three tests. Each test it names is recorded
+  under the flake-watch rule in `quality-and-ci.md`:
   - an open watch on that test: comment the recurrence, which restarts the
     count;
   - a watch that closed by count: reopen it, to be measured (#968);
   - no watch: file one.
+
+  **Why `main`'s push runs, and why three.** Each merge starts a push run
+  on `main`, and no rule had anyone read it: `export-webp.spec.ts:250`
+  retried in the push run after #1264's merge and went unseen for about
+  38 hours (#1274), and `overlay-remap.spec.ts:166` in the push after
+  #1271's (#1281). Three is the WIP cap, so it covers a burst of merges:
+  #1271, #1273 and #1270 merged within three minutes. A push run still going
+  prints `not completed yet` and is read by the next merging session,
+  while it is still among the last three. The overlap means a run can be
+  read twice: a sighting whose run is already linked on its watch is not
+  commented again. What a burst of more than three merges leaves unread,
+  the retrospective's period scan catches (`process-improvement.md`).
 
   A flaky line on its own does not block the merge: the checks are green,
   and the flake-watch rule records the sighting. If the flaky test is one

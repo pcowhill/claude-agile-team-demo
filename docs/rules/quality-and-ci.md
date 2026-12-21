@@ -40,8 +40,9 @@ worse than no test, because it manufactures false confidence.
   deliberately — never by deleting coverage to get green.
 - **A flake nobody can reproduce expires after five clean CI runs**
   (customer-directed, #588). A sighting can be a flaky retry in a green
-  job, which the reviewer finds by reading the PR run's shard summaries
-  before merging (`review.md`, "Reviewing a PR", #1224). A failure seen
+  job, which the reviewer finds by reading the shard summaries of the PR
+  run and of `main`'s latest push runs before merging (`review.md`,
+  "Reviewing a PR", #1224, #1275). A failure seen
   once that will not fail again on demand is filed as a `bug` labeled
   `flake-watch`, naming the test and the CI **job** that runs it —
   `Build, lint, typecheck, test` for a unit test, and for an e2e spec the

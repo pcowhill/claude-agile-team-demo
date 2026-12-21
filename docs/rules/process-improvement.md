@@ -63,6 +63,31 @@ one goes is unchanged.
 ## How
 
 1. Review recent merged PRs, closed issues, review threads, and CI history.
+   The CI history includes a scan of every completed `ci.yml` run of the
+   period for flaky retries (#1275). It is the backstop for runs that no
+   merging session read (`review.md`, "flaky retries"). With `ANCHOR`
+   from the count above:
+
+   ```sh
+   R=repos/pcowhill/claude-agile-team-demo
+   SINCE=$(TZ=UTC git log -1 --format=%cd --date=format-local:%Y-%m-%dT%H:%M:%SZ "$ANCHOR")
+   for RUN in $(gh api "$R/actions/workflows/ci.yml/runs?status=completed&created=>=$SINCE&per_page=100" --paginate \
+       --jq '.workflow_runs[] | select(.event != "workflow_dispatch") | .id'); do
+     for j in $(gh api $R/actions/runs/$RUN/jobs --jq '.jobs[] | select(.name | startswith("Browser")) | .id'); do
+       gh api $R/actions/jobs/$j/logs | awk -v run=$RUN '/^[^ ]+Z +[0-9]+ (flaky|failed)$/ { p = 1; print "run " run ":" $0; next }
+         p && /^[^ ]+Z +\[/ { print; next } { p = 0 }'
+     done
+   done
+   ```
+
+   Dispatched runs are left out: they are measurements, some failing by
+   design. A `flaky` line is a sighting, recorded as `review.md` says. A
+   `failed` line is from a run whose job failed, which its PR's checks
+   already showed: check that PR's thread rather than filing it. Over the
+   2026-12-21 retrospective's period (anchor `6ffe019`, 28 runs) it took
+   1 min 51 s. It found all three of the period's flaky retries, including
+   the one in a push run on `main` that went unread for about 38 hours
+   (#1274), and #1262's two real failures at 360 px.
 2. Write a short summary in `docs/retrospectives/` (see its README):
    what went well, what went poorly, and specific proposed changes.
 3. For each change worth making, open a `process` issue describing the
