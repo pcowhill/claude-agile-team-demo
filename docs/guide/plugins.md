@@ -1,6 +1,6 @@
 # Plugins
 
-**There is no importing of plugins.** Plugins here are optional features built into the editor, shipped with it and switched on from **File ▾** › **Plugins…** — nothing is downloaded from a third party, and no file is imported. Enabling one downloads that feature's own code, which the editor otherwise never loads. This page covers [what a plugin is here](#what-a-plugin-is-here) and why, [the plugin manager](#the-plugin-manager), the eight plugins — [GIF export](#gif-export), [Shaped wipes](#shaped-wipes), [Pattern transitions](#pattern-transitions), [Visual effects](#visual-effects), [More export formats](#more-export-formats), [Title templates](#title-templates), [Sound library](#sound-library) and [Font pack](#font-pack) — [how enabled plugins are remembered](#enabled-plugins-and-this-browser), and [what a project records](#projects-that-need-a-plugin) about the plugins it uses.
+**There is no importing of plugins.** Plugins here are optional features built into the editor, shipped with it and switched on from **File ▾** › **Plugins…** — nothing is downloaded from a third party, and no file is imported. Enabling one downloads that feature's own code, which the editor otherwise never loads. This page covers [what a plugin is here](#what-a-plugin-is-here) and why, [the plugin manager](#the-plugin-manager), the nine plugins — [GIF export](#gif-export), [Shaped wipes](#shaped-wipes), [Pattern transitions](#pattern-transitions), [Visual effects](#visual-effects), [More export formats](#more-export-formats), [Title templates](#title-templates), [Sound library](#sound-library), [Sample media](#sample-media) and [Font pack](#font-pack) — [how enabled plugins are remembered](#enabled-plugins-and-this-browser), and [what a project records](#projects-that-need-a-plugin) about the plugins it uses.
 
 ## What a plugin is here
 
@@ -173,6 +173,29 @@ Enabling the plugin downloads only the list. Each sound or track is a file of it
 The list works from the keyboard. Opening it puts the focus on the first **▶**. **Tab** moves through each row's **▶** and **Add**, **Enter** or **Space** presses one, and **Esc** closes the list.
 
 **Related.** [Importing clips](media-library.md#importing-clips) · [Audio tracks](audio.md#audio-tracks)
+
+## Sample media
+
+**Where to find it.** **File ▾** › **Plugins…** › *Sample media*; once enabled, the media library header › [**Free media…**](media-library.md#free-media), beside **Import clips**, whose **Clips** and **Images** sections it provides.
+
+**What it does.** Gives you sample clips and images to try the editor with, before you have a recording of your own, and adds the one you choose to the media library as an ordinary clip or image.
+
+**Details.** In **Free media…**, the **Clips** section lists three videos, each 1280 × 720 with its length:
+- **Screen demo** (20 s): a made-up notes app. A pointer moves and clicks, a sentence is typed into a field, and **Save** is pressed. It suits [zooms](editing-video.md#zooms), a [spotlight](editing-video.md#spotlight) and [redacting](editing-video.md#redact-a-region) the phone number and code on it.
+- **Moving shapes** (15 s): coloured circles, squares and a ring drifting over a changing gradient. It suits transitions, speed changes and cropping.
+- **Countdown** (10 s, with sound): large numbers counting down from 10, with a sweep round a dial and a soft tone on each second. It has sound, so it suits volume, fades and Duck others.
+
+The **Images** section lists two stills, each with its size in pixels:
+- **Logo** (640 × 240): a made-up *Sample media* logo on a transparent background, for an overlay or a watermark.
+- **Backdrop** (1920 × 1080): soft, blurred colours, for a background or behind a title.
+
+**Add** puts the sample in the library under its name, for example *Screen demo.webm* or *Logo.png*. From there it previews, goes on the timeline and is edited like any file you import. The list stays open, so you can add several in a row. A line under the list says when a sample has been added, or why it could not be downloaded.
+
+**You may use these clips and images anywhere, with no credit.** The team made them itself, drawing every frame in code that is kept with the editor, even the lettering, without recordings or anyone else's files. All of them are released under **CC0**, the public-domain dedication.
+
+Enabling the plugin downloads only the list. Each sample is a file of its own, downloaded only when you add it, and none is larger than about 300 kB. An added sample is an ordinary clip: it is saved with your project like any import. It does not need the plugin, and it stays in the library when the plugin is disabled, so no project depends on it.
+
+**Related.** [Free media](media-library.md#free-media) · [Importing clips](media-library.md#importing-clips) · [Sound library](#sound-library)
 
 ## Font pack
 

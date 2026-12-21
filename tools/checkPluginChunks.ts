@@ -95,6 +95,7 @@ const PLUGIN_CHUNKS = [
   'src/plugins/moreFormats/index.ts',
   'src/plugins/titleTemplates/index.ts',
   'src/plugins/soundLibrary/index.ts',
+  'src/plugins/sampleMedia/index.ts',
   'src/plugins/visualEffects/index.ts',
   'src/plugins/fontPack/index.ts',
 ]

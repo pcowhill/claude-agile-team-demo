@@ -1,0 +1,60 @@
+{
+  "samples": [
+    {
+      "id": "screen-demo",
+      "name": "Screen demo",
+      "kind": "video",
+      "file": "screen-demo.webm",
+      "duration": 20,
+      "width": 1280,
+      "height": 720,
+      "hasAudio": false,
+      "licence": "CC0-1.0",
+      "source": "Drawn by tools/samples/scenes.ts (the team's own work), clip \"screen-demo\""
+    },
+    {
+      "id": "moving-shapes",
+      "name": "Moving shapes",
+      "kind": "video",
+      "file": "moving-shapes.webm",
+      "duration": 15,
+      "width": 1280,
+      "height": 720,
+      "hasAudio": false,
+      "licence": "CC0-1.0",
+      "source": "Drawn by tools/samples/scenes.ts (the team's own work), clip \"moving-shapes\""
+    },
+    {
+      "id": "countdown",
+      "name": "Countdown",
+      "kind": "video",
+      "file": "countdown.webm",
+      "duration": 10.008,
+      "width": 1280,
+      "height": 720,
+      "hasAudio": true,
+      "licence": "CC0-1.0",
+      "source": "Drawn by tools/samples/scenes.ts (the team's own work), clip \"countdown\""
+    },
+    {
+      "id": "logo",
+      "name": "Logo",
+      "kind": "image",
+      "file": "logo.png",
+      "width": 640,
+      "height": 240,
+      "licence": "CC0-1.0",
+      "source": "Drawn by tools/samples/scenes.ts (the team's own work), image \"logo\""
+    },
+    {
+      "id": "backdrop",
+      "name": "Backdrop",
+      "kind": "image",
+      "file": "backdrop.png",
+      "width": 1920,
+      "height": 1080,
+      "licence": "CC0-1.0",
+      "source": "Drawn by tools/samples/scenes.ts (the team's own work), image \"backdrop\""
+    }
+  ]
+}

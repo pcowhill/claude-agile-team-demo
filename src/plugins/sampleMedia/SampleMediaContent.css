@@ -1,0 +1,59 @@
+/* The Sample media sections in Media Library › Free media… (#1305): Clips
+   and Images, one row a sample. The list, its section titles and the status
+   line are the dialog's (`src/components/FreeMediaDialog.css`), and the
+   rows match the Sound library's (`SoundLibraryContent.css`), which this
+   chunk cannot rely on being loaded. */
+
+.sample-media-licence {
+  margin: 0.5rem 0 0;
+  font-size: 0.85rem;
+  color: #ccc;
+}
+
+/* Name, details and Add on one line: the name takes the room left and
+   ellipsises rather than wrapping. */
+.sample-media-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  align-items: center;
+  gap: 0.5rem;
+  padding: 0.2rem 0;
+}
+
+.sample-media-row + .sample-media-row {
+  border-top: 1px solid #333;
+}
+
+.sample-media-name {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 0.9rem;
+}
+
+.sample-media-details {
+  white-space: nowrap;
+  font-size: 0.8rem;
+  color: #bbb;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Add at the Sound library's row height (#792), so the two sources' rows
+   line up in one list. */
+.sample-media-row button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  height: 1.375rem;
+  padding-top: 0;
+  padding-bottom: 0;
+  line-height: 1;
+  white-space: nowrap;
+}
+
+/* Add while its sample downloads: greyed like a disabled button, but still
+   focusable, so a keyboard user's place survives the press. */
+.sample-media-row button[aria-disabled='true'] {
+  opacity: 0.5;
+  cursor: default;
+}

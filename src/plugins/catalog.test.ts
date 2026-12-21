@@ -103,6 +103,7 @@ describe('plugin use counts (#953)', () => {
       'more-export-formats': 0,
       'title-templates': 0,
       'sound-library': 0,
+      'sample-media': 0,
       'font-pack': 2,
     })
   })

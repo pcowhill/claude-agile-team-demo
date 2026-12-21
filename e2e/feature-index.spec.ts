@@ -108,6 +108,13 @@ const SOUND_NAMES = (
   ) as { sounds: { name: string }[] }
 ).sounds.map((sound) => sound.name)
 
+/** The Sample media plugin's clips and stills (#1305), whose names its row buttons carry. */
+const SAMPLE_NAMES = (
+  JSON.parse(
+    readFileSync(new URL('../src/plugins/sampleMedia/samples/manifest.json', import.meta.url), 'utf8'),
+  ) as { samples: { name: string }[] }
+).samples.map((sample) => sample.name)
+
 /**
  * How a control's accessible name is turned into the name the Feature Index
  * lists. Every rule exists because the app's name carries something that is
@@ -129,9 +136,9 @@ const SHAPE_RULES: { pattern: RegExp; replacement: string; why: string }[] = [
     why: "a Sound library row's ▶ names the sound it plays, and reads Stop while it plays (#861)",
   },
   {
-    pattern: new RegExp(`^Add (?:${SOUND_NAMES.join('|')}) to the library$`),
+    pattern: new RegExp(`^Add (?:${[...SOUND_NAMES, ...SAMPLE_NAMES].join('|')}) to the library$`),
     replacement: 'Add to the library',
-    why: "a Sound library row's Add names the sound it adds (#861)",
+    why: "a Sound library or Sample media row's Add names the item it adds (#861, #1305)",
   },
   {
     pattern: / \((?:percent|0 to 1|0 to 4|(?:fraction|percent) of frame (?:width|height))\)$/,
@@ -1000,6 +1007,7 @@ test('every control in the app has a Feature Index entry (#485)', async ({ page 
         'More export formats',
         'Title templates',
         'Sound library',
+        'Sample media',
         'Visual effects',
         'Font pack',
       ] as const) {

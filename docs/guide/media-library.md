@@ -12,19 +12,19 @@ Library changes are not undo steps. Importing, renaming and removing clips chang
 
 **Details.** The picker accepts video, audio and image files and lets you choose several at once; dropping files anywhere on the page does the same, and the page highlights while you drag over it. The kind is read from the file's type as the browser reports it, and from the extension when the browser reports none: `mp3`, `wav`, `m4a`, `aac`, `ogg`, `oga`, `opus`, `flac` and `weba` are audio, `png`, `jpg`, `jpeg`, `webp`, `gif`, `bmp` and `avif` are images, and anything else is tried as video. A video or audio file is read for its duration, an image for its width and height in pixels. Reading a file's metadata gives up after a short wait rather than hanging, and reports the file in the failure list. The same file can be imported again, so an import that failed can be retried after the file is fixed.
 
-For a sound effect or a background music track you do not have a file for, enable the [Sound library](plugins.md#sound-library) plugin and use [Free media…](#free-media). Its sounds and tracks are added through this same import, as ordinary audio clips.
+For a sound effect or a background music track you do not have a file for, enable the [Sound library](plugins.md#sound-library) plugin and use [Free media…](#free-media). Its sounds and tracks are added through this same import, as ordinary audio clips. To try the editor before you have a recording of your own, the [Sample media](plugins.md#sample-media) plugin adds sample clips and images there the same way.
 
-**Related.** [While a file imports](#while-a-file-imports) · [The failure list](#the-failure-list) · [Recording](recording.md) · [Free media](#free-media) · [Sound library](plugins.md#sound-library) · [Quick Start](quick-start.md#1-import-your-clips)
+**Related.** [While a file imports](#while-a-file-imports) · [The failure list](#the-failure-list) · [Recording](recording.md) · [Free media](#free-media) · [Sound library](plugins.md#sound-library) · [Sample media](plugins.md#sample-media) · [Quick Start](quick-start.md#1-import-your-clips)
 
 ## Free media
 
-**Where to find it.** Media library › **Free media…**, right after **Import clips**. It is there while at least one media plugin is on: today that is the [Sound library](plugins.md#sound-library), enabled from **File ▾** › **Plugins…**.
+**Where to find it.** Media library › **Free media…**, right after **Import clips**. It is there while at least one media plugin is on: the [Sound library](plugins.md#sound-library) or [Sample media](plugins.md#sample-media), each enabled from **File ▾** › **Plugins…**.
 
-**What it does.** Opens one list of media you may use for free, with a section for each kind the plugins that are on provide: **Sounds** and **Music** from the Sound library. **Add** on a row puts that item in the library as an ordinary clip, through the same import as [Import clips](#importing-clips).
+**What it does.** Opens one list of media you may use for free, with a section for each kind the plugins that are on provide: **Sounds** and **Music** from the Sound library, and **Clips** and **Images** from Sample media, in that order. **Add** on a row puts that item in the library as an ordinary clip, through the same import as [Import clips](#importing-clips).
 
-**Details.** The list scrolls inside the dialog, and a line under it says when an item has been added, or why it could not be downloaded. The dialog stays open, so you can add several items in a row. **Close**, **Esc** or a click outside the dialog closes it. With every media plugin off there is no **Free media…** button, and what you added stays in the library. Each plugin's page says what its sections hold: the Sound library's is [Plugins › Sound library](plugins.md#sound-library).
+**Details.** The list scrolls inside the dialog, and a line under it says when an item has been added, or why it could not be downloaded. The dialog stays open, so you can add several items in a row. **Close**, **Esc** or a click outside the dialog closes it. With every media plugin off there is no **Free media…** button, and what you added stays in the library. Each plugin's page says what its sections hold: [Plugins › Sound library](plugins.md#sound-library) and [Plugins › Sample media](plugins.md#sample-media).
 
-**Related.** [Importing clips](#importing-clips) · [Sound library](plugins.md#sound-library) · [Plugins](plugins.md)
+**Related.** [Importing clips](#importing-clips) · [Sound library](plugins.md#sound-library) · [Sample media](plugins.md#sample-media) · [Plugins](plugins.md)
 
 ## While a file imports
 

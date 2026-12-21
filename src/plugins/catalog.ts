@@ -145,6 +145,18 @@ export const builtInPlugins: readonly PluginSpec[] = [
     // file, so no project depends on this plugin (#861).
   },
   {
+    id: 'sample-media',
+    name: 'Sample media',
+    description:
+      'Adds sample clips and images to the Media Library\'s "Free media…": a screen demo, moving ' +
+      'shapes and a countdown with sound, a logo and a backdrop, for trying out the editor. Free to ' +
+      'use without credit, each added to the library as an ordinary clip or image.',
+    version: '1.0.0',
+    load: () => import('./sampleMedia/index'),
+    // An added sample is an ordinary library clip, imported like a picked
+    // file, so no project depends on this plugin (#1305).
+  },
+  {
     id: 'font-pack',
     name: 'Font pack',
     description:
