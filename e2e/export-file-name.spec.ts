@@ -57,6 +57,22 @@ test.describe('the Export dialog’s File name (#1258)', () => {
       // A long name scrolls inside its box: neither it nor the extension
       // leaves the dialog, and the dialog does not grow for it.
       await field.fill('A very long name for an export, much longer than the field is wide, '.repeat(3))
+      // MEASUREMENT ONLY (#1294): never merged. The scroll state right after
+      // fill(), and again 500 ms later, all in one page read each.
+      const probe = () =>
+        dialog.locator('.export-file-name-row label').evaluate((label) => {
+          const scrollers: string[] = []
+          for (let node = label.parentElement; node !== null; node = node.parentElement) {
+            if (node.scrollHeight > node.clientHeight + 1)
+              scrollers.push(`${node.tagName.toLowerCase()}.${[...node.classList].join('.')} top=${node.scrollTop} sh=${node.scrollHeight} ch=${node.clientHeight}`)
+          }
+          const active = document.activeElement
+          return `labelTop=${label.getBoundingClientRect().top} active=${active?.tagName}:${active?.getAttribute('aria-label') ?? active?.id ?? ''} scrollers=[${scrollers.join(' | ')}]`
+        })
+      const first = await probe()
+      await page.waitForTimeout(500)
+      const later = await probe()
+      console.log(`M1294 ${width}x${height} first: ${first} || later: ${later}`)
       for (const [locator, what] of [
         [dialog.locator('.export-file-name-row label'), 'File name label'],
         [field, 'File name field'],
