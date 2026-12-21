@@ -35,11 +35,13 @@ export interface UserGuideProps {
   constants: GuideConstants
   onNavigate: (location: GuideLocation) => void
   onClose: () => void
+  /** Starts a walkthrough from a section's **Show me in my project** (#1303). */
+  onShowMe?: (walkthroughId: string) => void
 }
 
 export const HELP_MENU_TRIGGER_SELECTOR = '.project-help-menu .menu-trigger'
 
-export default function UserGuide({ location, constants, onNavigate, onClose }: UserGuideProps) {
+export default function UserGuide({ location, constants, onNavigate, onClose, onShowMe }: UserGuideProps) {
   const section = guide.sections.find((candidate) => candidate.id === location.section) ?? guide.sections[0]
   const index = guide.sections.indexOf(section)
   const previous = index > 0 ? guide.sections[index - 1] : null
@@ -139,7 +141,7 @@ export default function UserGuide({ location, constants, onNavigate, onClose }: 
     close()
   }
 
-  const context = { section: section.id, constants, onNavigate: go }
+  const context = { section: section.id, constants, onNavigate: go, onShowMe }
   const linkTo = (target: GuideLinkTarget, label: string, current = false) => (
     <a
       href={guideHash(target)}

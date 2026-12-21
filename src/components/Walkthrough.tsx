@@ -1,0 +1,237 @@
+import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState } from 'react'
+import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
+import { createPortal } from 'react-dom'
+import type { MediaKind } from '../lib/mediaLibrary'
+import type { PanelArrangement } from '../lib/panelLayout'
+import { isPanelOpen, isPanelShowing } from '../lib/panelLayout'
+import type { Selection } from '../lib/selection'
+import type { TimelineState } from '../lib/timeline'
+import { acknowledgedKey, currentStep, findTarget, stepCount } from '../lib/walkthrough'
+import type { CurrentStep, Walkthrough as WalkthroughSpec, WalkthroughWorld } from '../lib/walkthrough'
+import { placeBubble } from '../lib/walkthroughPlacement'
+import './Walkthrough.css'
+
+/**
+ * A guide walkthrough's bubble and highlight (#1303; the design is #1301,
+ * the rule `src/lib/walkthrough.ts`). It reads the project, the panels and
+ * the page, shows the first step not done, points at that step's control
+ * and outlines it, and waits for the user. It never edits: it has no
+ * dispatch, so starting and ending one leaves the Undo history as it was.
+ *
+ * The page is read as well as the state, because some steps are about the
+ * page alone (a menu open, a group expanded): a MutationObserver re-reads
+ * it, and re-renders only when the step or its target changes.
+ */
+
+export interface WalkthroughProps {
+  walkthrough: WalkthroughSpec
+  timeline: TimelineState
+  library: readonly { kind: MediaKind; name: string }[]
+  selection: Selection | null
+  panels: PanelArrangement
+  /** End walkthrough, Close, and Escape in the bubble. */
+  onEnd: () => void
+}
+
+/** A step's text, with its `**bold**` control names. */
+function richText(text: string): ReactNode {
+  return text.split(/\*\*(.+?)\*\*/g).map((part, index) =>
+    index % 2 === 1 ? <strong key={index}>{part}</strong> : <Fragment key={index}>{part}</Fragment>,
+  )
+}
+
+/** How long a moved bubble lets clicks through: longer than a double-click's interval. */
+const SETTLE_MS = 600
+
+const stepKey = (current: CurrentStep): string => (current.kind === 'finish' ? 'finish' : current.step.id)
+
+export function Walkthrough({ walkthrough, timeline, library, selection, panels, onEnd }: WalkthroughProps) {
+  const [acknowledged, setAcknowledged] = useState<ReadonlySet<string>>(() => new Set())
+  const [shown, setShown] = useState<ReadonlySet<string>>(() => new Set())
+  // Bumped when the page changes what a step reads (below).
+  const [, pageChanged] = useReducer((count: number) => count + 1, 0)
+  const bubbleRef = useRef<HTMLElement>(null)
+  const highlightRef = useRef<HTMLDivElement>(null)
+  const arrowRef = useRef<HTMLDivElement>(null)
+
+  const world = useMemo<WalkthroughWorld>(
+    () => ({
+      timeline,
+      library,
+      selection,
+      panelOpen: (id) => isPanelOpen(panels, id),
+      panelShowing: (id) => isPanelShowing(panels, id),
+      present: (target) => findTarget(target) !== null,
+      acknowledged,
+    }),
+    [timeline, library, selection, panels, acknowledged],
+  )
+  // Read in render, not memoized on `world`: the page is part of what it reads.
+  const current = currentStep(walkthrough, world)
+  const target = current.kind === 'finish' ? null : current.step.target(world)
+  const element = target === null ? null : findTarget(target)
+  const count = stepCount(walkthrough, world, current, shown)
+  const key = stepKey(current)
+
+  // What was rendered, for the observer to compare a fresh read with.
+  const renderedRef = useRef({ key, element })
+  renderedRef.current = { key, element }
+  const readRef = useRef(() => ({ key, element }))
+  readRef.current = () => {
+    const fresh = currentStep(walkthrough, world)
+    const freshTarget = fresh.kind === 'finish' ? null : fresh.step.target(world)
+    return { key: stepKey(fresh), element: freshTarget === null ? null : findTarget(freshTarget) }
+  }
+
+  useEffect(() => {
+    let frame = 0
+    const observer = new MutationObserver((records) => {
+      // The bubble's own moves are not the project changing.
+      const bubble = bubbleRef.current
+      const highlight = highlightRef.current
+      if (records.every((record) => bubble?.contains(record.target) || highlight?.contains(record.target))) return
+      if (frame !== 0) return
+      frame = requestAnimationFrame(() => {
+        frame = 0
+        const fresh = readRef.current()
+        const rendered = renderedRef.current
+        if (fresh.key !== rendered.key || fresh.element !== rendered.element) pageChanged()
+      })
+    })
+    observer.observe(document.body, { subtree: true, childList: true, attributes: true })
+    return () => {
+      observer.disconnect()
+      cancelAnimationFrame(frame)
+    }
+  }, [])
+
+  // The render read the page as the previous commit left it, so after each
+  // commit, read it again: a step that a just-rendered control completes
+  // (the Inspector's Effects group, open as it mounts) is passed before the
+  // browser paints it. Only a step that survives this read counts as shown
+  // to the user, for "Step n of m". Every commit, so no dependency list: it
+  // calls setState only when the read disagrees with what was rendered, or
+  // for a step not yet recorded, and either settles on the next render.
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  useLayoutEffect(() => {
+    const fresh = readRef.current()
+    if (fresh.key !== key || fresh.element !== element) {
+      pageChanged()
+      return
+    }
+    if (current.kind === 'step' && !shown.has(current.step.id)) {
+      setShown((before) => new Set(before).add(current.step.id))
+    }
+  })
+  // Bring a new step's control into view: a panel may have it scrolled away.
+  useEffect(() => {
+    element?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }, [element, key])
+  // A bubble that has just moved lets clicks through for a moment, so it
+  // never takes the second click of a double-click whose first one moved
+  // it: the clip's first click selects it, the next step's bubble can land
+  // where the pointer is, and the second click must still reach the clip.
+  useEffect(() => {
+    const bubble = bubbleRef.current
+    if (bubble === null) return
+    bubble.dataset.settling = ''
+    const timer = window.setTimeout(() => delete bubble.dataset.settling, SETTLE_MS)
+    return () => window.clearTimeout(timer)
+  }, [key])
+
+  // Follow the control as panels resize and lists scroll: one read a frame
+  // while the walkthrough runs, written straight to the two elements.
+  useLayoutEffect(() => {
+    let frame = 0
+    const place = () => {
+      const bubble = bubbleRef.current
+      const highlight = highlightRef.current
+      const arrow = arrowRef.current
+      if (bubble !== null && highlight !== null && arrow !== null) {
+        const rect = element?.isConnected === true ? element.getBoundingClientRect() : null
+        const visible = rect !== null && rect.width > 0 && rect.height > 0
+        highlight.hidden = !visible
+        if (visible) {
+          highlight.style.left = `${rect.left - 3}px`
+          highlight.style.top = `${rect.top - 3}px`
+          highlight.style.width = `${rect.width + 6}px`
+          highlight.style.height = `${rect.height + 6}px`
+        }
+        const placed = placeBubble(
+          visible ? rect : null,
+          { width: bubble.offsetWidth, height: bubble.offsetHeight },
+          { width: window.innerWidth, height: window.innerHeight },
+        )
+        bubble.style.left = `${placed.left}px`
+        bubble.style.top = `${placed.top}px`
+        bubble.dataset.side = placed.side
+        arrow.hidden = placed.side === 'none'
+        arrow.style.left = placed.side === 'above' || placed.side === 'below' ? `${placed.arrow}px` : ''
+        arrow.style.top = placed.side === 'left' || placed.side === 'right' ? `${placed.arrow}px` : ''
+      }
+      frame = requestAnimationFrame(place)
+    }
+    place()
+    return () => cancelAnimationFrame(frame)
+  }, [element, key])
+
+  const acknowledge = useCallback(() => {
+    if (current.kind !== 'step') return
+    const ackKey = acknowledgedKey(current.step, world)
+    setAcknowledged((before) => new Set(before).add(ackKey))
+  }, [current, world])
+
+  // Escape ends the walkthrough only while the focus is in the bubble
+  // (#1301): every other Escape in the app keeps its meaning.
+  const onKeyDown = (event: ReactKeyboardEvent) => {
+    if (event.key !== 'Escape') return
+    event.preventDefault()
+    event.stopPropagation()
+    onEnd()
+  }
+
+  const finish = current.kind === 'finish'
+  const text = finish ? walkthrough.finish : current.step.text
+  return createPortal(
+    <>
+      <div ref={highlightRef} className="walkthrough-highlight" data-testid="walkthrough-highlight" aria-hidden="true" hidden />
+      <aside
+        ref={bubbleRef}
+        className="walkthrough"
+        aria-label={`Walkthrough: ${walkthrough.title}`}
+        data-testid="walkthrough"
+        data-step={key}
+        data-target-found={finish ? undefined : String(element !== null)}
+        onKeyDown={onKeyDown}
+      >
+        <div ref={arrowRef} className="walkthrough-arrow" aria-hidden="true" />
+        <p className="walkthrough-progress">
+          Show me: {walkthrough.title}
+          <span className="walkthrough-count">
+            {finish ? 'Done' : `Step ${count.index} of ${count.total}`}
+          </span>
+        </p>
+        <p className="walkthrough-text" aria-live="polite" data-testid="walkthrough-text">
+          {richText(text)}
+        </p>
+        <div className="walkthrough-buttons">
+          {current.kind === 'step' && current.step.next === true && (
+            <button type="button" className="walkthrough-next" onClick={acknowledge}>
+              Next
+            </button>
+          )}
+          {finish ? (
+            <button type="button" onClick={onEnd}>
+              Close
+            </button>
+          ) : (
+            <button type="button" onClick={onEnd}>
+              End walkthrough
+            </button>
+          )}
+        </div>
+      </aside>
+    </>,
+    document.body,
+  )
+}

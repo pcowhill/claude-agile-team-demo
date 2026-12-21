@@ -3,6 +3,7 @@ import type { GuideConstants } from '../lib/guide/constantNames'
 import type { GuideBlock, GuideInline, GuideLinkTarget } from '../lib/guide/document'
 import { shortcutSections, shortcutsFor } from '../lib/shortcuts'
 import { guideHash, headingElementId } from '../lib/guide/location'
+import { walkthroughForHeading } from '../lib/walkthrough'
 
 /**
  * Renders the compiled guide's blocks (#478). The structure comes from the
@@ -16,6 +17,11 @@ interface RenderContext {
   section: string
   constants: GuideConstants
   onNavigate: (target: GuideLinkTarget) => void
+  /**
+   * Starts a walkthrough (#1303). With it, a heading that has one is
+   * followed by **Show me in my project**; without it, by nothing.
+   */
+  onShowMe?: (walkthroughId: string) => void
 }
 
 export function GuideInlines({ inlines, context }: { inlines: readonly GuideInline[]; context: RenderContext }) {
@@ -85,10 +91,29 @@ function Block({ block, context }: { block: GuideBlock; context: RenderContext }
   switch (block.kind) {
     case 'heading': {
       const Tag = HEADING_TAGS[block.level]
-      return (
+      const heading = (
         <Tag id={headingElementId(context.section, block.anchor)}>
           <GuideInlines inlines={block.inlines} context={context} />
         </Tag>
+      )
+      // A section with a walkthrough (#1303): its button under the heading,
+      // above the first paragraph, as #1300 placed it.
+      const walkthrough = context.onShowMe === undefined ? undefined : walkthroughForHeading(context.section, block.anchor)
+      if (walkthrough === undefined || context.onShowMe === undefined) return heading
+      const onShowMe = context.onShowMe
+      return (
+        <>
+          {heading}
+          <p className="user-guide-show-me">
+            <button
+              type="button"
+              aria-describedby={headingElementId(context.section, block.anchor)}
+              onClick={() => onShowMe(walkthrough.id)}
+            >
+              Show me in my project
+            </button>
+          </p>
+        </>
       )
     }
     case 'paragraph':

@@ -75,6 +75,8 @@ import { useGuideLocation } from './lib/guide/useGuideLocation'
 import { probeMediaFile } from './lib/probeMedia'
 import { tabTitle } from './lib/projectTitle'
 import type { SavePort } from './lib/saveProject'
+import { Walkthrough } from './components/Walkthrough'
+import { walkthroughById } from './lib/walkthrough'
 import './App.css'
 
 /**
@@ -749,6 +751,10 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
     setSelection(element)
     handleOpenPanel('inspector')
   }
+  // The guide walkthrough running (#1303), by id, or null. One at a time:
+  // starting one from the guide replaces any other (#1301).
+  const [walkthroughId, setWalkthroughId] = useState<string | null>(null)
+  const runningWalkthrough = walkthroughId === null ? undefined : walkthroughById(walkthroughId)
   // Which of the Inspector's groups the user opened or closed, per element
   // kind (#1140). Session state like the selection: kept here rather than
   // in the panel, so closing and reopening the Inspector keeps it.
@@ -1522,6 +1528,7 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
                       constants={constants}
                       onNavigate={guide.navigate}
                       onClose={() => handleClosePanel('guide')}
+                      onShowMe={setWalkthroughId}
                     />
                   </Suspense>
                 ),
@@ -1529,6 +1536,19 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
           />
           </main>
         </div>
+        {/* A guide walkthrough (#1303): it reads what the app holds and
+            edits nothing, so it needs no dispatch. */}
+        {runningWalkthrough !== undefined && (
+          <Walkthrough
+            key={runningWalkthrough.id}
+            walkthrough={runningWalkthrough}
+            timeline={timeline}
+            library={library.clips}
+            selection={anchorOf(selected)}
+            panels={panelArrangement}
+            onEnd={() => setWalkthroughId(null)}
+          />
+        )}
         {/* The cheat sheet (#203), owned here since #478 so Help ▾ and `?`
             open the same one; rendered at the app level so it answers while
             the timeline is empty, as it always did. */}

@@ -1,0 +1,134 @@
+/* A guide walkthrough (#1303): the bubble that says what to do, and the
+   glowing outline around the control it points at. Both are fixed to the
+   window and placed each frame by Walkthrough.tsx. The rest of the editor
+   is not dimmed and stays usable (#1301): the outline lets every click
+   through. Above the panels, menus and dialogs (their highest is 20). */
+
+.walkthrough-highlight {
+  position: fixed;
+  z-index: 30;
+  pointer-events: none;
+  border: 2px solid #ffb347;
+  border-radius: 6px;
+  box-shadow:
+    0 0 0 3px rgb(255 179 71 / 35%),
+    0 0 14px 4px rgb(255 179 71 / 55%);
+  animation: walkthrough-glow 1.6s ease-in-out infinite;
+}
+
+.walkthrough-highlight[hidden] {
+  display: none;
+}
+
+@keyframes walkthrough-glow {
+  50% {
+    box-shadow:
+      0 0 0 3px rgb(255 179 71 / 20%),
+      0 0 22px 8px rgb(255 179 71 / 35%);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .walkthrough-highlight {
+    animation: none;
+  }
+}
+
+.walkthrough {
+  position: fixed;
+  z-index: 31;
+  left: 0;
+  top: 0;
+  box-sizing: border-box;
+  width: min(20rem, calc(100vw - 16px));
+  padding: 0.6rem 0.75rem;
+  border: 1px solid #ffb347;
+  border-radius: 8px;
+  background: #24262b;
+  color: #eee;
+  font-size: 0.85rem;
+  line-height: 1.4;
+  box-shadow: 0 6px 24px rgb(0 0 0 / 55%);
+}
+
+.walkthrough[data-settling] {
+  pointer-events: none;
+}
+
+.walkthrough-progress {
+  display: flex;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin: 0 0 0.35rem;
+  color: #ffb347;
+  font-size: 0.75rem;
+  font-weight: 600;
+}
+
+.walkthrough-count {
+  color: #aaa;
+  font-weight: normal;
+  white-space: nowrap;
+}
+
+.walkthrough-text {
+  margin: 0 0 0.5rem;
+}
+
+.walkthrough-buttons {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 0.4rem;
+}
+
+.walkthrough-buttons button {
+  white-space: nowrap;
+}
+
+.walkthrough-next {
+  border-color: #ffb347;
+}
+
+/* The arrow: a square turned 45°, half outside the edge that faces the
+   control. Its offset along that edge is set inline. */
+.walkthrough-arrow {
+  position: absolute;
+  width: 12px;
+  height: 12px;
+  background: #24262b;
+  border: 1px solid #ffb347;
+  transform: rotate(45deg);
+}
+
+.walkthrough-arrow[hidden] {
+  display: none;
+}
+
+.walkthrough[data-side='below'] .walkthrough-arrow {
+  top: -7px;
+  margin-left: -6px;
+  border-right: none;
+  border-bottom: none;
+}
+
+.walkthrough[data-side='above'] .walkthrough-arrow {
+  bottom: -7px;
+  margin-left: -6px;
+  border-left: none;
+  border-top: none;
+}
+
+.walkthrough[data-side='right'] .walkthrough-arrow {
+  left: -7px;
+  margin-top: -6px;
+  border-right: none;
+  border-top: none;
+}
+
+.walkthrough[data-side='left'] .walkthrough-arrow {
+  right: -7px;
+  margin-top: -6px;
+  border-left: none;
+  border-bottom: none;
+}

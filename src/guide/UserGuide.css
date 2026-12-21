@@ -278,3 +278,13 @@
   padding: 0.05rem 0.35rem;
   font-size: 0.85em;
 }
+
+/* A section's walkthrough (#1303): Show me in my project, under its
+   heading and above its first paragraph. */
+.user-guide-show-me {
+  margin: 0 0 0.5rem;
+}
+
+.user-guide-show-me button {
+  border-color: #ffb347;
+}

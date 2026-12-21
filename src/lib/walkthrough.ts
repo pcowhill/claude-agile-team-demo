@@ -1,0 +1,410 @@
+import type { GuideLinkTarget } from './guide/document'
+import type { MediaKind } from './mediaLibrary'
+import { PANEL_TITLES } from './panelLayout'
+import type { PanelId } from './panelLayout'
+import type { Selection } from './selection'
+import { isStillEntry, zoomsOf } from './timeline'
+import type { TimelineEntry, TimelineState, ZoomEffect } from './timeline'
+
+/**
+ * Guide walkthroughs (#1303, the design approved in #1301 for the customer's
+ * #1300): **Show me in my project** on a guide section starts a walkthrough
+ * on the user's own project. A bubble points at the next control and says
+ * what to do; the user does it; the walkthrough moves on.
+ *
+ * A walkthrough is not a script. It is a list of steps, each with a
+ * **done when** check on the project and the editor as they stand now, and
+ * the bubble always shows **the first step that is not done**
+ * (`currentStep`). That one rule is what makes it follow the user: a step
+ * already done is skipped, and undoing one (closing the Inspector, Undo)
+ * brings it back, with no code for going backwards.
+ *
+ * A step may name the **panel** its control lives in. When that panel is
+ * closed, or a tab behind another, a layout step is put in front of it
+ * ("Open the Inspector: View ▾ › Inspector", "Click the Inspector tab"),
+ * read from the panel arrangement rather than guessed.
+ *
+ * Steps come in **shared sequences** (the customer's point on #1301): the
+ * opening "a clip on the timeline", "the clip selected", "+ Effect ▾ open"
+ * run the same for every effect, so a walkthrough is its sequences plus the
+ * steps where it diverges, and each sequence is tested once.
+ *
+ * The walkthrough never edits. Nothing here dispatches: the checks read
+ * state, and the user does every action, so an edit made during one is an
+ * ordinary edit that Undo takes back.
+ */
+
+/**
+ * What a step's control is: the first element matching `selector`, or,
+ * with `text`, the first whose text is `text` (a menu item has no label of
+ * its own). Selectors use the app's own accessible names and data
+ * attributes, so a renamed control fails the walkthrough's browser test.
+ */
+export interface WalkthroughTarget {
+  selector: string
+  text?: string
+}
+
+/** The element a target names, or null: the first match, by text when it gives one. */
+export function findTarget(target: WalkthroughTarget, root: ParentNode = document): HTMLElement | null {
+  const matches = Array.from(root.querySelectorAll<HTMLElement>(target.selector))
+  if (target.text === undefined) return matches[0] ?? null
+  return (
+    matches.find((element) => {
+      // A menu item's name is its label; its shortcut sits beside it.
+      const label = element.querySelector('.menu-item-label') ?? element
+      return label.textContent?.trim() === target.text
+    }) ?? null
+  )
+}
+
+/** What the steps read: the project, the panels, and the page. */
+export interface WalkthroughWorld {
+  timeline: TimelineState
+  library: readonly { kind: MediaKind; name: string }[]
+  /** The selection's anchor, or null. */
+  selection: Selection | null
+  panelOpen: (id: PanelId) => boolean
+  panelShowing: (id: PanelId) => boolean
+  /** Whether a target is in the page now: an open menu, an expanded group. */
+  present: (target: WalkthroughTarget) => boolean
+  /** The settings steps the user moved past with **Next**, by `acknowledgedKey`. */
+  acknowledged: ReadonlySet<string>
+}
+
+export interface WalkthroughStep {
+  /** Unique within its walkthrough. */
+  id: string
+  /** What to do, with `**bold**` for the names of controls. */
+  text: string
+  /** The panel the control lives in, when it lives in one. */
+  panel?: PanelId
+  /** The control to point at, or null when there is nothing to point at. */
+  target: (world: WalkthroughWorld) => WalkthroughTarget | null
+  /** Whether the step is done, read afresh after every change. */
+  done: (world: WalkthroughWorld) => boolean
+  /**
+   * A settings step: the user may change the field or leave it, so it is
+   * done once they press **Next** (`acknowledged`) and `done` holds.
+   */
+  next?: boolean
+  /**
+   * What a settings step is about, such as the zoom's id: **Next** is
+   * remembered for that subject only, so a zoom undone and added again is
+   * walked through afresh, while closing and reopening a group is not.
+   */
+  subject?: (world: WalkthroughWorld) => string | null
+}
+
+/** The key **Next** records a settings step under: the step and its subject. */
+export function acknowledgedKey(step: WalkthroughStep, world: WalkthroughWorld): string {
+  return `${step.id}@${step.subject?.(world) ?? ''}`
+}
+
+/** Whether a step is done: its check, and for a settings step, **Next** on its subject. */
+export function isStepDone(step: WalkthroughStep, world: WalkthroughWorld): boolean {
+  if (!step.done(world)) return false
+  return step.next !== true || world.acknowledged.has(acknowledgedKey(step, world))
+}
+
+export interface Walkthrough {
+  id: string
+  /** Its name in the bubble's heading: "Show me: Zoom". */
+  title: string
+  /** The guide section whose **Show me in my project** starts it. */
+  guide: GuideLinkTarget
+  steps: readonly WalkthroughStep[]
+  /** The last bubble's sentence, once every step is done. */
+  finish: string
+}
+
+/** The step the bubble shows: one of the walkthrough's, a layout step, or the finish. */
+export type CurrentStep =
+  | { kind: 'step'; step: WalkthroughStep }
+  | { kind: 'layout'; step: WalkthroughStep; panel: PanelId }
+  | { kind: 'finish' }
+
+/** The header's View ▾, where every panel is opened. */
+export const VIEW_MENU_TARGET: WalkthroughTarget = { selector: '.project-view-menu > .menu-trigger' }
+
+/** A panel's tab (#1105): the button that brings it to the front of its stack. */
+export const panelTabTarget = (panel: PanelId): WalkthroughTarget => ({
+  selector: `.panel-tab-label[data-tab="${panel}"]`,
+})
+
+/**
+ * The step to put in front of `step` when its panel cannot be seen: open
+ * it from View ▾ when it is closed, or click its tab when it is stacked
+ * behind another. Null when the panel shows, or the step names none.
+ */
+export function layoutStepFor(step: WalkthroughStep, world: WalkthroughWorld): WalkthroughStep | null {
+  const panel = step.panel
+  if (panel === undefined || world.panelShowing(panel)) return null
+  const title = PANEL_TITLES[panel]
+  if (!world.panelOpen(panel)) {
+    return {
+      id: `open-panel:${panel}`,
+      text: `Open the **${title}**: **View ▾** › **${title}**.`,
+      target: () => VIEW_MENU_TARGET,
+      done: (next) => next.panelOpen(panel),
+    }
+  }
+  return {
+    id: `show-panel:${panel}`,
+    text: `Click the **${title}** tab to bring it to the front.`,
+    target: () => panelTabTarget(panel),
+    done: (next) => next.panelShowing(panel),
+  }
+}
+
+/**
+ * The step the bubble shows (#1301's rule): the first step that is not
+ * done, behind its layout step when its panel cannot be seen, or the
+ * finish when every step is done.
+ */
+export function currentStep(walkthrough: Walkthrough, world: WalkthroughWorld): CurrentStep {
+  for (const step of walkthrough.steps) {
+    if (isStepDone(step, world)) continue
+    const layout = layoutStepFor(step, world)
+    if (layout !== null) return { kind: 'layout', step: layout, panel: step.panel as PanelId }
+    return { kind: 'step', step }
+  }
+  return { kind: 'finish' }
+}
+
+// ---------------------------------------------------------------------------
+// What the shared sequences read.
+
+/** The sequence's video entries: zooms and the other picture effects work on these. */
+function videoEntries(timeline: TimelineState): TimelineEntry[] {
+  return timeline.entries.filter((entry) => !isStillEntry(entry))
+}
+
+/** The selected entry when it is a video entry on the sequence, or null. */
+export function selectedVideoEntry(world: WalkthroughWorld): { entry: TimelineEntry; position: string } | null {
+  const selection = world.selection
+  if (selection === null || selection.kind !== 'entry') return null
+  const index = world.timeline.entries.findIndex((entry) => entry.id === selection.id)
+  if (index < 0) return null
+  const entry = world.timeline.entries[index]
+  if (isStillEntry(entry)) return null
+  // The row's accessible names (`Timeline.tsx`): "<name> at position <n>".
+  return { entry, position: `${entry.name} at position ${index + 1}` }
+}
+
+/** The selected entry's first zoom, or null. */
+export function selectedZoom(world: WalkthroughWorld): ZoomEffect | null {
+  const selected = selectedVideoEntry(world)
+  if (selected === null) return null
+  return zoomsOf(world.timeline).find((zoom) => zoom.entryId === selected.entry.id) ?? null
+}
+
+/** CSS attribute values are quoted with `"`; a clip's name may hold one. */
+const quoted = (value: string): string => `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
+
+/** A control in the Inspector, by its accessible name. */
+const inInspector = (label: string): WalkthroughTarget => ({
+  selector: `section.inspector [aria-label=${quoted(label)}]`,
+})
+
+/** The Inspector's Effects group's disclosure (#1140). */
+const EFFECTS_GROUP_TOGGLE = 'section.inspector [role="group"][aria-label="Effects"] > .timeline-picture-summary > .timeline-disclosure'
+
+// ---------------------------------------------------------------------------
+// The shared sequences (#1303). Each later walkthrough reuses them (#1307).
+
+/**
+ * **A clip on the timeline**, in its import-only form: import a video clip,
+ * then add it to the timeline. #1306 offers the sample clips here too.
+ */
+export const clipOnTimelineSteps: readonly WalkthroughStep[] = [
+  {
+    id: 'import-clip',
+    text: 'Add a video clip to work with: click **Import clips** and choose one of your own.',
+    panel: 'library',
+    target: () => ({ selector: '.library-panel .library-header > button', text: 'Import clips' }),
+    done: (world) =>
+      videoEntries(world.timeline).length > 0 || world.library.some((clip) => clip.kind === 'video'),
+  },
+  {
+    id: 'add-to-timeline',
+    text: 'Add the clip to the timeline: press its **Add**.',
+    panel: 'library',
+    target: (world) => {
+      const clip = world.library.find((each) => each.kind === 'video')
+      return clip === undefined ? null : { selector: `.library-panel [aria-label=${quoted(`Add ${clip.name} to timeline`)}]` }
+    },
+    done: (world) => videoEntries(world.timeline).length > 0,
+  },
+]
+
+/**
+ * **The clip selected, the Inspector showing it**: double-click the clip's
+ * block in the Timeline, which selects it and opens the Inspector (#1140).
+ * The Inspector's own step is its panel's layout step, so closing the
+ * Inspector brings back "Open the Inspector", and its Effects group, when
+ * closed, is a step of its own.
+ */
+export const inspectorOnClipSteps: readonly WalkthroughStep[] = [
+  {
+    id: 'select-clip',
+    text: 'Double-click the clip in the **Timeline** to select it and open its settings.',
+    panel: 'tracks',
+    target: (world) => {
+      const entry = videoEntries(world.timeline)[0]
+      return entry === undefined ? null : { selector: `.tt-block[data-id=${quoted(entry.id)}]` }
+    },
+    done: (world) => selectedVideoEntry(world) !== null,
+  },
+  {
+    id: 'effects-group',
+    text: 'Open the **Effects** group in the Inspector.',
+    panel: 'inspector',
+    target: () => ({ selector: EFFECTS_GROUP_TOGGLE }),
+    done: (world) => world.present({ selector: `${EFFECTS_GROUP_TOGGLE}[aria-expanded="true"]` }),
+  },
+]
+
+/** The selected clip's **+ Effect ▾** (#862), in the Inspector. */
+const effectMenuLabel = (world: WalkthroughWorld): string | null => {
+  const selected = selectedVideoEntry(world)
+  return selected === null ? null : `+ Effect on ${selected.position}`
+}
+
+/**
+ * **+ Effect ▾ open** on the selected clip, until `added` holds: an effect
+ * walkthrough passes what its effect's presence is, so the menu step is
+ * done once the effect is there and the menu has closed.
+ */
+export function effectMenuSteps(item: string, added: (world: WalkthroughWorld) => boolean): WalkthroughStep[] {
+  const menuOpen = (world: WalkthroughWorld): boolean => {
+    const label = effectMenuLabel(world)
+    return label !== null && world.present({ selector: `[role="menu"][aria-label=${quoted(label)}]` })
+  }
+  return [
+    {
+      id: 'open-effect-menu',
+      text: 'Click **+ Effect ▾**.',
+      panel: 'inspector',
+      target: (world) => {
+        const label = effectMenuLabel(world)
+        return label === null ? null : inInspector(label)
+      },
+      done: (world) => added(world) || menuOpen(world),
+    },
+    {
+      id: 'choose-effect',
+      text: `Choose **${item}**.`,
+      panel: 'inspector',
+      target: (world) => {
+        const label = effectMenuLabel(world)
+        return label === null ? null : { selector: `[role="menu"][aria-label=${quoted(label)}] [role="menuitem"]`, text: item }
+      },
+      done: added,
+    },
+  ]
+}
+
+/** The opening every clip-effect walkthrough shares: a clip, selected, its Effects group open. */
+export const clipEffectOpeningSteps: readonly WalkthroughStep[] = [...clipOnTimelineSteps, ...inspectorOnClipSteps]
+
+// ---------------------------------------------------------------------------
+// The walkthroughs.
+
+/** A settings step on the selected clip's first zoom: the field by its accessible name. */
+function zoomSettingStep(id: string, text: string, field: (position: string) => string): WalkthroughStep {
+  return {
+    id,
+    text,
+    panel: 'inspector',
+    next: true,
+    subject: (world) => selectedZoom(world)?.id ?? null,
+    target: (world) => {
+      const selected = selectedVideoEntry(world)
+      return selected === null ? null : inInspector(field(selected.position))
+    },
+    done: (world) => selectedZoom(world) !== null,
+  }
+}
+
+/**
+ * **Zoom** (#1303, the pilot): the opening, + Effect ▾ › Zoom, then the
+ * zoom's settings one field at a time, each with **Next**.
+ */
+export const ZOOM_WALKTHROUGH: Walkthrough = {
+  id: 'zoom',
+  title: 'Zoom',
+  guide: { section: 'editing-video', anchor: 'zooms' },
+  steps: [
+    ...clipEffectOpeningSteps,
+    ...effectMenuSteps('Zoom', (world) => selectedZoom(world) !== null),
+    zoomSettingStep(
+      'zoom-scale',
+      '**scale** is how far it zooms in: 2× shows half the frame\'s width. Change it, or press **Next**.',
+      (position) => `Zoom 1 scale of ${position}`,
+    ),
+    zoomSettingStep(
+      'zoom-centre',
+      '**centre** is the point it zooms towards, from 0 to 1 across and down. **Adjust visually…** sets it by dragging on the frame. Change it, or press **Next**.',
+      (position) => `Zoom 1 centre X of ${position} (0 to 1)`,
+    ),
+    zoomSettingStep(
+      'zoom-at',
+      '**at** is when the zoom starts, in seconds into the clip. Change it, or press **Next**.',
+      (position) => `Zoom 1 start of ${position} in seconds`,
+    ),
+    zoomSettingStep(
+      'zoom-in',
+      '**in** is how long it takes to zoom in. Change it, or press **Next**.',
+      (position) => `Zoom 1 ramp-in of ${position} in seconds`,
+    ),
+    zoomSettingStep(
+      'zoom-hold',
+      '**hold** is how long it stays zoomed in. Change it, or press **Next**.',
+      (position) => `Zoom 1 hold of ${position} in seconds`,
+    ),
+    zoomSettingStep(
+      'zoom-out',
+      '**out** is how long it takes to zoom back out. Change it, or press **Next**.',
+      (position) => `Zoom 1 ramp-out of ${position} in seconds`,
+    ),
+  ],
+  finish: 'Done: your clip zooms in. Play it in the **Preview** to see it. The **Zooms** section of the User Guide has the details.',
+}
+
+/** Every walkthrough, by id. */
+export const WALKTHROUGHS: readonly Walkthrough[] = [ZOOM_WALKTHROUGH]
+
+/** The walkthrough a guide heading starts, or undefined when it has none. */
+export function walkthroughForHeading(section: string, anchor: string): Walkthrough | undefined {
+  return WALKTHROUGHS.find((each) => each.guide.section === section && each.guide.anchor === anchor)
+}
+
+export function walkthroughById(id: string): Walkthrough | undefined {
+  return WALKTHROUGHS.find((each) => each.id === id)
+}
+
+/**
+ * The bubble's "Step n of m" (#1301): the steps still to do, plus those
+ * the user has already been shown in this run. A step found done before
+ * it was ever shown is skipped and not counted, so the count goes down as
+ * steps are skipped. Layout steps are not counted: they stand in for the
+ * step they precede.
+ */
+export function stepCount(
+  walkthrough: Walkthrough,
+  world: WalkthroughWorld,
+  current: CurrentStep,
+  shown: ReadonlySet<string>,
+): { index: number; total: number } {
+  const counted = walkthrough.steps.filter((step) => shown.has(step.id) || !isStepDone(step, world))
+  const total = counted.length
+  if (current.kind === 'finish') return { index: total, total }
+  const stepId = current.kind === 'step' ? current.step.id : undefined
+  const at =
+    stepId !== undefined
+      ? counted.findIndex((step) => step.id === stepId)
+      : // A layout step stands in front of the first step not done.
+        counted.findIndex((step) => !isStepDone(step, world))
+  return { index: at < 0 ? 1 : at + 1, total }
+}

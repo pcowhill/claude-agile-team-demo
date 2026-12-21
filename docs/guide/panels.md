@@ -1,6 +1,6 @@
 # Panels
 
-The editor is made of **panels** side by side and one above the other, like a desktop video editor's. In a new browser they start like this: the [Media library](media-library.md) at the top left and the [Preview](preview-and-playback.md) at the top right; along the bottom, the graphical [Timeline](graphical-timeline.md) and the [Timeline List](timeline.md) [stacked](#stacking-panels) as two tabs, with the Timeline in front; and the [Inspector](inspector.md), the selected element's settings, down the right edge of the window at its full height. Click a tab to bring that panel to the front. You can move the panels anywhere in the window and stack them in one area. This guide is a panel too, [the User Guide panel](#the-user-guide-panel), which opens when you ask for it. This page covers [the panels and their tabs](#the-panels-and-their-tabs), [the User Guide panel](#the-user-guide-panel), [resizing a panel](#resizing-a-panel), [moving a panel](#moving-a-panel), [moving a panel to an edge of the window](#moving-a-panel-to-an-edge-of-the-window), [stacking panels](#stacking-panels), [closing and reopening a panel](#closing-and-reopening-a-panel), [workspaces](#workspaces), [Reset panel layout](#reset-panel-layout) and [scrolling inside a panel](#scrolling-inside-a-panel).
+The editor is made of **panels** side by side and one above the other, like a desktop video editor's. In a new browser they start like this: the [Media library](media-library.md) at the top left and the [Preview](preview-and-playback.md) at the top right; along the bottom, the graphical [Timeline](graphical-timeline.md) and the [Timeline List](timeline.md) [stacked](#stacking-panels) as two tabs, with the Timeline in front; and the [Inspector](inspector.md), the selected element's settings, down the right edge of the window at its full height. Click a tab to bring that panel to the front. You can move the panels anywhere in the window and stack them in one area. This guide is a panel too, [the User Guide panel](#the-user-guide-panel), which opens when you ask for it. This page covers [the panels and their tabs](#the-panels-and-their-tabs), [the User Guide panel](#the-user-guide-panel), [walkthroughs: Show me in my project](#walkthroughs-show-me-in-my-project), [resizing a panel](#resizing-a-panel), [moving a panel](#moving-a-panel), [moving a panel to an edge of the window](#moving-a-panel-to-an-edge-of-the-window), [stacking panels](#stacking-panels), [closing and reopening a panel](#closing-and-reopening-a-panel), [workspaces](#workspaces), [Reset panel layout](#reset-panel-layout) and [scrolling inside a panel](#scrolling-inside-a-panel).
 
 ## The panels and their tabs
 
@@ -23,6 +23,18 @@ The editor is made of **panels** side by side and one above the other, like a de
 **Related.** [Closing and reopening a panel](#closing-and-reopening-a-panel) · [Quick Start](quick-start.md) · [Feature Index](feature-index.md)
 
 **Shortcuts.** F1 (opens the guide) · Esc inside it (closes it, or clears the search first).
+
+## Walkthroughs: Show me in my project
+
+**Where to find it.** **Show me in my project**, right under the heading of a guide section that has a walkthrough, above its first paragraph. The [Zooms](editing-video.md#zooms) section has one so far.
+
+**What it does.** Walks you through the section's task on your own project. A bubble points at the control to use next, the control glows, and the bubble says what to do. You do each step yourself: the walkthrough never clicks or changes anything for you. When you have done a step, the bubble moves on to the next one. The last bubble says you are done and points back to the guide, and its only button is **Close**.
+
+**Details.** The bubble always shows the first step your project has not done yet, checked again after every change you make. So steps you have already done are skipped: with a clip already on the timeline and selected, the Zoom walkthrough starts at **+ Effect ▾**. Going backwards brings a step back too: close the Inspector halfway through and the bubble asks you to open it again, or press Undo after adding the zoom and it goes back to **+ Effect ▾**. "Step 3 of 9" counts the steps left in your project, so it goes down as steps are skipped. When a step's control is in a panel you cannot see, the bubble first shows you how to see it: **View ▾** for a closed panel, the panel's tab for one stacked behind another. A settings step, such as a zoom's **scale**, waits for you to change the field or press **Next** to leave it as it is. The bubble sits on whichever side of the control has room, so it never covers it, and the rest of the editor stays usable. The guide stays open beside it, so you can read and do at once. Every bubble but the last has **End walkthrough**, and **Escape** ends the walkthrough while the focus is in the bubble. Escape anywhere else keeps its usual meaning. Starting another walkthrough ends the one that is running. Whatever you did during a walkthrough is an ordinary edit: it stays when the walkthrough ends, and [Undo](undo-redo.md) takes it back.
+
+**Related.** [The User Guide panel](#the-user-guide-panel) · [Zooms](editing-video.md#zooms)
+
+**Shortcuts.** Esc in the bubble (ends the walkthrough).
 
 ## Resizing a panel
 

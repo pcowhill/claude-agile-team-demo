@@ -223,7 +223,7 @@ The preview, **Save frame as PNG…** and every export format show the same fade
 
 **On an overlay.** A zoom on a video or image overlay magnifies the overlay's own picture inside its rectangle; the zoom does not grow or move the rectangle (a [Move](#overlay-move) does that), and the base and everything else on the frame are untouched. The fields are the same, read against the overlay: *at* is seconds into the overlay's window, and the *centre* is a fraction of the overlay's rectangle rather than of the frame. The zoomed region never leaves the rectangle, its shape mask still cuts it, and its redaction and spotlight regions stay on the parts of the picture they cover. An overlay's zooms are removed with it and copied when it is duplicated. **Adjust visually…** beside an overlay zoom's fields opens the [zoom editor](visual-editors.md#what-each-editor-shows) on the overlay's own picture, its rectangle cut out of the frame, so the region you drag is the part of the overlay the zoom will fill.
 
-**Related.** [+ Effect ▾](timeline.md#effect) · [Visual editors](visual-editors.md)
+**Related.** [+ Effect ▾](timeline.md#effect) · [Visual editors](visual-editors.md) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Vignette and blur
 

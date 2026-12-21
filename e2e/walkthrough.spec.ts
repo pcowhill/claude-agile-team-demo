@@ -1,0 +1,298 @@
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { expect, test } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
+import { FRESH_PROFILE } from '../src/test/listLayout'
+import { expectNoHorizontalScroll } from './layout'
+
+/**
+ * Guide walkthroughs (#1303, the design the customer approved in #1301):
+ * **Show me in my project** on the guide's Zooms section starts the Zoom
+ * walkthrough, which shows the first step the project has not done, points
+ * at its control and outlines it, and follows the user forwards and
+ * backwards. The walkthrough never edits: every action below is the test's
+ * own, as a user's would be.
+ *
+ * Each step's bubble says whether it found its control
+ * (`data-target-found`), so a control that is renamed or moved out of the
+ * walkthrough's reach fails here rather than leaving a bubble pointing at
+ * nothing.
+ */
+
+const CLIP = 'trim-clip.webm'
+const POSITION = `${CLIP} at position 1`
+
+const bubble = (page: Page): Locator => page.getByTestId('walkthrough')
+const inspector = (page: Page): Locator => page.getByRole('region', { name: 'Inspector', exact: true })
+const timeline = (page: Page): Locator => page.getByRole('region', { name: 'Timeline', exact: true })
+
+/** Waits for the bubble to show `step`, its control found, and returns its text. */
+async function expectStep(page: Page, step: string): Promise<string> {
+  await expect(bubble(page)).toHaveAttribute('data-step', step)
+  await expect(bubble(page)).toHaveAttribute('data-target-found', 'true')
+  await expect(page.getByTestId('walkthrough-highlight')).toBeVisible()
+  return (await page.getByTestId('walkthrough-text').textContent()) ?? ''
+}
+
+async function chooseWorkspace(page: Page, label: string) {
+  await page.getByRole('button', { name: 'View', exact: true }).click()
+  await page.getByRole('menuitem', { name: 'Workspace', exact: true }).click()
+  await page.getByRole('menu', { name: 'Workspace' }).getByRole('menuitem', { name: label, exact: true }).click()
+  await expect(page.getByRole('menu')).toHaveCount(0)
+}
+
+/** Ctrl+Z, from no text field: the app's Undo (the Timeline List's button sits behind its tab). */
+async function undo(page: Page) {
+  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
+  await page.keyboard.press('Control+z')
+}
+
+/**
+ * The bubble lies inside the window, and does not overlap the outline
+ * around its control (which is the control's box grown by 3 px, so clear
+ * of it is clear of the control). Both read in one page read, from the
+ * same frame.
+ */
+async function expectBubbleClear(page: Page, what: string) {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const bubble = document.querySelector('[data-testid="walkthrough"]')!.getBoundingClientRect()
+          const outline = document.querySelector('[data-testid="walkthrough-highlight"]')!.getBoundingClientRect()
+          const inside =
+            bubble.left >= 0 && bubble.top >= 0 && bubble.right <= window.innerWidth && bubble.bottom <= window.innerHeight
+          const overlaps =
+            bubble.left < outline.right &&
+            outline.left < bubble.right &&
+            bubble.top < outline.bottom &&
+            outline.top < bubble.bottom
+          return { inside, overlaps }
+        }),
+      { message: `${what}: the bubble inside the window and off its control` },
+    )
+    .toEqual({ inside: true, overlaps: false })
+}
+
+async function importClip(page: Page) {
+  await page.getByTestId('clip-file-input').setInputFiles([
+    { name: CLIP, mimeType: 'video/webm', buffer: await readFile(join('e2e', 'fixtures', CLIP)) },
+  ])
+}
+
+/** Opens the guide at Zooms and presses Show me in my project. */
+async function startZoomWalkthrough(page: Page) {
+  await page.evaluate(() => {
+    window.location.hash = '#guide/editing-video/zooms'
+  })
+  const guide = page.getByRole('complementary', { name: 'User Guide' })
+  await expect(guide.getByRole('heading', { name: 'Zooms', exact: true })).toBeVisible()
+  await guide.getByRole('button', { name: 'Show me in my project', exact: true }).click()
+  await expect(bubble(page)).toBeVisible()
+}
+
+/** A clip on the timeline, selected, the Inspector open on it: a double-click on its block. */
+async function setUp(page: Page) {
+  await importClip(page)
+  await page.getByRole('button', { name: `Add ${CLIP} to timeline` }).click()
+  await timeline(page).locator('.tt-block').first().dblclick()
+  await expect(inspector(page).getByRole('button', { name: `+ Effect on ${POSITION}`, exact: true })).toBeVisible()
+}
+
+/** Next through the six settings steps, changing the scale on the first. */
+async function walkSettings(page: Page) {
+  await expectStep(page, 'zoom-scale')
+  await inspector(page).getByLabel(`Zoom 1 scale of ${POSITION}`).fill('3')
+  await inspector(page).getByLabel(`Zoom 1 scale of ${POSITION}`).press('Enter')
+  for (const step of ['zoom-scale', 'zoom-centre', 'zoom-at', 'zoom-in', 'zoom-hold', 'zoom-out']) {
+    await expectStep(page, step)
+    await bubble(page).getByRole('button', { name: 'Next', exact: true }).click()
+  }
+}
+
+// A new browser's layout: the Timeline and the Timeline List stacked, the
+// Inspector at the right. The layout steps' own test below starts from
+// others.
+test.use({ storageState: FRESH_PROFILE })
+
+test.describe('guide walkthroughs (#1303)', () => {
+  test('from an empty project, the Zoom walkthrough leads through every step to its last bubble', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto('./')
+    await startZoomWalkthrough(page)
+
+    expect(await expectStep(page, 'import-clip')).toContain('Import clips')
+    await expect(bubble(page)).toContainText('Step 1 of 12')
+    await importClip(page)
+    await expectStep(page, 'add-to-timeline')
+    await page.getByRole('button', { name: `Add ${CLIP} to timeline` }).click()
+    await expectStep(page, 'select-clip')
+    await timeline(page).locator('.tt-block').first().dblclick()
+    await expectStep(page, 'open-effect-menu')
+    // The Inspector's Effects group opened with it, so its step was
+    // skipped and the count went down by one.
+    await expect(bubble(page)).toContainText('Step 4 of 11')
+    await inspector(page).getByRole('button', { name: `+ Effect on ${POSITION}`, exact: true }).click()
+    await expectStep(page, 'choose-effect')
+    await page.getByRole('menu', { name: `+ Effect on ${POSITION}` }).getByRole('menuitem', { name: 'Zoom', exact: true }).click()
+    await walkSettings(page)
+
+    await expect(bubble(page)).toHaveAttribute('data-step', 'finish')
+    await expect(bubble(page)).toContainText('Done: your clip zooms in')
+    const buttons = bubble(page).getByRole('button')
+    await expect(buttons).toHaveCount(1)
+    await expect(buttons).toHaveText('Close')
+    // The zoom the user set is there, as they set it.
+    await expect(inspector(page).getByLabel(`Zoom 1 scale of ${POSITION}`)).toHaveValue('3')
+    await buttons.click()
+    await expect(bubble(page)).toHaveCount(0)
+  })
+
+  test('from a set-up project it starts at + Effect ▾, and going backwards brings earlier steps back', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto('./')
+    await setUp(page)
+    await startZoomWalkthrough(page)
+
+    // The opening is done, so it is skipped and not counted.
+    await expectStep(page, 'open-effect-menu')
+    await expect(bubble(page)).toContainText('Step 1 of 8')
+    await inspector(page).getByRole('button', { name: `+ Effect on ${POSITION}`, exact: true }).click()
+    await expectStep(page, 'choose-effect')
+    // Closing the menu without choosing goes back a step.
+    await page.keyboard.press('Escape')
+    await expectStep(page, 'open-effect-menu')
+    await inspector(page).getByRole('button', { name: `+ Effect on ${POSITION}`, exact: true }).click()
+    await page.getByRole('menu', { name: `+ Effect on ${POSITION}` }).getByRole('menuitem', { name: 'Zoom', exact: true }).click()
+    await expectStep(page, 'zoom-scale')
+    await bubble(page).getByRole('button', { name: 'Next', exact: true }).click()
+    await expectStep(page, 'zoom-centre')
+
+    // Closing the Inspector halfway: the step that opens it comes back.
+    await page.locator('.panel-tab-close[aria-label*="Inspector"]').first().click()
+    expect(await expectStep(page, 'open-panel:inspector')).toContain('View ▾')
+    await page.getByRole('button', { name: 'View', exact: true }).click()
+    await page.getByRole('menu', { name: 'View menu' }).getByRole('menuitemcheckbox', { name: 'Inspector', exact: true }).click()
+    // Back where it was: Next on scale is remembered.
+    await expectStep(page, 'zoom-centre')
+
+    // Undo takes the zoom away, and the walkthrough goes back to + Effect ▾.
+    await undo(page)
+    await expectStep(page, 'open-effect-menu')
+  })
+
+  test('starting and ending a walkthrough edits nothing', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto('./')
+    await setUp(page)
+    await startZoomWalkthrough(page)
+    await expectStep(page, 'open-effect-menu')
+    await bubble(page).getByRole('button', { name: 'End walkthrough', exact: true }).click()
+    await expect(bubble(page)).toHaveCount(0)
+    // The last edit is still the clip's add: one Undo empties the sequence.
+    await undo(page)
+    await expect(timeline(page).locator('.tt-block')).toHaveCount(0)
+    await expectNoHorizontalScroll(page, 'after a walkthrough')
+  })
+
+  test('layout steps: a closed panel is opened from View ▾, a stacked one by its tab, a closed group by its heading', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto('./')
+    await importClip(page)
+    await page.getByRole('button', { name: `Add ${CLIP} to timeline` }).click()
+    await chooseWorkspace(page, 'Basic Editing')
+    await startZoomWalkthrough(page)
+
+    // Basic Editing stacks the Timeline behind the Timeline List.
+    expect(await expectStep(page, 'show-panel:tracks')).toContain('Timeline')
+    await page.getByRole('tab', { name: 'Timeline', exact: true }).click()
+    await expectStep(page, 'select-clip')
+    // A single click selects without opening the Inspector (#1135), and
+    // Basic Editing has none: the next step opens it from View ▾.
+    await timeline(page).locator('.tt-block').first().click()
+    expect(await expectStep(page, 'open-panel:inspector')).toContain('View ▾')
+    await page.getByRole('button', { name: 'View', exact: true }).click()
+    await page.getByRole('menu', { name: 'View menu' }).getByRole('menuitemcheckbox', { name: 'Inspector', exact: true }).click()
+    await expectStep(page, 'open-effect-menu')
+
+    // A closed Effects group is a step of its own.
+    await inspector(page).getByRole('group', { name: 'Effects', exact: true }).locator('> .timeline-picture-summary > .timeline-disclosure').click()
+    await expectStep(page, 'effects-group')
+    await inspector(page).getByRole('group', { name: 'Effects', exact: true }).locator('> .timeline-picture-summary > .timeline-disclosure').click()
+    await expectStep(page, 'open-effect-menu')
+  })
+
+  test('Escape ends the walkthrough only from its bubble; elsewhere it keeps its own meaning', async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto('./')
+    await setUp(page)
+    await startZoomWalkthrough(page)
+    await expectStep(page, 'open-effect-menu')
+
+    // Escape in the Timeline clears the selection, as it always does, and
+    // the walkthrough follows: back to selecting the clip.
+    await timeline(page).locator('.tt-block').first().focus()
+    await page.keyboard.press('Escape')
+    await expectStep(page, 'select-clip')
+
+    // From the bubble, Escape ends it.
+    await bubble(page).getByRole('button', { name: 'End walkthrough', exact: true }).focus()
+    await page.keyboard.press('Escape')
+    await expect(bubble(page)).toHaveCount(0)
+    // The guide stayed open: its own Escape was not reached.
+    await expect(page.getByRole('complementary', { name: 'User Guide' })).toBeVisible()
+  })
+
+  test('only a section with a walkthrough shows Show me in my project', async ({ page }) => {
+    await page.goto('./')
+    await page.evaluate(() => {
+      window.location.hash = '#guide/editing-video/zooms'
+    })
+    const guide = page.getByRole('complementary', { name: 'User Guide' })
+    await expect(guide.getByRole('button', { name: 'Show me in my project', exact: true })).toHaveCount(1)
+    // It sits right under the Zooms heading, before the first paragraph.
+    const follows = await guide.getByRole('heading', { name: 'Zooms', exact: true }).evaluate(
+      (heading) => heading.nextElementSibling?.querySelector('button')?.textContent ?? null,
+    )
+    expect(follows).toBe('Show me in my project')
+  })
+
+  // Rendered evidence (#1303, a new visible surface): at each size, on a
+  // populated project, the bubble lies inside the window and clear of the
+  // outlined control, at a step in the Timeline, one in the Inspector and
+  // one on an open menu.
+  for (const [width, height] of [
+    [1280, 720],
+    [360, 640],
+  ] as const) {
+    test(`at ${width}×${height} the bubble stays inside the window and off the control it points at`, async ({
+      page,
+    }, testInfo) => {
+      await page.setViewportSize({ width, height })
+      await page.goto('./')
+      await importClip(page)
+      await page.getByRole('button', { name: `Add ${CLIP} to timeline` }).click()
+      await page.getByRole('button', { name: `Add ${CLIP} to timeline` }).click()
+      await startZoomWalkthrough(page)
+      const where = `${width}×${height}`
+
+      const check = async (step: string) => {
+        await expectStep(page, step)
+        await expectBubbleClear(page, `${where}, ${step}`)
+        await page.screenshot({ path: testInfo.outputPath(`walkthrough-${step}-${width}x${height}.png`) })
+      }
+      await check('select-clip')
+      await timeline(page).locator('.tt-block').first().dblclick()
+      await check('open-effect-menu')
+      await inspector(page).getByRole('button', { name: `+ Effect on ${POSITION}`, exact: true }).click()
+      await check('choose-effect')
+      await page.getByRole('menu', { name: `+ Effect on ${POSITION}` }).getByRole('menuitem', { name: 'Zoom', exact: true }).click()
+      await check('zoom-scale')
+      await expectNoHorizontalScroll(page, `${where} with a walkthrough running`)
+    })
+  }
+})

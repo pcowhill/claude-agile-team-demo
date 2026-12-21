@@ -1,8 +1,48 @@
-import { describe, expect, it } from 'vitest'
-import { render, screen, within } from '@testing-library/react'
+import { describe, expect, it, vi } from 'vitest'
+import { fireEvent, render, screen, within } from '@testing-library/react'
 import { GuideBlocks } from './GuideBlocks'
 import { ShortcutHelpDialog } from '../components/ShortcutHelpDialog'
 import { guideConstants } from '../lib/guide/constants'
+import type { GuideBlock } from '../lib/guide/document'
+
+/**
+ * Show me in my project (#1303): a section with a walkthrough has the button
+ * right under its heading, above its first paragraph (#1300), and it starts
+ * that walkthrough. A section without one, or a guide with no way to start
+ * one, shows none.
+ */
+describe('Show me in my project (#1303)', () => {
+  const constants = guideConstants({ stepSeconds: 0.1, largeStepSeconds: 1 })
+  const blocks: GuideBlock[] = [
+    { kind: 'heading', level: 2, anchor: 'zooms', inlines: [{ kind: 'text', text: 'Zooms' }], text: 'Zooms' },
+    { kind: 'paragraph', inlines: [{ kind: 'text', text: 'What it does.' }] },
+    { kind: 'heading', level: 2, anchor: 'speed', inlines: [{ kind: 'text', text: 'Speed' }], text: 'Speed' },
+  ]
+
+  it('follows the heading of a section with a walkthrough, and starts it', () => {
+    const onShowMe = vi.fn()
+    const { container } = render(
+      <GuideBlocks blocks={blocks} context={{ section: 'editing-video', constants, onNavigate: () => {}, onShowMe }} />,
+    )
+    const button = screen.getByRole('button', { name: 'Show me in my project' })
+    // Under the Zooms heading, before its first paragraph; none under Speed.
+    expect(container.querySelector('h3 + p.user-guide-show-me')?.contains(button)).toBe(true)
+    expect(button.closest('p')?.previousElementSibling?.textContent).toBe('Zooms')
+    expect(screen.getAllByRole('button')).toHaveLength(1)
+    fireEvent.click(button)
+    expect(onShowMe).toHaveBeenCalledWith('zoom')
+  })
+
+  it('is absent from another page with the same anchor, and without a way to start one', () => {
+    render(<GuideBlocks blocks={blocks} context={{ section: 'audio', constants, onNavigate: () => {}, onShowMe: () => {} }} />)
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+
+  it('is absent when the guide is given no way to start a walkthrough', () => {
+    render(<GuideBlocks blocks={blocks} context={{ section: 'editing-video', constants, onNavigate: () => {} }} />)
+    expect(screen.queryByRole('button')).toBeNull()
+  })
+})
 
 /**
  * The Keyboard shortcuts page's table is the cheat sheet's table (#482,
