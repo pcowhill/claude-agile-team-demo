@@ -33,7 +33,14 @@ const MP3_KBPS = 192
 
 /**
  * How late the tone may start, after the encoder's delay, per browser.
- * Chromium's 20 ms is #908's criterion, and CI reads 0 ms there. Firefox's
+ * Chromium's start latency comes in discrete modes too (#1118): 375
+ * untrimmed exports in CI read 0.0 ms ×273, then 4.4, 7.3, 10.2, 11.7, 13.1
+ * and 16.0 ms, and 23.3 ms once. 23.3 ms is also what failed #908's 20 ms
+ * criterion as a flaky retry on main. So Chromium gets 30 ms: above every
+ * mode seen, and below the 40 ms the head-trim defect reads at the fast
+ * 0 ms mode, so the second test still catches it (shown failing locally
+ * with the tracks' up-front cue removed, #1118), as does the pre-#908
+ * 107-147 ms. Firefox's
  * start latency is bimodal (#915): attempts read 3.9-4.0 ms or 21.3-24.3 ms,
  * both modes within one run. Across 31 Firefox readings in eleven CI runs
  * (#917), every one is at most 24.3 ms but one: 44.5 ms, in the head-trim
@@ -47,7 +54,7 @@ const MP3_KBPS = 192
  * The pre-#908 107-147 ms fails too. If 44.5 ms recurs as `flaky`, measure
  * it (#917 says how) rather than widen this.
  */
-const ONSET_BOUND: Record<string, number> = { chromium: 0.02, firefox: 0.035 }
+const ONSET_BOUND: Record<string, number> = { chromium: 0.03, firefox: 0.035 }
 const onsetBound = (browserName: string) => ONSET_BOUND[browserName] ?? 0.02
 
 /** The reference: SECONDS of stereo at `sampleRate`, the tone from sample 0 for TONE_SECONDS, as LAME encodes it. */
