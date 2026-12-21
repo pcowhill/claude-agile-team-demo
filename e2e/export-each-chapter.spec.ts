@@ -244,7 +244,21 @@ test('Resume from the chapter a run stopped at writes only the missing files, as
   // Cancel once two files have landed: the run is between chapters 2 and 3
   // or inside the third, and stops at chapter 3 either way.
   await expect.poll(() => downloads.length, { timeout: 90_000 }).toBe(2)
+  // MEASUREMENT ONLY (#1223): never merged. What the dialog shows at the
+  // Cancel click, and 1 s after it, each in one page read.
+  const snap = () =>
+    page.evaluate(() => {
+      const d = document.querySelector('[role="dialog"]')
+      const text = (id: string) => document.querySelector(`[data-testid="${id}"]`)?.textContent ?? '-'
+      return `dialog=${d === null ? 'none' : 'open'} progress=${text('export-chapter-progress')} pct=${text('export-progress-text')} stopped=${text('export-chapter-stopped')} results=${document.querySelector('[data-testid="export-chapter-results"]') === null ? 'no' : 'yes'} t=${performance.now().toFixed(0)}`
+    })
+  const before = await snap()
+  const downloadsBefore = downloads.length
   await dialog(page).getByRole('button', { name: 'Cancel' }).click()
+  const justAfter = await snap()
+  await page.waitForTimeout(1000)
+  const after = await snap()
+  console.log(`M1223 downloads=${downloadsBefore}->${downloads.length} before: ${before} || justAfter: ${justAfter} || after1s: ${after}`)
   const stopped = page.getByTestId('export-chapter-stopped')
   await expect(stopped).toHaveText('Stopped at chapter 3 of 4: Blue — cancelled.')
   await expect(results(page).getByRole('heading')).toHaveText('Exported 2 of 4 files')
