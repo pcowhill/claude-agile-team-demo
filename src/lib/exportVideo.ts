@@ -3222,6 +3222,8 @@ export async function exportTimeline(
   // the fallback face for the frames before it arrives. So the fonts the
   // timeline's text uses load before anything is created or drawn; the
   // core fonts need nothing, and an audio-only file draws no text at all.
+  // MEASUREMENT ONLY (#1223): never merged.
+  const m1223Start = performance.now()
   if (!audioOnly) {
     await loadTextFonts(
       textsOf(timeline).map((text) => text.font),
@@ -3309,6 +3311,7 @@ export async function exportTimeline(
   // A sink-driven export (#198) is soundless (see ExportFrameSink): no audio
   // graph is built, which also leaves the replays muted below — the export
   // never sounds from the speakers.
+  const m1223Fonts = performance.now()
   const audioCapture = sink !== undefined
     ? null
     : await createAudioCapture(
@@ -3366,6 +3369,7 @@ export async function exportTimeline(
     throw new ExportUnsupportedError(`This browser cannot encode ${container.label} video.`)
   }
 
+  console.info(`M1223EXPORT fonts=${(m1223Fonts - m1223Start).toFixed(0)}ms audioCapture=${(performance.now() - m1223Fonts).toFixed(0)}ms aborted=${signal?.aborted === true} at=${performance.now().toFixed(0)}`)
   const canceled = () => new ExportCanceledError()
   const throwIfAborted = () => {
     if (signal?.aborted) throw canceled()

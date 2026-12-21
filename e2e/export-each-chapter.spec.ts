@@ -237,6 +237,9 @@ test('Resume from the chapter a run stopped at writes only the missing files, as
 
   const downloads: Download[] = []
   page.on('download', (download) => void downloads.push(download))
+  page.on('console', (message) => {
+    if (message.text().startsWith('M1223EXPORT')) console.log(message.text())
+  })
 
   await chooseEachChapter(page)
   await dialog(page).getByRole('button', { name: 'Export', exact: true }).click()
@@ -258,6 +261,10 @@ test('Resume from the chapter a run stopped at writes only the missing files, as
   const justAfter = await snap()
   await page.waitForTimeout(1000)
   const after = await snap()
+  const clickAt = Number(/ t=(\d+)$/.exec(justAfter)![1])
+  await expect(page.getByTestId('export-chapter-stopped')).toBeVisible({ timeout: 20_000 })
+  const stoppedAt = await page.evaluate(() => performance.now())
+  console.log(`M1223STOP clickToStoppedVisible<=${(stoppedAt - clickAt).toFixed(0)}ms pctBefore=${/pct=([^ ]+)/.exec(before)![1]} at=${clickAt}`)
   console.log(`M1223 downloads=${downloadsBefore}->${downloads.length} before: ${before} || justAfter: ${justAfter} || after1s: ${after}`)
   const stopped = page.getByTestId('export-chapter-stopped')
   await expect(stopped).toHaveText('Stopped at chapter 3 of 4: Blue — cancelled.')
