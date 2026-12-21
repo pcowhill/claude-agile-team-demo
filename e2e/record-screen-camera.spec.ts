@@ -150,8 +150,12 @@ test('one take records screen and camera, placed as entry plus corner overlay (#
     .toBeGreaterThan(1.2)
   // The previews go live during the countdown (#514), before the recorders
   // start, so the span above can pass while the take has barely begun;
-  // the recorded-time readout is what says a second of *recording* exists.
-  await expect(page.getByTestId('record-elapsed')).toHaveText(/0:0[1-9]/, { timeout: 15_000 })
+  // the recorded-time readout is what says enough *recording* exists. It
+  // rounds (formatDuration), so 0:01 shows from 0.5 s recorded, and a stop
+  // on its first tick held 0.6–0.65 s against the > 0.6 floors below:
+  // locally 2 of 12 takes at 0.65 s, and 0.6 in CI (#806). 0:02 is at
+  // least 1.5 s recorded, as record-webcam.spec.ts waits for (#812).
+  await expect(page.getByTestId('record-elapsed')).toHaveText(/0:0[2-9]/, { timeout: 15_000 })
   await page.getByRole('button', { name: 'Stop recording' }).click()
 
   // Both captures land as ordinary library clips under their own names.
