@@ -72,6 +72,64 @@ async function headerGeometry(page: Page) {
 /** 1px for sub-pixel edges, as `e2e/layout.ts` allows. */
 const TOLERANCE = 1
 
+/**
+ * The text's centre measured against the title's: a glyph's ink starts and
+ * ends up to a pixel inside its advance box, on each side, and the two
+ * boxes round to whole pixels differently, so 2px rather than `TOLERANCE`.
+ * Measured in a session's Chromium: 0.5px and 0px off with the text
+ * centred, and 142.5px (1280 px) and 47.2px (360 px) left-aligned (#1283).
+ */
+const TEXT_CENTRE_TOLERANCE = 2
+
+/**
+ * The horizontal centre, in page pixels, of the text drawn in the rename
+ * field, read from the pixels of its content box: an input exposes no box
+ * for its text, so its ink is the only measure of where the text sits. A
+ * pixel counts as text when it differs from the box's top-left pixel, its
+ * background, by more than a faint anti-aliased edge would.
+ */
+async function fieldTextCentre(page: Page): Promise<number> {
+  const field = page.getByRole('textbox', { name: 'Project title' })
+  const content = await field.evaluate((element) => {
+    const rect = element.getBoundingClientRect()
+    const style = getComputedStyle(element)
+    const left = rect.left + parseFloat(style.borderLeftWidth) + parseFloat(style.paddingLeft)
+    const right = rect.right - parseFloat(style.borderRightWidth) - parseFloat(style.paddingRight)
+    const top = rect.top + parseFloat(style.borderTopWidth)
+    const bottom = rect.bottom - parseFloat(style.borderBottomWidth)
+    return { x: left, y: top, width: right - left, height: bottom - top }
+  })
+  const png = (await page.screenshot({ clip: content })).toString('base64')
+  return page.evaluate(
+    async ({ png, content }) => {
+      const bytes = Uint8Array.from(atob(png), (char) => char.charCodeAt(0))
+      const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+      const canvas = new OffscreenCanvas(bitmap.width, bitmap.height)
+      const context = canvas.getContext('2d')!
+      context.drawImage(bitmap, 0, 0)
+      const { data, width, height } = context.getImageData(0, 0, bitmap.width, bitmap.height)
+      let first = Infinity
+      let last = -Infinity
+      for (let y = 0; y < height; y++) {
+        for (let x = 0; x < width; x++) {
+          const at = (y * width + x) * 4
+          const difference =
+            Math.abs(data[at] - data[0]) + Math.abs(data[at + 1] - data[1]) + Math.abs(data[at + 2] - data[2])
+          if (difference > 96) {
+            first = Math.min(first, x)
+            last = Math.max(last, x)
+          }
+        }
+      }
+      // No ink at all: NaN, which the caller's comparison rejects and polls on.
+      if (last < first) return NaN
+      const scale = width / content.width
+      return content.x + (first + last + 1) / 2 / scale
+    },
+    { png, content },
+  )
+}
+
 test.describe('the project title in the header (#1256)', () => {
   test('reads Untitled project in a faded grey; mouse-over hints at renaming; once named it is white', async ({
     page,
@@ -146,6 +204,41 @@ test.describe('the project title in the header (#1256)', () => {
       // No taller than the header was without a title (app-header.spec.ts).
       expect(geometry.header.bottom - geometry.header.top, said('header height')).toBeLessThanOrEqual(maxHeight)
       await expectNoHorizontalScroll(page, where)
+    })
+  }
+
+  for (const [width, height] of [
+    [1280, 720],
+    [360, 640],
+  ] as const) {
+    test(`at ${width}×${height} renaming keeps the text centred where the title was (#1283)`, async ({ page }) => {
+      await page.setViewportSize({ width, height })
+      await page.goto('./')
+      await populate(page)
+      await rename(page, 'Trip')
+      const before = await page
+        .locator('.project-title-text')
+        .evaluate((element) => {
+          const rect = element.getBoundingClientRect()
+          return (rect.left + rect.right) / 2
+        })
+
+      await title(page).click()
+      const field = page.getByRole('textbox', { name: 'Project title' })
+      await expect(field).toBeFocused()
+      // Collapse the selection the field opens with, and hide the caret, so
+      // the only pixels in the field's content box that differ from its
+      // background are the text's.
+      await field.press('End')
+      await page.addStyleTag({ content: '.project-title-editing .clip-name-field { caret-color: transparent }' })
+      const where = `${width}×${height}`
+      await expect
+        .poll(async () => Math.abs((await fieldTextCentre(page)) - before), {
+          message: `${where}: the field's text centre against the title's (${before})`,
+        })
+        .toBeLessThanOrEqual(TEXT_CENTRE_TOLERANCE)
+      await field.press('Escape')
+      await expect(title(page)).toHaveText('Trip')
     })
   }
 

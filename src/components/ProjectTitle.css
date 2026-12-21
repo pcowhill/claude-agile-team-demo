@@ -61,10 +61,15 @@
   color: #fff;
 }
 
-/* While renaming, the field sits where the title was, at most 20rem wide. */
+/* While renaming, the field sits where the title was, at most 20rem wide,
+   and its text stays centred there, as the title's is: left-aligned, the
+   text jumped to the field's left edge when editing began and snapped back
+   when it ended (#1283, from the customer's #1282). Only this field: the
+   same NameField renames clips and elements in left-aligned rows. */
 .project-title-editing .clip-name-field {
   flex: 0 1 20rem;
   min-width: 0;
   height: 1.5rem;
   font-size: 0.9375rem;
+  text-align: center;
 }
