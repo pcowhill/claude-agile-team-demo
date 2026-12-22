@@ -16,7 +16,7 @@ What the controls on a timeline row do to the picture and its timing: [trimming]
 - Not **I** and **O**: in the preview those set the [export marks](preview-and-playback.md#export-marks).
 - As with any trim, the clip's zooms, speed segments and pauses stay at their seconds into the clip, so Q moves them with its start.
 
-**Related.** [The Trim window](#the-trim-window) · [A row](timeline.md#a-row) · [Time on the timeline](concepts.md#time-on-the-timeline)
+**Related.** [The Trim window](#the-trim-window) · [A row](timeline.md#a-row) · [Time on the timeline](concepts.md#time-on-the-timeline) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 **Shortcuts.** Q · W.
 
@@ -57,7 +57,7 @@ What the controls on a timeline row do to the picture and its timing: [trimming]
 
 **Shortcuts.** Space plays or pauses · I sets In · O sets Out · ← → move a focused clamp, Shift for the jump size · Esc closes without applying.
 
-**Related.** [Trimming](#trimming) · [Cut…](#cut) · [Keyboard shortcuts](keyboard-shortcuts.md#every-shortcut)
+**Related.** [Trimming](#trimming) · [Cut…](#cut) · [Keyboard shortcuts](keyboard-shortcuts.md#every-shortcut) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Cut…
 
@@ -109,7 +109,7 @@ What the controls on a timeline row do to the picture and its timing: [trimming]
 
 **Details.** An untouched split plays and exports exactly like the original. Effects follow the cut: speed segments and pauses split exactly where the razor falls, and a zoom moves to the half that shows it or splits with it. A [volume change](audio.md#volume-change) is divided the same way, one across the cut becoming one in each half at the same level. The item is disabled at entry boundaries and inside a transition's overlap, where there is nothing to split. To pick the moment on one clip instead of moving the playhead to it, use [Split…](#split) on the clip's row.
 
-**Related.** [Split…](#split) · [Splitting at the playhead](graphical-timeline.md#splitting-at-the-playhead) · [Trimming](#trimming) · [Cut out marked range](#cut-out-marked-range) · [Freeze frame](#freeze-frame)
+**Related.** [Split…](#split) · [Splitting at the playhead](graphical-timeline.md#splitting-at-the-playhead) · [Trimming](#trimming) · [Cut out marked range](#cut-out-marked-range) · [Freeze frame](#freeze-frame) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 **Shortcuts.** S, which with an element selected cuts that element instead.
 

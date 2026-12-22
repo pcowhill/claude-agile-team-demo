@@ -6,14 +6,23 @@ import {
   acknowledgedKey,
   clipEffectOpeningSteps,
   clipOnTimelineSteps,
+  clipTimingOpeningSteps,
   currentStep,
   effectMenuSteps,
+  hasSplitClip,
+  inspectorGroupStep,
   inspectorOnClipSteps,
   isStepDone,
   layoutStepFor,
   panelTabTarget,
+  playheadInClip,
+  playheadSteps,
   SAMPLE_MEDIA_PLUGIN,
+  SPLIT_AT_PLAYHEAD_WALKTHROUGH,
   stepCount,
+  TIMELINE_SPLIT_WALKTHROUGH,
+  TRIM_WALKTHROUGH,
+  TRIM_WINDOW_WALKTHROUGH,
   VIEW_MENU_TARGET,
   WALKTHROUGHS,
   walkthroughForHeading,
@@ -64,6 +73,7 @@ function world(overrides: Partial<WalkthroughWorld> & { page?: readonly string[]
     present: (target: WalkthroughTarget) => page.some((selector) => target.selector.startsWith(selector)),
     acknowledged: new Set(),
     pluginOn: () => false,
+    playhead: 0,
     ...rest,
   }
 }
@@ -368,6 +378,160 @@ describe('the opening with Sample media (#1306)', () => {
     expect(
       stepCount(ZOOM_WALKTHROUGH, imported, currentStep(ZOOM_WALKTHROUGH, imported), new Set(['enable-sample-media'])),
     ).toEqual({ index: 2, total: 12 })
+  })
+})
+
+describe('trim and split walkthroughs (#1307, batch 1)', () => {
+  const TIMING_OPEN =
+    'section.inspector [role="group"][aria-label="Timing"] > .timeline-picture-summary > .timeline-disclosure[aria-expanded="true"]'
+  /** `present` by exact selector, for checks whose selectors share a prefix. */
+  const exactly = (page: readonly string[]) => (target: WalkthroughTarget) => page.includes(target.selector)
+  const TRIM_DIALOG = '[data-testid="trim-dialog"]'
+  const APPLY_READY = '[data-testid="trim-dialog"] .trim-apply:not(:disabled)'
+  const FRAME_MENU = '[role="menu"][aria-label="Frame menu"]'
+
+  /** A clip on the timeline and selected, the Timing group open, with these trims. */
+  const trimWorld = (trim: Partial<TimelineEntry> = {}, page: readonly string[] = [TIMING_OPEN]) =>
+    world({
+      timeline: { entries: [entry({ id: 'e1', ...trim })] },
+      library: [{ kind: 'video', name: 'clip.webm' }],
+      selection: { kind: 'entry', id: 'e1' },
+      present: exactly(page),
+    })
+
+  /** A clip, then its two halves as the razor leaves them at 4 s, then a second clip. */
+  const halves = [entry({ id: 'a', outPoint: 4 }), entry({ id: 'b', inPoint: 4 })]
+
+  it('an Inspector group step is done while its group is open, and points at its disclosure', () => {
+    const timing = inspectorGroupStep('timing-group', 'Timing')
+    expect(timing.panel).toBe('inspector')
+    expect(timing.text).toContain('**Timing**')
+    expect(timing.target(world())?.selector).toBe(TIMING_OPEN.replace('[aria-expanded="true"]', ''))
+    expect(timing.done(world({ present: exactly([TIMING_OPEN]) }))).toBe(true)
+    expect(timing.done(world({ present: exactly([]) }))).toBe(false)
+    // The trim opening is the clip opening, the clip selected, then Timing.
+    expect(clipTimingOpeningSteps.map((step) => step.id)).toEqual([
+      ...clipOnTimelineSteps.map((step) => step.id),
+      'select-clip',
+      'timing-group',
+    ])
+  })
+
+  it('the playhead is in the clip off its start and end, and never over a still', () => {
+    const timeline = { entries: [entry({ id: 'e1' })] }
+    expect(playheadInClip(world({ timeline, playhead: 0 }))).toBe(false)
+    expect(playheadInClip(world({ timeline, playhead: 5 }))).toBe(true)
+    expect(playheadInClip(world({ timeline, playhead: 10 }))).toBe(false)
+    expect(playheadInClip(world({ timeline: { entries: [entry({ id: 's', kind: 'image' })] }, playhead: 5 }))).toBe(false)
+    expect(playheadInClip(world({ playhead: 5 }))).toBe(false)
+  })
+
+  it('the Playhead sequence points at the seek bar or the ruler, and is done once its task has passed', () => {
+    const [fromPreview] = playheadSteps('preview', () => false)
+    const [fromTimeline] = playheadSteps('tracks', () => false)
+    expect(fromPreview.panel).toBe('preview')
+    expect(fromPreview.target(world())?.selector).toContain('Seek within sequence')
+    expect(fromTimeline.panel).toBe('tracks')
+    expect(fromTimeline.target(world())?.selector).toContain('.tt-ruler')
+    const timeline = { entries: [entry({ id: 'e1' })] }
+    expect(fromPreview.done(world({ timeline, playhead: 0 }))).toBe(false)
+    expect(fromPreview.done(world({ timeline, playhead: 3 }))).toBe(true)
+    // Passed: the playhead can go anywhere afterwards.
+    const [passed] = playheadSteps('preview', () => true)
+    expect(passed.done(world({ timeline, playhead: 0 }))).toBe(true)
+  })
+
+  it('a clip cut in two is two halves of one clip side by side, meeting in the source', () => {
+    expect(hasSplitClip(world({ timeline: { entries: halves } }))).toBe(true)
+    expect(hasSplitClip(world({ timeline: { entries: [entry({ id: 'e1' })] } }))).toBe(false)
+    // Two copies of one clip, each whole, are not a split.
+    expect(hasSplitClip(world({ timeline: { entries: [entry({ id: 'a' }), entry({ id: 'b' })] } }))).toBe(false)
+    // Nor are two clips that happen to meet, nor halves with a clip between them.
+    expect(hasSplitClip(world({ timeline: { entries: [halves[0], { ...halves[1], clipId: 'clip-b' }] } }))).toBe(false)
+    expect(hasSplitClip(world({ timeline: { entries: [halves[0], entry({ id: 'x', clipId: 'clip-b' }), halves[1]] } }))).toBe(
+      false,
+    )
+    // A still split in two is not a clip.
+    const stills = [entry({ id: 's1', kind: 'image', outPoint: 4 }), entry({ id: 's2', kind: 'image', inPoint: 4 })]
+    expect(hasSplitClip(world({ timeline: { entries: stills } }))).toBe(false)
+  })
+
+  it('Trim: In, then Out, each a settings step with Next, on the selected clip', () => {
+    // The Timing group closed is a step of its own.
+    expect(shownId(currentStep(TRIM_WALKTHROUGH, trimWorld({}, [])))).toBe('timing-group')
+    const set = trimWorld()
+    const trimIn = currentStep(TRIM_WALKTHROUGH, set)
+    expect(shownId(trimIn)).toBe('trim-in')
+    if (trimIn.kind !== 'step') throw new Error('expected a step')
+    expect(trimIn.step.next).toBe(true)
+    expect(trimIn.step.target(set)?.selector).toBe('section.inspector [aria-label="Trim in point of clip.webm at position 1 in seconds"]')
+    const afterIn = { ...set, acknowledged: new Set([acknowledgedKey(trimIn.step, set)]) }
+    const trimOut = currentStep(TRIM_WALKTHROUGH, afterIn)
+    expect(shownId(trimOut)).toBe('trim-out')
+    if (trimOut.kind !== 'step') throw new Error('expected a step')
+    expect(trimOut.step.target(set)?.selector).toContain('Trim out point of clip.webm at position 1')
+    const afterOut = { ...set, acknowledged: new Set([...afterIn.acknowledged, acknowledgedKey(trimOut.step, set)]) }
+    expect(shownId(currentStep(TRIM_WALKTHROUGH, afterOut))).toBe('finish')
+    // Selecting nothing takes it back to selecting the clip.
+    expect(shownId(currentStep(TRIM_WALKTHROUGH, { ...afterOut, selection: null }))).toBe('select-clip')
+  })
+
+  it('the Trim window: Trim…, a clamp dragged, Apply; Cancel goes back to Trim…', () => {
+    const at = (trim: Partial<TimelineEntry>, page: readonly string[]) =>
+      shownId(currentStep(TRIM_WINDOW_WALKTHROUGH, trimWorld(trim, [TIMING_OPEN, ...page])))
+    expect(at({}, [])).toBe('open-trim-window')
+    const open = currentStep(TRIM_WINDOW_WALKTHROUGH, trimWorld())
+    if (open.kind !== 'step') throw new Error('expected a step')
+    expect(open.step.target(trimWorld())?.selector).toBe('section.inspector [aria-label="Trim clip.webm at position 1 in the Trim window"]')
+    // The window open, nothing moved: drag a clamp.
+    expect(at({}, [TRIM_DIALOG])).toBe('drag-clamp')
+    // A clamp moved, so Apply is enabled: press it.
+    expect(at({}, [TRIM_DIALOG, APPLY_READY])).toBe('apply-trim')
+    // Applied: the window closed on a trimmed clip.
+    expect(at({ inPoint: 2 }, [])).toBe('finish')
+    expect(at({ outPoint: 8 }, [])).toBe('finish')
+    // Cancelled: closed on an untrimmed clip, so back to Trim….
+    expect(at({}, [])).toBe('open-trim-window')
+    // A trimmed clip's window opened again: drag a clamp, then Apply.
+    expect(at({ inPoint: 2 }, [TRIM_DIALOG])).toBe('drag-clamp')
+    expect(at({ inPoint: 2 }, [TRIM_DIALOG, APPLY_READY])).toBe('apply-trim')
+  })
+
+  it('Split at playhead: the playhead into the clip, Frame ▾, Split at playhead; Undo goes back', () => {
+    const at = (entries: TimelineEntry[], playhead: number, page: readonly string[] = []) =>
+      shownId(
+        currentStep(
+          SPLIT_AT_PLAYHEAD_WALKTHROUGH,
+          world({ timeline: { entries }, library: [{ kind: 'video', name: 'clip.webm' }], playhead, present: exactly(page) }),
+        ),
+      )
+    const whole = [entry({ id: 'e1' })]
+    expect(at(whole, 0)).toBe('move-playhead')
+    expect(at(whole, 4)).toBe('open-frame-menu')
+    expect(at(whole, 4, [FRAME_MENU])).toBe('choose-split')
+    // Split: done, wherever the playhead goes next, such as playing it.
+    expect(at(halves, 4)).toBe('finish')
+    expect(at(halves, 0)).toBe('finish')
+    // Undo of the split: back to the menu, the playhead still in the clip.
+    expect(at(whole, 4)).toBe('open-frame-menu')
+    const [, , , , , move, frame, choose] = SPLIT_AT_PLAYHEAD_WALKTHROUGH.steps
+    expect([move.id, frame.id, choose.id]).toEqual(['move-playhead', 'open-frame-menu', 'choose-split'])
+    expect(frame.target(world())?.selector).toBe('.preview-frame-menu > .menu-trigger')
+    expect(choose.target(world())).toEqual({ selector: `${FRAME_MENU} [role="menuitem"]`, text: 'Split at playhead' })
+  })
+
+  it("Split on the Timeline: the playhead from the ruler, then the Timeline's Split", () => {
+    const at = (entries: TimelineEntry[], playhead: number) =>
+      currentStep(TIMELINE_SPLIT_WALKTHROUGH, world({ timeline: { entries }, library: [{ kind: 'video', name: 'clip.webm' }], playhead }))
+    const move = at([entry({ id: 'e1' })], 0)
+    expect(shownId(move)).toBe('move-playhead')
+    if (move.kind !== 'step') throw new Error('expected a step')
+    expect(move.step.panel).toBe('tracks')
+    const split = at([entry({ id: 'e1' })], 4)
+    expect(shownId(split)).toBe('press-split')
+    if (split.kind !== 'step') throw new Error('expected a step')
+    expect(split.step.target(world())?.selector).toBe('.track-timeline [data-testid="tt-split"]')
+    expect(shownId(at(halves, 4))).toBe('finish')
   })
 })
 

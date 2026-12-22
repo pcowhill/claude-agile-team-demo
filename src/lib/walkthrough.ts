@@ -1,6 +1,7 @@
 import type { GuideLinkTarget } from './guide/document'
 import type { MediaKind } from './mediaLibrary'
 import { PANEL_TITLES } from './panelLayout'
+import { splitTargetAt } from './playback'
 import type { PanelId } from './panelLayout'
 import type { Selection } from './selection'
 import { isStillEntry, zoomsOf } from './timeline'
@@ -72,6 +73,8 @@ export interface WalkthroughWorld {
   acknowledged: ReadonlySet<string>
   /** Whether the plugin with this catalog id is on (#1306: the opening offers Sample media's clips). */
   pluginOn: (id: string) => boolean
+  /** The playhead, in seconds of the sequence (#1307: the Playhead sequence reads it). */
+  playhead: number
 }
 
 export interface WalkthroughStep {
@@ -209,8 +212,9 @@ const inInspector = (label: string): WalkthroughTarget => ({
   selector: `section.inspector [aria-label=${quoted(label)}]`,
 })
 
-/** The Inspector's Effects group's disclosure (#1140). */
-const EFFECTS_GROUP_TOGGLE = 'section.inspector [role="group"][aria-label="Effects"] > .timeline-picture-summary > .timeline-disclosure'
+/** An Inspector group's disclosure (#1140), by the group's name: Effects, Timing. */
+const inspectorGroupToggle = (name: string): string =>
+  `section.inspector [role="group"][aria-label=${quoted(name)}] > .timeline-picture-summary > .timeline-disclosure`
 
 // ---------------------------------------------------------------------------
 // The shared sequences (#1303). Each later walkthrough reuses them (#1307).
@@ -314,28 +318,36 @@ export const clipOnTimelineSteps: readonly WalkthroughStep[] = [
  * **The clip selected, the Inspector showing it**: double-click the clip's
  * block in the Timeline, which selects it and opens the Inspector (#1140).
  * The Inspector's own step is its panel's layout step, so closing the
- * Inspector brings back "Open the Inspector", and its Effects group, when
- * closed, is a step of its own.
+ * Inspector brings back "Open the Inspector".
  */
-export const inspectorOnClipSteps: readonly WalkthroughStep[] = [
-  {
-    id: 'select-clip',
-    text: 'Double-click the clip in the **Timeline** to select it and open its settings.',
-    panel: 'tracks',
-    target: (world) => {
-      const entry = videoEntries(world.timeline)[0]
-      return entry === undefined ? null : { selector: `.tt-block[data-id=${quoted(entry.id)}]` }
-    },
-    done: (world) => selectedVideoEntry(world) !== null,
+export const selectClipStep: WalkthroughStep = {
+  id: 'select-clip',
+  text: 'Double-click the clip in the **Timeline** to select it and open its settings.',
+  panel: 'tracks',
+  target: (world) => {
+    const entry = videoEntries(world.timeline)[0]
+    return entry === undefined ? null : { selector: `.tt-block[data-id=${quoted(entry.id)}]` }
   },
-  {
-    id: 'effects-group',
-    text: 'Open the **Effects** group in the Inspector.',
+  done: (world) => selectedVideoEntry(world) !== null,
+}
+
+/**
+ * The Inspector's group `name` open (#1140): a step of its own only while
+ * the group is closed, since every group but a few starts open.
+ */
+export function inspectorGroupStep(id: string, name: string): WalkthroughStep {
+  const toggle = inspectorGroupToggle(name)
+  return {
+    id,
+    text: `Open the **${name}** group in the Inspector.`,
     panel: 'inspector',
-    target: () => ({ selector: EFFECTS_GROUP_TOGGLE }),
-    done: (world) => world.present({ selector: `${EFFECTS_GROUP_TOGGLE}[aria-expanded="true"]` }),
-  },
-]
+    target: () => ({ selector: toggle }),
+    done: (world) => world.present({ selector: `${toggle}[aria-expanded="true"]` }),
+  }
+}
+
+/** **Inspector**: the clip selected, its Effects group open, for the effect walkthroughs. */
+export const inspectorOnClipSteps: readonly WalkthroughStep[] = [selectClipStep, inspectorGroupStep('effects-group', 'Effects')]
 
 /** The selected clip's **+ Effect ▾** (#862), in the Inspector. */
 const effectMenuLabel = (world: WalkthroughWorld): string | null => {
@@ -379,6 +391,75 @@ export function effectMenuSteps(item: string, added: (world: WalkthroughWorld) =
 
 /** The opening every clip-effect walkthrough shares: a clip, selected, its Effects group open. */
 export const clipEffectOpeningSteps: readonly WalkthroughStep[] = [...clipOnTimelineSteps, ...inspectorOnClipSteps]
+
+/** The opening of the trim walkthroughs (#1307): a clip, selected, its Timing group open. */
+export const clipTimingOpeningSteps: readonly WalkthroughStep[] = [
+  ...clipOnTimelineSteps,
+  selectClipStep,
+  inspectorGroupStep('timing-group', 'Timing'),
+]
+
+/**
+ * Whether the playhead is inside a video entry where it can be cut: off
+ * its start and end and outside any transition's overlap. That is the
+ * Preview's razor rule (`splitTargetAt`), so Split at playhead is enabled
+ * exactly when this holds.
+ */
+export function playheadInClip(world: WalkthroughWorld): boolean {
+  const target = splitTargetAt(world.timeline, world.playhead)
+  if (target === null) return false
+  const entry = world.timeline.entries.find((each) => each.id === target.entryId)
+  return entry !== undefined && !isStillEntry(entry)
+}
+
+/** The Preview's seek bar, where the playhead is moved. */
+const SEEK_BAR: WalkthroughTarget = { selector: '.preview-seek input[aria-label="Seek within sequence"]' }
+/** The Timeline panel's ruler (#1138), which moves the playhead too. */
+const TIMELINE_RULER: WalkthroughTarget = { selector: '.track-timeline .tt-ruler[aria-label="Playhead"]' }
+
+/**
+ * **Playhead** (#1307): the playhead moved into the clip, where it can be
+ * cut, until `passed` holds. A walkthrough passes what its own task leaves
+ * behind (a split), so moving the playhead afterwards, for example by
+ * playing the result, does not bring the step back. `from` is where the
+ * step points: the Preview's seek bar, or the Timeline's ruler for a task
+ * done in the Timeline. Either moves the same playhead, so either does the
+ * step.
+ */
+export function playheadSteps(from: 'preview' | 'tracks', passed: (world: WalkthroughWorld) => boolean): WalkthroughStep[] {
+  return [
+    {
+      id: 'move-playhead',
+      text:
+        from === 'preview'
+          ? 'Move the playhead into the clip, away from its start and end: click part way along the **Preview**\'s seek bar.'
+          : 'Move the playhead into the clip, away from its start and end: click the **Timeline**\'s ruler above the clip.',
+      panel: from,
+      target: () => (from === 'preview' ? SEEK_BAR : TIMELINE_RULER),
+      done: (world) => passed(world) || playheadInClip(world),
+    },
+  ]
+}
+
+/**
+ * Whether the project has a clip cut in two (#1307): two video entries side
+ * by side from one library clip, the first ending where the second starts
+ * in the source. That is what a split leaves (`entry-split`), so Undo of
+ * the split takes it away again.
+ */
+export function hasSplitClip(world: WalkthroughWorld): boolean {
+  const entries = world.timeline.entries
+  return entries.some((entry, index) => {
+    const next = entries[index + 1]
+    return (
+      next !== undefined &&
+      !isStillEntry(entry) &&
+      !isStillEntry(next) &&
+      entry.clipId === next.clipId &&
+      entry.outPoint === next.inPoint
+    )
+  })
+}
 
 // ---------------------------------------------------------------------------
 // The walkthroughs.
@@ -444,8 +525,167 @@ export const ZOOM_WALKTHROUGH: Walkthrough = {
   finish: 'Done: your clip zooms in. Play it in the **Preview** to see it. The **Zooms** section of the User Guide has the details.',
 }
 
+/** Whether the selected video entry plays less than its whole source: trimmed at either end. */
+function selectedTrimmed(world: WalkthroughWorld): boolean {
+  const selected = selectedVideoEntry(world)
+  return selected !== null && (selected.entry.inPoint > 0 || selected.entry.outPoint < selected.entry.duration)
+}
+
+/** A settings step on the selected clip's trim: the field by its accessible name. */
+function trimSettingStep(id: string, text: string, field: (position: string) => string): WalkthroughStep {
+  return {
+    id,
+    text,
+    panel: 'inspector',
+    next: true,
+    subject: (world) => selectedVideoEntry(world)?.entry.id ?? null,
+    target: (world) => {
+      const selected = selectedVideoEntry(world)
+      return selected === null ? null : inInspector(field(selected.position))
+    },
+    done: (world) => selectedVideoEntry(world) !== null,
+  }
+}
+
+/**
+ * **Trimming** (#1307, batch 1): the opening, then the clip's **In** and
+ * **Out** one at a time, each a settings step with **Next**, as a zoom's
+ * fields are: the user may trim one end and leave the other.
+ */
+export const TRIM_WALKTHROUGH: Walkthrough = {
+  id: 'trim',
+  title: 'Trim',
+  guide: { section: 'editing-video', anchor: 'trimming' },
+  steps: [
+    ...clipTimingOpeningSteps,
+    trimSettingStep(
+      'trim-in',
+      '**In** is where the clip starts playing, in seconds into its file. Type a later time and press Enter to cut off its start. Change it if you like, then press **Next**.',
+      (position) => `Trim in point of ${position} in seconds`,
+    ),
+    trimSettingStep(
+      'trim-out',
+      '**Out** is where the clip stops playing. Type an earlier time and press Enter to cut off its end. Change it if you like, then press **Next**.',
+      (position) => `Trim out point of ${position} in seconds`,
+    ),
+  ],
+  finish:
+    'Done: your clip plays from its **In** to its **Out**. In the **Preview**, **Q** and **W** trim the clip at the playhead instead. The **Trimming** section of the User Guide has the details.',
+}
+
+/** The Trim window (#707), while it is open. */
+const TRIM_DIALOG = '[data-testid="trim-dialog"]'
+const trimWindowOpen = (world: WalkthroughWorld): boolean => world.present({ selector: TRIM_DIALOG })
+/** Apply is enabled once a clamp has moved. */
+const TRIM_APPLY_READY = `${TRIM_DIALOG} .trim-apply:not(:disabled)`
+
+/**
+ * **The Trim window** (#1307, batch 1): the opening, **Trim…**, a clamp
+ * dragged, **Apply**. The task is done once the window has closed on a
+ * trimmed clip, so a clip trimmed already counts as done, as a clip with
+ * a zoom skips + Effect ▾ in the Zoom walkthrough. **Cancel** closes the
+ * window on an untrimmed clip, and the bubble goes back to **Trim…**.
+ */
+export const TRIM_WINDOW_WALKTHROUGH: Walkthrough = {
+  id: 'trim-window',
+  title: 'Trim window',
+  guide: { section: 'editing-video', anchor: 'the-trim-window' },
+  steps: [
+    ...clipTimingOpeningSteps,
+    {
+      id: 'open-trim-window',
+      text: 'Click **Trim…** beside **In** and **Out** to open the Trim window.',
+      panel: 'inspector',
+      target: (world) => {
+        const selected = selectedVideoEntry(world)
+        return selected === null ? null : inInspector(`Trim ${selected.position} in the Trim window`)
+      },
+      done: (world) => trimWindowOpen(world) || selectedTrimmed(world),
+    },
+    {
+      id: 'drag-clamp',
+      text:
+        'Drag the **In** clamp **[** along the strip to where the clip should start, or the **Out** clamp **]** to where it should end. **▶ Play trim** plays the part you keep.',
+      target: () => ({ selector: `${TRIM_DIALOG} [data-testid="trim-strip"]` }),
+      done: (world) => world.present({ selector: TRIM_APPLY_READY }) || (!trimWindowOpen(world) && selectedTrimmed(world)),
+    },
+    {
+      id: 'apply-trim',
+      text: 'Press **Apply** to trim the clip, or **Cancel** to leave it as it was.',
+      target: () => ({ selector: `${TRIM_DIALOG} .trim-apply` }),
+      done: (world) => !trimWindowOpen(world) && selectedTrimmed(world),
+    },
+  ],
+  finish:
+    'Done: your clip is trimmed. **Trim…** opens the window again whenever you want to change it, and **Undo** puts the clip back as it was.',
+}
+
+/** The Preview's Frame ▾ (#417), where Split at playhead is. */
+const FRAME_MENU = '[role="menu"][aria-label="Frame menu"]'
+
+/**
+ * **Split at playhead** (#1307, batch 1): the opening, the playhead into
+ * the clip, then **Frame ▾** › **Split at playhead**. The split is done
+ * once the project holds a clip cut in two (`hasSplitClip`).
+ */
+export const SPLIT_AT_PLAYHEAD_WALKTHROUGH: Walkthrough = {
+  id: 'split-at-playhead',
+  title: 'Split at playhead',
+  guide: { section: 'editing-video', anchor: 'split-at-playhead' },
+  steps: [
+    ...clipOnTimelineSteps,
+    ...playheadSteps('preview', hasSplitClip),
+    {
+      id: 'open-frame-menu',
+      text: 'Click **Frame ▾** under the **Preview**.',
+      panel: 'preview',
+      target: () => ({ selector: '.preview-frame-menu > .menu-trigger' }),
+      done: (world) => hasSplitClip(world) || world.present({ selector: FRAME_MENU }),
+    },
+    {
+      id: 'choose-split',
+      text: 'Choose **Split at playhead**.',
+      panel: 'preview',
+      target: () => ({ selector: `${FRAME_MENU} [role="menuitem"]`, text: 'Split at playhead' }),
+      done: hasSplitClip,
+    },
+  ],
+  finish:
+    'Done: the clip is cut in two at the playhead, and each part can be trimmed, moved or removed on its own. **Undo** takes the cut back.',
+}
+
+/**
+ * **Splitting at the playhead** on the Timeline (#1307, batch 1): the
+ * opening, the playhead into the clip from the Timeline's ruler, then the
+ * Timeline's **Split**.
+ */
+export const TIMELINE_SPLIT_WALKTHROUGH: Walkthrough = {
+  id: 'timeline-split',
+  title: 'Split on the Timeline',
+  guide: { section: 'graphical-timeline', anchor: 'splitting-at-the-playhead' },
+  steps: [
+    ...clipOnTimelineSteps,
+    ...playheadSteps('tracks', hasSplitClip),
+    {
+      id: 'press-split',
+      text: 'Press **Split**, at the top left of the **Timeline**. The **S** key does the same.',
+      panel: 'tracks',
+      target: () => ({ selector: '.track-timeline [data-testid="tt-split"]' }),
+      done: hasSplitClip,
+    },
+  ],
+  finish:
+    'Done: the clip is cut in two at the playhead, each part a block of its own on the **Timeline**. **Undo** takes the cut back.',
+}
+
 /** Every walkthrough, by id. */
-export const WALKTHROUGHS: readonly Walkthrough[] = [ZOOM_WALKTHROUGH]
+export const WALKTHROUGHS: readonly Walkthrough[] = [
+  ZOOM_WALKTHROUGH,
+  TRIM_WALKTHROUGH,
+  TRIM_WINDOW_WALKTHROUGH,
+  SPLIT_AT_PLAYHEAD_WALKTHROUGH,
+  TIMELINE_SPLIT_WALKTHROUGH,
+]
 
 /** The walkthrough a guide heading starts, or undefined when it has none. */
 export function walkthroughForHeading(section: string, anchor: string): Walkthrough | undefined {
