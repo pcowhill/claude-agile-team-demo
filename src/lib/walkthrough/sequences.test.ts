@@ -7,6 +7,7 @@ import {
   halves,
   LIST,
   selectedClip,
+  shownId,
   SOUND,
   soundProject,
   textProject,
@@ -19,6 +20,7 @@ import { DUCK_WALKTHROUGH } from './audio'
 import { ZOOM_WALKTHROUGH } from './editingVideo'
 import { currentStep, stepCount } from './engine'
 import type { WalkthroughStep, WalkthroughWorld } from './engine'
+import { EXPORT_DIALOG_WALKTHROUGH } from './export'
 import {
   addMenuSteps,
   clipEffectOpeningSteps,
@@ -298,6 +300,35 @@ describe('Add ▾ (#1307, batch 3)', () => {
     expect(choose.target(project([], [ADD_MENU]))).toEqual({ selector: `${ADD_MENU} [role="menuitem"]`, text: 'Text overlay' })
     expect(choose.done(project([], [ADD_MENU]))).toBe(false)
     expect(choose.done(project(['t1']))).toBe(true)
+  })
+})
+
+describe('Export dialog (#1307, batch 5)', () => {
+  const DIALOG = '.export-dialog-actions'
+  const one = [entry({ id: 'e1' })]
+  const at = (entries: Parameters<typeof clipProject>[0]['entries'], page: readonly string[] = [], acknowledged: readonly string[] = []) =>
+    currentStep(EXPORT_DIALOG_WALKTHROUGH, clipProject({ entries }, page, acknowledged))
+
+  it('Export dialog: a clip, Export Project…, then inside; closing it goes back until the last step is passed', () => {
+    expect(shownId(at([]))).toBe('add-to-timeline')
+    const open = at(one)
+    expect(shownId(open)).toBe('open-export')
+    if (open.kind !== 'step') throw new Error('expected a step')
+    expect(open.step.target(clipProject({ entries: one }))).toEqual({ selector: '.project-controls > button', text: 'Export Project…' })
+    const inside = at(one, [DIALOG])
+    expect(shownId(inside)).toBe('export-start')
+    if (inside.kind !== 'step') throw new Error('expected a step')
+    expect(inside.step.target(clipProject({ entries: one }))).toEqual({ selector: `${DIALOG} > button`, text: 'Export' })
+    expect(shownId(at(one, [DIALOG], ['export-start@']))).toBe('finish')
+    // An export closes the dialog: that is not a step undone.
+    expect(shownId(at(one, [], ['export-start@']))).toBe('finish')
+  })
+
+  it('Export dialog: a photo alone can be exported, so no clip is asked for', () => {
+    const photo = [entry({ id: 's', kind: 'image' })]
+    expect(shownId(currentStep(EXPORT_DIALOG_WALKTHROUGH, world({ timeline: { entries: photo } })))).toBe('open-export')
+    // The Clip opening itself still wants a video.
+    expect(clipOnTimelineSteps[0].done(world({ timeline: { entries: photo } }))).toBe(false)
   })
 })
 

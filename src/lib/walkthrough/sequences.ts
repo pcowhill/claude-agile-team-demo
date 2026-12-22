@@ -1,6 +1,7 @@
 import { splitTargetAt } from '../playback'
 import { audioTracksOf, isStillEntry, zoomsOf } from '../timeline'
 import type { TimelineEntry, TimelineState, ZoomEffect } from '../timeline'
+import { isStepDone } from './engine'
 import type { WalkthroughStep, WalkthroughTarget, WalkthroughWorld } from './engine'
 
 // ---------------------------------------------------------------------------
@@ -449,3 +450,39 @@ export const soundOnTimelineSteps: readonly WalkthroughStep[] = [
     done: (world) => audioTracksOf(world.timeline).length > 0,
   },
 ]
+
+/**
+ * The export dialog (#164), named by its heading, so found by its actions
+ * row: open while that row is in the page.
+ */
+const EXPORT_ACTIONS = '.export-dialog-actions'
+/** The dialog's **Export**, which a walkthrough points at and never asks to be pressed. */
+export const EXPORT_BUTTON: WalkthroughTarget = { selector: `${EXPORT_ACTIONS} > button`, text: 'Export' }
+export const inExportDialog = (world: WalkthroughWorld): boolean => world.present({ selector: EXPORT_ACTIONS })
+
+/**
+ * **Export dialog** (#1307, batch 5): something on the timeline to export,
+ * then **Export Project…**, then `steps` inside the dialog. The Clip
+ * opening's steps are done with any entry on the sequence, a photo or a
+ * slate included, since that is what enables **Export Project…**.
+ *
+ * The last of `steps` is a settings step. Once it is passed, the dialog may
+ * close: exporting closes it, and that must not bring **Export Project…**
+ * back. Before that, closing it does.
+ */
+export function exportDialogSteps(steps: readonly WalkthroughStep[]): WalkthroughStep[] {
+  const last = steps[steps.length - 1]
+  return [
+    ...clipOnTimelineSteps.map((step) => ({
+      ...step,
+      done: (world: WalkthroughWorld) => world.timeline.entries.length > 0 || step.done(world),
+    })),
+    {
+      id: 'open-export',
+      text: 'Click **Export Project…**, at the top of the window.',
+      target: () => ({ selector: '.project-controls > button', text: 'Export Project…' }),
+      done: (world) => isStepDone(last, world) || inExportDialog(world),
+    },
+    ...steps,
+  ]
+}

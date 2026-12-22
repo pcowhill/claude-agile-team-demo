@@ -10,7 +10,7 @@ Turning the arrangement into a file: [opening the export dialog](#opening-the-ex
 
 **Details.** Both are disabled while the timeline is empty; the button says so on hover (*Add clips to the timeline to export your edit*). The dialog opens on the format from **Settings** › *Default export format* ({{DEFAULT_EXPORT_FORMAT}} unless changed), falling back to a format this browser offers when that one is not available; the **Export ▸** submenu lists every offered format and opens the dialog on the one you pick. **Export** starts it; **Cancel** closes the dialog or stops a running export. An export runs in real time — the dialog says so: a 30-second sequence takes about 30 seconds — with a progress bar and percentage, and the file is saved under the [File name](#the-file-name), with the format's extension, when it finishes. In Chrome and Edge, **Export** first opens your system's Save window to choose where it goes; in other browsers it downloads ([where the file is saved](#where-the-file-is-saved)). In Chrome, Edge and other Chromium-based browsers the export keeps going while its tab is in the background, behind another tab or in a minimised window. You can work elsewhere meanwhile, and the file comes out as long as the sequence, with its picture moving throughout. In other browsers this has not been checked, so keep the tab in front until the export finishes. Recording begins once the browser's sound is actually playing, which is normally at once; a sound output that is slow to start holds the bar at 0% until it plays, so the file's sound still lines up with its picture. If the browser's sound cannot start, as on a machine with no sound device or with its sound service stopped, the bar holds at 0% for up to {{AUDIO_START_TIMEOUT_SECONDS}} seconds while the editor waits for it. A video export then runs without sound, and an audio-only one refuses (below). The editor's keys are inert while the dialog is open.
 
-**Related.** [Export](quick-start.md#7-export) · [Default export format](settings.md#default-export-format) · [The File name](#the-file-name)
+**Related.** [Export](quick-start.md#7-export) · [Default export format](settings.md#default-export-format) · [The File name](#the-file-name) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## The File name
 
@@ -20,7 +20,7 @@ Turning the arrangement into a file: [opening the export dialog](#opening-the-ex
 
 **Details.** The field is filled in each time the dialog opens: with the [project title](projects.md#the-project-title) when the project has one (*Hawaii Vacation 2025*), and with *sequence-export* when it has none. Characters that no file system accepts (`/ \ : * ? " < > |`) are left out of the title. The extension is not part of the field. It follows the format you pick, and changing the format keeps the name you typed, so the extension cannot be typed wrong. A name typed with the format's own extension on the end (*Trip.webm*) is saved once, as *Trip.webm*. The same characters are left out of what you type, and spaces at either end are dropped. A name left empty, or with nothing left once those are gone, saves as *sequence-export*. Where the file goes depends on the browser: see [where the file is saved](#where-the-file-is-saved). The dialog's messages name the file as it was saved, for example the [Size limit](#the-size-limit)'s *Saved Hawaii Vacation 2025.webm: 23.1 MB (limit 25 MB)*. [Each chapter](#exporting-each-chapter-as-its-own-file) puts the name in front of every chapter's file.
 
-**Related.** [The project title](projects.md#the-project-title) · [Exporting each chapter as its own file](#exporting-each-chapter-as-its-own-file) · [Where the file is saved](#where-the-file-is-saved)
+**Related.** [The project title](projects.md#the-project-title) · [Exporting each chapter as its own file](#exporting-each-chapter-as-its-own-file) · [Where the file is saved](#where-the-file-is-saved) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Where the file is saved
 
@@ -42,7 +42,7 @@ Turning the arrangement into a file: [opening the export dialog](#opening-the-ex
 
 **Details.** The list is decided by the browser, not the app. **WebM** and **MP4** record through the browser's own recorder, so each appears only where the browser can encode it — Firefox offers WebM alone, and MP4 needs a recent Chromium or Safari. **Audio only (WebM/Opus)** records the same way; **Audio only (MP3)** encodes in the page and needs only the browser's audio engine, so it is offered wherever sound plays at all. **Animated GIF** appears while the GIF export plugin is enabled, and **Animated WebP**, **Animated PNG (APNG)**, **PNG image sequence (ZIP)** and **WAV audio (uncompressed)** while the More export formats plugin is. WebM is listed first and is the fallback when a preferred format is missing. A format with a stated limit — an animation's frame rate and size, an audio-only format's *no video track* — shows it right under the group.
 
-**Related.** [Audio only](#audio-only-webm-opus-and-mp3) · [Animated GIF](#animated-gif-plugin) · [Animated WebP](#animated-webp-plugin) · [Animated PNG](#animated-png-plugin) · [PNG image sequence](#png-image-sequence-plugin) · [WAV audio](#wav-audio-plugin) · [Plugins](plugins.md) · [Browser support](troubleshooting.md#browser-support-and-feature-detection)
+**Related.** [Audio only](#audio-only-webm-opus-and-mp3) · [Animated GIF](#animated-gif-plugin) · [Animated WebP](#animated-webp-plugin) · [Animated PNG](#animated-png-plugin) · [PNG image sequence](#png-image-sequence-plugin) · [WAV audio](#wav-audio-plugin) · [Plugins](plugins.md) · [Browser support](troubleshooting.md#browser-support-and-feature-detection) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Output settings
 
@@ -52,7 +52,7 @@ Turning the arrangement into a file: [opening the export dialog](#opening-the-ex
 
 **Details.** The drop-down opens on **Auto (match sources)** — the frame follows the sources composed with the canvas preset, exactly as the preview shows, and the fields display the size that yields. The presets — {{EXPORT_SIZE_PRESETS}} — fill the fields with a common output size, and **Custom** is what typing into a field switches to. Each field shows its unit inside the box, after the number: **px** for width and height, **fps** for the frame rate. Width and height are whole pixels from {{MIN_EXPORT_DIMENSION}} to {{MAX_EXPORT_DIMENSION}}; the frame rate is {{EXPORT_FRAME_RATE}} fps unless you set another, up to {{MAX_EXPORT_FRAME_RATE}}. A value outside those bounds shows a message and disables Export until it is fixed. Whatever you choose here applies to this export only — the next time the dialog opens it is back on Auto — and an audio-only format hides the size and frame-rate fields, since it records no picture. The picture is composed at the requested size, not scaled after the fact, so overlays, shapes, text and zooms keep their proportions.
 
-**Related.** [The output frame](concepts.md#the-output-frame) · [Canvas](timeline.md#the-header) · [The Size limit](#the-size-limit)
+**Related.** [The output frame](concepts.md#the-output-frame) · [Canvas](timeline.md#the-header) · [The Size limit](#the-size-limit) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## The Size limit
 
@@ -70,7 +70,7 @@ Turning the arrangement into a file: [opening the export dialog](#opening-the-ex
 - **Each chapter.** With [Each chapter](#exporting-each-chapter-as-its-own-file), the limit applies to **every chapter file** on its own, sized by that chapter's length, because an upload cap is per file. The estimate reads the longest chapter, the one the limit squeezes hardest, and the finished list gives each file's size and says which are over; **Export again smaller** is offered for a single-file export only, so a chapter file that came out over is re-exported as a Custom range.
 - **Which formats.** WebM, MP4 and **Audio only (WebM/Opus)** offer the limit; for the audio-only format the whole budget goes to the sound. **MP3** has its own fixed rate, **Animated GIF**, **Animated WebP** and **Animated PNG (APNG)** their own limits, and **PNG image sequence (ZIP)** and **WAV audio (uncompressed)** are lossless with no bitrate to aim at, so none of them shows the control.
 
-**Related.** [Output settings](#output-settings) · [The Range line](#the-range-line) · [Audio only: WebM/Opus and MP3](#audio-only-webm-opus-and-mp3)
+**Related.** [Output settings](#output-settings) · [The Range line](#the-range-line) · [Audio only: WebM/Opus and MP3](#audio-only-webm-opus-and-mp3) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## The Range line
 
@@ -80,7 +80,7 @@ Turning the arrangement into a file: [opening the export dialog](#opening-the-ex
 
 **Details.** **Whole project** is every export's starting point. **Marked range** appears only while the preview's in and out marks form a range, and names it — *Marked range (0:04 – 0:12)*. **Custom range** takes a start and an end typed as `m:ss` or plain seconds — `1:30`, `90`, `0:08.5` and `h:mm:ss` are all read — and typing into either field selects it; the fields start out filled with the marks, or with the whole sequence. The end must lie within the sequence and the start before the end, or the dialog says what is wrong and disables Export. The range narrows every format alike, GIF and the audio-only ones included, and a boundary inside a transition or an effect exports exactly what the preview shows at that instant — mid-blend if that is where it falls, with no snapping.
 
-**Related.** [Time on the timeline](concepts.md#time-on-the-timeline) · [Exporting each chapter as its own file](#exporting-each-chapter-as-its-own-file)
+**Related.** [Time on the timeline](concepts.md#time-on-the-timeline) · [Exporting each chapter as its own file](#exporting-each-chapter-as-its-own-file) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Exporting each chapter as its own file
 
@@ -118,7 +118,7 @@ The times are rounded **down**, so a chapter never starts after the moment you m
 
 **Details.** Selecting either hides the Output group's size and frame-rate fields; the Range line still applies, and **WebM/Opus** keeps the [Size limit](#the-size-limit). The mix is the one the preview plays — every volume, mute, fade and duck — so the file sounds like the preview did (in Firefox, except a [Volume above 1](audio.md#volume-and-mute), which the export raises and the preview does not). **WebM/Opus** is recorded by the browser's own recorder, like the video formats. **MP3** is encoded in the page at {{MP3_KBPS}} kbps by an encoder the app downloads the first time an MP3 export runs, so it costs nothing until then and works wherever the browser's audio engine does — including browsers whose recorder cannot produce MP3, which is all of them. The MP3 holds exactly what you export, from its first instant to its last, so it lines up when laid back under the video in another editor. Like any MP3, it opens with the encoder's own delay of about 25 ms, which players and editors generally keep, and its last frame is padded out with silence. An audio-only export needs the browser's audio engine; where it is unavailable the export refuses rather than producing a silent file.
 
-**Related.** [Formats and what decides them](#formats-and-what-decides-them) · [WAV audio](#wav-audio-plugin)
+**Related.** [Formats and what decides them](#formats-and-what-decides-them) · [WAV audio](#wav-audio-plugin) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Animated GIF (plugin)
 
