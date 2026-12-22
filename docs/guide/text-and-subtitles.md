@@ -72,7 +72,7 @@ The reader is forgiving: a byte-order mark, any line-ending convention, extra bl
 
 **Details.** The disclosure holds **Font**, **Size**, **Color**, **Bold**, **Italic** and the two **centre** fractions, *x* and *y* — the text-overlay style surface, without timing or content, which are each cue's own. Every change commits the whole style as one undo step, and rewrites the matching property on every subtitle overlay that has not [pinned](#pinned-properties) it. **Reset** returns to the built-in style, and is disabled while the project already uses it. The default subtitle style is part of the project: it saves in the file and the autosave, and a project that never changed it saves nothing for it. Fades are not part of the subtitle look; set them per cue.
 
-**Related.** [Subtitles from an .srt file](#subtitles-from-an-srt-file) · [Pinned properties](#pinned-properties) · [What is saved where](concepts.md#what-is-saved-where)
+**Related.** [Subtitles from an .srt file](#subtitles-from-an-srt-file) · [Pinned properties](#pinned-properties) · [What is saved where](concepts.md#what-is-saved-where) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Pinned properties
 

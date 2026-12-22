@@ -1,5 +1,5 @@
-import { sequenceFadeOf, transitionsOf } from '../timeline'
-import type { SequenceFadeEnd } from '../timeline'
+import { remapsOf, sequenceFadeOf, transitionsOf } from '../timeline'
+import type { RemapEffect, SequenceFadeEnd } from '../timeline'
 import type { Walkthrough, WalkthroughStep, WalkthroughWorld } from './engine'
 import {
   clipEffectOpeningSteps,
@@ -19,20 +19,57 @@ import {
 
 /** The walkthroughs of the guide's **Editing video** page (`editing-video.md`). */
 
-/** A settings step on the selected clip's first zoom: the field by its accessible name. */
-function zoomSettingStep(id: string, text: string, field: (position: string) => string): WalkthroughStep {
-  return {
+/** Settings steps on one effect of the selected clip, which `effectOf` finds: each field by its accessible name. */
+const effectSettingStep =
+  (effectOf: (world: WalkthroughWorld) => { id: string } | null) =>
+  (id: string, text: string, field: (position: string) => string): WalkthroughStep => ({
     id,
     text,
     panel: 'inspector',
     next: true,
-    subject: (world) => selectedZoom(world)?.id ?? null,
+    subject: (world) => effectOf(world)?.id ?? null,
     target: (world) => {
       const selected = selectedVideoEntry(world)
       return selected === null ? null : inInspector(field(selected.position))
     },
-    done: (world) => selectedZoom(world) !== null,
-  }
+    done: (world) => effectOf(world) !== null,
+  })
+
+const zoomSettingStep = effectSettingStep(selectedZoom)
+
+/** The selected clip's first speed segment, or null. */
+function selectedSpeed(world: WalkthroughWorld): RemapEffect | null {
+  const selected = selectedVideoEntry(world)
+  if (selected === null) return null
+  return remapsOf(world.timeline).find((remap) => remap.entryId === selected.entry.id && remap.kind === 'speed') ?? null
+}
+const speedSettingStep = effectSettingStep(selectedSpeed)
+
+/**
+ * **Speed segments and pauses** (#1307, batch 7): the opening, + Effect ▾ ›
+ * Speed segment, then which part and how fast, each with **Next**. The last
+ * bubble says where Pause is.
+ */
+export const SPEED_WALKTHROUGH: Walkthrough = {
+  id: 'speed',
+  title: 'Speed segment',
+  guide: { section: 'editing-video', anchor: 'speed-segments-and-pauses' },
+  steps: [
+    ...clipEffectOpeningSteps,
+    ...effectMenuSteps('Speed segment', (world) => selectedSpeed(world) !== null),
+    speedSettingStep(
+      'speed-range',
+      '**from** and the **to** after it are the part of the clip that plays at another speed, in seconds into the clip. Change them, or press **Next**.',
+      (position) => `Speed segment 1 start of ${position} in seconds`,
+    ),
+    speedSettingStep(
+      'speed-factor',
+      '**at** is how fast that part plays: 0.5× is half speed, 2× is twice as fast. Change it, or press **Next**.',
+      (position) => `Speed segment 1 factor of ${position}`,
+    ),
+  ],
+  finish:
+    'Done: that part of the clip plays at its own speed, its sound included. Play it in the **Preview** to see it. **Pause**, in the same **+ Effect ▾** menu, holds one frame still instead.',
 }
 
 /**
@@ -356,4 +393,5 @@ export const EDITING_VIDEO_WALKTHROUGHS: readonly Walkthrough[] = [
   SPLIT_AT_PLAYHEAD_WALKTHROUGH,
   TRANSITION_WALKTHROUGH,
   SEQUENCE_FADE_WALKTHROUGH,
+  SPEED_WALKTHROUGH,
 ]

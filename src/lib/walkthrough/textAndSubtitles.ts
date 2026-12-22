@@ -1,4 +1,5 @@
 import { textsOf } from '../timeline'
+import { isStepDone } from './engine'
 import type { Walkthrough, WalkthroughStep, WalkthroughTarget, WalkthroughWorld } from './engine'
 import { addMenuSteps, inListUnfolded, quoted, TIMELINE_LIST } from './sequences'
 
@@ -128,9 +129,44 @@ export const TEXT_FADE_WALKTHROUGH: Walkthrough = {
     'Done: the text fades in and out over the times you typed. Play it in the **Preview** to see it. The two fades never overlap: together they are held within the text\'s own window.',
 }
 
+/** The Timeline List's **Subtitle style** (#250), there once the timeline holds a text overlay. */
+const SUBTITLE_STYLE = `${TIMELINE_LIST} .timeline-subtitle-style`
+
+/** All of its fields: they are one style, so one step. */
+const subtitleStyleStep: WalkthroughStep = {
+  id: 'subtitle-style',
+  text: 'Choose how imported subtitles look: their font, **Size**, colour, **Bold**, **Italic**, and the **centre** they sit at. Then press **Next**.',
+  panel: 'timeline',
+  next: true,
+  target: () => ({ selector: `${SUBTITLE_STYLE} > .timeline-entry-color` }),
+  done: () => true,
+}
+
+/** **The default subtitle style** (#1307, batch 7): a text overlay, **Subtitle style** open, then its fields. */
+export const SUBTITLE_STYLE_WALKTHROUGH: Walkthrough = {
+  id: 'subtitle-style',
+  title: 'Subtitle style',
+  guide: { section: 'text-and-subtitles', anchor: 'the-default-subtitle-style' },
+  steps: [
+    ...textOverlaySteps,
+    {
+      id: 'open-subtitle-style',
+      text: 'Click **Subtitle style**, under the buttons at the top of the **Timeline List**. It is there once the timeline holds a text or a subtitle.',
+      panel: 'timeline',
+      target: () => ({ selector: `${SUBTITLE_STYLE} > .timeline-disclosure` }),
+      done: (world) =>
+        isStepDone(subtitleStyleStep, world) || world.present({ selector: `${SUBTITLE_STYLE} > .timeline-disclosure[aria-expanded="true"]` }),
+    },
+    subtitleStyleStep,
+  ],
+  finish:
+    'Done: every subtitle from an .srt file takes this style, those already imported included, except where you changed one by itself. A text overlay you add yourself keeps its own look.',
+}
+
 /** The page's walkthroughs. */
 export const TEXT_AND_SUBTITLES_WALKTHROUGHS: readonly Walkthrough[] = [
   TEXT_OVERLAY_WALKTHROUGH,
   TEXT_PROPERTIES_WALKTHROUGH,
   TEXT_FADE_WALKTHROUGH,
+  SUBTITLE_STYLE_WALKTHROUGH,
 ]

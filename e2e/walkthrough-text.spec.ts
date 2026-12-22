@@ -1,11 +1,12 @@
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
 import { FRESH_PROFILE } from '../src/test/listLayout'
-import { bubble, expectBubbleClear, expectStep, setUp, startWalkthrough, undo } from './walkthrough'
+import { bubble, expectBubbleClear, expectOutlined, expectStep, setUp, startWalkthrough, undo } from './walkthrough'
 
 /**
  * The text walkthroughs (#1307, batch 3): Text and subtitles › Adding a
- * title or text overlay, The properties, and Fade-in and fade-out. Each
+ * title or text overlay, The properties, and Fade-in and fade-out, and
+ * since batch 7 The default subtitle style. Each
  * runs here from a set-up project to its last bubble. The new shared
  * sequence, **Add ▾**, also runs from an empty project, which needs no clip
  * for text, and goes backwards once (Undo of the overlay). The steps work
@@ -161,5 +162,32 @@ test.describe('text walkthroughs (#1307)', () => {
 
     await expect(bubble(page)).toHaveAttribute('data-step', 'finish')
     await expect(bubble(page)).toContainText('Done: the text fades in and out')
+  })
+
+  test('The default subtitle style, from a set-up project: a text overlay, Subtitle style open, its fields', async ({ page }, testInfo) => {
+    await setUp(page)
+    await startWalkthrough(page, 'text-and-subtitles/the-default-subtitle-style', 'The default subtitle style')
+    await showList(page)
+    await addTextOverlay(page)
+
+    expect(await expectStep(page, 'open-subtitle-style')).toContain('Subtitle style')
+    const disclosure = list(page).getByRole('button', { name: 'Subtitle style', exact: true })
+    await expectOutlined(disclosure, 'Subtitle style')
+    await expectBubbleClear(page, 'Subtitle style')
+    await disclosure.click()
+    await expectStep(page, 'subtitle-style')
+    // Every field is inside the outline, so the bubble keeps off them all.
+    for (const field of ['Default subtitle font', 'Default subtitle bold', 'Default subtitle centre Y (0 to 1)'])
+      await expectOutlined(list(page).getByLabel(field, { exact: true }), field)
+    await expectBubbleClear(page, 'the subtitle style')
+    await page.screenshot({ path: testInfo.outputPath('walkthrough-subtitle-style.png') })
+    await list(page).getByLabel('Default subtitle bold', { exact: true }).check()
+    await next(page)
+    await expect(bubble(page)).toHaveAttribute('data-step', 'finish')
+    await expect(bubble(page)).toContainText('takes this style')
+    // Folding it away afterwards undoes nothing.
+    await disclosure.click()
+    await expect(disclosure).toHaveAttribute('aria-expanded', 'false')
+    await expect(bubble(page)).toHaveAttribute('data-step', 'finish')
   })
 })

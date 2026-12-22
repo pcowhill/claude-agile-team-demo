@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { LIST, shownId, textProject } from '../../test/walkthroughWorld'
 import { currentStep } from './engine'
-import { TEXT_FADE_WALKTHROUGH, TEXT_OVERLAY_WALKTHROUGH, TEXT_PROPERTIES_WALKTHROUGH } from './textAndSubtitles'
+import { SUBTITLE_STYLE_WALKTHROUGH, TEXT_FADE_WALKTHROUGH, TEXT_OVERLAY_WALKTHROUGH, TEXT_PROPERTIES_WALKTHROUGH } from './textAndSubtitles'
 
 /**
  * The Text and subtitles page's walkthroughs, step by step.
@@ -32,6 +32,19 @@ describe('text walkthroughs (#1307, batch 3)', () => {
     // Undo of the overlay: back to Add ▾. One added again is walked through afresh.
     expect(shownId(at([], [], ['text-content@t1']))).toBe('open-add-menu')
     expect(shownId(at(['t2'], [], ['text-content@t1']))).toBe('text-content')
+  })
+
+  it('The default subtitle style: a text overlay, Subtitle style open, its fields; closed after Next, nothing comes back', () => {
+    const STYLE = `${LIST} .timeline-subtitle-style`
+    const OPEN = `${STYLE} > .timeline-disclosure[aria-expanded="true"]`
+    const at = (texts: readonly string[], page: readonly string[] = [], acknowledged: readonly string[] = []) => {
+      const step = currentStep(SUBTITLE_STYLE_WALKTHROUGH, project(texts, page, acknowledged))
+      return step.kind === 'finish' ? 'finish' : [step.step.id, step.step.target(project(texts, page))?.selector]
+    }
+    expect(at([])[0]).toBe('open-add-menu')
+    expect(at(['t1'])).toEqual(['open-subtitle-style', `${STYLE} > .timeline-disclosure`])
+    expect(at(['t1'], [OPEN])).toEqual(['subtitle-style', `${STYLE} > .timeline-entry-color`])
+    expect(at(['t1'], [], ['subtitle-style@'])).toBe('finish')
   })
 
   it('The properties: the words, timing, centre, font, size and colour in turn, each with Next', () => {

@@ -1,8 +1,9 @@
 import { describe, expect, it } from 'vitest'
-import type { TimelineEntry, TimelineState } from '../timeline'
-import { clipProject, entry, exactly, halves, LIST, shownId, world } from '../../test/walkthroughWorld'
+import type { RemapEffect, TimelineEntry, TimelineState } from '../timeline'
+import { clipProject, EFFECTS_OPEN, entry, exactly, halves, LIST, selectedClip, shownId, world } from '../../test/walkthroughWorld'
 import {
   SEQUENCE_FADE_WALKTHROUGH,
+  SPEED_WALKTHROUGH,
   SPLIT_AT_PLAYHEAD_WALKTHROUGH,
   TRANSITION_WALKTHROUGH,
   TRIM_WALKTHROUGH,
@@ -93,6 +94,26 @@ describe('trim and split walkthroughs (#1307, batch 1)', () => {
     expect([move.id, frame.id, choose.id]).toEqual(['move-playhead', 'open-frame-menu', 'choose-split'])
     expect(frame.target(world())?.selector).toBe('.preview-frame-menu > .menu-trigger')
     expect(choose.target(world())).toEqual({ selector: `${FRAME_MENU} [role="menuitem"]`, text: 'Split at playhead' })
+  })
+})
+
+describe('the speed walkthrough (#1307, batch 7)', () => {
+  const speed: RemapEffect = { id: 's1', entryId: 'e1', kind: 'speed', start: 0, end: 2, factor: 0.5 }
+  const at = (remaps: RemapEffect[], acknowledged: string[] = []) =>
+    currentStep(SPEED_WALKTHROUGH, world({ ...selectedClip({ remaps }), page: [EFFECTS_OPEN], acknowledged: new Set(acknowledged) }))
+
+  it('Speed segment: + Effect ▾, then its range and its speed; a pause, or another clip\'s segment, is not one', () => {
+    expect(shownId(at([]))).toBe('open-effect-menu')
+    expect(shownId(at([{ id: 'p1', entryId: 'e1', kind: 'pause', at: 1, hold: 1 }]))).toBe('open-effect-menu')
+    expect(shownId(at([{ ...speed, entryId: 'other' }]))).toBe('open-effect-menu')
+    expect(shownId(at([speed]))).toBe('speed-range')
+    const factor = at([speed], ['speed-range@s1'])
+    expect(shownId(factor)).toBe('speed-factor')
+    if (factor.kind !== 'step') throw new Error('expected a step')
+    expect(factor.step.target(world(selectedClip({ remaps: [speed] })))).toEqual({
+      selector: 'section.inspector [aria-label="Speed segment 1 factor of clip.webm at position 1"]',
+    })
+    expect(shownId(at([speed], ['speed-range@s1', 'speed-factor@s1']))).toBe('finish')
   })
 })
 

@@ -7,7 +7,7 @@ import type { WalkthroughStep, WalkthroughTarget, WalkthroughWorld } from './eng
 // What the shared sequences read.
 
 /** The sequence's video entries: zooms and the other picture effects work on these. */
-function videoEntries(timeline: TimelineState): TimelineEntry[] {
+export function videoEntries(timeline: TimelineState): TimelineEntry[] {
   return timeline.entries.filter((entry) => !isStillEntry(entry))
 }
 
@@ -84,7 +84,7 @@ function addFirstVideoClip(world: WalkthroughWorld): WalkthroughTarget | null {
 }
 
 /**
- * **A clip on the timeline** (#1303), with the sample clips (#1306, the
+ * **A clip in the library** (#1303), with the sample clips (#1306, the
  * design approved in #1301): a brand-new project has nothing to work on,
  * so the first step offers a sample clip from Sample media (#1305) through
  * **Free media…**, or one of the user's own through **Import clips**.
@@ -99,7 +99,7 @@ function addFirstVideoClip(world: WalkthroughWorld): WalkthroughTarget | null {
  * Every one of these steps is done once a video clip is in the library, so
  * importing one's own clip skips them all, as in #1303.
  */
-export const clipOnTimelineSteps: readonly WalkthroughStep[] = [
+export const clipInLibrarySteps: readonly WalkthroughStep[] = [
   {
     id: 'enable-sample-media',
     text:
@@ -143,6 +143,11 @@ export const clipOnTimelineSteps: readonly WalkthroughStep[] = [
       !world.library.some((clip) => clip.kind === 'video') ||
       !world.present({ selector: FREE_MEDIA_DIALOG }),
   },
+]
+
+/** **A clip on the timeline** (#1303): a clip in the library, then its **Add**. */
+export const clipOnTimelineSteps: readonly WalkthroughStep[] = [
+  ...clipInLibrarySteps,
   {
     id: 'add-to-timeline',
     text: 'Add the clip to the timeline: press its **Add**.',

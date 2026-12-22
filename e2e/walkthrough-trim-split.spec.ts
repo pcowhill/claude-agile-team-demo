@@ -1,12 +1,13 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { FRESH_PROFILE } from '../src/test/listLayout'
-import { bubble, CLIP, expectBubbleClear, expectStep, importClip, inspector, POSITION, setUp, startWalkthrough, timeline, undo } from './walkthrough'
+import { bubble, CLIP, expectBubbleClear, expectOutlined, expectStep, importClip, inspector, POSITION, setUp, startWalkthrough, timeline, undo } from './walkthrough'
 
 /**
  * The trim and split walkthroughs (#1307, batch 1): Editing video ›
  * Trimming, The Trim window and Split at playhead, and Timeline ›
- * Splitting at the playhead. Each runs here from a set-up project to its
+ * Splitting at the playhead; and since batch 7, Editing video › Speed
+ * segments and pauses. Each runs here from a set-up project to its
  * last bubble. The new shared sequence, **Playhead**, also runs from an
  * empty project and goes backwards once. The engine and the Clip opening
  * are `walkthrough.spec.ts`'s.
@@ -189,5 +190,34 @@ test.describe('trim and split walkthroughs (#1307)', () => {
     await expect(bubble(page)).toHaveAttribute('data-step', 'finish')
     await expect(bubble(page)).toContainText('each part a block of its own')
     await expect(timeline(page).locator('.tt-block')).toHaveCount(2)
+  })
+
+  test('Speed segment, from a set-up project: + Effect ▾, its range, then its speed; Undo goes back', async ({ page }) => {
+    await setUp(page)
+    await startWalkthrough(page, 'editing-video/speed-segments-and-pauses', 'Speed segments and pauses')
+    await expectStep(page, 'open-effect-menu')
+    await inspector(page).getByRole('button', { name: `+ Effect on ${POSITION}`, exact: true }).click()
+    expect(await expectStep(page, 'choose-effect')).toContain('Speed segment')
+    await page.getByRole('menu', { name: `+ Effect on ${POSITION}` }).getByRole('menuitem', { name: 'Speed segment', exact: true }).click()
+
+    for (const [id, label, value] of [
+      ['speed-range', `Speed segment 1 start of ${POSITION} in seconds`, '1'],
+      ['speed-factor', `Speed segment 1 factor of ${POSITION}`, '2'],
+    ] as const) {
+      await expectStep(page, id)
+      const field = inspector(page).getByLabel(label, { exact: true })
+      await expectOutlined(field, label)
+      await expectBubbleClear(page, label)
+      await field.fill(value)
+      await field.press('Enter')
+      await expect(field).toHaveValue(value)
+      await bubble(page).getByRole('button', { name: 'Next', exact: true }).click()
+    }
+    await expect(bubble(page)).toHaveAttribute('data-step', 'finish')
+    await expect(bubble(page)).toContainText('plays at its own speed')
+
+    // Backwards: Undo of the speed, the start, then the segment itself.
+    for (let step = 0; step < 3; step += 1) await undo(page)
+    await expectStep(page, 'open-effect-menu')
   })
 })

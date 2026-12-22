@@ -1,12 +1,74 @@
 import { describe, expect, it } from 'vitest'
 import type { TimelineEntry } from '../timeline'
-import { entry, halves, shownId, world } from '../../test/walkthroughWorld'
+import { clipProject, entry, halves, shownId, soundProject, track, VIDEO, world } from '../../test/walkthroughWorld'
 import { currentStep } from './engine'
-import { TIMELINE_SPLIT_WALKTHROUGH } from './graphicalTimeline'
+import type { Walkthrough, WalkthroughWorld } from './engine'
+import {
+  DRAG_BLOCK_WALKTHROUGH,
+  DRAG_EDGE_WALKTHROUGH,
+  DROP_CLIP_WALKTHROUGH,
+  SELECT_WALKTHROUGH,
+  SNAP_WALKTHROUGH,
+  TIMELINE_SPLIT_WALKTHROUGH,
+} from './graphicalTimeline'
 
 /**
  * The Timeline page's walkthroughs, step by step.
  */
+
+describe('the Timeline page\'s mouse walkthroughs (#1307, batch 7)', () => {
+  const block = (id: string) => `.track-timeline .tt-block[data-id="${id}"]`
+  /** The step shown, by its id and what it points at. */
+  const shown = (walkthrough: Walkthrough, at: WalkthroughWorld) => {
+    const step = currentStep(walkthrough, at)
+    return step.kind === 'finish' ? 'finish' : { id: step.step.id, target: step.step.target(at) }
+  }
+
+  it('Selecting: the clip\'s block, until any element is selected; clearing the selection goes back', () => {
+    const at = (selection: WalkthroughWorld['selection']) => shown(SELECT_WALKTHROUGH, { ...clipProject({ entries: [entry({ id: 'e1' })] }), selection })
+    expect(at(null)).toEqual({ id: 'select-block', target: { selector: block('e1') } })
+    expect(at({ kind: 'text', id: 't' })).toBe('finish')
+  })
+
+  it('Dragging blocks needs a sound and no clip, and points at its block', () => {
+    expect(shownId(currentStep(DRAG_BLOCK_WALKTHROUGH, world()))).toBe('enable-sound-library')
+    const project = (acknowledged: string[] = []) => soundProject({ tracks: [track('t1')], acknowledged })
+    expect(shown(DRAG_BLOCK_WALKTHROUGH, project())).toEqual({ id: 'drag-block', target: { selector: block('t1') } })
+    expect(shown(DRAG_BLOCK_WALKTHROUGH, project(['drag-block@']))).toBe('finish')
+  })
+
+  it('Dragging edges: a clip already trimmed is still shown the drag', () => {
+    const project = (acknowledged: string[] = []) => clipProject({ entries: [entry({ id: 'e1', outPoint: 4 })] }, [], acknowledged)
+    expect(shown(DRAG_EDGE_WALKTHROUGH, project())).toEqual({ id: 'drag-edge', target: { selector: `${block('e1')} > .tt-edge-end` } })
+    expect(shown(DRAG_EDGE_WALKTHROUGH, project(['drag-edge@']))).toBe('finish')
+  })
+
+  it('Dropping clips stops at the clip in the library, and points at its name', () => {
+    expect(shownId(currentStep(DROP_CLIP_WALKTHROUGH, world()))).toBe('enable-sample-media')
+    const project = world({ library: [{ kind: 'image', name: 'logo.png' }, VIDEO] })
+    expect(shown(DROP_CLIP_WALKTHROUGH, project)).toEqual({ id: 'drop-clip', target: { selector: '.library-panel .clip-name', text: 'clip.webm' } })
+  })
+
+  it('Snapping: Snap on, the playhead into the clip, then the edge; an edge on the playhead keeps the playhead\'s step done', () => {
+    const ON = '.track-timeline .tt-corner > button[aria-pressed="true"]'
+    const at = (entries: TimelineEntry[], playhead: number, page = [ON], acknowledged: string[] = []) =>
+      shown(SNAP_WALKTHROUGH, { ...clipProject({ entries }, page, acknowledged), playhead })
+    const clip = entry({ id: 'e1' })
+    const after = entry({ id: 'e2' })
+    expect(at([clip], 4, [])).toMatchObject({ id: 'snap-on' })
+    expect(at([clip], 0)).toMatchObject({ id: 'move-playhead' })
+    const edge = (id: string) => ({ id: 'snap-edge', target: { selector: `${block(id)} > .tt-edge-end` } })
+    expect(at([clip, after], 4)).toEqual(edge('e1'))
+    expect(at([clip, after], 14)).toEqual(edge('e2'))
+    // Snapped: the first clip now ends at the playhead, or the second does.
+    expect(at([entry({ id: 'e1', outPoint: 4 }), after], 4)).toEqual(edge('e1'))
+    expect(at([clip, entry({ id: 'e2', outPoint: 4 })], 14)).toEqual(edge('e2'))
+    // The whole clip played to its end is not a snap.
+    expect(at([clip], 10)).toMatchObject({ id: 'move-playhead' })
+    // Passed, neither Snap turned off nor the playhead moved brings a step back.
+    expect(at([clip], 0, [], ['snap-edge@'])).toBe('finish')
+  })
+})
 
 describe('the Timeline page\'s split walkthrough (#1307, batch 1)', () => {
   it("Split on the Timeline: the playhead from the ruler, then the Timeline's Split", () => {

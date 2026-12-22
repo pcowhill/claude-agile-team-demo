@@ -310,6 +310,7 @@ test.describe('guide walkthroughs (#1303)', () => {
       'Split at playhead',
       'Transitions: crossfade, slides, wipes, pushes, fades, irises and cross-zoom',
       'Fade in from black and fade out to black',
+      'Speed segments and pauses',
       'Zooms',
     ])
   })

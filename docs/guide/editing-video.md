@@ -211,7 +211,7 @@ The preview, **Save frame as PNG…** and every export format show the same fade
 
 **On an overlay.** A video overlay takes speed segments and pauses with the same fields, defaults and rules, read against the overlay's own trimmed range. They change how long the overlay is on screen: a segment at 2× over 2 s of it shortens its time by 1 s, and a pause lengthens it by its hold. The row's length, its bar on the timeline and its *plays … — … remapped* note show the new length, and *Starts at* still says where it begins. Its sound fades in and out over that new length, and a duplicate starts where the original now ends. Its [zooms](#zooms) stay on the moments of its picture they cover, so a slowed span keeps its zoom for longer. Its sound follows the same rules as an entry's, Firefox's silent span included. An image overlay has no time to remap, so it offers neither item, as a still entry does not.
 
-**Related.** [+ Effect ▾](timeline.md#effect) · [Time on the timeline](concepts.md#time-on-the-timeline)
+**Related.** [+ Effect ▾](timeline.md#effect) · [Time on the timeline](concepts.md#time-on-the-timeline) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Zooms
 
