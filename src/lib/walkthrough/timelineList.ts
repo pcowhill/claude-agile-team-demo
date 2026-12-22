@@ -133,10 +133,10 @@ const settingsStep = (id: string, text: string, item: string, row: number): Walk
 function copyAndPasteSteps(last: WalkthroughStep): WalkthroughStep[] {
   return [
     ...clipOnTimelineSteps,
-    ...twoClipsSteps(() => false).map((step) => ({
-      ...step,
-      done: (world: WalkthroughWorld) => isStepDone(last, world) || settingsRows(world).length >= 2,
-    })),
+    ...twoClipsSteps(
+      (world) => isStepDone(last, world),
+      (world) => settingsRows(world).length >= 2,
+    ),
     settingsStep(
       'copy-settings',
       'On the first clip\'s row, open **⋯** and choose **Copy settings**. That remembers how the clip is set up: its colour, crop, volume, fades and so on. Then press **Next**.',

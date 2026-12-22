@@ -1,6 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
 import { FRESH_PROFILE } from '../src/test/listLayout'
+import { ADD_SLATE, chooseFromAddMenu } from './timelineMenu'
 import { bubble, CLIP, expectAllShown, expectBubbleClear, expectOutlined, expectStep, setUp, startWalkthrough, undo } from './walkthrough'
 
 /**
@@ -166,5 +167,42 @@ test.describe('preview and playback walkthroughs (#1307)', () => {
     await expectStep(page, 'play-preview')
     await next(page)
     await expectFinish(page, 'nothing was added')
+  })
+})
+
+test.describe('Jumping to cuts in a project with no video clip (#1403)', () => {
+  /** A 1×1 PNG. */
+  const PHOTO = {
+    name: 'logo.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNk+M9QDwADhgGAWjR9awAAAABJRU5ErkJggg==', 'base64'),
+  }
+  const importPhoto = (page: Page) => page.getByTestId('clip-file-input').setInputFiles([PHOTO])
+  const addPhoto = (page: Page) => page.getByRole('button', { name: 'Add logo.png to timeline', exact: true })
+
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto('./')
+  })
+
+  test("one photo on the timeline: the photo's own Add, again", async ({ page }) => {
+    await importPhoto(page)
+    await addPhoto(page).click()
+    await startWalkthrough(page, 'preview-and-playback/jumping-to-cuts', 'Jumping to cuts')
+    await expectPointsAt(page, 'add-second-clip', [addPhoto(page)])
+    await addPhoto(page).click()
+    await expectStep(page, 'jump')
+  })
+
+  test('a slate and an empty library: Import clips, then the Add of what it brings', async ({ page }, testInfo) => {
+    await page.getByRole('tab', { name: 'Timeline List', exact: true }).click()
+    await chooseFromAddMenu(page, ADD_SLATE)
+    await startWalkthrough(page, 'preview-and-playback/jumping-to-cuts', 'Jumping to cuts')
+    await expectPointsAt(page, 'import-second-clip', [page.getByRole('button', { name: 'Import clips', exact: true })])
+    await page.screenshot({ path: testInfo.outputPath('walkthrough-import-second-clip.png') })
+    await importPhoto(page)
+    await expectPointsAt(page, 'add-second-clip', [addPhoto(page)])
+    await addPhoto(page).click()
+    await expectStep(page, 'jump')
   })
 })

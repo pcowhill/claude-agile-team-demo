@@ -284,18 +284,36 @@ describe('Two clips (#1307, batch 2)', () => {
   const two = [entry({ id: 'e1' }), entry({ id: 'e2' })]
 
   it('Two clips: done with a second entry on the sequence, a still too, or once `passed` holds; points at the clip\'s Add', () => {
-    const [step] = twoClipsSteps(() => false)
+    const [, step] = twoClipsSteps(() => false)
     expect(step.id).toBe('add-second-clip')
     expect(step.panel).toBe('library')
     expect(step.done(project({ entries: one }))).toBe(false)
     expect(step.done(project({ entries: two }))).toBe(true)
     expect(step.done(project({ entries: [...one, entry({ id: 's', kind: 'image' })] }))).toBe(true)
     // `passed`: the walkthrough's task done, one entry is no longer a reason to come back.
-    expect(twoClipsSteps(() => true)[0].done(project({ entries: one }))).toBe(true)
+    for (const passed of twoClipsSteps(() => true)) expect(passed.done(world({ timeline: { entries: one } }))).toBe(true)
     // The same Add as the Clip opening's last step.
     const addToTimeline = clipOnTimelineSteps[clipOnTimelineSteps.length - 1]
     expect(step.target(project({ entries: one }))).toEqual(addToTimeline.target(project({ entries: [] })))
     expect(step.target(project({ entries: one }))?.selector).toBe('.library-panel [aria-label="Add clip.webm to timeline"]')
+  })
+
+  it('Two clips with no video in the library (#1403): a photo\'s Add, or Import clips when there is no clip at all', () => {
+    const [bring, add] = twoClipsSteps(() => false)
+    const slate = { entries: [entry({ id: 's', kind: 'slate' })] }
+    const photo = { kind: 'image' as const, name: 'logo.png' }
+    // A sound cannot go on the sequence.
+    for (const library of [[], [SOUND]]) {
+      expect(bring.done(world({ timeline: slate, library }))).toBe(false)
+      expect(bring.target(world({ timeline: slate, library }))).toEqual({ selector: '.library-panel .library-header > button', text: 'Import clips' })
+    }
+    // A second slate will do as well.
+    expect(bring.done(world({ timeline: { entries: [...slate.entries, entry({ id: 's2', kind: 'slate' })] } }))).toBe(true)
+    expect(bring.done(world({ timeline: slate, library: [photo] }))).toBe(true)
+    expect(add.target(world({ timeline: slate, library: [photo] }))?.selector).toBe('.library-panel [aria-label="Add logo.png to timeline"]')
+    // With a video there too, it is the video's Add, as before.
+    expect(bring.done(project({ entries: one }))).toBe(true)
+    expect(add.target(world({ timeline: slate, library: [photo, VIDEO] }))?.selector).toBe('.library-panel [aria-label="Add clip.webm to timeline"]')
   })
 })
 

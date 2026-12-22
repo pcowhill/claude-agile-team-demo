@@ -83,6 +83,8 @@ export const PLUGINS_DIALOG = '.plugin-manager'
 export const FREE_MEDIA_DIALOG = '.free-media-dialog'
 /** The library header's **Free media…**, there while a media plugin is on. */
 export const FREE_MEDIA_BUTTON: WalkthroughTarget = { selector: '.library-panel .library-header > button', text: 'Free media…' }
+/** The Media library's **Import clips**. */
+const IMPORT_CLIPS_BUTTON: WalkthroughTarget = { selector: '.library-panel .library-header > button', text: 'Import clips' }
 /** A dialog's Close, the only button in its actions row. */
 export const closeButtonOf = (dialog: string): WalkthroughTarget => ({ selector: `${dialog} .dialog-actions > button`, text: 'Close' })
 
@@ -132,14 +134,20 @@ export function pluginSteps({ id, name, text, closeId = `close-plugins-${id}`, p
   ]
 }
 
-/**
- * The add-to-timeline control of the library's first video clip: the
- * Clip opening's last step points at it, and Two clips points at it again.
- */
-function addFirstVideoClip(world: WalkthroughWorld): WalkthroughTarget | null {
-  const clip = world.library.find((each) => each.kind === 'video')
+/** The add-to-timeline control of the library's first clip of `kind`, or null. */
+function addFirstOf(world: WalkthroughWorld, kind: 'video' | 'image'): WalkthroughTarget | null {
+  const clip = world.library.find((each) => each.kind === kind)
   return clip === undefined ? null : { selector: `.library-panel [aria-label=${quoted(`Add ${clip.name} to timeline`)}]` }
 }
+
+/**
+ * The first video clip's: the Clip opening's last step points at it, and
+ * Two clips points at it again.
+ */
+const addFirstVideoClip = (world: WalkthroughWorld): WalkthroughTarget | null => addFirstOf(world, 'video')
+
+/** What can go on the sequence after the first entry: a video clip, or a photo in a project without one (#1403). */
+const addSecondClip = (world: WalkthroughWorld): WalkthroughTarget | null => addFirstVideoClip(world) ?? addFirstOf(world, 'image')
 
 /**
  * **Something in the library** (#1303), with the sample clips (#1306, the
@@ -583,16 +591,32 @@ export function hasSplitClip(world: WalkthroughWorld): boolean {
  * included, since a boundary is what the walkthroughs that use it need.
  * `passed` is what the walkthrough's own task leaves behind (a
  * transition), so removing an entry afterwards does not bring the step
- * back once the task is done.
+ * back once the task is done. `second` is what counts as the second clip,
+ * for a task that needs more of it than its place.
+ *
+ * A walkthrough that opens with `pictureSteps` can get here with no video
+ * clip in the library (#1403): with a photo, whose **Add** the step then
+ * points at, or with a slate alone, when a step of its own asks for a clip.
  */
-export function twoClipsSteps(passed: (world: WalkthroughWorld) => boolean): WalkthroughStep[] {
+export function twoClipsSteps(
+  passed: (world: WalkthroughWorld) => boolean,
+  second: (world: WalkthroughWorld) => boolean = (world) => world.timeline.entries.length >= 2,
+): WalkthroughStep[] {
+  const done = (world: WalkthroughWorld) => passed(world) || second(world)
   return [
+    {
+      id: 'import-second-clip',
+      text: 'Your library has no clip to add after the first one. Click **Import clips** and choose a video or a photo.',
+      panel: 'library',
+      target: () => IMPORT_CLIPS_BUTTON,
+      done: (world) => done(world) || addSecondClip(world) !== null,
+    },
     {
       id: 'add-second-clip',
       text: 'Add a second clip after the first: press the clip\'s **Add** again. The same clip twice will do.',
       panel: 'library',
-      target: addFirstVideoClip,
-      done: (world) => passed(world) || world.timeline.entries.length >= 2,
+      target: addSecondClip,
+      done,
     },
   ]
 }
