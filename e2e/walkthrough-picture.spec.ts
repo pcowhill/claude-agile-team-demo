@@ -137,7 +137,7 @@ test.describe('overlay walkthroughs (#1307, batch 11)', () => {
     await expectFinish(page, 'casts its shadow')
   })
 
-  test('Overlay move: + Effect ▾ › Move, then when and where; the overlay ends there', async ({ page }, testInfo) => {
+  test('Overlay move: + Effect ▾ › Move, then when and where', async ({ page }, testInfo) => {
     await startOnOverlay(page, 'overlay-move', 'Overlay move', inspectorGroup(page, 'Effects'))
     await expectPointsAt(page, 'open-effect-menu', field(page, `+ Effect on ${OVERLAY}`))
     await field(page, `+ Effect on ${OVERLAY}`).click()
