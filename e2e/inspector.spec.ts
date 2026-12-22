@@ -189,6 +189,20 @@ test.describe('the Inspector beside the docked guide, in the default layout (#13
         expect(sliders.filter(({ width }) => width < narrowest - 0.5), `${what}: narrower than ${narrowest} px`).toEqual([])
         // On the wider windows every slider stays beside its number.
         if (beside) expect(sliders.filter(({ below }) => below), `${what}: under their number`).toEqual([])
+        // A label breaks only when its pair has nothing else left to give:
+        // "Volume change 1 at" does at 1280 in a wide system font, no other.
+        const broken = await inspector(page)
+          .locator('.timeline-labelled > span:first-child')
+          .evaluateAll((labels) =>
+            labels
+              .filter((label) => {
+                const range = document.createRange()
+                range.selectNodeContents(label)
+                return new Set(Array.from(range.getClientRects(), ({ top }) => Math.round(top))).size > 1
+              })
+              .map((label) => label.textContent),
+          )
+        expect(broken.filter((label) => beside || label !== 'Volume change 1 at'), `${what}: labels on two lines`).toEqual([])
         if (position === clip || position === OVERLAY) {
           expect(sliders.length, `${what}: sliders measured`).toBeGreaterThanOrEqual(6)
           await page.screenshot({ path: testInfo.outputPath(`inspector-guide-${viewport.width}-${position === clip ? 'clip' : 'overlay'}.png`) })
