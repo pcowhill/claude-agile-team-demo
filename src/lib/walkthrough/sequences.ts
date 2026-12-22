@@ -159,6 +159,18 @@ export const clipOnTimelineSteps: readonly WalkthroughStep[] = [
 ]
 
 /**
+ * **A picture on the timeline** (#1364): the Clip opening, passed over once
+ * the sequence holds anything at all, a photo or a slate included. It opens
+ * a walkthrough that needs something in the frame and not a video clip:
+ * text and shapes, which **Add ▾** adds without one but which show nowhere
+ * while the Preview is empty, and the export dialog.
+ */
+export const pictureSteps: readonly WalkthroughStep[] = clipOnTimelineSteps.map((step) => ({
+  ...step,
+  done: (world: WalkthroughWorld) => world.timeline.entries.length > 0 || step.done(world),
+}))
+
+/**
  * **The clip selected, the Inspector showing it**: double-click the clip's
  * block in the Timeline, which selects it and opens the Inspector (#1140).
  * The Inspector's own step is its panel's layout step, so closing the
@@ -520,9 +532,8 @@ export const inExportDialog = (world: WalkthroughWorld): boolean => world.presen
 
 /**
  * **Export dialog** (#1307, batch 5): something on the timeline to export,
- * then **Export Project…**, then `steps` inside the dialog. The Clip
- * opening's steps are done with any entry on the sequence, a photo or a
- * slate included, since that is what enables **Export Project…**.
+ * then **Export Project…**, then `steps` inside the dialog. Any entry on the
+ * sequence enables **Export Project…**, which is when `pictureSteps` are done.
  *
  * The last of `steps` is a settings step. Once it is passed, the dialog may
  * close: exporting closes it, and that must not bring **Export Project…**
@@ -531,10 +542,7 @@ export const inExportDialog = (world: WalkthroughWorld): boolean => world.presen
 export function exportDialogSteps(steps: readonly WalkthroughStep[]): WalkthroughStep[] {
   const last = steps[steps.length - 1]
   return [
-    ...clipOnTimelineSteps.map((step) => ({
-      ...step,
-      done: (world: WalkthroughWorld) => world.timeline.entries.length > 0 || step.done(world),
-    })),
+    ...pictureSteps,
     {
       id: 'open-export',
       text: 'Click **Export Project…**, at the top of the window.',

@@ -84,9 +84,9 @@ export const clipProject = (
   })
 
 const text = (id: string) => ({ ...DEFAULT_TEXT, id })
-/** A project with these text overlays and nothing else: the text walkthroughs need no clip. */
+/** A project with a clip on the sequence, so the picture opening is done, and these text overlays. */
 export const textProject = (texts: readonly string[], page: readonly string[] = [], acknowledged: readonly string[] = []): WalkthroughWorld =>
-  world({ timeline: { entries: [], texts: texts.map(text) }, present: exactly(page), acknowledged: new Set(acknowledged) })
+  world({ timeline: { entries: [entry({ id: 'e1' })], texts: texts.map(text) }, present: exactly(page), acknowledged: new Set(acknowledged) })
 
 export const track = (id: string, duck?: boolean): AudioTrack => ({
   id,

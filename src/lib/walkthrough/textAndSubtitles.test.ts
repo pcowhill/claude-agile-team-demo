@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { LIST, shownId, textProject } from '../../test/walkthroughWorld'
+import { clipProject, entry, LIST, shownId, textProject } from '../../test/walkthroughWorld'
 import { currentStep } from './engine'
 import { SUBTITLE_STYLE_WALKTHROUGH, TEXT_FADE_WALKTHROUGH, TEXT_OVERLAY_WALKTHROUGH, TEXT_PROPERTIES_WALKTHROUGH } from './textAndSubtitles'
 
@@ -14,10 +14,21 @@ describe('text walkthroughs (#1307, batch 3)', () => {
   const EXPAND_TEXT = `${LIST} [aria-label="Expand Text section"]`
   const EXPAND_ROW = `${LIST} [aria-label="Expand text overlay at position 1"]`
 
-  it('Adding a title: from an empty project straight to Add ▾, then the words; Undo goes back', () => {
+  it('all four open with a picture for the text to show on: a clip, unless the sequence holds anything, such as a photo (#1364)', () => {
+    for (const walkthrough of [TEXT_OVERLAY_WALKTHROUGH, TEXT_PROPERTIES_WALKTHROUGH, TEXT_FADE_WALKTHROUGH, SUBTITLE_STYLE_WALKTHROUGH]) {
+      const at = (project: ReturnType<typeof clipProject>) => shownId(currentStep(walkthrough, project))
+      expect(at({ ...clipProject({}), library: [] }), walkthrough.id).toBe('enable-sample-media')
+      expect(at(clipProject({})), walkthrough.id).toBe('add-to-timeline')
+      // A text overlay already there does not stand in for the picture.
+      expect(at(clipProject({ texts: project(['t1']).timeline.texts })), walkthrough.id).toBe('add-to-timeline')
+      for (const kind of [undefined, 'image', 'slate'] as const)
+        expect(at({ ...clipProject({ entries: [entry({ id: 'p1', kind })] }), library: [] }), `${walkthrough.id}, ${kind ?? 'video'}`).toBe('open-add-menu')
+    }
+  })
+
+  it('Adding a title: from a clip on the sequence, Add ▾, then the words; Undo goes back', () => {
     const at = (texts: readonly string[], page: readonly string[] = [], acknowledged: readonly string[] = []) =>
       currentStep(TEXT_OVERLAY_WALKTHROUGH, project(texts, page, acknowledged))
-    // No clip opening: an empty library is not a step.
     expect(shownId(at([]))).toBe('open-add-menu')
     expect(shownId(at([], [ADD_MENU]))).toBe('choose-add-item')
     const content = at(['t1'], [CONTENT])
@@ -57,7 +68,7 @@ describe('text walkthroughs (#1307, batch 3)', () => {
       `${LIST} [aria-label="Size of text overlay at position 1 (fraction of frame height)"]`,
       `${LIST} [aria-label="Color of text overlay at position 1"]`,
     ]
-    expect(TEXT_PROPERTIES_WALKTHROUGH.steps.map((step) => step.id)).toEqual(['open-add-menu', 'choose-add-item', ...ids])
+    expect(TEXT_PROPERTIES_WALKTHROUGH.steps.map((step) => step.id).slice(-ids.length - 2)).toEqual(['open-add-menu', 'choose-add-item', ...ids])
     for (const [index, id] of ids.entries()) {
       const acknowledged = ids.slice(0, index).map((each) => `${each}@t1`)
       const shown = currentStep(TEXT_PROPERTIES_WALKTHROUGH, project(['t1'], labels, acknowledged))

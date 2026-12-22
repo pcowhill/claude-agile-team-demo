@@ -1,15 +1,16 @@
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
 import { FRESH_PROFILE } from '../src/test/listLayout'
-import { bubble, expectBubbleClear, expectOutlined, expectStep, setUp, startWalkthrough, undo } from './walkthrough'
+import { bubble, CLIP, expectBubbleClear, expectOutlined, expectStep, importClip, setUp, startWalkthrough, undo } from './walkthrough'
 
 /**
  * The text walkthroughs (#1307, batch 3): Text and subtitles › Adding a
  * title or text overlay, The properties, and Fade-in and fade-out, and
  * since batch 7 The default subtitle style. Each
- * runs here from a set-up project to its last bubble. The new shared
- * sequence, **Add ▾**, also runs from an empty project, which needs no clip
- * for text, and goes backwards once (Undo of the overlay). The steps work
+ * runs here from a set-up project to its last bubble. Adding a title also
+ * runs from an empty project, which brings a clip onto the sequence first,
+ * so the text has a picture to show on (#1364), and goes backwards once
+ * (Undo of the overlay). The steps work
  * in the Timeline List, which a new browser stacks behind the Timeline, so
  * each run passes its tab's layout step too.
  *
@@ -59,11 +60,15 @@ test.describe('text walkthroughs (#1307)', () => {
     await page.goto('./')
   })
 
-  test('Adding a title, from an empty project: no clip needed, Add ▾ › Text overlay, then the words; Undo goes back', async ({
+  test('Adding a title, from an empty project: a clip first, then Add ▾ › Text overlay and the words, which show in the Preview; Undo goes back', async ({
     page,
   }, testInfo) => {
     await startWalkthrough(page, ...ADDING)
-    // No clip opening: the first step is the Timeline List's tab, then Add ▾.
+    // Without a picture the Preview would be empty at the end (#1364).
+    await expectStep(page, 'enable-sample-media')
+    await importClip(page)
+    await expectStep(page, 'add-to-timeline')
+    await page.getByRole('button', { name: `Add ${CLIP} to timeline` }).click()
     await showList(page)
     await addTextOverlay(page)
 
@@ -83,6 +88,10 @@ test.describe('text walkthroughs (#1307)', () => {
     await expect(bubble(page)).toHaveAttribute('data-step', 'finish')
     await expect(bubble(page)).toContainText('Done: your title shows on the picture')
     await expect(content).toHaveValue('Hello there')
+    // What the last bubble says is there to see.
+    const title = page.getByTestId('preview-text-0')
+    await expect(title).toHaveText('Hello there')
+    await expect(title).toBeInViewport({ ratio: 1 })
   })
 
   test('Adding a title, from a set-up project: the clip changes nothing, and a folded Text section is unfolded first', async ({

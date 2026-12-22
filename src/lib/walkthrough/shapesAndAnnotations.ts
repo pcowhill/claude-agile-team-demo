@@ -2,7 +2,7 @@ import { SHAPE_KIND_LABELS } from '../shapes'
 import type { Shape, ShapeGroup } from '../shapes'
 import { shapeGroupsOf } from '../timeline'
 import type { Walkthrough, WalkthroughStep, WalkthroughTarget, WalkthroughWorld } from './engine'
-import { addMenuSteps, clipOnTimelineSteps, inList, inListUnfolded, quoted } from './sequences'
+import { addMenuSteps, inList, inListUnfolded, pictureSteps, quoted } from './sequences'
 
 /** The walkthroughs of the guide's **Shapes and annotations** page (`shapes-and-annotations.md`). */
 
@@ -58,17 +58,7 @@ const settingStep = (
   done: (world) => subjectOf(world) !== null,
 })
 
-/**
- * A picture to draw on: the Clip opening, passed over once the sequence
- * holds anything at all, a photo or a slate included. **Add ▾** needs no
- * clip, but without one the Preview is empty and a shape shows nowhere.
- */
-const pictureSteps: readonly WalkthroughStep[] = clipOnTimelineSteps.map((step) => ({
-  ...step,
-  done: (world: WalkthroughWorld) => world.timeline.entries.length > 0 || step.done(world),
-}))
-
-/** What every shape walkthrough opens with: a picture, then **Add ▾** › **Shape group**. */
+/** What every shape walkthrough opens with: a picture to draw on, then **Add ▾** › **Shape group**. */
 const shapeGroupSteps: readonly WalkthroughStep[] = [
   ...pictureSteps,
   ...addMenuSteps('Shape group', (world) => firstGroup(world) !== null),

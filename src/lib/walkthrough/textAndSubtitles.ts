@@ -1,7 +1,7 @@
 import { textsOf } from '../timeline'
 import { isStepDone } from './engine'
 import type { Walkthrough, WalkthroughStep, WalkthroughTarget, WalkthroughWorld } from './engine'
-import { addMenuSteps, inListUnfolded, quoted, TIMELINE_LIST } from './sequences'
+import { addMenuSteps, inListUnfolded, pictureSteps, quoted, TIMELINE_LIST } from './sequences'
 
 /** The walkthroughs of the guide's **Text and subtitles** page (`text-and-subtitles.md`). */
 
@@ -13,8 +13,8 @@ function firstText(world: WalkthroughWorld): { id: string; position: string } | 
 }
 const hasText = (world: WalkthroughWorld): boolean => firstText(world) !== null
 
-/** The Add ▾ steps every text walkthrough opens with: a text overlay on the timeline. */
-const textOverlaySteps: readonly WalkthroughStep[] = addMenuSteps('Text overlay', hasText)
+/** What every text walkthrough opens with: a picture for the text to show on (#1364), then **Add ▾** › **Text overlay**. */
+const textOverlaySteps: readonly WalkthroughStep[] = [...pictureSteps, ...addMenuSteps('Text overlay', hasText)]
 
 /**
  * A settings step on the first text overlay's row in the Timeline List:
@@ -48,8 +48,7 @@ const textContentStep = textSettingStep(
 
 /**
  * **Adding a title or text overlay** (#1307, batch 3): **Add ▾** ›
- * **Text overlay**, then its words. It needs no clip: text is typed, not
- * placed from the library.
+ * **Text overlay**, then its words.
  */
 export const TEXT_OVERLAY_WALKTHROUGH: Walkthrough = {
   id: 'text-overlay',
