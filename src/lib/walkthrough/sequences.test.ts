@@ -339,7 +339,7 @@ describe('Row ⋯ (#1307, batch 8)', () => {
 })
 
 describe('Overlay (#1307, batch 11)', () => {
-  const LIBRARY_ITEM = '[role="menu"][aria-label^="More actions for "] [role="menuitem"]'
+  const LIBRARY_ITEM = '[role="menu"][aria-label^="More actions for "]:not([aria-label*=" at position "]) [role="menuitem"]'
   const FREE_MEDIA = '.free-media-dialog'
   const steps = overlayPictureOpeningSteps
   const at = (over: Partial<WalkthroughWorld> & { page?: string[] } = {}) => {

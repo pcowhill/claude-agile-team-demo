@@ -24,7 +24,7 @@ For a sound effect or a background music track you do not have a file for, enabl
 
 **Details.** The list scrolls inside the dialog, and a line under it says when an item has been added, or why it could not be downloaded. The dialog stays open, so you can add several items in a row. **Close**, **Esc** or a click outside the dialog closes it. With every media plugin off there is no **Free media…** button, and what you added stays in the library. Each plugin's page says what its sections hold: [Plugins › Sound library](plugins.md#sound-library) and [Plugins › Sample media](plugins.md#sample-media).
 
-**Related.** [Importing clips](#importing-clips) · [Sound library](plugins.md#sound-library) · [Sample media](plugins.md#sample-media) · [Plugins](plugins.md)
+**Related.** [Importing clips](#importing-clips) · [Sound library](plugins.md#sound-library) · [Sample media](plugins.md#sample-media) · [Plugins](plugins.md) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## While a file imports
 
@@ -83,7 +83,7 @@ For a sound effect or a background music track you do not have a file for, enabl
 
   An item that none of the selected clips can take is greyed out, and its tooltip says why: *None of the selected clips is a video or an image*, or *None of the selected clips is a video*.
 
-**Related.** [Add](#add) · [Removing a clip](#removing-a-clip)
+**Related.** [Add](#add) · [Removing a clip](#removing-a-clip) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Preview a clip
 
@@ -93,7 +93,7 @@ For a sound effect or a background music track you do not have a file for, enabl
 
 **Details.** The panel switches to the clip: a video or audio clip gets its own Play/Pause, seek slider and time readout, and an image simply shows, letterboxed into the same frame shape the sequence uses. **Back to sequence** in the panel's header, or **Escape**, returns to the sequence exactly where it was — playhead, marks and all. While a clip is previewed, **Space** and the arrow keys drive the previewed clip rather than the sequence, and the panel's header offers the row's placing actions so you can add the clip from there. If the Preview panel is [closed](panels.md#closing-and-reopening-a-panel), previewing a clip opens it again, and if it is [stacked](panels.md#stacking-panels) behind another panel, previewing a clip brings it to the front. Nothing done here reaches the project, the autosave or the export.
 
-**Related.** [Add](#add) · [Preview](quick-start.md#6-preview)
+**Related.** [Add](#add) · [Preview](quick-start.md#6-preview) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 **Shortcuts.** Escape leaves the preview; Space plays and pauses it; ← and → step through it.
 
@@ -105,7 +105,7 @@ For a sound effect or a background music track you do not have a file for, enabl
 
 **Details.** A clip can be added any number of times, and each placement is trimmed and adjusted on its own; removing a placement leaves the clip in the library. An image is placed as a still with the default duration from [Settings](settings.md#new-still-or-slate-duration) ({{DEFAULT_STILL_DURATION}} s unless you changed it). To put a clip somewhere other than the end, drag it by its name onto the [Timeline](graphical-timeline.md#dropping-clips-from-the-media-library) and drop it where it should go; dragging a selected clip brings the whole selection.
 
-**Related.** [Selecting several clips](#selecting-several-clips) · [Dropping clips on the Timeline](graphical-timeline.md#dropping-clips-from-the-media-library) · [The five sections of the timeline](concepts.md#the-five-sections-of-the-timeline)
+**Related.** [Selecting several clips](#selecting-several-clips) · [Dropping clips on the Timeline](graphical-timeline.md#dropping-clips-from-the-media-library) · [The five sections of the timeline](concepts.md#the-five-sections-of-the-timeline) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## The ⋯ menu
 
@@ -136,7 +136,7 @@ An audio clip's menu has no Add as overlay or Extract audio, since it has no pic
 
 **Details.** The name becomes a field with the current name selected. **Enter** or clicking elsewhere commits; **Escape** cancels; an empty name leaves the clip as it was. The new name shows in the library, in the re-link dialog and in the preview, sorts under Name, and saves with the project. The original filename is kept underneath — hovering the name shows it — so a references-only project still re-links from the file on disk, and the re-link dialog shows both. Timeline elements already made from the clip keep the names they were placed with; new placements take the current name.
 
-**Related.** [Open Project… and re-linking media](projects.md#open-project-and-re-linking-media)
+**Related.** [Open Project… and re-linking media](projects.md#open-project-and-re-linking-media) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## A clip's properties
 
@@ -163,7 +163,7 @@ An audio clip's menu has no Add as overlay or Extract audio, since it has no pic
 
 Values that have to be read from the file show *Reading…* for a moment; a value the browser cannot report shows *Unknown*. Container, codecs, frame rate and sample rate come from the file's own headers, read without playing or decoding the file, so they appear as quickly for a long video as for a short one. They are read for WebM, Matroska, MP4, MOV, WAV and MP3 files; for any other format, or a file whose headers are damaged, those rows show *Unknown*. *Not stated in the file* means the headers were read and simply do not record that value: a recording made in the browser often leaves out its frame rate, and the editor shows what the file says rather than estimating one. **Escape**, **Close** or a click outside the dialog closes it, and focus goes back to the row's ⋯. Opening it changes nothing in the project.
 
-**Related.** [The ⋯ menu](#the-menu) · [Renaming a clip](#renaming-a-clip)
+**Related.** [The ⋯ menu](#the-menu) · [Renaming a clip](#renaming-a-clip) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Downloading a clip
 
@@ -173,7 +173,7 @@ Values that have to be read from the file show *Reading…* for a moment; a valu
 
 **Details.** What is saved is the clip's file exactly as it sits in the library: an imported clip downloads as the very file you imported, a recording as the file the recorder made. Trims, crops, effects and volume belong to the elements on the timeline, not to the clip, so none of them is applied; to save what the timeline makes of a clip, [export](export.md) instead. The file is named after the clip, with its current name; when a [rename](#renaming-a-clip) left the name without the original file's extension, that extension is added back (*Beach day* from *holiday.mp4* saves as *Beach day.mp4*), so the file still opens. An audio clip made by [Extract audio](audio.md#extract-audio) has no file of its own — it plays from the video's file — so it downloads as a **WAV** of its sound instead, named after the clip with *.wav* added, for example *holiday.mp4 (audio).wav*; that takes a moment while the sound is decoded. If the video's sound cannot be decoded, the library's failure list says so. Downloading changes nothing in the project: it is not an edit, and it adds nothing to the undo history.
 
-**Related.** [The ⋯ menu](#the-menu) · [Export](export.md)
+**Related.** [The ⋯ menu](#the-menu) · [Export](export.md) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Removing a clip
 

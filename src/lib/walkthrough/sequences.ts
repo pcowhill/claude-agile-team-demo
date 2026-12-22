@@ -78,11 +78,13 @@ export const SAMPLE_MEDIA_PLUGIN = 'sample-media'
 const FILE_MENU_TARGET: WalkthroughTarget = { selector: '.project-file-menu > .menu-trigger' }
 const FILE_MENU = '[role="menu"][aria-label="File menu"]'
 /** The Plugins dialog (`PluginManager.tsx`), named by its heading, so found by its class. */
-const PLUGINS_DIALOG = '.plugin-manager'
+export const PLUGINS_DIALOG = '.plugin-manager'
 /** Free media… (#1304), named by its heading, so found by its class. */
-const FREE_MEDIA_DIALOG = '.free-media-dialog'
+export const FREE_MEDIA_DIALOG = '.free-media-dialog'
+/** The library header's **Free media…**, there while a media plugin is on. */
+export const FREE_MEDIA_BUTTON: WalkthroughTarget = { selector: '.library-panel .library-header > button', text: 'Free media…' }
 /** A dialog's Close, the only button in its actions row. */
-const closeButtonOf = (dialog: string): WalkthroughTarget => ({ selector: `${dialog} .dialog-actions > button`, text: 'Close' })
+export const closeButtonOf = (dialog: string): WalkthroughTarget => ({ selector: `${dialog} .dialog-actions > button`, text: 'Close' })
 
 /**
  * The way to a plugin's **Enable**, named as the Plugins dialog names it:
@@ -140,7 +142,7 @@ function addFirstVideoClip(world: WalkthroughWorld): WalkthroughTarget | null {
 }
 
 /**
- * **A clip in the library** (#1303), with the sample clips (#1306, the
+ * **Something in the library** (#1303), with the sample clips (#1306, the
  * design approved in #1301): a brand-new project has nothing to work on,
  * so the first step offers a sample clip from Sample media (#1305) through
  * **Free media…**, or one of the user's own through **Import clips**.
@@ -152,52 +154,108 @@ function addFirstVideoClip(world: WalkthroughWorld): WalkthroughTarget | null {
  * A Close step is not done only once its dialog has served (the plugin
  * on, a clip added), so "Step n of m" grows by one exactly when one is
  * needed.
- * Every one of these steps is done once a video clip is in the library, so
- * importing one's own clip skips them all, as in #1303.
+ * Every one of these steps is done once `enough` holds, so importing one's
+ * own clip skips them all, as in #1303. The last is passed whatever is open
+ * once the clip is `used`.
  */
-export const clipInLibrarySteps: readonly WalkthroughStep[] = [
-  ...pluginSteps({
-    id: SAMPLE_MEDIA_PLUGIN,
-    name: 'Sample media',
-    text:
+export function addToLibrarySteps(
+  texts: { enable: string; add: string; close: string },
+  enough: (world: WalkthroughWorld) => boolean,
+  used: (world: WalkthroughWorld) => boolean = () => false,
+): WalkthroughStep[] {
+  return [
+    ...pluginSteps({ id: SAMPLE_MEDIA_PLUGIN, name: 'Sample media', text: texts.enable, closeId: 'close-plugins', passed: enough }),
+    {
+      id: 'add-clip',
+      text: texts.add,
+      panel: 'library',
+      target: (world) => {
+        // Sample media's whole Clips section, not one Add: the bubble never
+        // covers what it points at, so every clip's Add stays in reach.
+        const sample = { selector: `${FREE_MEDIA_DIALOG} [role="group"][aria-label="Sample media"] section[aria-label="Clips"]` }
+        return world.present(sample) ? sample : FREE_MEDIA_BUTTON
+      },
+      done: enough,
+    },
+    {
+      id: 'close-free-media',
+      text: texts.close,
+      target: () => closeButtonOf(FREE_MEDIA_DIALOG),
+      // Needed only once the clip is in the library: before that, the step
+      // above points into the open dialog.
+      done: (world) => used(world) || !enough(world) || !world.present({ selector: FREE_MEDIA_DIALOG }),
+    },
+  ]
+}
+
+const ONE_CLIP_ADDED = 'The clip is in your library. Close **Free media**.'
+
+/** **A video clip in the library**, or already on the timeline: what most walkthroughs open with. */
+export const clipInLibrarySteps: readonly WalkthroughStep[] = addToLibrarySteps(
+  {
+    enable:
       'Add a video clip to work with: turn on **Sample media** from **File ▾** › **Plugins…** for a sample clip, ' +
       'or click **Import clips** and choose one of your own.',
-    closeId: 'close-plugins',
-    passed: hasVideoClip,
-  }),
-  {
-    id: 'add-clip',
-    text:
+    add:
       'Add a video clip to work with: open **Free media…** and **Add** one of the sample **Clips**, ' +
       'or click **Import clips** and choose one of your own.',
-    panel: 'library',
-    target: (world) => {
-      // Sample media's whole Clips section, not one Add: the bubble never
-      // covers what it points at, so every clip's Add stays in reach.
-      const sample = { selector: `${FREE_MEDIA_DIALOG} [role="group"][aria-label="Sample media"] section[aria-label="Clips"]` }
-      if (world.present(sample)) return sample
-      return { selector: '.library-panel .library-header > button', text: 'Free media…' }
-    },
-    done: hasVideoClip,
+    close: ONE_CLIP_ADDED,
   },
-  {
-    id: 'close-free-media',
-    text: 'The clip is in your library. Close **Free media**.',
-    target: () => closeButtonOf(FREE_MEDIA_DIALOG),
-    // Needed only once a clip is in the library: before that, the step
-    // above points into the open dialog.
-    done: (world) =>
-      videoEntries(world.timeline).length > 0 ||
-      !world.library.some((clip) => clip.kind === 'video') ||
-      !world.present({ selector: FREE_MEDIA_DIALOG }),
-  },
-]
+  hasVideoClip,
+  (world) => videoEntries(world.timeline).length > 0,
+)
 
-/** An item in a library clip's open **⋯** menu, whichever clip's it is: no two menus are open at once. */
+/** **A clip of any kind in the library** (#1307, batch 14), for what a sound or an image can do too. */
+export const anyClipInLibrarySteps: readonly WalkthroughStep[] = addToLibrarySteps(
+  {
+    enable:
+      'Add a clip to work with: turn on **Sample media** from **File ▾** › **Plugins…** for a sample one, ' +
+      'or click **Import clips** and choose a file of your own.',
+    add:
+      'Add a clip to work with: open **Free media…** and **Add** one of the sample **Clips**, ' +
+      'or click **Import clips** and choose a file of your own.',
+    close: ONE_CLIP_ADDED,
+  },
+  (world) => world.library.length > 0,
+)
+
+/**
+ * An item in a library clip's open **⋯** menu, whichever clip's it is: no two
+ * menus are open at once. A Timeline List row's menu, named "More actions for
+ * <name> at position <n>", is not one, though it has a **Rename…** too.
+ */
 const libraryMenuItem = (item: string): WalkthroughTarget => ({
-  selector: '[role="menu"][aria-label^="More actions for "] [role="menuitem"]',
+  selector: '[role="menu"][aria-label^="More actions for "]:not([aria-label*=" at position "]) [role="menuitem"]',
   text: item,
 })
+
+/** Where `item` of the library clip `name` is chosen: the item while the menu is open, else the clip's **⋯**. */
+export function libraryMenuTarget(world: WalkthroughWorld, name: string | undefined, item: string): WalkthroughTarget | null {
+  if (world.present(libraryMenuItem(item))) return libraryMenuItem(item)
+  return name === undefined ? null : { selector: `.library-panel [aria-label=${quoted(`More actions for ${name}`)}]` }
+}
+
+/**
+ * **Library ⋯** (#1307, batch 14): the **⋯** of a clip in the library, open,
+ * then `item` in it, until `chosen` holds. As with **Row ⋯**, a walkthrough
+ * passes what its item leaves behind, so the menu step is done once it is
+ * there.
+ */
+export function libraryMenuSteps(
+  item: string,
+  chosen: (world: WalkthroughWorld) => boolean,
+  {
+    ids = ['open-library-menu', 'choose-library-item'],
+    open = 'In the **Media library**, click the **⋯** on the clip.',
+    clipOf = (world: WalkthroughWorld) => world.library[0],
+  }: { ids?: readonly [string, string]; open?: string; clipOf?: (world: WalkthroughWorld) => { name: string } | undefined } = {},
+): WalkthroughStep[] {
+  const target = (world: WalkthroughWorld) => libraryMenuTarget(world, clipOf(world)?.name, item)
+  return [
+    { id: ids[0], text: open, panel: 'library', target, done: (world) => chosen(world) || world.present(libraryMenuItem(item)) },
+    { id: ids[1], text: `Choose **${item}**.`, panel: 'library', target, done: chosen },
+  ]
+}
 
 /** **A clip on the timeline** (#1303): a clip in the library, then its **Add**. */
 export const clipOnTimelineSteps: readonly WalkthroughStep[] = [
@@ -344,23 +402,11 @@ export const overlayOnTimelineSteps: readonly WalkthroughStep[] = [
             (world.timeline.entries.length > 0 && (hasOverlay(world) || firstPictureClip(world) !== undefined)) || step.done(world),
         },
   ),
-  {
-    id: 'open-library-menu',
-    text: 'Now a picture to lay over it: click the **⋯** on a clip in the **Media library**. The same clip will do.',
-    panel: 'library',
-    target: (world) => {
-      const clip = firstPictureClip(world)
-      return clip === undefined ? null : { selector: `.library-panel [aria-label=${quoted(`More actions for ${clip.name}`)}]` }
-    },
-    done: (world) => hasOverlay(world) || world.present(libraryMenuItem('Add as overlay')),
-  },
-  {
-    id: 'add-as-overlay',
-    text: 'Choose **Add as overlay**.',
-    panel: 'library',
-    target: () => libraryMenuItem('Add as overlay'),
-    done: hasOverlay,
-  },
+  ...libraryMenuSteps('Add as overlay', hasOverlay, {
+    ids: ['open-library-menu', 'add-as-overlay'],
+    open: 'Now a picture to lay over it: click the **⋯** on a clip in the **Media library**. The same clip will do.',
+    clipOf: firstPictureClip,
+  }),
 ]
 
 /** **The overlay selected**, as `selectClipStep` selects the clip: its block double-clicked, which opens the Inspector on it. */
@@ -640,7 +686,7 @@ export const soundOnTimelineSteps: readonly WalkthroughStep[] = [
       // The whole Music section, so every track's ▶ and Add stay in reach.
       const music = { selector: `${FREE_MEDIA_DIALOG} [role="group"][aria-label="Sound library"] section[aria-label="Music"]` }
       if (world.present(music)) return music
-      return { selector: '.library-panel .library-header > button', text: 'Free media…' }
+      return FREE_MEDIA_BUTTON
     },
     done: hasSound,
   },
