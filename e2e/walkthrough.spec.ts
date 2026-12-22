@@ -190,6 +190,12 @@ test.describe('guide walkthroughs (#1303)', () => {
     await expectStep(page, 'zoom-scale')
     await bubble(page).getByRole('button', { name: 'Next', exact: true }).click()
     await expectStep(page, 'zoom-centre')
+    const centre = [`Zoom 1 centre X of ${POSITION} (0 to 1)`, `Zoom 1 centre Y of ${POSITION} (0 to 1)`, `Adjust Zoom 1 of ${POSITION} visually`]
+    await expectAllShown(
+      page,
+      centre.map((label) => inspector(page).getByLabel(label, { exact: true })),
+      'zoom-centre',
+    )
 
     // Closing the Inspector halfway: the step that opens it comes back.
     await page.locator('.panel-tab-close[aria-label*="Inspector"]').first().click()
