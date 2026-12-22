@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises'
+import { readdirSync, readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { chooseFromFileMenu } from './fileMenu'
@@ -60,7 +61,32 @@ function zipFiles(bytes: Buffer): number {
   return bytes.readUInt16LE(bytes.lastIndexOf('504b0506', undefined, 'hex') + 10)
 }
 
+// Measurement only (#1390), never to merge: every Firefox child process's
+// type, resident memory in MB and age in s, and the machine's free memory.
+function memory(): string {
+  const uptime = Number(readFileSync('/proc/uptime', 'utf8').split(' ')[0])
+  const out: string[] = []
+  for (const pid of readdirSync('/proc').filter((name) => /^\d+$/.test(name))) {
+    try {
+      const cmd = readFileSync(`/proc/${pid}/cmdline`, 'utf8').split('\0').filter(Boolean)
+      if (!/firefox/.test(cmd[0] ?? '')) continue
+      const status = readFileSync(`/proc/${pid}/status`, 'utf8')
+      const rss = Math.round(Number(/VmRSS:\s+(\d+)/.exec(status)?.[1] ?? 0) / 1024)
+      const parent = /PPid:\s+(\d+)/.exec(status)?.[1]
+      const start = Number(readFileSync(`/proc/${pid}/stat`, 'utf8').split(') ')[1].split(' ')[19]) / 100
+      out.push(`${pid}<${parent}:${cmd.includes('-contentproc') ? cmd[cmd.length - 1] : 'main'}:${rss}MB:${Math.round(uptime - start)}s`)
+    } catch {
+      // The process has just ended.
+    }
+  }
+  const free = /MemAvailable:\s+(\d+)/.exec(readFileSync('/proc/meminfo', 'utf8'))?.[1]
+  return `free ${Math.round(Number(free) / 1024)}MB ${out.filter((line) => /tab|main/.test(line)).join(' ')}`
+}
+
 async function exportRange(page: Page, format: string, start: string, end: string): Promise<Buffer> {
+  const info = test.info()
+  console.log(`MEASURED w${info.workerIndex} r${info.repeatEachIndex} ${format} ${start} ${new Date().toISOString()} ${memory()}`)
+  page.on('crash', () => console.log(`CRASHED w${info.workerIndex} r${info.repeatEachIndex} ${format} ${start} ${new Date().toISOString()} ${memory()}`))
   const downloadPromise = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Export Project…' }).click()
   await page.getByRole('radio', { name: format }).check()
