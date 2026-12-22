@@ -473,8 +473,21 @@ export function playheadInClip(world: WalkthroughWorld): boolean {
   return entry !== undefined && !isStillEntry(entry)
 }
 
+/**
+ * **The sequence in the Preview** (#1307, batch 15): a library clip
+ * previewed there hides the seek bar and the transport, so a step that
+ * points at them first asks for **Back to sequence**, until `passed` holds.
+ */
+export const sequenceShownStep = (passed: (world: WalkthroughWorld) => boolean = () => false): WalkthroughStep => ({
+  id: 'back-to-sequence',
+  text: 'The **Preview** is showing one clip of your library on its own. Press **Back to sequence** to see your video again.',
+  panel: 'preview',
+  target: () => ({ selector: '.source-preview .source-preview-actions > button', text: 'Back to sequence' }),
+  done: (world) => passed(world) || !world.present({ selector: '.source-preview' }),
+})
+
 /** The Preview's seek bar, where the playhead is moved. */
-const SEEK_BAR: WalkthroughTarget = { selector: '.preview-seek input[aria-label="Seek within sequence"]' }
+export const SEEK_BAR: WalkthroughTarget = { selector: '.preview-seek input[aria-label="Seek within sequence"]' }
 /** The Timeline panel's ruler (#1138), which moves the playhead too. */
 const TIMELINE_RULER: WalkthroughTarget = { selector: '.track-timeline .tt-ruler[aria-label="Playhead"]' }
 
@@ -489,6 +502,7 @@ const TIMELINE_RULER: WalkthroughTarget = { selector: '.track-timeline .tt-ruler
  */
 export function playheadSteps(from: 'preview' | 'tracks', passed: (world: WalkthroughWorld) => boolean): WalkthroughStep[] {
   return [
+    ...(from === 'preview' ? [sequenceShownStep(passed)] : []),
     {
       id: 'move-playhead',
       text:
@@ -498,6 +512,43 @@ export function playheadSteps(from: 'preview' | 'tracks', passed: (world: Walkth
       panel: from,
       target: () => (from === 'preview' ? SEEK_BAR : TIMELINE_RULER),
       done: (world) => passed(world) || playheadInClip(world),
+    },
+  ]
+}
+
+/** The Preview's **Frame ▾** (#417), closed and open. */
+const FRAME_MENU_TRIGGER: WalkthroughTarget = { selector: '.preview-frame-menu > .menu-trigger' }
+const FRAME_MENU = '[role="menu"][aria-label="Frame menu"]'
+
+/**
+ * **Frame ▾** (#1307): the Preview's **Frame ▾** open, then `item` in it,
+ * until `chosen` holds. As with **Add ▾**, a walkthrough passes what its
+ * item leaves behind, so Undo of it brings the menu back. `open` is the
+ * first step's words, and `also` what else they name.
+ */
+export function frameMenuSteps(
+  item: string,
+  chosen: (world: WalkthroughWorld) => boolean,
+  {
+    id = 'choose-frame-item',
+    open = 'Click **Frame ▾** under the **Preview**.',
+    also = [],
+  }: { id?: string; open?: string; also?: readonly WalkthroughTarget[] } = {},
+): WalkthroughStep[] {
+  return [
+    {
+      id: 'open-frame-menu',
+      text: open,
+      panel: 'preview',
+      target: () => allOf(FRAME_MENU_TRIGGER, also),
+      done: (world) => chosen(world) || world.present({ selector: FRAME_MENU }),
+    },
+    {
+      id,
+      text: `Choose **${item}**.`,
+      panel: 'preview',
+      target: () => ({ selector: `${FRAME_MENU} [role="menuitem"]`, text: item }),
+      done: chosen,
     },
   ]
 }

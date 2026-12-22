@@ -243,7 +243,7 @@ describe('the Timing group, the Playhead sequence and a clip cut in two (#1307, 
   })
 
   it('the Playhead sequence points at the seek bar or the ruler, and is done once its task has passed', () => {
-    const [fromPreview] = playheadSteps('preview', () => false)
+    const [back, fromPreview] = playheadSteps('preview', () => false)
     const [fromTimeline] = playheadSteps('tracks', () => false)
     expect(fromPreview.panel).toBe('preview')
     expect(fromPreview.target(world())?.selector).toContain('Seek within sequence')
@@ -252,9 +252,14 @@ describe('the Timing group, the Playhead sequence and a clip cut in two (#1307, 
     const timeline = { entries: [entry({ id: 'e1' })] }
     expect(fromPreview.done(world({ timeline, playhead: 0 }))).toBe(false)
     expect(fromPreview.done(world({ timeline, playhead: 3 }))).toBe(true)
-    // Passed: the playhead can go anywhere afterwards.
-    const [passed] = playheadSteps('preview', () => true)
-    expect(passed.done(world({ timeline, playhead: 0 }))).toBe(true)
+    // A library clip previewed there hides the seek bar.
+    expect(back.id).toBe('back-to-sequence')
+    expect(back.done(world({ timeline }))).toBe(true)
+    expect(back.done(world({ timeline, page: ['.source-preview'] }))).toBe(false)
+    // Passed: the playhead can go anywhere afterwards, and so can the Preview.
+    for (const passed of playheadSteps('preview', () => true)) {
+      expect(passed.done(world({ timeline, playhead: 0, page: ['.source-preview'] }))).toBe(true)
+    }
   })
 
   it('a clip cut in two is two halves of one clip side by side, meeting in the source', () => {

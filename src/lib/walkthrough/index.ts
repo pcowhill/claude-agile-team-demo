@@ -4,6 +4,7 @@ import type { Walkthrough } from './engine'
 import { EXPORT_WALKTHROUGHS } from './export'
 import { GRAPHICAL_TIMELINE_WALKTHROUGHS } from './graphicalTimeline'
 import { MEDIA_LIBRARY_WALKTHROUGHS } from './mediaLibrary'
+import { PREVIEW_AND_PLAYBACK_WALKTHROUGHS } from './previewAndPlayback'
 import { SHAPES_AND_ANNOTATIONS_WALKTHROUGHS } from './shapesAndAnnotations'
 import { TEXT_AND_SUBTITLES_WALKTHROUGHS } from './textAndSubtitles'
 import { TIMELINE_LIST_WALKTHROUGHS } from './timelineList'
@@ -17,6 +18,7 @@ export const WALKTHROUGHS: readonly Walkthrough[] = [
   ...TEXT_AND_SUBTITLES_WALKTHROUGHS,
   ...SHAPES_AND_ANNOTATIONS_WALKTHROUGHS,
   ...AUDIO_WALKTHROUGHS,
+  ...PREVIEW_AND_PLAYBACK_WALKTHROUGHS,
   ...EXPORT_WALKTHROUGHS,
 ]
 

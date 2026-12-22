@@ -70,7 +70,7 @@ Undo and redo have their own keys on [Undo and redo](undo-redo.md#undo-and-redo)
 
 **Details.** The edit points are the sequence's start and end, every cut between two entries, both edges of a transition's blend, and every chapter marker inside the sequence. From exactly on one, a jump moves to the adjacent one rather than staying put; at either end the jump stays there. These are the same instants Split at playhead, Freeze frame and the marks act on, so a mark set after a jump lands exactly on the cut.
 
-**Related.** [Snapping on release](#snapping-on-release) · [Split at playhead](editing-video.md#split-at-playhead)
+**Related.** [Snapping on release](#snapping-on-release) · [Split at playhead](editing-video.md#split-at-playhead) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Snapping on release
 
@@ -90,7 +90,7 @@ Undo and redo have their own keys on [Undo and redo](undo-redo.md#undo-and-redo)
 
 **Details.** Each mark is set at the playhead and shows at once as a bracket on the seek bar — opening right for in, left for out — so a lone mark is visible too. While the in mark lies before the out mark, the span between them is highlighted in amber and is the **marked range**: the [export dialog's Range line](export.md#the-range-line) offers it in every format, GIF and MP3 included. An inverted pair, or a single mark, is no range. A mark inside a transition or an effect exports exactly what the preview shows at that instant — mid-blend if that is where it sits, with no snapping. Marks are session-only: they are never saved into the project file and are gone after a reload.
 
-**Related.** [Loop](#loop) · [What is saved where](concepts.md#what-is-saved-where)
+**Related.** [Loop](#loop) · [What is saved where](concepts.md#what-is-saved-where) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Loop
 
@@ -100,7 +100,7 @@ Undo and redo have their own keys on [Undo and redo](undo-redo.md#undo-and-redo)
 
 **Details.** With a valid marked range, reaching the out mark jumps back to the in mark and keeps playing until you pause; the out mark's own frame is never played twice. **Play** from outside the range starts at the in mark; from inside it, where the playhead is. With no valid range, the whole sequence loops instead of stopping at its end. Loop is session-only like the marks, and turning it on or off is not an edit.
 
-**Related.** [Export marks](#export-marks) · [Visual editors: Loop](visual-editors.md#loop)
+**Related.** [Export marks](#export-marks) · [Visual editors: Loop](visual-editors.md#loop) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Review speed
 
@@ -112,7 +112,7 @@ Undo and redo have their own keys on [Undo and redo](undo-redo.md#undo-and-redo)
 
 It **multiplies** with a clip's own [speed segment](editing-video.md#speed-segments-and-pauses): a clip already slowed to 0.5× reviewed at 2× plays at 1×, and one sped up to 2× reviewed at 2× plays at 4×. Everything the preview plays takes the rate together — the sequence, audio tracks, video overlays, and the time a [still](timeline.md#the-header) or a [pause](editing-video.md#speed-segments-and-pauses) holds for — so the picture and the sound stay in step. Voices keep their pitch, as the browser's own fast playback does.
 
-**Related.** [Loop](#loop) · [The transport](#the-transport) · [Speed segments and pauses](editing-video.md#speed-segments-and-pauses)
+**Related.** [Loop](#loop) · [The transport](#the-transport) · [Speed segments and pauses](editing-video.md#speed-segments-and-pauses) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Chapter markers
 
@@ -122,7 +122,7 @@ It **multiplies** with a clip's own [speed segment](editing-video.md#speed-segme
 
 **Details.** Adding a marker places it at the playhead, rounded to the millisecond, named *Chapter N* where N counts the markers so far, and opens its name for editing: Enter commits, Escape or an empty name keeps the default. Adding on an instant that already has a marker reopens that marker's name instead of doubling it. Each marker inside the sequence is a small numbered tick under the seek bar's track; its name is the tick's hover title and accessible name, and the readout appends the name while the playhead stands on it. The tick is a menu: **Rename…**, **Move to playhead** and **Remove**. Markers are edit points — ↑ / ↓ land on them and a released seek snaps to them. A marker is at a time of the sequence, not attached to a clip, so it stays where it is when clips around it are edited — except by [Cut out marked range](editing-video.md#cut-out-marked-range), which moves the markers after the range earlier with the picture and removes those inside it; one that ends up past the sequence's end is kept but not drawn, and the readout says how many are. Markers are part of the project — saved in the file and the autosave, restored on open — and adding, renaming, moving and removing one are each one undo step.
 
-**Related.** [Jumping to cuts](#jumping-to-cuts) · [What is saved where](concepts.md#what-is-saved-where)
+**Related.** [Jumping to cuts](#jumping-to-cuts) · [What is saved where](concepts.md#what-is-saved-where) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 **Shortcuts.** M adds a marker at the playhead.
 
@@ -150,7 +150,7 @@ It **multiplies** with a clip's own [speed segment](editing-video.md#speed-segme
 
 **Details.** The panel switches to the clip with its own transport, and **Back to sequence** or **Esc** returns to the sequence exactly where it was. While a clip is previewed, **Space**, **←** / **→** and **Home** / **End** drive the previewed clip, not the sequence; **↑** / **↓**, **I**, **O**, **M**, **Q**, **W** and **X** do nothing, since there is no sequence to jump in, mark, trim or cut; **?** and **F1** still open the cheat sheet and the guide. The full account is on [Media library](media-library.md#preview-a-clip).
 
-**Related.** [Preview a clip](media-library.md#preview-a-clip)
+**Related.** [Preview a clip](media-library.md#preview-a-clip) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 **Shortcuts.** Esc returns to the sequence.
 

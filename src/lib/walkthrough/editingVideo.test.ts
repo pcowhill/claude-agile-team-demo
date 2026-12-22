@@ -114,8 +114,8 @@ describe('trim and split walkthroughs (#1307, batch 1)', () => {
     expect(at(halves, 0)).toBe('finish')
     // Undo of the split: back to the menu, the playhead still in the clip.
     expect(at(whole, 4)).toBe('open-frame-menu')
-    const [, , , , , move, frame, choose] = SPLIT_AT_PLAYHEAD_WALKTHROUGH.steps
-    expect([move.id, frame.id, choose.id]).toEqual(['move-playhead', 'open-frame-menu', 'choose-split'])
+    const [, , , , , back, move, frame, choose] = SPLIT_AT_PLAYHEAD_WALKTHROUGH.steps
+    expect([back.id, move.id, frame.id, choose.id]).toEqual(['back-to-sequence', 'move-playhead', 'open-frame-menu', 'choose-split'])
     expect(frame.target(world())?.selector).toBe('.preview-frame-menu > .menu-trigger')
     expect(choose.target(world())).toEqual({ selector: `${FRAME_MENU} [role="menuitem"]`, text: 'Split at playhead' })
   })

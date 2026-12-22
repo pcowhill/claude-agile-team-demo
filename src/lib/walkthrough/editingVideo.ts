@@ -7,6 +7,7 @@ import {
   clipPictureOpeningSteps,
   clipTimingOpeningSteps,
   effectMenuSteps,
+  frameMenuSteps,
   hasSplitClip,
   inInspector,
   inList,
@@ -217,9 +218,6 @@ export const TRIM_WINDOW_WALKTHROUGH: Walkthrough = {
     'Done: your clip is trimmed. **Trim…** opens the window again whenever you want to change it, and **Undo** puts the clip back as it was.',
 }
 
-/** The Preview's Frame ▾ (#417), where Split at playhead is. */
-const FRAME_MENU = '[role="menu"][aria-label="Frame menu"]'
-
 /**
  * **Split at playhead** (#1307, batch 1): the opening, the playhead into
  * the clip, then **Frame ▾** › **Split at playhead**. The split is done
@@ -232,20 +230,7 @@ export const SPLIT_AT_PLAYHEAD_WALKTHROUGH: Walkthrough = {
   steps: [
     ...clipOnTimelineSteps,
     ...playheadSteps('preview', hasSplitClip),
-    {
-      id: 'open-frame-menu',
-      text: 'Click **Frame ▾** under the **Preview**.',
-      panel: 'preview',
-      target: () => ({ selector: '.preview-frame-menu > .menu-trigger' }),
-      done: (world) => hasSplitClip(world) || world.present({ selector: FRAME_MENU }),
-    },
-    {
-      id: 'choose-split',
-      text: 'Choose **Split at playhead**.',
-      panel: 'preview',
-      target: () => ({ selector: `${FRAME_MENU} [role="menuitem"]`, text: 'Split at playhead' }),
-      done: hasSplitClip,
-    },
+    ...frameMenuSteps('Split at playhead', hasSplitClip, { id: 'choose-split' }),
   ],
   finish:
     'Done: the clip is cut in two at the playhead, and each part can be trimmed, moved or removed on its own. **Undo** takes the cut back.',
