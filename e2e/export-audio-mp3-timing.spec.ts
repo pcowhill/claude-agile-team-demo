@@ -48,14 +48,16 @@ const MP3_KBPS = 192
  * exports in CI (#1108) read 4.0-4.1, 15.6-30.1 ms, and 41.7-44.8 ms in
  * 12 of them, with no head trim at all. In the 300 of them run with the
  * tone stepped in level, every export opened on the source's first
- * sample, the 6 late ones included: the whole track starts late, intact,
- * with nothing lost from its head. So 44.5 ms is
- * latency, and Firefox gets 60 ms: above every mode seen, and below
- * #908's 107-147 ms. Its bound no longer sits between latency and the
- * head-trim defect, so the head-trim test catches that defect by level,
- * which latency cannot change (`QUIET_HEAD`, below).
+ * sample, the 6 late ones included, with its later steps exactly 20 ms
+ * apart: the track starts late, with nothing lost from its head. So
+ * 44.5 ms is latency. 150 head-trim exports then read up to 64.8 ms, with
+ * the tone's level at the onset (run 50932352375). Firefox gets 90 ms:
+ * above every reading seen, and below #908's 107-147 ms, which the first
+ * test's duration check catches too. Its bound no longer sits between
+ * latency and the head-trim defect, so the head-trim test catches that
+ * defect by level, which latency cannot change (`QUIET_HEAD`, below).
  */
-const ONSET_BOUND: Record<string, number> = { chromium: 0.03, firefox: 0.06 }
+const ONSET_BOUND: Record<string, number> = { chromium: 0.03, firefox: 0.09 }
 const onsetBound = (browserName: string) => ONSET_BOUND[browserName] ?? 0.02
 
 /** The reference: SECONDS of stereo at `sampleRate`, the tone from sample 0 for TONE_SECONDS, as LAME encodes it. */
