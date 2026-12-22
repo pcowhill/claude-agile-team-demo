@@ -1546,6 +1546,7 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
             library={library.clips}
             selection={anchorOf(selected)}
             panels={panelArrangement}
+            playhead={playheadRef}
             onEnd={() => setWalkthroughId(null)}
           />
         )}

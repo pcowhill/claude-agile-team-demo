@@ -1,9 +1,8 @@
-import { readFile } from 'node:fs/promises'
-import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
 import { FRESH_PROFILE } from '../src/test/listLayout'
 import { expectNoHorizontalScroll } from './layout'
+import { bubble, CLIP, expectBubbleClear, expectStep, importClip, inspector, POSITION, setUp, startWalkthrough, timeline, undo } from './walkthrough'
 
 /**
  * Guide walkthroughs (#1303, the design the customer approved in #1301):
@@ -19,59 +18,14 @@ import { expectNoHorizontalScroll } from './layout'
  * nothing.
  */
 
-const CLIP = 'trim-clip.webm'
-const POSITION = `${CLIP} at position 1`
-
-const bubble = (page: Page): Locator => page.getByTestId('walkthrough')
-const inspector = (page: Page): Locator => page.getByRole('region', { name: 'Inspector', exact: true })
-const timeline = (page: Page): Locator => page.getByRole('region', { name: 'Timeline', exact: true })
-
-/** Waits for the bubble to show `step`, its control found, and returns its text. */
-async function expectStep(page: Page, step: string): Promise<string> {
-  await expect(bubble(page)).toHaveAttribute('data-step', step)
-  await expect(bubble(page)).toHaveAttribute('data-target-found', 'true')
-  await expect(page.getByTestId('walkthrough-highlight')).toBeVisible()
-  return (await page.getByTestId('walkthrough-text').textContent()) ?? ''
-}
+/** Opens the guide at Zooms and presses its Show me in my project. */
+const startZoomWalkthrough = (page: Page) => startWalkthrough(page, 'editing-video/zooms', 'Zooms')
 
 async function chooseWorkspace(page: Page, label: string) {
   await page.getByRole('button', { name: 'View', exact: true }).click()
   await page.getByRole('menuitem', { name: 'Workspace', exact: true }).click()
   await page.getByRole('menu', { name: 'Workspace' }).getByRole('menuitem', { name: label, exact: true }).click()
   await expect(page.getByRole('menu')).toHaveCount(0)
-}
-
-/** Ctrl+Z, from no text field: the app's Undo (the Timeline List's button sits behind its tab). */
-async function undo(page: Page) {
-  await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())
-  await page.keyboard.press('Control+z')
-}
-
-/**
- * The bubble lies inside the window, and does not overlap the outline
- * around its control (which is the control's box grown by 3 px, so clear
- * of it is clear of the control). Both read in one page read, from the
- * same frame.
- */
-async function expectBubbleClear(page: Page, what: string) {
-  await expect
-    .poll(
-      () =>
-        page.evaluate(() => {
-          const bubble = document.querySelector('[data-testid="walkthrough"]')!.getBoundingClientRect()
-          const outline = document.querySelector('[data-testid="walkthrough-highlight"]')!.getBoundingClientRect()
-          const inside =
-            bubble.left >= 0 && bubble.top >= 0 && bubble.right <= window.innerWidth && bubble.bottom <= window.innerHeight
-          const overlaps =
-            bubble.left < outline.right &&
-            outline.left < bubble.right &&
-            bubble.top < outline.bottom &&
-            outline.top < bubble.bottom
-          return { inside, overlaps }
-        }),
-      { message: `${what}: the bubble inside the window and off its control` },
-    )
-    .toEqual({ inside: true, overlaps: false })
 }
 
 /**
@@ -106,31 +60,6 @@ async function expectOutlined(control: Locator, what: string) {
       { message: `the outline around ${what}` },
     )
     .toBe(true)
-}
-
-async function importClip(page: Page) {
-  await page.getByTestId('clip-file-input').setInputFiles([
-    { name: CLIP, mimeType: 'video/webm', buffer: await readFile(join('e2e', 'fixtures', CLIP)) },
-  ])
-}
-
-/** Opens the guide at Zooms and presses Show me in my project. */
-async function startZoomWalkthrough(page: Page) {
-  await page.evaluate(() => {
-    window.location.hash = '#guide/editing-video/zooms'
-  })
-  const guide = page.getByRole('complementary', { name: 'User Guide' })
-  await expect(guide.getByRole('heading', { name: 'Zooms', exact: true })).toBeVisible()
-  await guide.getByRole('button', { name: 'Show me in my project', exact: true }).click()
-  await expect(bubble(page)).toBeVisible()
-}
-
-/** A clip on the timeline, selected, the Inspector open on it: a double-click on its block. */
-async function setUp(page: Page) {
-  await importClip(page)
-  await page.getByRole('button', { name: `Add ${CLIP} to timeline` }).click()
-  await timeline(page).locator('.tt-block').first().dblclick()
-  await expect(inspector(page).getByRole('button', { name: `+ Effect on ${POSITION}`, exact: true })).toBeVisible()
 }
 
 /** Next through the six settings steps, changing the scale on the first. */
@@ -365,12 +294,13 @@ test.describe('guide walkthroughs (#1303)', () => {
       window.location.hash = '#guide/editing-video/zooms'
     })
     const guide = page.getByRole('complementary', { name: 'User Guide' })
-    await expect(guide.getByRole('button', { name: 'Show me in my project', exact: true })).toHaveCount(1)
-    // It sits right under the Zooms heading, before the first paragraph.
-    const follows = await guide.getByRole('heading', { name: 'Zooms', exact: true }).evaluate(
-      (heading) => heading.nextElementSibling?.querySelector('button')?.textContent ?? null,
+    await expect(guide.getByRole('heading', { name: 'Zooms', exact: true })).toBeVisible()
+    // Each sits right under its section's heading, before the first
+    // paragraph: on this page, the four sections with a walkthrough (#1307).
+    const headings = await guide.getByRole('button', { name: 'Show me in my project', exact: true }).evaluateAll((buttons) =>
+      buttons.map((button) => button.parentElement?.previousElementSibling?.textContent ?? null),
     )
-    expect(follows).toBe('Show me in my project')
+    expect(headings).toEqual(['Trimming', 'The Trim window', 'Split at playhead', 'Zooms'])
   })
 
   test('at 700×800 a control scrolled out of its panel is not outlined outside that panel (#1309)', async ({

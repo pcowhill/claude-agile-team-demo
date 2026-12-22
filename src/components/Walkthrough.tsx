@@ -5,6 +5,8 @@ import type { MediaKind } from '../lib/mediaLibrary'
 import type { PanelArrangement } from '../lib/panelLayout'
 import type { PluginRuntime } from '../lib/plugins'
 import { isPanelOpen, isPanelShowing } from '../lib/panelLayout'
+import { createPlayheadStore } from '../lib/playheadStore'
+import type { PlayheadStore } from '../lib/playheadStore'
 import type { Selection } from '../lib/selection'
 import type { TimelineState } from '../lib/timeline'
 import { acknowledgedKey, currentStep, findTarget, stepCount } from '../lib/walkthrough'
@@ -36,7 +38,12 @@ export interface WalkthroughProps {
   onEnd: () => void
   /** Injectable for tests; the app uses its plugin runtime singleton. Steps read which plugins are on (#1306). */
   runtime?: PluginRuntime
+  /** The app's playhead (#1307: the Playhead sequence reads it). Without one, the playhead stands at 0. */
+  playhead?: PlayheadStore
 }
+
+/** The playhead of a walkthrough given none: at 0, and never moving. */
+const STILL_PLAYHEAD = createPlayheadStore()
 
 /** A step's text, with its `**bold**` control names. */
 function richText(text: string): ReactNode {
@@ -111,6 +118,7 @@ export function Walkthrough({
   panels,
   onEnd,
   runtime = pluginRuntime,
+  playhead = STILL_PLAYHEAD,
 }: WalkthroughProps) {
   const [acknowledged, setAcknowledged] = useState<ReadonlySet<string>>(() => new Set())
   const [shown, setShown] = useState<ReadonlySet<string>>(() => new Set())
@@ -122,6 +130,11 @@ export function Walkthrough({
   // A plugin turned on or off is a change the steps read (#1306: the
   // opening waits for Sample media), so it re-renders the walkthrough.
   const pluginsVersion = useSyncExternalStore(runtime.subscribe, () => runtime.version)
+  // The playhead is a change the steps read too (#1307: the Playhead
+  // sequence). While the video plays this re-renders the bubble each
+  // frame, which reads the steps afresh and moves nothing that has not
+  // changed.
+  const playheadTime = useSyncExternalStore(playhead.subscribe, () => playhead.current)
 
   const world = useMemo<WalkthroughWorld>(
     () => ({
@@ -133,12 +146,13 @@ export function Walkthrough({
       present: (target) => findTarget(target) !== null,
       acknowledged,
       pluginOn: (id) => runtime.isEnabled(id),
+      playhead: playheadTime,
     }),
     // pluginsVersion is not read in here: `pluginOn` reads the runtime
     // live. It is a dependency so a plugin turned on or off makes a new
     // world, and what is memoized on the world reads it afresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [timeline, library, selection, panels, acknowledged, runtime, pluginsVersion],
+    [timeline, library, selection, panels, acknowledged, runtime, pluginsVersion, playheadTime],
   )
   // Read in render, not memoized on `world`: the page is part of what it reads.
   const current = currentStep(walkthrough, world)
