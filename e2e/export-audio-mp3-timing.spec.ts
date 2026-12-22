@@ -86,12 +86,14 @@ interface Decoded {
   offset: number
   /** The peak level 3-15 ms after the onset. */
   level: number
+  /** The peak level from 5 ms after the tone's TONE_SECONDS to the file's end (#1335). */
+  after: number
 }
 
 /** Decodes the file in the page and finds where the tone starts and stops on channel 0. */
 async function decode(page: Page, bytes: Buffer): Promise<Decoded> {
   return await page.evaluate(
-    async ({ base64, threshold }) => {
+    async ({ base64, threshold, toneSeconds }) => {
       const data = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))
       const context = new AudioContext()
       try {
@@ -111,18 +113,24 @@ async function decode(page: Page, bytes: Buffer): Promise<Decoded> {
         for (let index = first + Math.round(0.003 * buffer.sampleRate); index < to; index++) {
           level = Math.max(level, Math.abs(samples[index]))
         }
+        // Anything heard after the tone has had its full length, and 5 ms more.
+        let after = 0
+        for (let index = first + Math.round((toneSeconds + 0.005) * buffer.sampleRate); index < samples.length; index++) {
+          after = Math.max(after, Math.abs(samples[index]))
+        }
         return {
           duration: buffer.duration,
           sampleRate: buffer.sampleRate,
           onset: first / buffer.sampleRate,
           offset: last / buffer.sampleRate,
           level,
+          after,
         }
       } finally {
         await context.close()
       }
     },
-    { base64: bytes.toString('base64'), threshold: ONSET_THRESHOLD },
+    { base64: bytes.toString('base64'), threshold: ONSET_THRESHOLD, toneSeconds: TONE_SECONDS },
   )
 }
 
@@ -159,7 +167,7 @@ function toneAfterQuietHead(head: number): Buffer {
 /**
  * #908's arrangement — a SECONDS slate and a TONE_SECONDS tone at offset 0,
  * Volume VOLUME — exported as MP3 and compared with the reference. With
- * `headTrim`, the track's source carries that much silence first and its
+ * `headTrim`, the track's source carries that much quiet tone first and its
  * in-point trims it off, so the tone is still the track's first sound.
  */
 async function exportAgainstReference(page: Page, browserName: string, headTrim = 0) {
@@ -203,8 +211,17 @@ async function exportAgainstReference(page: Page, browserName: string, headTrim 
     `[${browserName}] head trim ${headTrim} s. ${exported.sampleRate} Hz. Export: ` +
       `${exported.duration.toFixed(4)} s, tone ${exported.onset.toFixed(4)}–${exported.offset.toFixed(4)} s. ` +
       `Reference: ${reference.duration.toFixed(4)} s, tone ${reference.onset.toFixed(4)}–` +
-      `${reference.offset.toFixed(4)} s. Export lag ${(lag * 1000).toFixed(1)} ms, opening level ${exported.level.toFixed(3)}.`,
+      `${reference.offset.toFixed(4)} s. Export lag ${(lag * 1000).toFixed(1)} ms, opening level ${exported.level.toFixed(3)}, ` +
+      `level after the tone ${exported.after.toFixed(3)}.`,
   )
+  // Nothing sounds once the tone has played out (#1335). A track element
+  // that ended a moment before its window did was restarted by the next
+  // tick, so the export carried the source's first ~15 ms after its end:
+  // 32 of 300 Chromium exports, measured on #1334.
+  expect(
+    exported.after,
+    `level ${exported.after.toFixed(3)} after the tone's end: its source played again`,
+  ).toBeLessThanOrEqual(ONSET_THRESHOLD)
   return { exported, lag }
 }
 

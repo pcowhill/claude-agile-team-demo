@@ -608,6 +608,24 @@ describe('syncTrackReplay (#105)', () => {
     expect(element.volume).toBe(0)
   })
 
+  it('leaves an element that ended a moment before its window does, not restarting it (#1335)', () => {
+    // The source [10, 22) played to its end with the clock still 10 ms
+    // inside the window. play() on an ended element restarts it from 0, so
+    // the export would carry the source's opening after its end.
+    const element = fakeTrackElement({ currentTime: 22, ended: true })
+    syncTrackReplay(exportTrack(), element, 16.99)
+    expect(element.playCalls).toBe(0)
+    expect(element.currentTime).toBe(22)
+    expect(element.paused).toBe(true)
+  })
+
+  it('still seeks and plays an ended element due somewhere else in its window (#1335)', () => {
+    const element = fakeTrackElement({ currentTime: 22, ended: true })
+    syncTrackReplay(exportTrack(), element, 6)
+    expect(element.playCalls).toBe(1)
+    expect(element.currentTime).toBe(11)
+  })
+
   it('holds a not-yet-started track paused and cued at its in-point', () => {
     const element = fakeTrackElement({ currentTime: 3 })
     syncTrackReplay(exportTrack(), element, 1)
