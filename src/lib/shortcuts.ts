@@ -108,6 +108,10 @@ export const TIMELINE_DRAG_SCOPE = 'While dragging a Timeline block'
  */
 export const WALKTHROUGH_SCOPE = 'In a walkthrough bubble'
 
+/** How far an arrow on a walkthrough bubble's ⠿ handle moves the bubble (#1314), and with Shift. */
+export const WALKTHROUGH_NUDGE_PX = 20
+export const WALKTHROUGH_LARGE_NUDGE_PX = 100
+
 export const shortcutsFor = (stepSeconds: number, largeStepSeconds: number): readonly Shortcut[] => [
   { keys: ['Space'], does: 'Play / pause the preview' },
   { keys: ['← / →'], does: `Step the playhead ${stepSeconds} s back / forward` },
@@ -190,6 +194,12 @@ export const shortcutsFor = (stepSeconds: number, largeStepSeconds: number): rea
   { keys: ['Enter'], does: 'Select the block and open the Inspector on it', scope: TIMELINE_BLOCK_SCOPE },
   { keys: ['Esc'], does: 'Cancel the drag, leaving the block where it was', scope: TIMELINE_DRAG_SCOPE },
   { keys: ['Esc'], does: 'End the walkthrough', scope: WALKTHROUGH_SCOPE },
+  {
+    keys: ['← / →', '↑ / ↓'],
+    does: `Move the bubble ${WALKTHROUGH_NUDGE_PX} px, while its ⠿ handle has the focus`,
+    scope: WALKTHROUGH_SCOPE,
+  },
+  { keys: ['Shift + ← / →', 'Shift + ↑ / ↓'], does: `Move the bubble ${WALKTHROUGH_LARGE_NUDGE_PX} px`, scope: WALKTHROUGH_SCOPE },
   { keys: ['Alt'], does: 'Hold to place the block freely, without snapping', scope: TIMELINE_DRAG_SCOPE },
 ]
 

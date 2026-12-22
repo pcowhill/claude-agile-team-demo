@@ -57,12 +57,42 @@
 
 .walkthrough-progress {
   display: flex;
+  align-items: center;
   justify-content: space-between;
   gap: 0.5rem;
   margin: 0 0 0.35rem;
   color: #ffb347;
   font-size: 0.75rem;
   font-weight: 600;
+}
+
+/* The handle the bubble is dragged by (#1314): a grip at the start of the
+   heading row. The pointer is held from press to release, so it never
+   scrolls the page or selects text on the way. */
+.walkthrough-handle {
+  flex: none;
+  padding: 0 0.3rem;
+  border: 1px solid transparent;
+  background: none;
+  color: #ffb347;
+  font-size: 0.85rem;
+  line-height: 1.2;
+  cursor: grab;
+  touch-action: none;
+  user-select: none;
+}
+
+.walkthrough-handle:hover,
+.walkthrough-handle:focus-visible {
+  border-color: #ffb347;
+}
+
+.walkthrough-handle:active {
+  cursor: grabbing;
+}
+
+.walkthrough-title {
+  flex: 1;
 }
 
 .walkthrough-count {

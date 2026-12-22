@@ -80,9 +80,10 @@ test('? opens the shortcut cheat sheet; Escape closes it', async ({ page }) => {
   // dialog sits at its width cap:
   // 1. One <kbd> per alternative combo. #287's actual defect was both Redo
   //    alternatives joined in one <kbd> ('… or …'), which wraps mid-combo;
-  //    per-combo <kbd>s are what #289 split them into. 51 = 46 rows + Redo's
+  //    per-combo <kbd>s are what #289 split them into. 55 = 48 rows + Redo's
   //    and both Deletes' second alternatives + the two panel-divider rows' second
-  //    alternatives (↑ / ↓, #1103) (the I / O row joined in #417, M in #487,
+  //    alternatives (↑ / ↓, #1103) + the walkthrough handle's two rows' second
+  //    alternatives (↑ / ↓, #1314) (the I / O row joined in #417, M in #487,
   //    F1 in #478, R in #522, the shape editor's Delete / Backspace and
   //    Ctrl/Cmd + D in #686, the Trim window's five rows in #707, Q / W in
   //    #710, X in #823, the Split window's four rows in #825, the Cut
@@ -90,10 +91,11 @@ test('? opens the shortcut cheat sheet; Escape closes it', async ({ page }) => {
   //    the panel tab's two in #1105, the timeline views' Esc in #1139, a
   //    focused Timeline block's four in #1140, a Timeline drag's Esc in
   //    #1141 and its Alt in #1141's part 2, the Timeline's Delete / Backspace
-  //    in #1145's step 3, a walkthrough bubble's Esc in #1303) —
+  //    in #1145's step 3, a walkthrough bubble's Esc in #1303, its ⠿ handle's
+  //    two arrow rows in #1314) —
   //    update alongside shortcutsFor when a shortcut is added or changed.
   const combos = dialog.locator('.shortcut-row kbd')
-  await expect(combos).toHaveCount(51)
+  await expect(combos).toHaveCount(55)
   // 2. Every combo's box lies inside its own row — the box that actually
   //    breaks when a combo grows too wide. Measured before writing this: a
   //    nowrap combo wider than the 45% column does not wrap and does not

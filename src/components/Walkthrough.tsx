@@ -1,5 +1,5 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react'
-import type { KeyboardEvent as ReactKeyboardEvent, ReactNode } from 'react'
+import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import type { MediaKind } from '../lib/mediaLibrary'
 import type { PanelArrangement } from '../lib/panelLayout'
@@ -11,6 +11,7 @@ import type { Selection } from '../lib/selection'
 import type { TimelineState } from '../lib/timeline'
 import { acknowledgedKey, currentStep, findTarget, stepCount } from '../lib/walkthrough'
 import type { CurrentStep, Walkthrough as WalkthroughSpec, WalkthroughWorld } from '../lib/walkthrough'
+import { WALKTHROUGH_LARGE_NUDGE_PX, WALKTHROUGH_NUDGE_PX } from '../lib/shortcuts'
 import { clipBox, placeBubble } from '../lib/walkthroughPlacement'
 import type { Box } from '../lib/walkthroughPlacement'
 import { pluginRuntime } from '../plugins/runtime'
@@ -110,6 +111,27 @@ function clientBox(element: Element): Box {
 
 const stepKey = (current: CurrentStep): string => (current.kind === 'finish' ? 'finish' : current.step.id)
 
+/**
+ * Where the user dragged the bubble (#1314), and on which step: it stays
+ * there for that step only, and the next step is placed automatically.
+ */
+interface MovedBubble {
+  key: string
+  left: number
+  top: number
+}
+
+/** The arrow keys' directions, for moving the bubble from its handle (#1314). */
+const ARROW_DELTAS: Readonly<Record<string, readonly [number, number]>> = {
+  ArrowLeft: [-1, 0],
+  ArrowRight: [1, 0],
+  ArrowUp: [0, -1],
+  ArrowDown: [0, 1],
+}
+
+/** `value` kept within [0, max], or 0 when nothing fits. */
+const within = (value: number, max: number): number => Math.min(Math.max(value, 0), Math.max(max, 0))
+
 export function Walkthrough({
   walkthrough,
   timeline,
@@ -127,6 +149,11 @@ export function Walkthrough({
   const bubbleRef = useRef<HTMLElement>(null)
   const highlightRef = useRef<HTMLDivElement>(null)
   const arrowRef = useRef<HTMLDivElement>(null)
+  // Where the user dragged the bubble, read by the frame loop below
+  // (#1314), and the drag in progress: the pointer, and where on the
+  // bubble it took hold.
+  const movedRef = useRef<MovedBubble | null>(null)
+  const dragRef = useRef<{ pointerId: number; dx: number; dy: number } | null>(null)
   // A plugin turned on or off is a change the steps read (#1306: the
   // opening waits for Sample media), so it re-renders the walkthrough.
   const pluginsVersion = useSyncExternalStore(runtime.subscribe, () => runtime.version)
@@ -238,6 +265,9 @@ export function Walkthrough({
   useLayoutEffect(() => {
     let frame = 0
     const ancestors = element === null ? [] : clippingAncestors(element)
+    // A bubble dragged on another step goes back to automatic placement
+    // (#1314), and stays there if that step comes back.
+    if (movedRef.current !== null && movedRef.current.key !== key) movedRef.current = null
     const place = () => {
       const bubble = bubbleRef.current
       const highlight = highlightRef.current
@@ -268,18 +298,29 @@ export function Walkthrough({
           highlight.style.width = `${outline.width}px`
           highlight.style.height = `${outline.height}px`
         }
-        const placed = placeBubble(
-          shown,
-          { width: bubble.offsetWidth, height: bubble.offsetHeight },
-          { width: window.innerWidth, height: window.innerHeight },
-          openMenus(),
-        )
-        bubble.style.left = `${placed.left}px`
-        bubble.style.top = `${placed.top}px`
-        bubble.dataset.side = placed.side
-        arrow.hidden = placed.side === 'none'
-        arrow.style.left = placed.side === 'above' || placed.side === 'below' ? `${placed.arrow}px` : ''
-        arrow.style.top = placed.side === 'left' || placed.side === 'right' ? `${placed.arrow}px` : ''
+        const moved = movedRef.current
+        if (moved !== null && moved.key === key) {
+          // Dragged on this step (#1314): where the user put it, kept inside
+          // the window as it resizes. The arrow belongs to a side of the
+          // control, so it goes; the outline still shows the control.
+          bubble.style.left = `${within(moved.left, window.innerWidth - bubble.offsetWidth)}px`
+          bubble.style.top = `${within(moved.top, window.innerHeight - bubble.offsetHeight)}px`
+          bubble.dataset.side = 'moved'
+          arrow.hidden = true
+        } else {
+          const placed = placeBubble(
+            shown,
+            { width: bubble.offsetWidth, height: bubble.offsetHeight },
+            { width: window.innerWidth, height: window.innerHeight },
+            openMenus(),
+          )
+          bubble.style.left = `${placed.left}px`
+          bubble.style.top = `${placed.top}px`
+          bubble.dataset.side = placed.side
+          arrow.hidden = placed.side === 'none'
+          arrow.style.left = placed.side === 'above' || placed.side === 'below' ? `${placed.arrow}px` : ''
+          arrow.style.top = placed.side === 'left' || placed.side === 'right' ? `${placed.arrow}px` : ''
+        }
       }
       frame = requestAnimationFrame(place)
     }
@@ -292,6 +333,46 @@ export function Walkthrough({
     const ackKey = acknowledgedKey(current.step, world)
     setAcknowledged((before) => new Set(before).add(ackKey))
   }, [current, world])
+
+  // Dragging the bubble by its handle (#1314). The handle holds the pointer
+  // from press to release, so the release lands on the handle, and nothing
+  // under the drop is clicked. The frame loop above writes the position.
+  const startDrag = (event: ReactPointerEvent<HTMLElement>) => {
+    const bubble = bubbleRef.current
+    if (event.button !== 0 || bubble === null) return
+    event.preventDefault()
+    const rect = bubble.getBoundingClientRect()
+    dragRef.current = { pointerId: event.pointerId, dx: event.clientX - rect.left, dy: event.clientY - rect.top }
+    event.currentTarget.setPointerCapture(event.pointerId)
+  }
+  const drag = (event: ReactPointerEvent<HTMLElement>) => {
+    const held = dragRef.current
+    if (held === null || held.pointerId !== event.pointerId) return
+    movedRef.current = { key, left: event.clientX - held.dx, top: event.clientY - held.dy }
+  }
+  const endDrag = (event: ReactPointerEvent<HTMLElement>) => {
+    if (dragRef.current?.pointerId !== event.pointerId) return
+    dragRef.current = null
+    if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId)
+  }
+
+  // The handle's arrows move the bubble too (#1314), as a focused panel
+  // divider's move the divider (#1103): app-wide they step the playhead,
+  // and a focused button already keeps them from the transport.
+  const nudge = (event: ReactKeyboardEvent<HTMLElement>) => {
+    const delta = ARROW_DELTAS[event.key]
+    const bubble = bubbleRef.current
+    if (delta === undefined || bubble === null) return
+    event.preventDefault()
+    event.stopPropagation()
+    const step = event.shiftKey ? WALKTHROUGH_LARGE_NUDGE_PX : WALKTHROUGH_NUDGE_PX
+    const rect = bubble.getBoundingClientRect()
+    movedRef.current = {
+      key,
+      left: within(rect.left + delta[0] * step, window.innerWidth - rect.width),
+      top: within(rect.top + delta[1] * step, window.innerHeight - rect.height),
+    }
+  }
 
   // Escape ends the walkthrough only while the focus is in the bubble
   // (#1301): every other Escape in the app keeps its meaning.
@@ -318,7 +399,25 @@ export function Walkthrough({
       >
         <div ref={arrowRef} className="walkthrough-arrow" aria-hidden="true" />
         <p className="walkthrough-progress">
-          Show me: {walkthrough.title}
+          {/* Not on the last bubble (#1314): it points at nothing, and
+              Close, its only button, takes it away. */}
+          {!finish && (
+            <button
+              type="button"
+              className="walkthrough-handle"
+              aria-label="Move this tip"
+              title="Drag to move this tip out of the way, or use the arrow keys. It goes back beside the next step's control."
+              data-testid="walkthrough-handle"
+              onPointerDown={startDrag}
+              onPointerMove={drag}
+              onPointerUp={endDrag}
+              onPointerCancel={endDrag}
+              onKeyDown={nudge}
+            >
+              ⠿
+            </button>
+          )}
+          <span className="walkthrough-title">Show me: {walkthrough.title}</span>
           <span className="walkthrough-count">
             {finish ? 'Done' : `Step ${count.index} of ${count.total}`}
           </span>
