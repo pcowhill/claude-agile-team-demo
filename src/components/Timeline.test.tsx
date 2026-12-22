@@ -65,6 +65,10 @@ import {
   subtitleStyleToggle,
 } from '../test/timelineMenu'
 
+// These tests drive the whole app, and the slowest takes 2.5 to 3.9 s on CI's
+// usual machines and once 5.07 s on a slow one, past vitest's 5 s (#1383).
+vi.setConfig({ testTimeout: 15_000 })
+
 vi.mock('../lib/probeMedia', () => ({
   probeMediaFile: vi.fn(),
 }))
