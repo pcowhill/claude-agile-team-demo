@@ -160,7 +160,15 @@ export function createFrameScheduler(
   intervalMs: number,
   environment: FrameSchedulerEnvironment = browserEnvironment(),
 ): FrameScheduler {
-  const timer = environment.createTimer()
+  // Measurement only (#1390), never to merge: with `__lazyTimer`, no worker
+  // until a frame is first asked for while the page is hidden.
+  const eager = (globalThis as { __lazyTimer?: boolean }).__lazyTimer !== true
+  let made: FrameTimer | null = eager ? environment.createTimer() : null
+  const timer: FrameTimer = {
+    arm: (delayMs, onFire) => (made ??= environment.createTimer()).arm(delayMs, onFire),
+    cancel: () => made?.cancel(),
+    dispose: () => made?.dispose(),
+  }
   let frameHandle: number | null = null
   let callback: (() => void) | null = null
 

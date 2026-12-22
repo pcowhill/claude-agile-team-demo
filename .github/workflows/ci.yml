@@ -339,7 +339,6 @@ jobs:
         if: ${{ inputs.playwright }}
         env:
           PLAYWRIGHT_ARGS: ${{ inputs.playwright }}
-          DEBUG: 'pw:browser'
         run: printf '%s\n' "$PLAYWRIGHT_ARGS" | xargs npx playwright test --project=${{ matrix.project }}
 
       - name: Kernel log (#1390, measurement only)
