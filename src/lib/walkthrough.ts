@@ -4,8 +4,8 @@ import { PANEL_TITLES } from './panelLayout'
 import { splitTargetAt } from './playback'
 import type { PanelId } from './panelLayout'
 import type { Selection } from './selection'
-import { isStillEntry, zoomsOf } from './timeline'
-import type { TimelineEntry, TimelineState, ZoomEffect } from './timeline'
+import { isStillEntry, sequenceFadeOf, transitionsOf, zoomsOf } from './timeline'
+import type { SequenceFadeEnd, TimelineEntry, TimelineState, ZoomEffect } from './timeline'
 
 /**
  * Guide walkthroughs (#1303, the design approved in #1301 for the customer's
@@ -238,6 +238,15 @@ const FREE_MEDIA_DIALOG = '.free-media-dialog'
 const closeButtonOf = (dialog: string): WalkthroughTarget => ({ selector: `${dialog} .dialog-actions > button`, text: 'Close' })
 
 /**
+ * The add-to-timeline control of the library's first video clip: the
+ * Clip opening's last step points at it, and Two clips points at it again.
+ */
+function addFirstVideoClip(world: WalkthroughWorld): WalkthroughTarget | null {
+  const clip = world.library.find((each) => each.kind === 'video')
+  return clip === undefined ? null : { selector: `.library-panel [aria-label=${quoted(`Add ${clip.name} to timeline`)}]` }
+}
+
+/**
  * **A clip on the timeline** (#1303), with the sample clips (#1306, the
  * design approved in #1301): a brand-new project has nothing to work on,
  * so the first step offers a sample clip from Sample media (#1305) through
@@ -306,10 +315,7 @@ export const clipOnTimelineSteps: readonly WalkthroughStep[] = [
     id: 'add-to-timeline',
     text: 'Add the clip to the timeline: press its **Add**.',
     panel: 'library',
-    target: (world) => {
-      const clip = world.library.find((each) => each.kind === 'video')
-      return clip === undefined ? null : { selector: `.library-panel [aria-label=${quoted(`Add ${clip.name} to timeline`)}]` }
-    },
+    target: addFirstVideoClip,
     done: (world) => videoEntries(world.timeline).length > 0,
   },
 ]
@@ -459,6 +465,49 @@ export function hasSplitClip(world: WalkthroughWorld): boolean {
       entry.outPoint === next.inPoint
     )
   })
+}
+
+/**
+ * **Two clips** (#1307, batch 2): a second entry on the sequence after the
+ * first, so the two meet at a boundary, until `passed` holds. The step
+ * points at the same **Add** as the Clip opening's last step: the same
+ * clip twice is two entries. Any second entry will do, a still or a slate
+ * included, since a boundary is what the walkthroughs that use it need.
+ * `passed` is what the walkthrough's own task leaves behind (a
+ * transition), so removing an entry afterwards does not bring the step
+ * back once the task is done.
+ */
+export function twoClipsSteps(passed: (world: WalkthroughWorld) => boolean): WalkthroughStep[] {
+  return [
+    {
+      id: 'add-second-clip',
+      text: 'Add a second clip after the first: press the clip\'s **Add** again. The same clip twice will do.',
+      panel: 'library',
+      target: addFirstVideoClip,
+      done: (world) => passed(world) || world.timeline.entries.length >= 2,
+    },
+  ]
+}
+
+/** The Timeline List panel (`Timeline.tsx`). */
+const TIMELINE_LIST = 'section[aria-label="Timeline List"]'
+/** A control in the Timeline List, by its accessible name. */
+const inList = (label: string): WalkthroughTarget => ({ selector: `${TIMELINE_LIST} [aria-label=${quoted(label)}]` })
+
+/**
+ * `target` in the Timeline List, or, while it is hidden by a fold, the
+ * fold's **▸**: the Sequence section folded (#300), then the row
+ * `rowPosition` collapsed, which hides its transition.
+ */
+function inListUnfolded(world: WalkthroughWorld, target: WalkthroughTarget, rowPosition?: string): WalkthroughTarget {
+  if (world.present(target)) return target
+  const section = inList('Expand Sequence section')
+  if (world.present(section)) return section
+  if (rowPosition !== undefined) {
+    const row = inList(`Expand ${rowPosition}`)
+    if (world.present(row)) return row
+  }
+  return target
 }
 
 // ---------------------------------------------------------------------------
@@ -678,6 +727,135 @@ export const TIMELINE_SPLIT_WALKTHROUGH: Walkthrough = {
     'Done: the clip is cut in two at the playhead, each part a block of its own on the **Timeline**. **Undo** takes the cut back.',
 }
 
+/** The sequence's first transition, with the words the Timeline List names its boundary by, or null. */
+function firstTransition(world: WalkthroughWorld): { id: string; boundary: string } | null {
+  const transition = transitionsOf(world.timeline)[0]
+  if (transition === undefined) return null
+  const index = world.timeline.entries.findIndex((entry) => entry.id === transition.beforeId)
+  if (index < 0) return null
+  return {
+    id: `${transition.beforeId}>${transition.afterId}`,
+    // The row's accessible names (`Timeline.tsx`): "between position <n> and <n + 1>".
+    boundary: `between position ${index + 1} and ${index + 2}`,
+  }
+}
+const hasTransition = (world: WalkthroughWorld): boolean => firstTransition(world) !== null
+
+/** A settings step on the first transition: its control in the Timeline List, by accessible name. */
+function transitionSettingStep(id: string, text: string, field: (boundary: string) => string): WalkthroughStep {
+  return {
+    id,
+    text,
+    panel: 'timeline',
+    next: true,
+    subject: (world) => firstTransition(world)?.id ?? null,
+    target: (world) => {
+      const transition = firstTransition(world)
+      return transition === null ? null : inList(field(transition.boundary))
+    },
+    done: hasTransition,
+  }
+}
+
+/**
+ * **Transitions** (#1307, batch 2): the opening, a second clip (Two
+ * clips), **+ Transition** between the first two entries in the Timeline
+ * List, then the transition's type and duration, each a settings step
+ * with **Next**. The task is done once the sequence has a transition, on
+ * any boundary; the settings steps follow the first one.
+ */
+export const TRANSITION_WALKTHROUGH: Walkthrough = {
+  id: 'transition',
+  title: 'Transition',
+  guide: { section: 'editing-video', anchor: 'transitions-crossfade-slides-wipes-pushes-fades-irises-and-cross-zoom' },
+  steps: [
+    ...clipOnTimelineSteps,
+    ...twoClipsSteps(hasTransition),
+    {
+      id: 'add-transition',
+      text: 'In the **Timeline List**, press **+ Transition** between the first two entries of the **Sequence**. If they are folded away, unfold them with **▸** first.',
+      panel: 'timeline',
+      target: (world) => {
+        const first = world.timeline.entries[0]
+        const position = first === undefined ? undefined : `${first.name} at position 1`
+        return inListUnfolded(world, inList('Add transition between position 1 and 2'), position)
+      },
+      done: hasTransition,
+    },
+    transitionSettingStep(
+      'transition-type',
+      'A new transition is a **Crossfade**. Choose another type here if you like: a slide, a wipe, a push, a fade through black or white, an iris or a cross-zoom. Then press **Next**.',
+      (boundary) => `Transition type ${boundary}`,
+    ),
+    transitionSettingStep(
+      'transition-duration',
+      'This is how long the transition takes, in seconds. The two clips overlap by that much. Change it, or press **Next**.',
+      (boundary) => `Transition duration ${boundary} in seconds`,
+    ),
+  ],
+  finish:
+    'Done: the first clip now blends into the second. Play it in the **Preview** to see it. **Use on every boundary** puts the same transition between every pair of entries.',
+}
+
+/** The Timeline List's control for one end's fade (`Timeline.tsx`): + Fade… before it is added. */
+const fadeControl = (end: SequenceFadeEnd): string => `${TIMELINE_LIST} [data-testid="timeline-sequence-fade-${end}"]`
+const fadeName = (end: SequenceFadeEnd): string => (end === 'in' ? 'Fade in from black' : 'Fade out to black')
+const hasFade = (end: SequenceFadeEnd) => (world: WalkthroughWorld): boolean => sequenceFadeOf(world.timeline, end) !== undefined
+
+/** **+ Fade in from black** or **+ Fade out to black**, in the Timeline List. */
+function addFadeStep(end: SequenceFadeEnd, text: string): WalkthroughStep {
+  return {
+    id: `add-fade-${end}`,
+    text,
+    panel: 'timeline',
+    target: (world) => inListUnfolded(world, { selector: `${fadeControl(end)} > button.timeline-sequence-fade-add` }),
+    done: hasFade(end),
+  }
+}
+
+/** A fade's length and **With sound**: a settings step on its length field. */
+function fadeSettingStep(end: SequenceFadeEnd, text: string): WalkthroughStep {
+  return {
+    id: `fade-${end}-length`,
+    text,
+    panel: 'timeline',
+    next: true,
+    target: () => inList(`${fadeName(end)} duration in seconds`),
+    done: hasFade(end),
+  }
+}
+
+/**
+ * **Fade in from black and fade out to black** (#1307, batch 2): the
+ * opening, then each end in turn: its **+ Fade…** in the Timeline List,
+ * then its length, a settings step with **Next** that also names
+ * **With sound**. The fades belong to the sequence, not to a clip, so a
+ * fade removed and added again is not walked through afresh.
+ */
+export const SEQUENCE_FADE_WALKTHROUGH: Walkthrough = {
+  id: 'sequence-fade',
+  title: 'Fade in and out',
+  guide: { section: 'editing-video', anchor: 'fade-in-from-black-and-fade-out-to-black' },
+  steps: [
+    ...clipOnTimelineSteps,
+    addFadeStep(
+      'in',
+      'In the **Timeline List**, press **+ Fade in from black**, above the first entry of the **Sequence**. If the Sequence is folded away, unfold it with **▸** first.',
+    ),
+    fadeSettingStep(
+      'in',
+      'The video now starts on black. Type another length for the fade if you like, and tick **With sound** to fade the sound in with it. Then press **Next**.',
+    ),
+    addFadeStep('out', 'Now press **+ Fade out to black**, below the last entry of the **Sequence**.'),
+    fadeSettingStep(
+      'out',
+      'The video now ends on black. Type another length for the fade if you like, and tick **With sound** to fade the sound out with it. Then press **Next**.',
+    ),
+  ],
+  finish:
+    'Done: your video fades in from black and out to black. Play it in the **Preview** to see it. Each fade\'s **✕** takes it away again.',
+}
+
 /** Every walkthrough, by id. */
 export const WALKTHROUGHS: readonly Walkthrough[] = [
   ZOOM_WALKTHROUGH,
@@ -685,6 +863,8 @@ export const WALKTHROUGHS: readonly Walkthrough[] = [
   TRIM_WINDOW_WALKTHROUGH,
   SPLIT_AT_PLAYHEAD_WALKTHROUGH,
   TIMELINE_SPLIT_WALKTHROUGH,
+  TRANSITION_WALKTHROUGH,
+  SEQUENCE_FADE_WALKTHROUGH,
 ]
 
 /** The walkthrough a guide heading starts, or undefined when it has none. */

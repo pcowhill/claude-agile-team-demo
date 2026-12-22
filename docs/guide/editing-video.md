@@ -187,7 +187,7 @@ The item is disabled, and X does nothing, without a marked range; while either m
 
 **Use on every boundary.** The button beside a transition's duration sets that transition's type and duration on every boundary of the sequence at once — for example, the same crossfade between thirty photos. It replaces any transition already on a boundary, so afterwards the whole sequence matches, and it fills every boundary that had a cut. Each boundary takes the duration as if you had typed it there: beside a short neighbour it gets the room it has, the earlier boundary first, and a boundary with no room left stays a cut. It acts once: the boundaries do not follow later changes to the transition you pressed it on, and each can be changed on its own afterwards. The whole change is one undo step. The button is greyed when every boundary already holds this transition at this duration, and on a transition whose plugin is disabled (*(unavailable)* in the type menu).
 
-**Related.** [Add a transition](quick-start.md#4-add-a-transition) · [Duplicate](timeline.md#duplicate)
+**Related.** [Add a transition](quick-start.md#4-add-a-transition) · [Duplicate](timeline.md#duplicate) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Fade in from black and fade out to black
 
@@ -199,7 +199,7 @@ The item is disabled, and X does nothing, without a marked range; while either m
 
 The preview, **Save frame as PNG…** and every export format show the same fade, and the preview's playback and every export that carries sound play the same sound fade. An export of a [marked or custom range](export.md#the-range-line) keeps the fades at the sequence's own start and end: a range that starts partway through the video has no fade-in, and one that ends before the last entry has no fade-out. The [visual editors](visual-editors.md) show their picture without the fades, so a rectangle near either end is placed on the real picture rather than on black. A project with a fade saves as a newer project file, which earlier versions of the editor cannot open; a fade with **With sound** ticked needs a newer version still.
 
-**Related.** [Transitions](#transitions-crossfade-slides-wipes-pushes-fades-irises-and-cross-zoom) · [Audio › Fade-in and fade-out](audio.md#fade-in-and-fade-out) · [The Range line](export.md#the-range-line)
+**Related.** [Transitions](#transitions-crossfade-slides-wipes-pushes-fades-irises-and-cross-zoom) · [Audio › Fade-in and fade-out](audio.md#fade-in-and-fade-out) · [The Range line](export.md#the-range-line) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Speed segments and pauses
 

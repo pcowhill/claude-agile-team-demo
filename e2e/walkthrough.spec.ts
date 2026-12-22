@@ -320,11 +320,18 @@ test.describe('guide walkthroughs (#1303)', () => {
     const guide = page.getByRole('complementary', { name: 'User Guide' })
     await expect(guide.getByRole('heading', { name: 'Zooms', exact: true })).toBeVisible()
     // Each sits right under its section's heading, before the first
-    // paragraph: on this page, the four sections with a walkthrough (#1307).
+    // paragraph: on this page, the sections with a walkthrough (#1307).
     const headings = await guide.getByRole('button', { name: 'Show me in my project', exact: true }).evaluateAll((buttons) =>
       buttons.map((button) => button.parentElement?.previousElementSibling?.textContent ?? null),
     )
-    expect(headings).toEqual(['Trimming', 'The Trim window', 'Split at playhead', 'Zooms'])
+    expect(headings).toEqual([
+      'Trimming',
+      'The Trim window',
+      'Split at playhead',
+      'Transitions: crossfade, slides, wipes, pushes, fades, irises and cross-zoom',
+      'Fade in from black and fade out to black',
+      'Zooms',
+    ])
   })
 
   test('at 700×800 a control scrolled out of its panel is not outlined outside that panel (#1309)', async ({
