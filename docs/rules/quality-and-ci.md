@@ -219,17 +219,20 @@ worse than no test, because it manufactures false confidence.
   the fix** (#779). Some session containers have no Playwright Firefox, and
   the harness may forbid installing one. A fix written blind and judged by
   its PR's CI is the guess #598's criteria rule out. Instead:
-  1. Push a measurement-only commit to the session's own branch, for
-     example a spec that logs the geometry or timing in question.
-  2. Dispatch `ci.yml` on that branch (`workflow_dispatch`), and read the
-     log of the Firefox shard that ran the spec (any of the four, #1366).
+  1. Dispatch `ci.yml` with the tests to run as its `playwright` input
+     (#1391; the command is in `development.md`, "Pull Requests"). It takes
+     any arguments of `npx playwright test`, `-g` and `--workers` included,
+     and its jobs are named `Chosen tests (Firefox 1/4)` and so on. When
+     the measurement needs code of its own, such as a spec that logs the
+     geometry or timing in question, push that to the session's own branch
+     and dispatch there. Otherwise dispatch on `main`, with no branch; a
+     failure there is a measurement, not a broken `main`.
+  2. Read the logs of the Firefox jobs. Each one runs all the chosen tests.
   3. Write the fix on the measured numbers. Keep the logging only if a
      later reader needs it.
 
   A dispatched run is not a PR and does not count against the WIP limit. It
-  never deploys. The route works only once the trigger is on `main`, so the
-  first session after #779 merges verifies that a session may dispatch at
-  all, and records the result on #779.
+  never deploys.
 - Never claim checks passed without CI evidence or an actual local run — and
   a local run is evidence only for the tree it ran on, which must be the
   tree that was pushed (see "Pull Requests" in `development.md`).

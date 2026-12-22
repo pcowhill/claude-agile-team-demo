@@ -197,6 +197,25 @@ does. Do not write ADRs for trivial or easily reversed choices.
   files, the counts, and the tree they ran on. A targeted run is never
   called "the suite" or "all browser tests". Only CI's run is the full
   suite, and the reviewer reads it there.
+- **A new test that depends on real time is repeated in CI first** (#1391).
+  This applies when a PR adds a browser test that waits on a real-time
+  export, a recording, playback or a page kept busy, or changes what such
+  a test asserts. Its author pushes the branch and, before opening the PR,
+  dispatches that spec 10 times over in both browsers:
+
+  ```sh
+  gh api -X POST repos/pcowhill/claude-agile-team-demo/actions/workflows/ci.yml/dispatches \
+    -f ref=<branch> -f 'inputs[playwright]=e2e/export-gif.spec.ts --retries=0 --repeat-each=10'
+  ```
+
+  Each of the 7 browser jobs runs all 10, so Firefox runs it 40 times and
+  Chromium 30. The PR body gives the run's link and the counts. A failure
+  is measured and fixed before the PR opens, not left for a flake watch.
+  A PR's own CI runs a new test once in each browser, and a session has
+  only Chromium. #1361's stall test is the worked example: 15 local
+  repeats passed, it failed in Firefox on two other PRs the same day, and
+  a dispatched run then read 6 failures in 48 in Firefox and 0 in 36 in
+  Chromium (#1385).
 - Reported evidence describes the **pushed** branch, not the working tree.
   Once the branch is pushed and before writing the evidence section, confirm
   the two are the same tree — `git status` clean, and
