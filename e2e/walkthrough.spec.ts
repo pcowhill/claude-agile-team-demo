@@ -1,8 +1,8 @@
 import { expect, test } from '@playwright/test'
-import type { Locator, Page } from '@playwright/test'
+import type { Page } from '@playwright/test'
 import { FRESH_PROFILE } from '../src/test/listLayout'
 import { expectNoHorizontalScroll } from './layout'
-import { bubble, CLIP, expectBubbleClear, expectStep, importClip, inspector, POSITION, setUp, startWalkthrough, timeline, undo } from './walkthrough'
+import { bubble, CLIP, expectBubbleClear, expectOutlined, expectStep, importClip, inspector, POSITION, setUp, startWalkthrough, timeline, undo } from './walkthrough'
 
 /**
  * Guide walkthroughs (#1303, the design the customer approved in #1301):
@@ -41,26 +41,6 @@ const bubbleOverlaps = (page: Page, selector: string) =>
     const bubble = document.querySelector('[data-testid="walkthrough"]')!.getBoundingClientRect()
     return bubble.left < other.right && other.left < bubble.right && bubble.top < other.bottom && other.top < bubble.bottom
   }, selector)
-
-/**
- * The bubble points at `control`: its outline holds the control's centre.
- * Read in one page read, so both boxes come from the same frame.
- */
-async function expectOutlined(control: Locator, what: string) {
-  await expect
-    .poll(
-      () =>
-        control.evaluate((element) => {
-          const box = element.getBoundingClientRect()
-          const outline = document.querySelector('[data-testid="walkthrough-highlight"]')!.getBoundingClientRect()
-          const x = box.left + box.width / 2
-          const y = box.top + box.height / 2
-          return outline.width > 0 && x > outline.left && x < outline.right && y > outline.top && y < outline.bottom
-        }),
-      { message: `the outline around ${what}` },
-    )
-    .toBe(true)
-}
 
 /** Next through the six settings steps, changing the scale on the first. */
 async function walkSettings(page: Page, position = POSITION) {

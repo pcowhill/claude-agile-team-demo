@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
 import { FRESH_PROFILE } from '../src/test/listLayout'
-import { bubble, CLIP, expectBubbleClear, expectStep, importClip, setUp, startWalkthrough, undo } from './walkthrough'
+import { bubble, CLIP, expectBubbleClear, expectOutlined, expectStep, importClip, setUp, startWalkthrough, undo } from './walkthrough'
 
 /**
  * The duck walkthroughs (#1307, batch 4): Audio › Duck others and The duck
@@ -26,23 +26,6 @@ const SOUND = 'tone.ogg'
 const list = (page: Page): Locator => page.getByRole('region', { name: 'Timeline List', exact: true })
 const next = (page: Page) => bubble(page).getByRole('button', { name: 'Next', exact: true }).click()
 const duckBox = (page: Page, position: string) => list(page).getByRole('checkbox', { name: `Duck other audio while ${position} plays`, exact: true })
-
-/** Whether the outline is around `control`: its centre inside the highlight, in one page read. */
-async function expectOutlined(control: Locator, what: string) {
-  await expect
-    .poll(
-      () =>
-        control.evaluate((element) => {
-          const box = element.getBoundingClientRect()
-          const outline = document.querySelector('[data-testid="walkthrough-highlight"]')!.getBoundingClientRect()
-          const x = box.left + box.width / 2
-          const y = box.top + box.height / 2
-          return outline.width > 0 && x > outline.left && x < outline.right && y > outline.top && y < outline.bottom
-        }),
-      { message: `the outline around ${what}` },
-    )
-    .toBe(true)
-}
 
 /** The layout step in front of the Timeline List's first step: its tab, behind the Timeline. */
 async function showList(page: Page) {

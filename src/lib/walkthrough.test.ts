@@ -606,7 +606,20 @@ describe('transitions and fades walkthroughs (#1307, batch 2)', () => {
     expect(shownId(type)).toBe('transition-type')
     if (type.kind !== 'step') throw new Error('expected a step')
     expect(type.step.target(project(added))?.selector).toBe(`${LIST} [aria-label="Transition type between position 1 and 2"]`)
-    expect(shownId(at(added, [], ['transition-type@e1>e2']))).toBe('transition-duration')
+    const duration = at(added, [], ['transition-type@e1>e2'])
+    expect(shownId(duration)).toBe('transition-duration')
+    if (duration.kind !== 'step') throw new Error('expected a step')
+    // Either field folded away: the Sequence's ▸, or its row's (#1344).
+    const fields = [
+      [type.step, 'Transition type between position 1 and 2'],
+      [duration.step, 'Transition duration between position 1 and 2 in seconds'],
+    ] as const
+    for (const [step, name] of fields) {
+      const field = `${LIST} [aria-label="${name}"]`
+      expect(step.target(project(added, [field]))?.selector).toBe(field)
+      expect(step.target(project(added, [EXPAND_SEQUENCE]))?.selector).toBe(EXPAND_SEQUENCE)
+      expect(step.target(project(added, [EXPAND_FIRST_ROW]))?.selector).toBe(EXPAND_FIRST_ROW)
+    }
     expect(shownId(at(added, [], ['transition-type@e1>e2', 'transition-duration@e1>e2']))).toBe('finish')
     // Undo of the transition: back to + Transition.
     expect(shownId(at({ entries: two }, [], ['transition-type@e1>e2', 'transition-duration@e1>e2']))).toBe('add-transition')
@@ -615,6 +628,9 @@ describe('transitions and fades walkthroughs (#1307, batch 2)', () => {
     const laterType = at(later)
     if (laterType.kind !== 'step') throw new Error('expected a step')
     expect(laterType.step.target(project(later))?.selector).toBe(`${LIST} [aria-label="Transition type between position 2 and 3"]`)
+    // Its fields sit in the second entry's row, so the first row's fold does not hide them (#1344).
+    const EXPAND_SECOND_ROW = `${LIST} [aria-label="Expand clip.webm at position 2"]`
+    expect(laterType.step.target(project(later, [EXPAND_FIRST_ROW, EXPAND_SECOND_ROW]))?.selector).toBe(EXPAND_SECOND_ROW)
   })
 
   it('Fade in and out: + Fade in from black, its length, + Fade out to black, its length; removing one goes back', () => {
@@ -633,6 +649,7 @@ describe('transitions and fades walkthroughs (#1307, batch 2)', () => {
     expect(shownId(inLength)).toBe('fade-in-length')
     if (inLength.kind !== 'step') throw new Error('expected a step')
     expect(inLength.step.target(world())?.selector).toBe(`${LIST} [aria-label="Fade in from black duration in seconds"]`)
+    expect(inLength.step.target(project({ entries: one, fadeFromBlack: fade }, [EXPAND_SEQUENCE]))?.selector).toBe(EXPAND_SEQUENCE)
     expect(shownId(at({ entries: one, fadeFromBlack: fade }, ['fade-in-length@']))).toBe('add-fade-out')
     const both = { entries: one, fadeFromBlack: fade, fadeToBlack: fade }
     expect(shownId(at(both, ['fade-in-length@']))).toBe('fade-out-length')

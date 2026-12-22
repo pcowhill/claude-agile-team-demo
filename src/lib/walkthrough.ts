@@ -841,8 +841,8 @@ export const TIMELINE_SPLIT_WALKTHROUGH: Walkthrough = {
     'Done: the clip is cut in two at the playhead, each part a block of its own on the **Timeline**. **Undo** takes the cut back.',
 }
 
-/** The sequence's first transition, with the words the Timeline List names its boundary by, or null. */
-function firstTransition(world: WalkthroughWorld): { id: string; boundary: string } | null {
+/** The sequence's first transition, with the words the Timeline List names its boundary and its row by, or null. */
+function firstTransition(world: WalkthroughWorld): { id: string; boundary: string; position: string } | null {
   const transition = transitionsOf(world.timeline)[0]
   if (transition === undefined) return null
   const index = world.timeline.entries.findIndex((entry) => entry.id === transition.beforeId)
@@ -851,11 +851,17 @@ function firstTransition(world: WalkthroughWorld): { id: string; boundary: strin
     id: `${transition.beforeId}>${transition.afterId}`,
     // The row's accessible names (`Timeline.tsx`): "between position <n> and <n + 1>".
     boundary: `between position ${index + 1} and ${index + 2}`,
+    // Its fields sit in the row of the entry before the boundary.
+    position: `${world.timeline.entries[index].name} at position ${index + 1}`,
   }
 }
 const hasTransition = (world: WalkthroughWorld): boolean => firstTransition(world) !== null
 
-/** A settings step on the first transition: its control in the Timeline List, by accessible name. */
+/**
+ * A settings step on the first transition: its control in the Timeline
+ * List, by accessible name, or the fold's **▸** while the Sequence section
+ * is folded or the row collapsed (#1344).
+ */
 function transitionSettingStep(id: string, text: string, field: (boundary: string) => string): WalkthroughStep {
   return {
     id,
@@ -865,7 +871,7 @@ function transitionSettingStep(id: string, text: string, field: (boundary: strin
     subject: (world) => firstTransition(world)?.id ?? null,
     target: (world) => {
       const transition = firstTransition(world)
-      return transition === null ? null : inList(field(transition.boundary))
+      return transition === null ? null : inListUnfolded(world, inList(field(transition.boundary)), transition.position)
     },
     done: hasTransition,
   }
@@ -927,14 +933,18 @@ function addFadeStep(end: SequenceFadeEnd, text: string): WalkthroughStep {
   }
 }
 
-/** A fade's length and **With sound**: a settings step on its length field. */
+/**
+ * A fade's length and **With sound**: a settings step on its length field,
+ * or the Sequence section's **▸** while it is folded (#1344). No row holds
+ * a fade, so only the section can hide it.
+ */
 function fadeSettingStep(end: SequenceFadeEnd, text: string): WalkthroughStep {
   return {
     id: `fade-${end}-length`,
     text,
     panel: 'timeline',
     next: true,
-    target: () => inList(`${fadeName(end)} duration in seconds`),
+    target: (world) => inListUnfolded(world, inList(`${fadeName(end)} duration in seconds`)),
     done: hasFade(end),
   }
 }

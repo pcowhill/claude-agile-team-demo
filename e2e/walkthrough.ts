@@ -54,6 +54,26 @@ export async function expectBubbleClear(page: Page, what: string) {
     .toEqual({ inside: true, overlaps: false })
 }
 
+/**
+ * The bubble points at `control`: its outline holds the control's centre.
+ * Read in one page read, so both boxes come from the same frame.
+ */
+export async function expectOutlined(control: Locator, what: string) {
+  await expect
+    .poll(
+      () =>
+        control.evaluate((element) => {
+          const box = element.getBoundingClientRect()
+          const outline = document.querySelector('[data-testid="walkthrough-highlight"]')!.getBoundingClientRect()
+          const x = box.left + box.width / 2
+          const y = box.top + box.height / 2
+          return outline.width > 0 && x > outline.left && x < outline.right && y > outline.top && y < outline.bottom
+        }),
+      { message: `the outline around ${what}` },
+    )
+    .toBe(true)
+}
+
 /** Ctrl+Z, from no text field: the app's Undo (the Timeline List's button sits behind its tab). */
 export async function undo(page: Page) {
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())

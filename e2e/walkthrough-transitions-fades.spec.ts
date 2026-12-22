@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
 import { FRESH_PROFILE } from '../src/test/listLayout'
-import { bubble, CLIP, expectBubbleClear, expectStep, importClip, setUp, startWalkthrough, timeline, undo } from './walkthrough'
+import { bubble, CLIP, expectBubbleClear, expectOutlined, expectStep, importClip, setUp, startWalkthrough, timeline, undo } from './walkthrough'
 
 /**
  * The transitions and fades walkthroughs (#1307, batch 2): Editing video ›
@@ -28,6 +28,23 @@ const next = (page: Page) => bubble(page).getByRole('button', { name: 'Next', ex
 async function showList(page: Page) {
   expect(await expectStep(page, 'show-panel:timeline')).toContain('Timeline List')
   await page.getByRole('tab', { name: 'Timeline List', exact: true }).click()
+}
+
+/**
+ * Folds with `Collapse <what>`, which hides `field`, and checks the bubble
+ * still shows `step`, now around `Expand <what>` (#1344); then unfolds, and
+ * checks the outline is back around `field`.
+ */
+async function foldAndUnfold(page: Page, step: string, what: string, field: Locator) {
+  await list(page).getByRole('button', { name: `Collapse ${what}`, exact: true }).click()
+  await expect(field).toHaveCount(0)
+  await expectStep(page, step)
+  const expand = list(page).getByRole('button', { name: `Expand ${what}`, exact: true })
+  await expectOutlined(expand, `Expand ${what}`)
+  await expectBubbleClear(page, `Expand ${what}`)
+  await expand.click()
+  await expectStep(page, step)
+  await expectOutlined(field, step)
 }
 
 /** The Two clips step: the bubble on the clip's Add, pressed a second time. */
@@ -99,8 +116,11 @@ test.describe('transitions and fades walkthroughs (#1307)', () => {
     await expectStep(page, 'add-transition')
     await list(page).getByRole('button', { name: `Add transition ${BOUNDARY}`, exact: true }).click()
     await expectStep(page, 'transition-type')
+    // The Sequence section or the row folded away: the bubble points at its ▸.
+    await foldAndUnfold(page, 'transition-type', 'Sequence section', list(page).getByLabel(`Transition type ${BOUNDARY}`))
     await next(page)
     await expectStep(page, 'transition-duration')
+    await foldAndUnfold(page, 'transition-duration', `${CLIP} at position 1`, list(page).getByLabel(`Transition duration ${BOUNDARY} in seconds`))
     await next(page)
     await expect(bubble(page)).toHaveAttribute('data-step', 'finish')
   })
@@ -118,15 +138,7 @@ test.describe('transitions and fades walkthroughs (#1307)', () => {
     await list(page).getByRole('button', { name: 'Collapse Sequence section', exact: true }).click()
     await expect(list(page).getByRole('button', { name: '+ Fade in from black', exact: true })).toHaveCount(0)
     await expectStep(page, 'add-fade-in')
-    await expect
-      .poll(() =>
-        page.evaluate(() => {
-          const outline = document.querySelector('[data-testid="walkthrough-highlight"]')!.getBoundingClientRect()
-          const expand = document.querySelector('[aria-label="Expand Sequence section"]')!.getBoundingClientRect()
-          return outline.left <= expand.left && outline.right >= expand.right && outline.top <= expand.top && outline.bottom >= expand.bottom
-        }),
-      )
-      .toBe(true)
+    await expectOutlined(list(page).getByRole('button', { name: 'Expand Sequence section', exact: true }), 'Expand Sequence section')
     await list(page).getByRole('button', { name: 'Expand Sequence section', exact: true }).click()
     await expectStep(page, 'add-fade-in')
     await expectBubbleClear(page, '+ Fade in from black')
@@ -134,6 +146,7 @@ test.describe('transitions and fades walkthroughs (#1307)', () => {
     expect(await expectStep(page, 'fade-in-length')).toContain('With sound')
     await expectBubbleClear(page, 'the fade-in\'s length')
     const inLength = list(page).getByLabel('Fade in from black duration in seconds')
+    await foldAndUnfold(page, 'fade-in-length', 'Sequence section', inLength)
     await inLength.fill('2')
     await inLength.press('Enter')
     await expect(inLength).toHaveValue('2')
