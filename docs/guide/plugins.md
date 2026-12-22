@@ -20,7 +20,7 @@
 
 **Details.** Like every dialog, it never grows past the window: once the list is taller, the list scrolls inside the dialog, and the heading and **Close** stay in view. The dialog says what it holds — *Optional features, loaded only when enabled. Your choices are remembered in this browser* — and lists each plugin's name, version and what it adds, with an **Enable** or **Disable** button. Enabling downloads the plugin's code and activates it; the button reads *Enabling…* meanwhile, and a download or activation that fails is reported on the row as *Could not enable: …*, leaving the plugin off. Disabling takes effect at once — the plugin's contributions leave the menus they were in — but never tears down work in flight: an export that started under the plugin's encoder runs to completion. If the open project uses the plugin, **Disable** asks first. A confirmation, *Disable Visual effects?* for example, says how many times the project uses it and what those uses are: *This project uses Visual effects 2 times: 2 picture effects*. It also says that disabling removes nothing, and how the uses show while the plugin is off. **Disable** then disables the plugin, and **Cancel**, **Esc** or a click outside the confirmation leaves it on. Either way you are back in the Plugins dialog. A use is a transition for [Shaped wipes](#shaped-wipes) and [Pattern transitions](#pattern-transitions), and a picture effect for [Visual effects](#visual-effects). For [Font pack](#font-pack), a use is a text overlay in a pack font, plus the Subtitle style if it uses one. A plugin the project does not use, and a plugin no project can depend on, such as GIF export, disables without asking. The list is short by design; a build with no plugins would say so.
 
-**Related.** [GIF export](#gif-export) · [Shaped wipes](#shaped-wipes) · [Pattern transitions](#pattern-transitions) · [More export formats](#more-export-formats)
+**Related.** [GIF export](#gif-export) · [Shaped wipes](#shaped-wipes) · [Pattern transitions](#pattern-transitions) · [More export formats](#more-export-formats) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## GIF export
 
@@ -30,7 +30,7 @@
 
 **Details.** The GIF samples at {{GIF_FPS}} fps and is scaled down so its longer side is at most {{GIF_MAX_PX}} px, with a fresh 256-colour palette per frame; the format's note in the export dialog states the limits. The encoder lives inside the plugin, so the editor never carries it until the plugin is enabled. No project depends on this plugin — a GIF is an output, not part of the arrangement — so a project file never asks for it.
 
-**Related.** [Animated GIF (plugin)](export.md#animated-gif-plugin)
+**Related.** [Animated GIF (plugin)](export.md#animated-gif-plugin) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Shaped wipes
 
@@ -40,7 +40,7 @@
 
 **Details.** The seven are **Box open**, **Barn doors open**, **Letterbox open**, and **Wipe from top left**, **top right**, **bottom left** and **bottom right**. They join the type menu beside the core kinds and render identically in the preview and every export, through the same rule. Because a transition is part of the arrangement, a project that uses one *depends on the plugin*: the file records it, and opening the file asks to enable the plugin (below). Disabling the plugin never removes your edits — a shaped wipe already on the timeline stays there, plays as a crossfade while the plugin is off, and its type menu shows it as *unavailable* until the plugin is enabled again.
 
-**Related.** [Transitions](editing-video.md#transitions-crossfade-slides-wipes-pushes-fades-irises-and-cross-zoom) · [Projects that need a plugin](#projects-that-need-a-plugin)
+**Related.** [Transitions](editing-video.md#transitions-crossfade-slides-wipes-pushes-fades-irises-and-cross-zoom) · [Projects that need a plugin](#projects-that-need-a-plugin) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Pattern transitions
 
@@ -62,7 +62,7 @@
 
 The three irises and the hands of the two sweeps keep their shape on any frame, whether landscape, portrait or square: 3 o'clock is straight to the right. Each iris finishes covering the frame exactly at the end of the transition. The slats and cells divide the frame itself, so they stretch with it. Like Shaped wipes, these render identically in the preview and every export, through the same rule. A project that uses one *depends on the plugin*: the file records it, and opening the file asks to enable the plugin. A pattern transition already on the timeline when the plugin is disabled stays there. It plays as a crossfade, and its type menu shows it as *unavailable*.
 
-**Related.** [Transitions](editing-video.md#transitions-crossfade-slides-wipes-pushes-fades-irises-and-cross-zoom) · [Projects that need a plugin](#projects-that-need-a-plugin)
+**Related.** [Transitions](editing-video.md#transitions-crossfade-slides-wipes-pushes-fades-irises-and-cross-zoom) · [Projects that need a plugin](#projects-that-need-a-plugin) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Visual effects
 
@@ -86,7 +86,7 @@ On a video or image overlay, an effect covers the overlay's own picture, inside 
 
 Each effect is added from **+ Effect ▾** and set on its own row, its stretch and its settings: [Vignette and blur](editing-video.md#vignette-and-blur), [Film grain](editing-video.md#film-grain), [Old film](editing-video.md#old-film), [VHS](editing-video.md#vhs), [Chromatic aberration](editing-video.md#chromatic-aberration), [Glitch](editing-video.md#glitch) and [Pixelate](editing-video.md#pixelate) have the fields. Because an effect is part of the arrangement, a project that uses one *depends on the plugin*: the file records it, and opening the file asks to enable the plugin (below). Disabling the plugin never removes an effect: it stays in the project, its row is named *(unavailable)*, and the picture shows without it until the plugin is enabled again.
 
-**Related.** [Vignette and blur](editing-video.md#vignette-and-blur) · [Film grain](editing-video.md#film-grain) · [Old film](editing-video.md#old-film) · [VHS](editing-video.md#vhs) · [Chromatic aberration](editing-video.md#chromatic-aberration) · [Glitch](editing-video.md#glitch) · [Pixelate](editing-video.md#pixelate) · [Visual effects on an overlay](editing-video.md#visual-effects-on-an-overlay) · [Projects that need a plugin](#projects-that-need-a-plugin)
+**Related.** [Vignette and blur](editing-video.md#vignette-and-blur) · [Film grain](editing-video.md#film-grain) · [Old film](editing-video.md#old-film) · [VHS](editing-video.md#vhs) · [Chromatic aberration](editing-video.md#chromatic-aberration) · [Glitch](editing-video.md#glitch) · [Pixelate](editing-video.md#pixelate) · [Visual effects on an overlay](editing-video.md#visual-effects-on-an-overlay) · [Projects that need a plugin](#projects-that-need-a-plugin) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## More export formats
 
@@ -96,7 +96,7 @@ Each effect is added from **+ Effect ▾** and set on its own row, its stretch a
 
 **Details.** The WebP samples at {{WEBP_FPS}} fps and is scaled down so its longer side is at most {{WEBP_MAX_PX}} px, the same limits as the GIF, but without the GIF's 256-colour palette; the format's note in the export dialog states the limits. Each frame is encoded by the browser's own WebP encoder, so the plugin carries no encoder of its own, and the format is offered only where the browser can encode WebP. The APNG samples at {{APNG_FPS}} fps and at most {{APNG_MAX_PX}} px too, and is lossless: every frame keeps the composed pixels exactly, at several times the GIF's size. Its frames are encoded by the browser's own PNG encoder. The PNG image sequence uses the same encoder, at the export's own Frame rate and Frame size, and packs the frames into a ZIP the plugin writes itself. The WAV takes the same mix the MP3 export does, at the browser's audio rate, and the plugin writes the file itself. No project depends on this plugin, because an export format is an output, not part of the arrangement.
 
-**Related.** [Animated WebP (plugin)](export.md#animated-webp-plugin) · [Animated PNG (plugin)](export.md#animated-png-plugin) · [PNG image sequence (plugin)](export.md#png-image-sequence-plugin) · [WAV audio (plugin)](export.md#wav-audio-plugin) · [GIF export](#gif-export)
+**Related.** [Animated WebP (plugin)](export.md#animated-webp-plugin) · [Animated PNG (plugin)](export.md#animated-png-plugin) · [PNG image sequence (plugin)](export.md#png-image-sequence-plugin) · [WAV audio (plugin)](export.md#wav-audio-plugin) · [GIF export](#gif-export) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Title templates
 
@@ -138,7 +138,7 @@ What is placed is ordinary: the text overlays appear in the Text section and the
 
 The gallery works from the keyboard: the arrow keys move between templates, **Tab** moves on to the words, **Enter** places, and **Esc** closes it without placing anything.
 
-**Related.** [Adding a title or text overlay](text-and-subtitles.md#adding-a-title-or-text-overlay) · [Adding a shape group](shapes-and-annotations.md#adding-a-shape-group) · [Fade-in and fade-out](text-and-subtitles.md#fade-in-and-fade-out)
+**Related.** [Adding a title or text overlay](text-and-subtitles.md#adding-a-title-or-text-overlay) · [Adding a shape group](shapes-and-annotations.md#adding-a-shape-group) · [Fade-in and fade-out](text-and-subtitles.md#fade-in-and-fade-out) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Sound library
 
@@ -172,7 +172,7 @@ Enabling the plugin downloads only the list. Each sound or track is a file of it
 
 The list works from the keyboard. Opening it puts the focus on the list's first button: the first **▶** when the Sound library's sections come first, or the first sample's **Add** when [Sample media](#sample-media)'s do. **Tab** moves through each row's **▶** and **Add**, **Enter** or **Space** presses one, and **Esc** closes the list.
 
-**Related.** [Importing clips](media-library.md#importing-clips) · [Audio tracks](audio.md#audio-tracks)
+**Related.** [Importing clips](media-library.md#importing-clips) · [Audio tracks](audio.md#audio-tracks) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Sample media
 
@@ -195,7 +195,7 @@ The **Images** section lists two stills, each with its size in pixels:
 
 Enabling the plugin downloads only the list. Each sample is a file of its own, downloaded only when you add it, and none is larger than about 300 kB. An added sample is an ordinary clip: it is saved with your project like any import. It does not need the plugin, and it stays in the library when the plugin is disabled, so no project depends on it.
 
-**Related.** [Free media](media-library.md#free-media) · [Importing clips](media-library.md#importing-clips) · [Sound library](#sound-library) · [Walkthroughs](panels.md#walkthroughs-show-me-in-my-project), which offer a sample clip when a project has none
+**Related.** [Free media](media-library.md#free-media) · [Importing clips](media-library.md#importing-clips) · [Sound library](#sound-library) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section. Most walkthroughs offer a sample clip when a project has none
 
 ## Font pack
 
@@ -223,7 +223,7 @@ Nunito, Montserrat, Zilla Slab, Cormorant Garamond, Courier Prime and Comic Neue
 
 A text overlay in a pack font, or a Subtitle style that uses one, makes the project *depend on the plugin*: the file records it, and opening the file asks to enable the plugin (below). Disabling the plugin never changes your text: it keeps its font, which its Font menu names *(unavailable)*, and it draws in the core sans-serif until the plugin is enabled again.
 
-**Related.** [Text overlays › The properties](text-and-subtitles.md#the-properties) · [The default subtitle style](text-and-subtitles.md#the-default-subtitle-style) · [Projects that need a plugin](#projects-that-need-a-plugin)
+**Related.** [Text overlays › The properties](text-and-subtitles.md#the-properties) · [The default subtitle style](text-and-subtitles.md#the-default-subtitle-style) · [Projects that need a plugin](#projects-that-need-a-plugin) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Enabled plugins and this browser
 

@@ -10,6 +10,7 @@ import type { TextOverlaySpec } from '../../lib/textOverlay'
 import { shapeGroupsOf, textsOf } from '../../lib/timeline'
 import { canPlace, defaultValues, fitLine, nextStepNumber, PAIR_GUTTER, TEMPLATE_MARGIN, TITLE_TEMPLATES } from './templates'
 import type { TitleTemplate } from './templates'
+import { isTitleTemplateGroup } from '../titleTemplateNames'
 
 /**
  * The app's text measurer (`createTextMeasurer`, #424) over a stand-in
@@ -346,6 +347,15 @@ describe('Before / after templates (#965)', () => {
       expect(left.x).toBeLessThan(0.25 + 1e-9)
       expect(right.x).toBeGreaterThan(0.75 - 1e-9)
       expect(left.x + right.x).toBeCloseTo(1, 9)
+    }
+  })
+})
+
+describe('the names of what a template places', () => {
+  it('are the ones the guide walkthrough knows a placed title by (#1307)', () => {
+    for (const template of TITLE_TEMPLATES) {
+      const { shapeGroups } = template.build(defaultValues(template), FRAMES['16:9'], stubMeasurer())
+      expect(shapeGroups.map((group) => isTitleTemplateGroup(group.name ?? '')), template.name).toEqual([true])
     }
   })
 })

@@ -12,7 +12,8 @@ import { EXPORT_BUTTON, exportDialogSteps, inExportDialog, withPlugin } from './
  * a bubble cannot follow into either.
  */
 
-const FORMAT_GROUP: WalkthroughTarget = { selector: '.export-format-options:not(.export-range-options)' }
+/** The dialog's Format group. */
+export const FORMAT_GROUP: WalkthroughTarget = { selector: '.export-format-options:not(.export-range-options)' }
 /** The Output group's size drop-down, in the page for every format with a picture. */
 const SIZE: WalkthroughTarget = { selector: '.export-settings [aria-label="Export size preset"]' }
 /** The Size limit, in the page for the formats whose recorder takes a bitrate (#726). */
@@ -23,7 +24,7 @@ const SIZE_LIMIT: WalkthroughTarget = { selector: '.export-settings [aria-label=
  * time it opens, so **Next** is remembered for the walkthrough's run, not
  * for a subject.
  */
-const setting = (id: string, text: string, target: WalkthroughTarget): WalkthroughStep => ({
+export const exportSetting = (id: string, text: string, target: WalkthroughTarget): WalkthroughStep => ({
   id,
   text,
   next: true,
@@ -48,7 +49,7 @@ export const EXPORT_DIALOG_WALKTHROUGH: Walkthrough = {
   title: 'Export',
   guide: { section: 'export', anchor: 'opening-the-export-dialog' },
   steps: exportDialogSteps([
-    setting(
+    exportSetting(
       'export-start',
       '**Export** makes the file, from the settings above it. It runs in real time: 30 seconds of video take about 30 seconds. **Cancel** closes the dialog instead. Press **Next** first, since exporting closes the dialog.',
       EXPORT_BUTTON,
@@ -63,7 +64,7 @@ export const EXPORT_FILE_NAME_WALKTHROUGH: Walkthrough = {
   title: 'File name',
   guide: { section: 'export', anchor: 'the-file-name' },
   steps: exportDialogSteps([
-    setting(
+    exportSetting(
       'export-file-name',
       'Type the file\'s name in **File name**. The ending beside it follows the format, so leave that out. Then press **Next**.',
       { selector: '.export-file-name-field' },
@@ -78,7 +79,7 @@ export const EXPORT_FORMAT_WALKTHROUGH: Walkthrough = {
   title: 'Export format',
   guide: { section: 'export', anchor: 'formats-and-what-decides-them' },
   steps: exportDialogSteps([
-    setting(
+    exportSetting(
       'export-format',
       'Pick a **Format**: these are the ones your browser can make. A format with limits of its own says so underneath. Then press **Next**.',
       FORMAT_GROUP,
@@ -91,7 +92,7 @@ export const EXPORT_FORMAT_WALKTHROUGH: Walkthrough = {
 /** The Output group's row of Width, Height and Frame rate. */
 const FRAME_ROW: WalkthroughTarget = { selector: '.export-settings > div.export-settings-row:not(.export-limit-row)' }
 
-const frameStep = setting(
+const frameStep = exportSetting(
   'export-frame',
   '**Width**, **Height** and **Frame rate** show what the file will have. Typing in one sets your own. Then press **Next**.',
   FRAME_ROW,
@@ -103,7 +104,7 @@ export const EXPORT_OUTPUT_WALKTHROUGH: Walkthrough = {
   guide: { section: 'export', anchor: 'output-settings' },
   steps: exportDialogSteps([
     formatWith(SIZE, 'An audio-only file has no picture to size. Pick a video format under **Format**, such as **WebM**.', frameStep),
-    setting(
+    exportSetting(
       'export-size',
       'Choose the picture\'s **Size**. **Auto (match sources)** keeps the size the preview shows. Then press **Next**.',
       SIZE,
@@ -119,7 +120,7 @@ export const EXPORT_OUTPUT_WALKTHROUGH: Walkthrough = {
  * what it points at, and the line that says what a limit means appears
  * under the drop-down, where the bubble would sit.
  */
-const limitStep = setting(
+const limitStep = exportSetting(
   'export-limit',
   'In **Output**, choose a **Size limit** the file should stay under, such as **25 MB** for an e-mail. The line that appears under it says what to expect. Then press **Next**.',
   { selector: '.export-settings' },
@@ -146,7 +147,7 @@ export const EXPORT_RANGE_WALKTHROUGH: Walkthrough = {
   title: 'Export range',
   guide: { section: 'export', anchor: 'the-range-line' },
   steps: exportDialogSteps([
-    setting(
+    exportSetting(
       'export-range',
       '**Range** is how much of the project the file holds. Leave it on **Whole project**, or type a start and an end in **Custom range**, such as 0:05 and 1:30. Then press **Next**.',
       { selector: '.export-range-options' },
@@ -156,7 +157,7 @@ export const EXPORT_RANGE_WALKTHROUGH: Walkthrough = {
     'Done: **Export** makes a file of that range, in any format. With an in and an out mark set in the **Preview**, **Marked range** is offered here too.',
 }
 
-const soundStep = setting(
+const soundStep = exportSetting(
   'export-sound',
   '**Export** now saves only the sound, mixed as the **Preview** plays it. The picture\'s size and frame rate are gone from the dialog. Press **Next** first, since exporting closes the dialog.',
   EXPORT_BUTTON,
@@ -229,11 +230,11 @@ function pluginFormatWalkthrough({ id, title, anchor, plugin, format, missing, l
 }
 
 const GIF_PLUGIN = { id: 'gif-export', name: 'GIF export' }
-const MORE_FORMATS_PLUGIN = { id: 'more-export-formats', name: 'More export formats' }
+export const MORE_FORMATS_PLUGIN = { id: 'more-export-formats', name: 'More export formats' }
 
 /** The last step of an animation's walkthrough: what **Export** makes now, and its fixed rate and size. */
 const animationStep = (what: string, frameRate: number, maxDimension: number): WalkthroughStep =>
-  setting(
+  exportSetting(
     'export-animation',
     `**Export** now makes ${what}, with no sound: ${frameRate} frames a second, and at most ${maxDimension} px on its longer side whatever **Output** says. Press **Next** first, since exporting closes the dialog.`,
     EXPORT_BUTTON,
@@ -277,7 +278,7 @@ export const EXPORT_PNG_SEQUENCE_WALKTHROUGH = pluginFormatWalkthrough({
   anchor: 'png-image-sequence-plugin',
   plugin: MORE_FORMATS_PLUGIN,
   format: { id: 'png-sequence', label: 'PNG image sequence (ZIP)' },
-  last: setting(
+  last: exportSetting(
     'export-pictures',
     'The ZIP will hold one picture for every frame, at this **Width**, **Height** and **Frame rate**. A lower frame rate makes fewer of them. Then press **Next**.',
     FRAME_ROW,
@@ -292,7 +293,7 @@ export const EXPORT_WAV_WALKTHROUGH = pluginFormatWalkthrough({
   anchor: 'wav-audio-plugin',
   plugin: MORE_FORMATS_PLUGIN,
   format: { id: 'audio-wav', label: 'WAV audio (uncompressed)' },
-  last: setting(
+  last: exportSetting(
     'export-wav-sound',
     '**Export** now saves only the sound, mixed as the **Preview** plays it and not compressed. The picture\'s size and frame rate are gone from the dialog. Press **Next** first, since exporting closes the dialog.',
     EXPORT_BUTTON,

@@ -7,7 +7,7 @@ import type { FieldNames } from './sequences'
 /** The walkthroughs of the guide's **Text and subtitles** page (`text-and-subtitles.md`). */
 
 /** The project's first text overlay, with the words its Timeline List row is named by, or null. */
-function firstText(world: WalkthroughWorld): { id: string; position: string } | null {
+export function firstText(world: WalkthroughWorld): { id: string; position: string } | null {
   const text = textsOf(world.timeline)[0]
   // The row's accessible names (`Timeline.tsx`): "text overlay at position <n>".
   return text === undefined ? null : { id: text.id, position: 'text overlay at position 1' }
@@ -15,7 +15,7 @@ function firstText(world: WalkthroughWorld): { id: string; position: string } | 
 const hasText = (world: WalkthroughWorld): boolean => firstText(world) !== null
 
 /** What every text walkthrough opens with: a picture for the text to show on (#1364), then **Add ▾** › **Text overlay**. */
-const textOverlaySteps: readonly WalkthroughStep[] = [...pictureSteps, ...addMenuSteps('Text overlay', hasText)]
+export const textOverlaySteps: readonly WalkthroughStep[] = [...pictureSteps, ...addMenuSteps('Text overlay', hasText)]
 
 /**
  * A settings step on the first text overlay's row in the Timeline List:

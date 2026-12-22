@@ -4,6 +4,7 @@ import type { Walkthrough } from './engine'
 import { EXPORT_WALKTHROUGHS } from './export'
 import { GRAPHICAL_TIMELINE_WALKTHROUGHS } from './graphicalTimeline'
 import { MEDIA_LIBRARY_WALKTHROUGHS } from './mediaLibrary'
+import { PLUGINS_WALKTHROUGHS } from './plugins'
 import { PREVIEW_AND_PLAYBACK_WALKTHROUGHS } from './previewAndPlayback'
 import { SHAPES_AND_ANNOTATIONS_WALKTHROUGHS } from './shapesAndAnnotations'
 import { TEXT_AND_SUBTITLES_WALKTHROUGHS } from './textAndSubtitles'
@@ -20,6 +21,7 @@ export const WALKTHROUGHS: readonly Walkthrough[] = [
   ...AUDIO_WALKTHROUGHS,
   ...PREVIEW_AND_PLAYBACK_WALKTHROUGHS,
   ...EXPORT_WALKTHROUGHS,
+  ...PLUGINS_WALKTHROUGHS,
 ]
 
 /** The walkthrough a guide heading starts, or undefined when it has none. */

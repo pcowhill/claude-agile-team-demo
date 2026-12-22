@@ -237,7 +237,7 @@ export const SPLIT_AT_PLAYHEAD_WALKTHROUGH: Walkthrough = {
 }
 
 /** The sequence's first transition, with the words the Timeline List names its boundary and its row by, or null. */
-function firstTransition(world: WalkthroughWorld): { id: string; boundary: string; position: string } | null {
+export function firstTransition(world: WalkthroughWorld): { id: string; boundary: string; position: string } | null {
   const transition = transitionsOf(world.timeline)[0]
   if (transition === undefined) return null
   const index = world.timeline.entries.findIndex((entry) => entry.id === transition.beforeId)
@@ -273,30 +273,37 @@ function transitionSettingStep(id: string, text: string, field: (boundary: strin
 }
 
 /**
- * **Transitions** (#1307, batch 2): the opening, a second clip (Two
- * clips), **+ Transition** between the first two entries in the Timeline
- * List, then the transition's type and duration, each a settings step
- * with **Next**. The task is done once the sequence has a transition, on
- * any boundary; the settings steps follow the first one.
+ * A transition on the sequence: the opening, a second clip (Two clips),
+ * then **+ Transition** between the first two entries in the Timeline List.
+ */
+export const transitionOnTimelineSteps: readonly WalkthroughStep[] = [
+  ...clipOnTimelineSteps,
+  ...twoClipsSteps(hasTransition),
+  {
+    id: 'add-transition',
+    text: 'In the **Timeline List**, press **+ Transition** between the first two entries of the **Sequence**. If they are folded away, unfold them with **▸** first.',
+    panel: 'timeline',
+    target: (world) => {
+      const first = world.timeline.entries[0]
+      const position = first === undefined ? undefined : `${first.name} at position 1`
+      return inListUnfolded(world, inList('Add transition between position 1 and 2'), position)
+    },
+    done: hasTransition,
+  },
+]
+
+/**
+ * **Transitions** (#1307, batch 2): a transition, then its type and
+ * duration, each a settings step with **Next**. The task is done once the
+ * sequence has a transition, on any boundary; the settings steps follow the
+ * first one.
  */
 export const TRANSITION_WALKTHROUGH: Walkthrough = {
   id: 'transition',
   title: 'Transition',
   guide: { section: 'editing-video', anchor: 'transitions-crossfade-slides-wipes-pushes-fades-irises-and-cross-zoom' },
   steps: [
-    ...clipOnTimelineSteps,
-    ...twoClipsSteps(hasTransition),
-    {
-      id: 'add-transition',
-      text: 'In the **Timeline List**, press **+ Transition** between the first two entries of the **Sequence**. If they are folded away, unfold them with **▸** first.',
-      panel: 'timeline',
-      target: (world) => {
-        const first = world.timeline.entries[0]
-        const position = first === undefined ? undefined : `${first.name} at position 1`
-        return inListUnfolded(world, inList('Add transition between position 1 and 2'), position)
-      },
-      done: hasTransition,
-    },
+    ...transitionOnTimelineSteps,
     transitionSettingStep(
       'transition-type',
       'A new transition is a **Crossfade**. Choose another type here if you like: a slide, a wipe, a push, a fade through black or white, an iris or a cross-zoom. Then press **Next**.',

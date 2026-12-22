@@ -92,7 +92,11 @@ export const closeButtonOf = (dialog: string): WalkthroughTarget => ({ selector:
  */
 function enablePluginTarget(world: WalkthroughWorld, name: string): WalkthroughTarget {
   const enable = { selector: `${PLUGINS_DIALOG} [aria-label=${quoted(`Enable ${name}`)}]` }
-  if (world.present(enable)) return enable
+  return world.present(enable) ? enable : openPluginsTarget(world)
+}
+
+/** The way to the Plugins dialog: File ▾ while it is closed, then its Plugins…. */
+export function openPluginsTarget(world: WalkthroughWorld): WalkthroughTarget {
   if (world.present({ selector: FILE_MENU })) return { selector: `${FILE_MENU} [role="menuitem"]`, text: 'Plugins…' }
   return FILE_MENU_TARGET
 }
