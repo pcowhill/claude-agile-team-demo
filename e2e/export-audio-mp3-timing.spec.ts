@@ -40,21 +40,22 @@ const MP3_KBPS = 192
  * mode seen, and below the 40 ms the head-trim defect reads at the fast
  * 0 ms mode, so the second test still catches it (shown failing locally
  * with the tracks' up-front cue removed, #1118), as does the pre-#908
- * 107-147 ms. Firefox's
- * start latency is bimodal (#915): attempts read 3.9-4.0 ms or 21.3-24.3 ms,
- * both modes within one run. Across 31 Firefox readings in eleven CI runs
- * (#917), every one is at most 24.3 ms but one: 44.5 ms, in the head-trim
- * test, which is exactly 40 ms + the fast mode, the signature of the defect
- * that test guards. So Firefox gets 35 ms, between the two:
- * - above the slow latency mode (24.3 ms), so latency alone passes;
- * - below 40 ms + the fast mode (~44 ms), the least the head-trim defect
- *   (a track playing its trimmed-off 40 ms, the second test) can read, so
- *   that defect fails here in either mode, as it does in Chromium. Shown
- *   failing in CI's Firefox with the tracks' up-front cue removed (#917).
- * The pre-#908 107-147 ms fails too. If 44.5 ms recurs as `flaky`, measure
- * it (#917 says how) rather than widen this.
+ * 107-147 ms.
+ *
+ * Firefox's start latency has more modes, and later ones. #917 read 3.9-4.0
+ * and 21.3-24.3 ms, and once 44.5 ms, which it took for the head-trim
+ * defect (40 ms + the fast mode) and set 35 ms to catch. 600 untrimmed
+ * exports in CI (#1108) read 4.0-4.1, 15.6-30.1 ms, and 41.7-44.8 ms in
+ * 12 of them, with no head trim at all. In the 300 of them run with the
+ * tone stepped in level, every export opened on the source's first
+ * sample, the 6 late ones included: the whole track starts late, intact,
+ * with nothing lost from its head. So 44.5 ms is
+ * latency, and Firefox gets 60 ms: above every mode seen, and below
+ * #908's 107-147 ms. Its bound no longer sits between latency and the
+ * head-trim defect, so the head-trim test catches that defect by level,
+ * which latency cannot change (`QUIET_HEAD`, below).
  */
-const ONSET_BOUND: Record<string, number> = { chromium: 0.03, firefox: 0.035 }
+const ONSET_BOUND: Record<string, number> = { chromium: 0.03, firefox: 0.06 }
 const onsetBound = (browserName: string) => ONSET_BOUND[browserName] ?? 0.02
 
 /** The reference: SECONDS of stereo at `sampleRate`, the tone from sample 0 for TONE_SECONDS, as LAME encodes it. */
@@ -81,6 +82,8 @@ interface Decoded {
   onset: number
   /** The last sample above the threshold, in seconds. */
   offset: number
+  /** The peak level 3-15 ms after the onset. */
+  level: number
 }
 
 /** Decodes the file in the page and finds where the tone starts and stops on channel 0. */
@@ -100,11 +103,18 @@ async function decode(page: Page, bytes: Buffer): Promise<Decoded> {
             last = index
           }
         }
+        // The peak 3-15 ms after the onset: what the export opens on (#1108).
+        let level = 0
+        const to = Math.min(samples.length, first + Math.round(0.015 * buffer.sampleRate))
+        for (let index = first + Math.round(0.003 * buffer.sampleRate); index < to; index++) {
+          level = Math.max(level, Math.abs(samples[index]))
+        }
         return {
           duration: buffer.duration,
           sampleRate: buffer.sampleRate,
           onset: first / buffer.sampleRate,
           offset: last / buffer.sampleRate,
+          level,
         }
       } finally {
         await context.close()
@@ -115,15 +125,32 @@ async function decode(page: Page, bytes: Buffer): Promise<Decoded> {
 }
 
 /**
- * `sineWav`'s tone with `silence` seconds of silence in front of it, so a
- * track trimmed by exactly that much starts on the tone. Played from 0
- * instead of its in-point, the export would open on that silence.
+ * The trimmed-off head's level against the tone's (#1108): a quarter. After
+ * Volume that is 0.1, above ONSET_THRESHOLD, so a head that plays is heard
+ * as the onset, and well below the tone's 0.4.
  */
-function toneAfterSilence(silence: number): Buffer {
+const QUIET_HEAD = 0.25
+/**
+ * Least level just after the onset that counts as the tone (0.4 after
+ * Volume) and not the quiet head (0.1).
+ */
+const TONE_LEVEL = 0.25
+
+/**
+ * `sineWav`'s tone with `head` seconds of the same tone at QUIET_HEAD in
+ * front of it, so a track trimmed by exactly that much starts on the full
+ * tone. Played from 0 instead of its in-point, the export opens on the
+ * quiet head, at whatever start latency (#1108). With silence there
+ * instead, as before #1108, the defect read only as lateness, which
+ * Firefox's latency can match.
+ */
+function toneAfterQuietHead(head: number): Buffer {
   const sampleRate = 8000
-  const wav = sineWav(TONE_SECONDS + silence, sampleRate)
-  // 16-bit mono after a 44-byte header: zero the samples before the tone.
-  wav.fill(0, 44, 44 + Math.round(silence * sampleRate) * 2)
+  const wav = sineWav(TONE_SECONDS + head, sampleRate)
+  // 16-bit mono after a 44-byte header: scale the samples before the tone.
+  for (let index = 0; index < Math.round(head * sampleRate); index++) {
+    wav.writeInt16LE(Math.round(wav.readInt16LE(44 + index * 2) * QUIET_HEAD), 44 + index * 2)
+  }
   return wav
 }
 
@@ -146,7 +173,7 @@ async function exportAgainstReference(page: Page, browserName: string, headTrim 
     {
       name: 'tone.wav',
       mimeType: 'audio/wav',
-      buffer: headTrim === 0 ? sineWav(TONE_SECONDS) : toneAfterSilence(headTrim),
+      buffer: headTrim === 0 ? sineWav(TONE_SECONDS) : toneAfterQuietHead(headTrim),
     },
   ])
   await page.getByRole('button', { name: 'Add tone.wav to timeline' }).click()
@@ -174,7 +201,7 @@ async function exportAgainstReference(page: Page, browserName: string, headTrim 
     `[${browserName}] head trim ${headTrim} s. ${exported.sampleRate} Hz. Export: ` +
       `${exported.duration.toFixed(4)} s, tone ${exported.onset.toFixed(4)}–${exported.offset.toFixed(4)} s. ` +
       `Reference: ${reference.duration.toFixed(4)} s, tone ${reference.onset.toFixed(4)}–` +
-      `${reference.offset.toFixed(4)} s. Export lag ${(lag * 1000).toFixed(1)} ms.`,
+      `${reference.offset.toFixed(4)} s. Export lag ${(lag * 1000).toFixed(1)} ms, opening level ${exported.level.toFixed(3)}.`,
   )
   return { exported, lag }
 }
@@ -202,10 +229,14 @@ test('a track trimmed by less than a seek\'s threshold starts at its in-point (#
 }) => {
   // A paused track starts without a seek when it is within 50 ms of where it
   // should be (START_SEEK_EPSILON), so it must be cued to its in-point up
-  // front. Left at 0, a 40 ms head trim plays the 40 ms of silence it cut,
-  // and the tone lands that much late.
+  // front. Left at 0, a 40 ms head trim plays the 40 ms it cut: here a
+  // quiet copy of the tone, so the export opens on it, at any latency.
   test.setTimeout(120_000)
-  const { lag } = await exportAgainstReference(page, browserName, 0.04)
+  const { exported, lag } = await exportAgainstReference(page, browserName, 0.04)
+  expect(
+    exported.level,
+    `the export opens at level ${exported.level.toFixed(3)}, the trimmed-off head's, not the tone's`,
+  ).toBeGreaterThanOrEqual(TONE_LEVEL)
   expect(Math.abs(lag), `the tone starts ${(lag * 1000).toFixed(1)} ms late`).toBeLessThanOrEqual(
     onsetBound(browserName),
   )
