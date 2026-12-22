@@ -135,8 +135,10 @@ test('the enabled GIF plugin exports a slate timeline as a plausible animated GI
   // whatever frame the shared pipeline composes, so fixing the canvas to
   // 9:16 reshapes the slate timeline's fallback frame to 648×1152, which the
   // plugin's own dimension cap scales to exactly 270×480 (gifOutputSize).
-  // This time the page is busy for 150 ms at a time, longer than a tick, so
+  // This time the page is busy for 250 ms at a time, longer than two ticks, so
   // ticks are skipped: the GIF has fewer frames, and lasts as long (#1358).
+  // Longer than one is not enough: a frame early in a tick and the next one
+  // 150 ms later are in neighbouring ticks, and nothing is skipped (#1385).
   await page.getByRole('combobox', { name: 'Canvas aspect' }).selectOption('9:16')
   const presetDownload = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Export Project…' }).click()
@@ -144,7 +146,7 @@ test('the enabled GIF plugin exports a slate timeline as a plausible animated GI
   await page.evaluate(() => {
     const stall = () => {
       const start = performance.now()
-      while (performance.now() - start < 150);
+      while (performance.now() - start < 250);
       setTimeout(stall, 40)
     }
     setTimeout(stall, 200)
@@ -158,62 +160,3 @@ test('the enabled GIF plugin exports a slate timeline as a plausible animated GI
   expect(presetGif.frames).toBeLessThan(20)
   expectTwoSeconds(presetGif)
 })
-
-for (const mode of ['timer', 'frame', 'alternate'] as const) {
-  test(`probe ${mode}`, async ({ page }) => {
-    await page.goto('./')
-    await chooseFromFileMenu(page, 'Plugins…')
-    await page.getByRole('button', { name: 'Enable GIF export' }).click()
-    await expect(page.getByRole('button', { name: 'Disable GIF export' })).toBeVisible()
-    await page.getByRole('dialog', { name: 'Plugins' }).getByRole('button', { name: 'Close' }).click()
-    await chooseFromAddMenu(page, ADD_SLATE)
-    const duration = page.getByRole('spinbutton', { name: 'Duration of Color slate at position 1 in seconds' })
-    await duration.fill('2')
-    await duration.blur()
-    await page.getByRole('combobox', { name: 'Canvas aspect' }).selectOption('9:16')
-    const downloaded = page.waitForEvent('download')
-    await page.getByRole('button', { name: 'Export Project…' }).click()
-    await page.getByRole('radio', { name: 'Animated GIF' }).check()
-    await page.evaluate((how) => {
-      const t0 = performance.now()
-      const log = { stalls: [] as number[], frames: [] as number[], click: 0, saved: 0 }
-      ;(window as unknown as { probe: typeof log }).probe = log
-      const now = () => Math.round(performance.now() - t0)
-      const busy = () => {
-        log.stalls.push(now())
-        const start = performance.now()
-        while (performance.now() - start < 150);
-      }
-      const watch = () => {
-        log.frames.push(now())
-        requestAnimationFrame(watch)
-      }
-      requestAnimationFrame(watch)
-      document.addEventListener('click', (event) => {
-        if ((event.target as HTMLElement).textContent === 'Export') log.click = now()
-        if ((event.target as HTMLElement).tagName === 'A') log.saved = now()
-      }, true)
-      if (how === 'timer') {
-        const stall = () => {
-          busy()
-          setTimeout(stall, 40)
-        }
-        setTimeout(stall, 200)
-      } else {
-        let n = 0
-        const stall = () => {
-          if (how === 'frame' || n++ % 2 === 0) busy()
-          requestAnimationFrame(stall)
-        }
-        requestAnimationFrame(stall)
-      }
-    }, mode)
-    await page.getByRole('button', { name: 'Export', exact: true }).click()
-    const gif = parseGif(await readFile((await (await downloaded).path()) as string))
-    const log = await page.evaluate(() => (window as unknown as { probe: { stalls: number[]; frames: number[]; click: number; saved: number } }).probe)
-    const gaps = log.frames.slice(1).map((at, index) => at - log.frames[index])
-    const during = log.stalls.filter((at) => at > log.click)
-    console.log(`PROBE ${JSON.stringify({ mode, frames: gif.frames, cs: gif.delaysCs.reduce((a, b) => a + b, 0), click: log.click, saved: log.saved, stalls: log.stalls.slice(0, 40), stallsAfterClick: during.length, maxGap: Math.max(...gaps), rafs: log.frames.length, medianGap: gaps.toSorted((a, b) => a - b)[Math.floor(gaps.length / 2)] })}`)
-    if (gif.frames >= 20) console.log('PROBE-20 rafs', mode, log.frames.join(','))
-  })
-}
