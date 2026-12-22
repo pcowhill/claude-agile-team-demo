@@ -1,13 +1,16 @@
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
 import { FRESH_PROFILE } from '../src/test/listLayout'
-import { bubble, CLIP, expectBubbleClear, expectOutlined, expectStep, importClip, setUp, startWalkthrough } from './walkthrough'
+import { chooseFromFileMenu } from './fileMenu'
+import { bubble, CLIP, expectAllShown, expectBubbleClear, expectOutlined, expectStep, importClip, setUp, startWalkthrough } from './walkthrough'
 
 /**
  * The export walkthroughs (#1307, batch 5): the Export page's sections on
  * the dialog's own controls. The new shared sequence, **Export dialog**,
  * runs once from an empty project, and goes backwards once (Cancel). Each
- * walkthrough runs from a set-up project to its last bubble. None presses
+ * walkthrough runs from a set-up project to its last bubble. So do the
+ * formats that come with a plugin (batch 13), which start with **Plugin**.
+ * None presses
  * **Export**: that is the browser's Save window, or a download.
  *
  * As in `walkthrough.spec.ts`, every action is the test's own, as a user's
@@ -59,6 +62,109 @@ async function expectFinish(page: Page, text: string) {
 }
 
 test.use({ storageState: FRESH_PROFILE })
+
+const plugins = (page: Page): Locator => page.getByRole('dialog', { name: 'Plugins' })
+
+/** Turns `plugin` on, or off with 'Disable', and leaves the Plugins dialog open. */
+async function switchPlugin(page: Page, plugin: string, change: 'Enable' | 'Disable' = 'Enable') {
+  await chooseFromFileMenu(page, 'Plugins…')
+  await plugins(page).getByRole('button', { name: `${change} ${plugin}` }).click()
+  await expect(plugins(page).getByRole('button', { name: `${change === 'Enable' ? 'Disable' : 'Enable'} ${plugin}` })).toBeVisible()
+}
+
+async function closePlugins(page: Page) {
+  await plugins(page).getByRole('button', { name: 'Close', exact: true }).click()
+  await expect(plugins(page)).toBeHidden()
+}
+
+/** The step that asks for `name` in the open dialog, then that format chosen. */
+async function choosePluginFormat(page: Page, name: string) {
+  expect(await expectStep(page, 'choose-plugin-format')).toContain(name)
+  const option = dialog(page).locator('.export-format-option', { has: page.getByRole('radio', { name, exact: true }) })
+  await expectPointsAt(page, 'choose-plugin-format', option)
+  await expectAllShown(page, [option], name)
+  await format(page, name).check()
+}
+
+test.describe('plugin format walkthroughs (#1307, batch 13)', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto('./')
+  })
+
+  test('Animated GIF, from an empty project: one visit to Plugins, the clip, the dialog, the format; each undone comes back', async ({ page }, testInfo) => {
+    await startWalkthrough(page, 'export/animated-gif-plugin', 'Animated GIF (plugin)')
+    expect(await expectStep(page, 'enable-gif-export')).toContain('GIF export')
+    await switchPlugin(page, 'GIF export')
+    // No clip yet, so the same visit is for Sample media too.
+    await expectStep(page, 'enable-sample-media')
+    await closePlugins(page)
+    await importClip(page)
+    await expectStep(page, 'add-to-timeline')
+    await page.getByRole('button', { name: `Add ${CLIP} to timeline` }).click()
+    await expectStep(page, 'open-export')
+
+    // The plugin turned off: the dialog has no GIF until it is on again.
+    await switchPlugin(page, 'GIF export', 'Disable')
+    await expectStep(page, 'enable-gif-export')
+    await plugins(page).getByRole('button', { name: 'Enable GIF export' }).click()
+    await expectPointsAt(page, 'close-plugins-gif-export', plugins(page).getByRole('button', { name: 'Close', exact: true }))
+    await closePlugins(page)
+
+    await openDialog(page)
+    await choosePluginFormat(page, 'Animated GIF')
+    await expectPointsAt(page, 'export-animation', dialog(page).getByRole('button', { name: 'Export', exact: true }))
+    await page.screenshot({ path: testInfo.outputPath('walkthrough-export-gif.png') })
+    // Another format picked: back to the choice.
+    await format(page, 'WebM').check()
+    await choosePluginFormat(page, 'Animated GIF')
+    await expectStep(page, 'export-animation')
+    await next(page)
+    await expectFinish(page, 'save the GIF')
+    await format(page, 'WebM').check()
+    await expectFinish(page, 'save the GIF')
+  })
+
+  test('the four formats of More export formats, one after another, each from the format before it', async ({ page }, testInfo) => {
+    await setUp(page)
+    await switchPlugin(page, 'GIF export')
+    await closePlugins(page)
+    let before = 'Animated GIF'
+    for (const [heading, anchor, name, step, finish] of [
+      ['Animated WebP (plugin)', 'animated-webp-plugin', 'Animated WebP', 'export-animation', 'smaller than a GIF'],
+      ['Animated PNG (plugin)', 'animated-png-plugin', 'Animated PNG (APNG)', 'export-animation', 'much larger than a GIF'],
+      ['PNG image sequence (plugin)', 'png-image-sequence-plugin', 'PNG image sequence (ZIP)', 'export-pictures', 'numbered in order'],
+      ['WAV audio (plugin)', 'wav-audio-plugin', 'WAV audio (uncompressed)', 'export-wav-sound', 'for an audio editor'],
+    ] as const) {
+      await startWalkthrough(page, `export/${anchor}`, heading)
+      if (name === 'Animated WebP') {
+        expect(await expectStep(page, 'enable-more-export-formats')).toContain('More export formats')
+        await switchPlugin(page, 'More export formats')
+        await expectStep(page, 'close-plugins-more-export-formats')
+        await closePlugins(page)
+      }
+      await openDialog(page)
+      // From another plugin format, which changes nothing in the dialog but a
+      // line of text and which of the two is picked.
+      await format(page, before).check()
+      await choosePluginFormat(page, name)
+      if (step === 'export-pictures') {
+        const fields = ['Export width in pixels', 'Export height in pixels', 'Export frame rate in frames per second']
+        await expectPointsAt(page, step, dialog(page).getByLabel(fields[1]))
+        await expectAllShown(page, fields.map((label) => dialog(page).getByLabel(label)), step)
+      } else {
+        await expectPointsAt(page, step, dialog(page).getByRole('button', { name: 'Export', exact: true }))
+      }
+      await page.screenshot({ path: testInfo.outputPath(`walkthrough-${anchor}.png`) })
+      await next(page)
+      await expectFinish(page, finish)
+      await page.screenshot({ path: testInfo.outputPath(`walkthrough-${anchor}-finish.png`) })
+      await dialog(page).getByRole('button', { name: 'Cancel', exact: true }).click()
+      await bubble(page).getByRole('button', { name: 'Close', exact: true }).click()
+      before = name
+    }
+  })
+})
 
 test.describe('export walkthroughs (#1307)', () => {
   test.beforeEach(async ({ page }) => {

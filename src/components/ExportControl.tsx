@@ -1062,6 +1062,7 @@ export function ExportControl({
                     <input
                       type="radio"
                       name="export-format"
+                      data-format={spec.id}
                       disabled={exporting}
                       checked={format === spec.id}
                       onChange={() => setFormat(spec.id)}

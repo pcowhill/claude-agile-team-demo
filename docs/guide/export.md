@@ -128,7 +128,7 @@ The times are rounded **down**, so a chapter never starts after the moment you m
 
 **Details.** The GIF samples at {{GIF_FPS}} fps and is scaled down so its longer side is at most {{GIF_MAX_PX}} px, whatever size the Output group asks for — the composition is drawn at the requested size and then shrunk, so nothing is misplaced — and each frame gets its own 256-colour palette. The note under the Format group states these limits. The plugin's code downloads when the plugin is first enabled, not with the editor. Disabling the plugin removes the format from the list; an export already running finishes.
 
-**Related.** [GIF export](plugins.md#gif-export) · [Animated WebP](#animated-webp-plugin) · [Plugins](plugins.md)
+**Related.** [GIF export](plugins.md#gif-export) · [Animated WebP](#animated-webp-plugin) · [Plugins](plugins.md) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Animated WebP (plugin)
 
@@ -138,7 +138,7 @@ The times are rounded **down**, so a chapter never starts after the moment you m
 
 **Details.** Like the GIF, the WebP samples at {{WEBP_FPS}} fps and is scaled down so its longer side is at most {{WEBP_MAX_PX}} px, whatever size the Output group asks for. Unlike the GIF, it keeps every colour, so gradients do not band and text in a screen recording stays clean, and it usually comes out smaller: about a quarter to two fifths smaller than the GIF of the same timeline, in the two clips measured when it was added. The note under the Format group states the limits. Every current browser plays an animated WebP. The format is offered only where the browser can encode WebP pictures, which current Chromium and Firefox can. The plugin's code downloads when the plugin is first enabled, not with the editor. Disabling the plugin removes the format from the list; an export already running finishes.
 
-**Related.** [More export formats](plugins.md#more-export-formats) · [Animated GIF](#animated-gif-plugin) · [Animated PNG](#animated-png-plugin) · [Plugins](plugins.md)
+**Related.** [More export formats](plugins.md#more-export-formats) · [Animated GIF](#animated-gif-plugin) · [Animated PNG](#animated-png-plugin) · [Plugins](plugins.md) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Animated PNG (plugin)
 
@@ -148,7 +148,7 @@ The times are rounded **down**, so a chapter never starts after the moment you m
 
 **Details.** Like the GIF and the WebP, the APNG samples at {{APNG_FPS}} fps and is scaled down so its longer side is at most {{APNG_MAX_PX}} px, whatever size the Output group asks for, so switching between the three keeps the same animation. Being lossless, it is the largest of the three: about four times the GIF of the same timeline for moving video, and about three times for a still screenshot, in the two 5 s clips measured when it was added. Choose it where exact colours matter more than size, such as a short interface demonstration for documentation. The file is saved as `.png`: a viewer that shows PNG but not APNG still opens it, on its first frame. Current browsers play it. The note under the Format group states the limits. The plugin's code downloads when the plugin is first enabled, not with the editor. Disabling the plugin removes the format from the list; an export already running finishes.
 
-**Related.** [More export formats](plugins.md#more-export-formats) · [Animated WebP](#animated-webp-plugin) · [Animated GIF](#animated-gif-plugin) · [PNG image sequence](#png-image-sequence-plugin) · [Plugins](plugins.md)
+**Related.** [More export formats](plugins.md#more-export-formats) · [Animated WebP](#animated-webp-plugin) · [Animated GIF](#animated-gif-plugin) · [PNG image sequence](#png-image-sequence-plugin) · [Plugins](plugins.md) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## PNG image sequence (plugin)
 
@@ -158,7 +158,7 @@ The times are rounded **down**, so a chapter never starts after the moment you m
 
 **Details.** Unlike the animations, it has no rate or size of its own: it takes the Output group's **Frame rate** and **Frame size** as they are, so a 2 s range at 24 fps is 48 PNGs at the size shown. The export runs in real time. Where the editor could not compose a frame in time for one of the frame rate's ticks, that file repeats the frame before it, so the archive always holds one file per tick. It has no sound. The ZIP stores the PNGs without compressing them again, because a PNG is already compressed, and any unzip tool opens it. It is large: a 30 s export at 1920×1080 and 30 fps came to about 260 MB for a still screenshot and about 540 MB for fast-moving video, when the format was added. The browser holds the frames in memory until the file is saved; the moving one used about 2 GB more while it ran. A ZIP of this kind holds at most 65,535 files and 4 GB, and an export past either is refused with a message rather than saved broken. [The Range line](#the-range-line) narrows it like any format, which keeps a long timeline's sequence small. The plugin's code downloads when the plugin is first enabled, not with the editor. Disabling the plugin removes the format from the list; an export already running finishes.
 
-**Related.** [More export formats](plugins.md#more-export-formats) · [Animated PNG](#animated-png-plugin) · [Output settings](#output-settings) · [Plugins](plugins.md)
+**Related.** [More export formats](plugins.md#more-export-formats) · [Animated PNG](#animated-png-plugin) · [Output settings](#output-settings) · [Plugins](plugins.md) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## WAV audio (plugin)
 
@@ -168,7 +168,7 @@ The times are rounded **down**, so a chapter never starts after the moment you m
 
 **Details.** It takes its sound from the same place as [Audio only (MP3)](#audio-only-webm-opus-and-mp3), so the two files hold the same mix: every volume, mute, fade and duck, from the export's first instant to its last. A WAV has no encoder delay and no padding, so its length is the export's exactly. The sample rate is the mix's own, which is the browser's audio rate, usually 44.1 or 48 kHz; that makes about 10–11.5 MB per minute, as the note under the Format group says. Selecting it hides the Output group's size and frame-rate fields, as the other audio-only formats do. The Range line still applies, and there is no Size limit, because uncompressed audio has no bitrate to aim at. A WAV file holds at most 4 GB, which is about 6 h 12 min at 48 kHz, and a longer export is refused with a message before it starts. Like the other audio-only formats, it needs the browser's audio engine. The plugin's code downloads when the plugin is first enabled, not with the editor. Disabling the plugin removes the format from the list; an export already running finishes.
 
-**Related.** [More export formats](plugins.md#more-export-formats) · [Audio only: WebM/Opus and MP3](#audio-only-webm-opus-and-mp3) · [Plugins](plugins.md)
+**Related.** [More export formats](plugins.md#more-export-formats) · [Audio only: WebM/Opus and MP3](#audio-only-webm-opus-and-mp3) · [Plugins](plugins.md) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## What can stop an export
 

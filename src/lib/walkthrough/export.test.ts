@@ -2,12 +2,66 @@ import { describe, expect, it } from 'vitest'
 import { clipProject, entry, shownId } from '../../test/walkthroughWorld'
 import { currentStep } from './engine'
 import type { Walkthrough } from './engine'
-import { EXPORT_AUDIO_WALKTHROUGH, EXPORT_LIMIT_WALKTHROUGH, EXPORT_OUTPUT_WALKTHROUGH, EXPORT_WALKTHROUGHS } from './export'
+import {
+  EXPORT_AUDIO_WALKTHROUGH,
+  EXPORT_GIF_WALKTHROUGH,
+  EXPORT_LIMIT_WALKTHROUGH,
+  EXPORT_OUTPUT_WALKTHROUGH,
+  EXPORT_WALKTHROUGHS,
+  EXPORT_WEBP_WALKTHROUGH,
+} from './export'
 
 /**
  * The Export page's walkthroughs, step by step. The Export dialog sequence
  * they open with is read in `sequences.test.ts`.
  */
+
+describe('plugin format walkthroughs (#1307, batch 13)', () => {
+  const DIALOG = '.export-dialog-actions'
+  const PLUGINS = '.plugin-manager'
+  const OPTION = '.export-format-options:not(.export-range-options) .export-format-option'
+  const chosen = (id: string) => `.export-format-options:not(.export-range-options) input[data-format="${id}"]:checked`
+  const at = (
+    walkthrough: Walkthrough,
+    { on = [], page = [], acknowledged = [], entries = [entry({ id: 'e1' })] }: {
+      on?: readonly string[]
+      page?: readonly string[]
+      acknowledged?: readonly string[]
+      entries?: ReturnType<typeof entry>[]
+    } = {},
+  ) => {
+    const world = { ...clipProject({ entries }, page, acknowledged), pluginOn: (id: string) => on.includes(id) }
+    const step = currentStep(walkthrough, world)
+    return { id: shownId(step), target: step.kind === 'finish' ? null : step.step.target(world) }
+  }
+
+  it("the format's own plugin first, then the dialog, the format, and what Export makes", () => {
+    expect(at(EXPORT_GIF_WALKTHROUGH, { on: ['more-export-formats'] }).id).toBe('enable-gif-export')
+    expect(at(EXPORT_WEBP_WALKTHROUGH, { on: ['gif-export'] }).id).toBe('enable-more-export-formats')
+    const on = ['gif-export']
+    expect(at(EXPORT_GIF_WALKTHROUGH, { on, page: [PLUGINS] }).id).toBe('close-plugins-gif-export')
+    expect(at(EXPORT_GIF_WALKTHROUGH, { on }).id).toBe('open-export')
+    expect(at(EXPORT_GIF_WALKTHROUGH, { on, page: [DIALOG, chosen('webm')] }).id).toBe('choose-plugin-format')
+    expect(at(EXPORT_GIF_WALKTHROUGH, { on, page: [DIALOG, chosen('gif')] }).id).toBe('export-animation')
+  })
+
+  it('points at the format, or at the whole Format group where the browser does not offer it', () => {
+    const on = ['more-export-formats']
+    expect(at(EXPORT_WEBP_WALKTHROUGH, { on, page: [DIALOG, OPTION] }).target).toEqual({ selector: OPTION, text: 'Animated WebP' })
+    expect(at(EXPORT_WEBP_WALKTHROUGH, { on, page: [DIALOG] }).target).toEqual({
+      selector: '.export-format-options:not(.export-range-options)',
+    })
+  })
+
+  it('once finished, the plugin turned off, another format or a closed dialog brings no step back', () => {
+    const acknowledged = ['export-animation@']
+    for (const on of [['gif-export'], []]) {
+      for (const page of [[DIALOG, chosen('webm')], [PLUGINS], []]) {
+        expect(at(EXPORT_GIF_WALKTHROUGH, { on, page, acknowledged }).id).toBe('finish')
+      }
+    }
+  })
+})
 
 describe('export walkthroughs (#1307, batch 5)', () => {
   const DIALOG = '.export-dialog-actions'

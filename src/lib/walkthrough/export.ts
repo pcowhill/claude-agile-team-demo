@@ -1,10 +1,13 @@
+import { GIF_FRAME_RATE, GIF_MAX_DIMENSION } from '../../plugins/gifLimits'
+import { APNG_FRAME_RATE, APNG_MAX_DIMENSION, WEBP_FRAME_RATE, WEBP_MAX_DIMENSION } from '../../plugins/moreFormatsLimits'
 import type { Walkthrough, WalkthroughStep, WalkthroughTarget } from './engine'
 import { isStepDone } from './engine'
-import { EXPORT_BUTTON, exportDialogSteps, inExportDialog } from './sequences'
+import { EXPORT_BUTTON, exportDialogSteps, inExportDialog, withPlugin } from './sequences'
 
 /**
- * The walkthroughs of the guide's **Export** page (`export.md`), for the
- * dialog's own controls (#1307, batch 5). None asks for **Export** to be
+ * The walkthroughs of the guide's **Export** page (`export.md`): the
+ * dialog's own controls (#1307, batch 5), and the formats that come with a
+ * plugin (batch 13). None asks for **Export** to be
  * pressed: that opens the browser's Save window, or starts a download, and
  * a bubble cannot follow into either.
  */
@@ -85,10 +88,13 @@ export const EXPORT_FORMAT_WALKTHROUGH: Walkthrough = {
     'Done: **Export** makes the file in that format. Plugins add more, such as Animated GIF, from **File ▾** › **Plugins…**. The format the dialog opens on is in **File ▾** › **Settings…**.',
 }
 
+/** The Output group's row of Width, Height and Frame rate. */
+const FRAME_ROW: WalkthroughTarget = { selector: '.export-settings > div.export-settings-row:not(.export-limit-row)' }
+
 const frameStep = setting(
   'export-frame',
   '**Width**, **Height** and **Frame rate** show what the file will have. Typing in one sets your own. Then press **Next**.',
-  { selector: '.export-settings > div.export-settings-row:not(.export-limit-row)' },
+  FRAME_ROW,
 )
 
 export const EXPORT_OUTPUT_WALKTHROUGH: Walkthrough = {
@@ -173,6 +179,128 @@ export const EXPORT_AUDIO_WALKTHROUGH: Walkthrough = {
   finish: 'Done: press **Export** when you are ready to save the sound on its own. **MP3** plays almost anywhere.',
 }
 
+/** A format that comes with a plugin (#1307, batch 13), and what its walkthrough says about it. */
+interface PluginFormat {
+  /** The walkthrough's id, title and guide section. */
+  id: string
+  title: string
+  anchor: string
+  /** The plugin's catalog id and name (`src/plugins/catalog.ts`). */
+  plugin: { id: string; name: string }
+  /** The format's id and label, as the plugin registers them. */
+  format: { id: string; label: string }
+  /** What to do when the browser cannot make the format, which is then not in the list. */
+  missing?: string
+  /** What **Export** makes now, or the fields that decide it. */
+  last: WalkthroughStep
+  finish: string
+}
+
+/**
+ * The plugin turned on, something to export, the dialog open, the format
+ * chosen, then `last`. Once `last` is passed, neither turning the plugin
+ * off nor picking another format brings a step back.
+ */
+function pluginFormatWalkthrough({ id, title, anchor, plugin, format, missing, last, finish }: PluginFormat): Walkthrough {
+  const option: WalkthroughTarget = { selector: `${FORMAT_GROUP.selector} .export-format-option`, text: format.label }
+  const chosen: WalkthroughTarget = { selector: `${FORMAT_GROUP.selector} input[data-format="${format.id}"]:checked` }
+  return {
+    id,
+    title,
+    guide: { section: 'export', anchor },
+    steps: withPlugin(
+      {
+        ...plugin,
+        text: `This format comes with the **${plugin.name}** plugin. In **File ▾** › **Plugins…**, turn it on.`,
+        passed: (world) => isStepDone(last, world),
+      },
+      exportDialogSteps([
+        {
+          id: 'choose-plugin-format',
+          text: `Under **Format**, choose **${format.label}**.${missing === undefined ? '' : ` ${missing}`}`,
+          target: (world) => (world.present(option) ? option : FORMAT_GROUP),
+          done: (world) => isStepDone(last, world) || world.present(chosen),
+        },
+        last,
+      ]),
+    ),
+    finish,
+  }
+}
+
+const GIF_PLUGIN = { id: 'gif-export', name: 'GIF export' }
+const MORE_FORMATS_PLUGIN = { id: 'more-export-formats', name: 'More export formats' }
+
+/** The last step of an animation's walkthrough: what **Export** makes now, and its fixed rate and size. */
+const animationStep = (what: string, frameRate: number, maxDimension: number): WalkthroughStep =>
+  setting(
+    'export-animation',
+    `**Export** now makes ${what}, with no sound: ${frameRate} frames a second, and at most ${maxDimension} px on its longer side whatever **Output** says. Press **Next** first, since exporting closes the dialog.`,
+    EXPORT_BUTTON,
+  )
+
+export const EXPORT_GIF_WALKTHROUGH = pluginFormatWalkthrough({
+  id: 'export-gif',
+  title: 'Animated GIF',
+  anchor: 'animated-gif-plugin',
+  plugin: GIF_PLUGIN,
+  format: { id: 'gif', label: 'Animated GIF' },
+  last: animationStep('an animation', GIF_FRAME_RATE, GIF_MAX_DIMENSION),
+  finish: 'Done: press **Export** when you are ready to save the GIF. A shorter **Range** makes a smaller file.',
+})
+
+export const EXPORT_WEBP_WALKTHROUGH = pluginFormatWalkthrough({
+  id: 'export-webp',
+  title: 'Animated WebP',
+  anchor: 'animated-webp-plugin',
+  plugin: MORE_FORMATS_PLUGIN,
+  format: { id: 'webp', label: 'Animated WebP' },
+  missing: 'If it is not in the list, this browser cannot make one.',
+  last: animationStep('a looping animation in full colour', WEBP_FRAME_RATE, WEBP_MAX_DIMENSION),
+  finish: 'Done: press **Export** when you are ready to save the animation. It usually comes out smaller than a GIF of the same project.',
+})
+
+export const EXPORT_APNG_WALKTHROUGH = pluginFormatWalkthrough({
+  id: 'export-apng',
+  title: 'Animated PNG',
+  anchor: 'animated-png-plugin',
+  plugin: MORE_FORMATS_PLUGIN,
+  format: { id: 'apng', label: 'Animated PNG (APNG)' },
+  last: animationStep('a looping animation that keeps every colour exactly', APNG_FRAME_RATE, APNG_MAX_DIMENSION),
+  finish:
+    'Done: press **Export** when you are ready to save the animation. It is much larger than a GIF of the same project, so it suits short ones: set a **Range** if you need only a part.',
+})
+
+export const EXPORT_PNG_SEQUENCE_WALKTHROUGH = pluginFormatWalkthrough({
+  id: 'export-png-sequence',
+  title: 'PNG image sequence',
+  anchor: 'png-image-sequence-plugin',
+  plugin: MORE_FORMATS_PLUGIN,
+  format: { id: 'png-sequence', label: 'PNG image sequence (ZIP)' },
+  last: setting(
+    'export-pictures',
+    'The ZIP will hold one picture for every frame, at this **Width**, **Height** and **Frame rate**. A lower frame rate makes fewer of them. Then press **Next**.',
+    FRAME_ROW,
+  ),
+  finish:
+    'Done: press **Export** when you are ready to save the ZIP. Its pictures are numbered in order, for another tool to read. It gets large, so set a **Range** if you need only a part.',
+})
+
+export const EXPORT_WAV_WALKTHROUGH = pluginFormatWalkthrough({
+  id: 'export-wav',
+  title: 'WAV audio',
+  anchor: 'wav-audio-plugin',
+  plugin: MORE_FORMATS_PLUGIN,
+  format: { id: 'audio-wav', label: 'WAV audio (uncompressed)' },
+  last: setting(
+    'export-wav-sound',
+    '**Export** now saves only the sound, mixed as the **Preview** plays it and not compressed. The picture\'s size and frame rate are gone from the dialog. Press **Next** first, since exporting closes the dialog.',
+    EXPORT_BUTTON,
+  ),
+  finish:
+    'Done: press **Export** when you are ready to save the sound for an audio editor. It takes 10 to 12 MB a minute. **Audio only (MP3)** is much smaller.',
+})
+
 /** The page's walkthroughs. */
 export const EXPORT_WALKTHROUGHS: readonly Walkthrough[] = [
   EXPORT_DIALOG_WALKTHROUGH,
@@ -182,4 +310,9 @@ export const EXPORT_WALKTHROUGHS: readonly Walkthrough[] = [
   EXPORT_LIMIT_WALKTHROUGH,
   EXPORT_RANGE_WALKTHROUGH,
   EXPORT_AUDIO_WALKTHROUGH,
+  EXPORT_GIF_WALKTHROUGH,
+  EXPORT_WEBP_WALKTHROUGH,
+  EXPORT_APNG_WALKTHROUGH,
+  EXPORT_PNG_SEQUENCE_WALKTHROUGH,
+  EXPORT_WAV_WALKTHROUGH,
 ]

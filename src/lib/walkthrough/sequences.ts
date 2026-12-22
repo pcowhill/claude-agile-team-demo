@@ -389,24 +389,30 @@ export const overlayEffectOpeningSteps: readonly WalkthroughStep[] = [
   inspectorGroupStep('effects-group', 'Effects'),
 ]
 
+/**
+ * `plugin` on, then `steps`, which open with the Clip opening (#1307,
+ * batches 12 and 13). The plugin comes first, so in a brand-new project one
+ * visit to **Plugins** turns on both it and Sample media: its Close step
+ * waits while the first of `steps` still points into the dialog.
+ */
+export function withPlugin(plugin: NeededPlugin, steps: readonly WalkthroughStep[]): WalkthroughStep[] {
+  const [enable, close] = pluginSteps(plugin)
+  return [enable, { ...close, done: (world) => close.done(world) || !isStepDone(steps[0], world) }, ...steps]
+}
+
 /** The Visual effects plugin's catalog id (`src/plugins/catalog.ts`, #862). */
 export const VISUAL_EFFECTS_PLUGIN = 'visual-effects'
 
-/**
- * The Visual effects plugin on, then `opening`, an effect walkthrough's
- * opening on a clip or an overlay (#1307, batch 12). The plugin comes
- * first, so in a brand-new project one visit to **Plugins** turns on both
- * it and Sample media: its Close step waits while `opening`'s own first
- * step still points into the dialog.
- */
-export function withVisualEffects(opening: readonly WalkthroughStep[]): WalkthroughStep[] {
-  const [enable, close] = pluginSteps({
-    id: VISUAL_EFFECTS_PLUGIN,
-    name: 'Visual effects',
-    text: 'This effect comes with the **Visual effects** plugin. In **File ▾** › **Plugins…**, turn it on.',
-  })
-  return [enable, { ...close, done: (world) => close.done(world) || !isStepDone(opening[0], world) }, ...opening]
-}
+/** The Visual effects plugin on, then `opening`, an effect walkthrough's opening on a clip or an overlay. */
+export const withVisualEffects = (opening: readonly WalkthroughStep[]): WalkthroughStep[] =>
+  withPlugin(
+    {
+      id: VISUAL_EFFECTS_PLUGIN,
+      name: 'Visual effects',
+      text: 'This effect comes with the **Visual effects** plugin. In **File ▾** › **Plugins…**, turn it on.',
+    },
+    opening,
+  )
 
 /**
  * Whether the playhead is inside a video entry where it can be cut: off
