@@ -1,13 +1,74 @@
 import { describe, expect, it } from 'vitest'
 import type { AudioTrack } from '../timeline'
 import { LIST, shownId, soundProject, track, world } from '../../test/walkthroughWorld'
-import { DUCK_LEVEL_WALKTHROUGH, DUCK_WALKTHROUGH } from './audio'
+import {
+  AUDIO_FADE_WALKTHROUGH,
+  AUDIO_TRACK_WALKTHROUGH,
+  DUCK_LEVEL_WALKTHROUGH,
+  DUCK_WALKTHROUGH,
+  MATCH_LEVELS_WALKTHROUGH,
+  VOLUME_WALKTHROUGH,
+} from './audio'
 import { currentStep } from './engine'
 import type { WalkthroughStep } from './engine'
 
 /**
  * The Audio page's walkthroughs, step by step.
  */
+
+describe('audio track walkthroughs (#1307, batch 6)', () => {
+  const POSITION = 'audio track Horizon.webm at position 1'
+  const field = (label: string) => `${LIST} [aria-label="${label}"]`
+
+  it.each([
+    [AUDIO_TRACK_WALKTHROUGH, { 'track-start': `Start time of ${POSITION} in seconds`, 'track-trim': `Trim in point of ${POSITION} in seconds` }],
+    [VOLUME_WALKTHROUGH, { 'track-volume': `Volume of ${POSITION} (0 to 4)` }],
+    [AUDIO_FADE_WALKTHROUGH, { 'track-fade-in': `Fade-in of ${POSITION} in seconds`, 'track-fade-out': `Fade-out of ${POSITION} in seconds` }],
+  ] as const)('$id: a sound, no clip, then its fields in turn, each with Next', (walkthrough, fields) => {
+    // No Clip opening: an empty project starts at the sound.
+    expect(shownId(currentStep(walkthrough, world()))).toBe('enable-sound-library')
+    const acknowledged: string[] = []
+    for (const [id, label] of Object.entries(fields)) {
+      const project = world({
+        timeline: { entries: [], audioTracks: [track('t1')] },
+        present: (target) => target.selector === field(label),
+        acknowledged: new Set(acknowledged),
+      })
+      const shown = currentStep(walkthrough, project)
+      expect(shownId(shown)).toBe(id)
+      if (shown.kind !== 'step') throw new Error('expected a step')
+      expect(shown.step.next).toBe(true)
+      expect(shown.step.target(project)).toEqual({ selector: field(label) })
+      acknowledged.push(`${id}@t1`)
+    }
+    const after = (id: string) =>
+      shownId(
+        currentStep(
+          walkthrough,
+          world({ timeline: { entries: [], audioTracks: [track(id)] }, acknowledged: new Set(acknowledged) }),
+        ),
+      )
+    expect(after('t1')).toBe('finish')
+    // Another track in its place is walked through afresh.
+    expect(after('t2')).toBe(Object.keys(fields)[0])
+  })
+
+  it('Match levels: pressed once its report shows; the report passed, dismissing it undoes nothing', () => {
+    const REPORT = `${LIST} .timeline-match-report`
+    const at = (page: readonly string[], acknowledged: readonly string[] = []) =>
+      currentStep(MATCH_LEVELS_WALKTHROUGH, soundProject({ tracks: [track('t1')], page, acknowledged }))
+    const press = at([])
+    expect(shownId(press)).toBe('press-match-levels')
+    if (press.kind !== 'step') throw new Error('expected a step')
+    expect(press.step.target(soundProject())).toEqual({ selector: `${LIST} .timeline-match-levels` })
+    const report = at([REPORT])
+    expect(shownId(report)).toBe('match-report')
+    if (report.kind !== 'step') throw new Error('expected a step')
+    expect(report.step.target(soundProject())).toEqual({ selector: REPORT })
+    expect(shownId(at([REPORT], ['match-report@']))).toBe('finish')
+    expect(shownId(at([], ['match-report@']))).toBe('finish')
+  })
+})
 
 describe('duck walkthroughs (#1307, batch 4)', () => {
   const project = soundProject

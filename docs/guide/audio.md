@@ -10,7 +10,7 @@ Everything the video sounds like: the sequence's own sound, [audio tracks](#audi
 
 **Details.** A track's row has **Starts at** — the second of the video it begins — and **In** and **Out**, its trim in seconds into the clip — **Trim…** beside them sets the two while you listen, in [the Trim window](editing-video.md#the-trim-window) with the track's waveform as its strip; **Cut…** after it removes a part from the middle of the track, marked on that waveform, and the later part closes up behind the earlier while everything else stays put ([Cut…](editing-video.md#cut)); and **Split…** splits the track into two that play on as one, at a moment picked on that waveform ([Split…](editing-video.md#split)) — then its [audio fields](#volume-and-mute). Tracks overlap freely and are independent of the sequence's cuts: moving an entry never moves a track. [Cut out marked range](editing-video.md#cut-out-marked-range) is the exception: it moves a track after the range earlier with the picture, and trims or removes one the range overlaps. Anything past the end of the sequence is cut off there, like every element. A track's ⋯ menu offers [End with video](#end-with-video), [Fit photos to this track](#fit-photos-to-this-track), [Repeat to end of video](#repeat-to-end-of-video), [Duplicate](timeline.md#duplicate) (the copy starts where the original ends), [Copy settings and Paste settings](timeline.md#copy-settings-and-paste-settings) (the *Volume and mute* and *Fades* groups) and [Paste settings to all…](timeline.md#paste-settings-to-all), [Rename…](timeline.md#rename), and **Remove**, as the row's ✕ does.
 
-**Related.** [The five sections](timeline.md#the-five-sections) · [Trimming](editing-video.md#trimming) · [Time on the timeline](concepts.md#time-on-the-timeline) · [End with video](#end-with-video) · [Fit photos to this track](#fit-photos-to-this-track)
+**Related.** [The five sections](timeline.md#the-five-sections) · [Trimming](editing-video.md#trimming) · [Time on the timeline](concepts.md#time-on-the-timeline) · [End with video](#end-with-video) · [Fit photos to this track](#fit-photos-to-this-track) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## End with video
 
@@ -78,7 +78,7 @@ Everything the video sounds like: the sequence's own sound, [audio tracks](#audi
 
 **Details.** **Volume** is a number from 0 to {{MAX_VOLUME}} on audio tracks, video entries and video overlays: 0 is silent, **1 is the source as recorded**, 0.5 is half as loud and 2 twice as loud, up to {{MAX_VOLUME}} (+{{MAX_VOLUME_DB}} dB) for a recording made too quietly. The slider beside the field has a small mark at 1. Raising a source raises its hiss and room tone with it, and a Volume above 1 can push loud moments past full scale, where they clip — [Match levels](#match-levels) never does that. Above 1, the preview plays the sound through the browser's audio engine; in **Firefox** the preview plays a Volume above 1 at 1 (the export is still raised), because Firefox's audio engine cannot follow the preview's playback speed. Video entries and video overlays also have **Mute**, which silences them whatever the volume says — mute wins over everything. An audio track has no Mute; set its volume to 0 or take it off the timeline. A still image, a slate and an image overlay have no sound and no audio fields. Each commit is one undo step, and the slider beside the field commits once on release. [Match levels](#match-levels) sets every Volume at once, as one undo step for all of them. Through a transition, the outgoing entry's sound fades out as the incoming entry's fades in, whatever the transition's picture does.
 
-**Related.** [The slider beside each number](editing-video.md#the-slider-beside-each-number) · [Copy settings and Paste settings](timeline.md#copy-settings-and-paste-settings) · [Match levels](#match-levels)
+**Related.** [The slider beside each number](editing-video.md#the-slider-beside-each-number) · [Copy settings and Paste settings](timeline.md#copy-settings-and-paste-settings) · [Match levels](#match-levels) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Match levels
 
@@ -96,7 +96,7 @@ Everything the video sounds like: the sequence's own sound, [audio tracks](#audi
 - **The report** appears under the timeline's header: how many elements were set to the target, and each one held back, by name, with the reason. An element whose sound could not be read — a video recorded with no sound, or a file this browser cannot decode — is named and left as it was, never guessed at. **✕** dismisses the report; the next Match levels replaces it.
 - **Decoded once.** Each clip is read once, together with its [waveform](#waveforms); pressing Match levels again, after a trim or a change of target, measures from what was already read.
 
-**Related.** [Volume and mute](#volume-and-mute) · [Settings › Match levels target](settings.md#match-levels-target) · [The header](timeline.md#the-header)
+**Related.** [Volume and mute](#volume-and-mute) · [Settings › Match levels target](settings.md#match-levels-target) · [The header](timeline.md#the-header) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Fade-in and fade-out
 
@@ -106,7 +106,7 @@ Everything the video sounds like: the sequence's own sound, [audio tracks](#audi
 
 **Details.** Both are in seconds, both start at zero, and the ramps are linear. They are measured in the video's own time within the element's window — the seconds you hear — so a speed segment never stretches or squeezes an audible ramp. Together they never exceed the window: the two ramps meet at full volume but never overlap. A fade that falls inside a transition rides the transition's own crossfade — the two multiply, so a fade-out over a crossfade ends earlier and softer, never later or louder. Preview and export draw the identical envelope. To fade the whole mix at the very start or end of the video, with the picture, tick **With sound** on a [fade in from black or fade out to black](editing-video.md#fade-in-from-black-and-fade-out-to-black); it multiplies with these fades.
 
-**Related.** [Volume and mute](#volume-and-mute) · [Text: fade-in and fade-out](text-and-subtitles.md#fade-in-and-fade-out) · [Fade in from black and fade out to black](editing-video.md#fade-in-from-black-and-fade-out-to-black)
+**Related.** [Volume and mute](#volume-and-mute) · [Text: fade-in and fade-out](text-and-subtitles.md#fade-in-and-fade-out) · [Fade in from black and fade out to black](editing-video.md#fade-in-from-black-and-fade-out-to-black) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Duck others
 
