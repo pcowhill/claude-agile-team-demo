@@ -2353,7 +2353,7 @@ test.describe("VHS's tracking band (#870)", () => {
   })
 
   test('the export rolls the preview\'s band down its burst, and shows it in no other burst', async ({ page }, testInfo) => {
-    test.setTimeout(180_000)
+    test.setTimeout(900_000)
     // A 480 × 270 still, so the export composes every frame it records
     // (see TRACKING_EXPORT_FRAME). A 1080p recording held each band
     // position for about 0.15 s, and 960 × 540 still fell behind under load
@@ -2424,6 +2424,18 @@ test.describe("VHS's tracking band (#870)", () => {
       steps: matches.map(({ step, centre, nearest }) => `${step} at ${centre}: nearest ${nearest.toFixed(2)}`),
     }
     console.log(`[${testInfo.project.name}] vhs tracking band export: ${JSON.stringify(report)}`)
+    // Measurement only (#991): the scan's first step alone, over and over on this file.
+    const lastTime = scan.frames[scan.frames.length - 1].time
+    const tally: Record<string, number> = {}
+    for (let turn = 0; turn < 150; turn += 1) {
+      const again = await scanExportedFrames(page, exported, strips, lastTime)
+      const values = Object.values(again.frames[0].bands).map(({ r, g, b }) => (r + g + b) / 3)
+      const peak = Math.max(...values) - [...values].sort((x, y) => x - y)[Math.floor(values.length / 2)]
+      const released = await page.evaluate(() => (window as unknown as { released0: string }).released0)
+      const key = `${peak > TRACKING_WEBM_SEEN ? 'STALE' : 'right'}, ${released}`
+      tally[key] = (tally[key] ?? 0) + 1
+    }
+    console.log(`FIRSTSTEP ${testInfo.project.name} repeat ${testInfo.repeatEachIndex}: file's last scanned frame ${frames[frames.length - 1].peak.toFixed(1)} at ${lastTime.toFixed(3)} of ${scan.duration.toFixed(3)}; ${JSON.stringify(tally)}`)
     // Measurement only (#991), never to merge: banded frames in file order, as runs of [first time, last time, first row, last row].
     const runs: { from: number; to: number; first: number; last: number; n: number }[] = []
     let previousBanded = false

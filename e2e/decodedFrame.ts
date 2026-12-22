@@ -503,7 +503,10 @@ export async function scanExportedFrames(
 
         // The presentation counter (#276: registered before any seek below).
         let presentations = 0
-        const onFrame = () => {
+        let shown = -1
+        let released = ''
+        const onFrame = (_now: number, metadata: { mediaTime: number }) => {
+          shown = metadata.mediaTime
           presentations += 1
           video.requestVideoFrameCallback(onFrame)
         }
@@ -566,6 +569,7 @@ export async function scanExportedFrames(
             video.currentTime = time
             const check = () => {
               if (presentations > before) {
+                released = `presented ${shown.toFixed(3)}`
                 resolve()
                 return
               }
@@ -579,6 +583,7 @@ export async function scanExportedFrames(
                 // grace covers a presentation still in flight.
                 settledAt ??= performance.now()
                 if (performance.now() - settledAt > 150) {
+                  released = `grace ${shown.toFixed(3)}`
                   resolve()
                   return
                 }
@@ -594,6 +599,7 @@ export async function scanExportedFrames(
           ctx.drawImage(video, 0, 0)
           const sampled: Record<string, { r: number; g: number; b: number }> = {}
           for (const [name, rect] of Object.entries(bands)) sampled[name] = sampleBand(rect)
+          if (time === 0) (window as unknown as { released0: string }).released0 = released
           frames.push({ time, bands: sampled })
         }
         return { duration, width: video.videoWidth, height: video.videoHeight, frames }
