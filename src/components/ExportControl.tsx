@@ -1019,7 +1019,7 @@ export function ExportControl({
   return (
     <>
       <button
-        type="button"
+        type="button" aria-label="Export Project…"
         disabled={timeline.entries.length === 0}
         title={
           timeline.entries.length === 0
@@ -1028,7 +1028,8 @@ export function ExportControl({
         }
         onClick={() => openDialog()}
       >
-        Export Project…
+        {/* A phone-width window drops the middle word (ProjectControls.css). */}
+        Export<span className="export-project-word"> Project</span>…
       </button>
       {result !== null && (
         // Hidden on purpose: the click above is the download; no visible UI

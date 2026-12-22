@@ -114,7 +114,7 @@ test('the warning names what a trim would do to a zoom, live, and Apply then doe
 
   // "removes", applied: Undo, then trim before the zoom starts. The zoom is
   // kept, but at the end and with nothing left of any phase.
-  await page.getByRole('button', { name: 'Undo' }).click()
+  await page.getByRole('button', { name: 'Undo last timeline edit' }).click()
   await expect(zoomField(page, 'ramp-out')).toHaveValue('0.5')
   dialog = await openTrim(page)
   await setOut(dialog, '1.5')

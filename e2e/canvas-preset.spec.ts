@@ -235,11 +235,11 @@ test('a canvas preset is an undoable timeline edit (#273)', async ({
 
   // Undo puts the frame back and the control with it: the preset is timeline
   // state on the same history as any other edit (#189).
-  await page.getByRole('button', { name: 'Undo' }).click()
+  await page.getByRole('button', { name: 'Undo last timeline edit' }).click()
   await expect.poll(portrait, { message: 'undo should restore Auto' }).toBe(false)
   await expect(preset).toHaveValue('')
 
-  await page.getByRole('button', { name: 'Redo' }).click()
+  await page.getByRole('button', { name: 'Redo timeline edit' }).click()
   await expect.poll(portrait, { message: 'redo should restore the preset' }).toBe(true)
   await expect(preset).toHaveValue('9:16')
 })

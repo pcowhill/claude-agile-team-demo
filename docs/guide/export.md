@@ -4,7 +4,7 @@ Turning the arrangement into a file: [opening the export dialog](#opening-the-ex
 
 ## Opening the export dialog
 
-**Where to find it.** The header's **Export Project…** button, or **File ▾** › **Export ▸** › a format.
+**Where to find it.** The header's **Export Project…** button (on a window as narrow as a phone it reads **Export…**), or **File ▾** › **Export ▸** › a format.
 
 **What it does.** Opens the *Export project* dialog — on the format Settings chose, or on the one picked from the submenu — and runs the export from there.
 

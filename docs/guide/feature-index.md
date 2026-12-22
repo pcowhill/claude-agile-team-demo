@@ -396,7 +396,7 @@ This list is checked against the running editor in CI: a control the app shows a
 - **Redaction region style** — a redaction region; Blur, Pixelate or Solid. [Editing video › Redact a region](editing-video.md#redact-a-region)
 - **Redaction region top** — a redaction region; its top edge, in percent of the source frame. [Editing video › Redact a region](editing-video.md#redact-a-region)
 - **Redaction region width** — a redaction region; its width, in percent of the source frame. [Editing video › Redact a region](editing-video.md#redact-a-region)
-- **Redo** — the timeline header. [Undo and redo](undo-redo.md#undo-and-redo)
+- **Redo** — the header, before File ▾, and the Timeline List header. [Undo and redo](undo-redo.md#undo-and-redo)
 - **Reload the page** — the panel shown when a visual editor could not load; fetches the app again, which brings the editor back in every browser. [Visual editors › When an editor cannot load](visual-editors.md#when-an-editor-cannot-load)
 - **Remove** — a media library row's ⋯ menu, taking the clip off the shelf; a timeline row's ⋯ menu, taking the element off the timeline as the row's **✕** does; and a chapter marker's menu, taking the marker away. [Media library › Removing a clip](media-library.md#removing-a-clip) · [Timeline List › The ⋯ menu](timeline.md#the-menu) · [Preview and playback › Chapter markers](preview-and-playback.md#chapter-markers)
 - **Remove blur** — a blur on an expanded sequence entry or overlay; takes it away. [Editing video › Vignette and blur](editing-video.md#vignette-and-blur)
@@ -523,7 +523,7 @@ This list is checked against the running editor in CI: a control the app shows a
 
 ## U
 
-- **Undo** — the timeline header. [Undo and redo](undo-redo.md#undo-and-redo)
+- **Undo** — the header, before File ▾, and the Timeline List header. [Undo and redo](undo-redo.md#undo-and-redo)
 - **Untitled project** — the centre of the header, until the project is named; click it to name the project. Once named, it shows the name you gave. [Projects › The project title](projects.md#the-project-title)
 - **Use on every boundary** — a transition control between two entries, beside the duration; puts this transition's type and duration on every boundary, replacing the others, as one undo step. [Editing video › Transitions](editing-video.md#transitions-crossfade-slides-wipes-pushes-fades-irises-and-cross-zoom)
 - **User Guide** — the header's View ▾; shows or hides the User Guide panel, or brings it to the front of its stack. And the panel's tab: click it to show the guide, drag it to move or stack the panel. [Panels › The User Guide panel](panels.md#the-user-guide-panel) · [Panels › Closing and reopening a panel](panels.md#closing-and-reopening-a-panel)

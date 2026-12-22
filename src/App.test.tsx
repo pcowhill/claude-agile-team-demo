@@ -318,12 +318,12 @@ describe('chapter markers through the app (#487)', () => {
     expect(screen.getByRole('button', { name: 'Chapter marker Start at 0:00' })).toBeInTheDocument()
 
     // Two edits (add, rename): undo twice empties the ticks; redo brings both back.
-    const undo = screen.getByRole('button', { name: /^Undo/ })
+    const undo = screen.getByRole('button', { name: 'Undo last timeline edit' })
     await user.click(undo)
     expect(screen.getByRole('button', { name: 'Chapter marker Chapter 1 at 0:00' })).toBeInTheDocument()
     await user.click(undo)
     expect(screen.queryByTestId('preview-marker')).toBeNull()
-    const redo = screen.getByRole('button', { name: /^Redo/ })
+    const redo = screen.getByRole('button', { name: 'Redo timeline edit' })
     await user.click(redo)
     await user.click(redo)
     expect(screen.getByRole('button', { name: 'Chapter marker Start at 0:00' })).toBeInTheDocument()
@@ -376,7 +376,7 @@ describe('undo and redo wait behind a modal dialog (#559)', () => {
     // Undo the add through the toolbar, so there is a step to redo, then
     // open a dialog over the empty timeline: the cheat sheet, the one
     // modal that needs no row. Ctrl+Y under it restores nothing.
-    await user.click(screen.getByRole('button', { name: /^Undo/ }))
+    await user.click(screen.getByRole('button', { name: 'Undo last timeline edit' }))
     expect(screen.queryByRole('list', { name: 'Sequence' })).toBeNull()
     act(() => {
       window.dispatchEvent(new KeyboardEvent('keydown', { key: '?', cancelable: true }))
@@ -419,7 +419,7 @@ describe('Q and W trim at the playhead through the app (#710)', () => {
     expect(field('in')).toHaveValue(1)
     expect(field('out')).toHaveValue(5)
     expect(screen.getByText('plays 4s of 5s')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /^Undo/ }))
+    await user.click(screen.getByRole('button', { name: 'Undo last timeline edit' }))
     expect(field('in')).toHaveValue(0)
     expect(field('out')).toHaveValue(5)
   })
@@ -433,7 +433,7 @@ describe('Q and W trim at the playhead through the app (#710)', () => {
     expect(field('in')).toHaveValue(0)
     expect(field('out')).toHaveValue(4)
     expect(screen.getByText('plays 4s of 5s')).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /^Undo/ }))
+    await user.click(screen.getByRole('button', { name: 'Undo last timeline edit' }))
     expect(field('out')).toHaveValue(5)
   })
 })
@@ -469,7 +469,7 @@ describe('Q lands the playhead on the trimmed entry’s new start (#754)', () =>
     // playhead: sequence 0 is source 2.
     expect(playhead()).toBe(0)
     // Undo restores the trim and, as any undo, leaves the playhead alone.
-    await user.click(screen.getByRole('button', { name: /^Undo/ }))
+    await user.click(screen.getByRole('button', { name: 'Undo last timeline edit' }))
     expect(inOf('clip.webm', 1)).toHaveValue(0)
     expect(playhead()).toBe(0)
   })
@@ -715,12 +715,12 @@ describe('one selection shared by the Timeline and the Timeline List (#1139)', (
     // The selection changes, then Undo.
     await user.click(rowName(0))
     expect(selectedBlocks()).toEqual([second])
-    await user.click(screen.getByRole('button', { name: /^Undo/ }))
+    await user.click(screen.getByRole('button', { name: 'Undo last timeline edit' }))
     // The move is undone, and the selection is still the one made after it.
     expect(blocks()).toEqual([first, second])
     expect(selectedBlocks()).toEqual([second])
     // And one more Undo takes back the second add, not a selection.
-    await user.click(screen.getByRole('button', { name: /^Undo/ }))
+    await user.click(screen.getByRole('button', { name: 'Undo last timeline edit' }))
     expect(rows()).toHaveLength(1)
     expect(selectedRows()).toEqual([])
   })
@@ -790,7 +790,7 @@ describe('one selection shared by the Timeline and the Timeline List (#1139)', (
     await user.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Remove' }))
     expect(rows()).toHaveLength(1)
     expect(selectedRows()).toEqual([])
-    await user.click(screen.getByRole('button', { name: /^Undo/ }))
+    await user.click(screen.getByRole('button', { name: 'Undo last timeline edit' }))
     expect(rows()).toHaveLength(2)
     expect(selectedRows()).toEqual([])
     expect(selectedBlocks()).toEqual([])
@@ -829,7 +829,7 @@ describe('the Inspector (#1140)', () => {
     await user.click(mute(inspector()!))
     expect(mute(list())).toBeChecked()
     expect(mute(inspector()!)).toBeChecked()
-    await user.click(within(list()).getByRole('button', { name: /^Undo/ }))
+    await user.click(within(list()).getByRole('button', { name: 'Undo last timeline edit' }))
     expect(mute(list())).not.toBeChecked()
     expect(mute(inspector()!)).not.toBeChecked()
   })
@@ -860,8 +860,8 @@ describe('the Inspector (#1140)', () => {
     const graphical = () => screen.getByRole('region', { name: 'Timeline', hidden: true })
     const blockNames = () =>
       Array.from(graphical().querySelectorAll('.tt-block-name')).map((block) => block.textContent)
-    const undo = () => within(list()).getByRole('button', { name: /^Undo/ })
-    const redo = () => within(list()).getByRole('button', { name: /^Redo/ })
+    const undo = () => within(list()).getByRole('button', { name: 'Undo last timeline edit' })
+    const redo = () => within(list()).getByRole('button', { name: 'Redo timeline edit' })
 
     it("edits a text overlay's content: the row, the block and the heading follow, as one undo step", async () => {
       const user = userEvent.setup()
@@ -1156,7 +1156,7 @@ describe('closing and reopening panels (#1104)', () => {
     expect(sequenceRows().map((row) => row.textContent)).toEqual(before)
 
     // One Undo takes back the second slate: the close was not a step.
-    await user.click(screen.getByRole('button', { name: /^Undo/ }))
+    await user.click(screen.getByRole('button', { name: 'Undo last timeline edit' }))
     expect(sequenceRows()).toHaveLength(1)
     expect(screen.queryByRole('region', { name: 'Preview' })).toBeNull()
 
@@ -1167,12 +1167,12 @@ describe('closing and reopening panels (#1104)', () => {
     await user.click(screen.getByRole('button', { name: 'Close Timeline List panel' }))
     await user.click(within(await openViewMenu(user)).getByRole('menuitemcheckbox', { name: 'Timeline List' }))
     expect(sequenceRows()).toHaveLength(1)
-    await user.click(screen.getByRole('button', { name: /^Redo/ }))
+    await user.click(screen.getByRole('button', { name: 'Redo timeline edit' }))
     expect(sequenceRows().map((row) => row.textContent)).toEqual(before)
-    await user.click(screen.getByRole('button', { name: /^Undo/ }))
-    await user.click(screen.getByRole('button', { name: /^Undo/ }))
+    await user.click(screen.getByRole('button', { name: 'Undo last timeline edit' }))
+    await user.click(screen.getByRole('button', { name: 'Undo last timeline edit' }))
     expect(sequenceRows()).toHaveLength(0)
-    expect(screen.getByRole('button', { name: /^Undo/ })).toBeDisabled()
+    expect(screen.getByRole('button', { name: 'Undo last timeline edit' })).toBeDisabled()
   })
 
   it("with the Preview closed, ? and F1 still open help, and the preview's own keys do nothing", async () => {
@@ -1289,10 +1289,10 @@ describe('the project title in the header (#1256)', () => {
     await user.type(screen.getByRole('textbox', { name: 'Project title' }), 'Trip{Enter}')
     expect(screen.getByRole('button', { name: 'Save (unsaved changes)' })).toBeInTheDocument()
 
-    await user.click(screen.getByRole('button', { name: /^Undo/ }))
+    await user.click(screen.getByRole('button', { name: 'Undo last timeline edit' }))
     expect(screen.getByRole('button', { name: 'Untitled project' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument()
-    await user.click(screen.getByRole('button', { name: /^Redo/ }))
+    await user.click(screen.getByRole('button', { name: 'Redo timeline edit' }))
     expect(screen.getByRole('button', { name: 'Trip' })).toBeInTheDocument()
   })
 
@@ -1368,9 +1368,9 @@ describe('the browser tab shows the project title (#1260)', () => {
     await rename(user, 'Maui')
     expect(document.title).toBe('Maui — Browser Video Editor')
 
-    await user.click(screen.getByRole('button', { name: /^Undo/ }))
+    await user.click(screen.getByRole('button', { name: 'Undo last timeline edit' }))
     expect(document.title).toBe('Hawaii Vacation 2025 — Browser Video Editor')
-    await user.click(screen.getByRole('button', { name: /^Redo/ }))
+    await user.click(screen.getByRole('button', { name: 'Redo timeline edit' }))
     expect(document.title).toBe('Maui — Browser Video Editor')
 
     await chooseFromFileMenu('New Project', user)

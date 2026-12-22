@@ -400,7 +400,7 @@ test.describe("the Inspector's shared settings (#1145, step 5a)", () => {
     await expect(mute).toHaveJSProperty('indeterminate', true)
 
     // One Undo puts both back: Mixed again.
-    await page.getByRole('button', { name: 'Undo' }).click()
+    await page.getByRole('button', { name: 'Undo last timeline edit' }).click()
     await expect(volume).toHaveValue('')
     await expect(volume).toHaveAttribute('placeholder', 'Mixed')
 
@@ -409,7 +409,7 @@ test.describe("the Inspector's shared settings (#1145, step 5a)", () => {
     await volume.fill('1')
     await volume.press('Enter')
     await expect(volume).toHaveValue('1')
-    await page.getByRole('button', { name: 'Undo' }).click()
+    await page.getByRole('button', { name: 'Undo last timeline edit' }).click()
     await expect(volume).toHaveAttribute('placeholder', 'Mixed')
 
     // Each clip alone: the first at 2 and muted, the second at 1.
@@ -418,7 +418,7 @@ test.describe("the Inspector's shared settings (#1145, step 5a)", () => {
     await expect(await volumeOf(1)).toHaveValue('1')
 
     // Redo sets both to 1 again, and the first keeps its mute.
-    await page.getByRole('button', { name: 'Redo' }).click()
+    await page.getByRole('button', { name: 'Redo timeline edit' }).click()
     await expect(await volumeOf(0)).toHaveValue('1')
     await expect(inspector(page).getByRole('checkbox', { name: `Mute ${CLIP} at position 1` })).toBeChecked()
     await expect(await volumeOf(1)).toHaveValue('1')
@@ -492,7 +492,7 @@ test.describe("the Inspector's shared text style and shape timing (#1145, step 5
     await font.selectOption('sans')
     await expect(font).toHaveValue('sans')
     // One Undo takes back the font on both, and leaves the size.
-    await page.getByRole('button', { name: 'Undo' }).click()
+    await page.getByRole('button', { name: 'Undo last timeline edit' }).click()
     await expect(font).toHaveValue('')
     await expect(size).toHaveValue('0.1')
     // Black, which the mixed Color box reads as, still sets both: the box
@@ -535,9 +535,9 @@ test.describe("the Inspector's shared text style and shape timing (#1145, step 5
     await start.fill('2')
     await start.press('Enter')
     await expect(start).toHaveValue('2')
-    await page.getByRole('button', { name: 'Undo' }).click()
+    await page.getByRole('button', { name: 'Undo last timeline edit' }).click()
     await expect(start).toHaveValue('0')
-    await page.getByRole('button', { name: 'Undo' }).click()
+    await page.getByRole('button', { name: 'Undo last timeline edit' }).click()
     await expect(entrance).toHaveValue('')
   })
 })
@@ -648,11 +648,11 @@ test.describe("the Inspector's shared Color and Orientation (#1145, step 5c-i)",
     await video.nth(0).click({ modifiers: [TOGGLE] })
     await expect(inspector(page).getByRole('heading', { name: '2 elements' })).toBeVisible()
     await expect(brightness).toHaveValue('80')
-    await page.getByRole('button', { name: 'Undo' }).click()
+    await page.getByRole('button', { name: 'Undo last timeline edit' }).click()
     await expect(flipV).not.toBeChecked()
-    await page.getByRole('button', { name: 'Undo' }).click()
+    await page.getByRole('button', { name: 'Undo last timeline edit' }).click()
     await expect(rotation).toHaveValue('')
-    await page.getByRole('button', { name: 'Undo' }).click()
+    await page.getByRole('button', { name: 'Undo last timeline edit' }).click()
     await expect(brightness).toHaveAttribute('placeholder', 'Mixed')
 
     // Reset color on both is one edit: the summary no longer names Color,
@@ -662,7 +662,7 @@ test.describe("the Inspector's shared Color and Orientation (#1145, step 5c-i)",
     await expect(look).toHaveValue('none')
     await expect(picture.getByRole('button', { name: `Reset color of ${who}` })).toBeDisabled()
     await expect(picture).toContainText('· Orientation')
-    await page.getByRole('button', { name: 'Undo' }).click()
+    await page.getByRole('button', { name: 'Undo last timeline edit' }).click()
     await expect(brightness).toHaveAttribute('placeholder', 'Mixed')
     await expect(look.locator('option:checked')).toHaveText('Mixed')
   })
@@ -758,10 +758,10 @@ test.describe("the Inspector's shared Crop, Background fill, Spotlight and Redac
     // Both again: each Undo takes one Clear back on both.
     await video.nth(0).click({ modifiers: [TOGGLE] })
     await expect(inspector(page).getByRole('heading', { name: '2 elements' })).toBeVisible()
-    await page.getByRole('button', { name: 'Undo' }).click()
+    await page.getByRole('button', { name: 'Undo last timeline edit' }).click()
     await expect(row('Crop')).toContainText('keeps 90% × 100% on all')
     await expect(row('Redact')).toContainText('None')
-    await page.getByRole('button', { name: 'Undo' }).click()
+    await page.getByRole('button', { name: 'Undo last timeline edit' }).click()
     await expect(row('Redact')).toContainText('Mixed')
   })
 })

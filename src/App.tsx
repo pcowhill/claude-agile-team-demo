@@ -981,16 +981,22 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
     if (files.length > 0) handleImportFiles(files)
   }
 
+  // One edit history, two pairs of buttons: the header's (#1378) and the
+  // Timeline List's (#189).
+  const undoRedo = {
+    canUndo: history.past.length > 0,
+    canRedo: history.future.length > 0,
+    onUndo: () => dispatchTimeline({ type: 'edit-undone' }),
+    onRedo: () => dispatchTimeline({ type: 'edit-redone' }),
+  }
+
   // The Timeline List (#1136). A constant rather than inline in the
   // panels below because the Inspector (#1140) is the same element in its
   // `inspector` variant.
   const timelineList = (
           <Timeline
             timeline={timeline}
-            canUndo={history.past.length > 0}
-            canRedo={history.future.length > 0}
-            onUndo={() => dispatchTimeline({ type: 'edit-undone' })}
-            onRedo={() => dispatchTimeline({ type: 'edit-redone' })}
+            {...undoRedo}
             onMatchLevels={handleMatchLevels}
             onMoveEntry={(id, direction) => dispatchTimeline({ type: 'entry-moved', id, direction })}
             onDuplicate={(kind, id) =>
@@ -1366,6 +1372,7 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
             onRename={(title) => dispatchTimeline({ type: 'title-set', title })}
           />
           <ProjectControls
+            history={undoRedo}
             library={library}
             timeline={timeline}
             dirty={dirty}

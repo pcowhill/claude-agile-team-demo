@@ -14,6 +14,7 @@
    emoji nor the ● dot can change it. Scoped to this row: the other menus'
    triggers are sized by the rows they sit in. */
 .project-controls > button,
+.project-history > button,
 .project-file-menu > .menu-trigger,
 .project-view-menu > .menu-trigger,
 .project-help-menu > .menu-trigger {
@@ -32,6 +33,59 @@
 .project-view-menu,
 .project-help-menu {
   display: inline-flex;
+}
+
+/* The button is a flex box, which would trim the space before the word. */
+.export-project-word {
+  white-space: pre;
+}
+
+/* Undo and Redo (#1378): one pair, so closer together than the row's other
+   controls. The arrows are small in most fonts, hence the larger size; the
+   height above is fixed, so it does not grow the button. */
+.project-history {
+  display: flex;
+  gap: 0.125rem;
+}
+
+.project-history > button {
+  padding-inline: 0.4rem;
+  font-size: 1.05rem;
+}
+
+/* A phone-width window: with Undo and Redo the row is 389 px, wider than a
+   360 px window. So its buttons sit closer, are narrower, and Export
+   Project… reads "Export…", its full name still its accessible one.
+   Wrapping is the fallback, for a machine with wider fonts or a status
+   message beside the buttons, so the page never scrolls sideways. */
+@media (max-width: 480px) {
+  .project-controls {
+    flex-wrap: wrap;
+    gap: 0.25rem;
+  }
+
+  .project-controls > button,
+  .project-file-menu > .menu-trigger,
+  .project-view-menu > .menu-trigger,
+  .project-help-menu > .menu-trigger {
+    padding-inline: 0.2rem;
+  }
+
+  .project-history {
+    gap: 0;
+  }
+
+  .project-history > button {
+    padding-inline: 0.2rem;
+  }
+
+  .project-dirty {
+    margin-left: 0.15rem;
+  }
+
+  .export-project-word {
+    display: none;
+  }
 }
 
 /* Save is the one frequent header action, so #415 kept it out of File ▾ as

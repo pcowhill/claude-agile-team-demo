@@ -302,7 +302,7 @@ test('the editor stays operable beside the open panel, and Escape closes it only
   const panel = await openGuide(page)
 
   // A click on a timeline control and a transport key both still work.
-  await page.getByRole('button', { name: 'Undo' }).focus()
+  await page.getByRole('button', { name: 'Undo last timeline edit' }).focus()
   await page.keyboard.press('Escape')
   await expect(panel).toBeVisible()
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.())

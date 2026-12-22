@@ -1,4 +1,6 @@
 import { expect, test } from '@playwright/test'
+import { FRESH_PROFILE } from '../src/test/listLayout'
+import { expectNoHorizontalScroll } from './layout'
 import { ADD_SLATE, chooseFromAddMenu } from './timelineMenu'
 
 /**
@@ -64,6 +66,101 @@ test('the undo chord waits while a dialog is open, and works again once it close
   // With the dialog closed the same chord undoes the add.
   await page.keyboard.press('Control+z')
   await expect(sequence).not.toBeAttached()
+})
+
+test.describe('Undo and Redo in the header (#1378)', () => {
+  type Page = import('@playwright/test').Page
+  const headerUndo = (page: Page) => page.locator('.app-header').getByRole('button', { name: 'Undo', exact: true })
+  const headerRedo = (page: Page) => page.locator('.app-header').getByRole('button', { name: 'Redo', exact: true })
+
+  // A new browser's layout: the Timeline List is a tab behind the Timeline.
+  test.use({ storageState: FRESH_PROFILE })
+
+  test('with the Timeline List closed they take back and bring back an edit made in the Timeline', async ({ page }) => {
+    await page.goto('./')
+    await expect(page.getByRole('button', { name: 'Undo last timeline edit' })).toBeHidden()
+    await expect(headerUndo(page)).toBeVisible()
+    await expect(headerUndo(page)).toBeDisabled()
+    await expect(headerRedo(page)).toBeDisabled()
+
+    await page.getByRole('tab', { name: 'Timeline List', exact: true }).click()
+    await chooseFromAddMenu(page, ADD_SLATE)
+    await page.getByRole('button', { name: 'Close Timeline List panel' }).click()
+    await expect(page.getByRole('button', { name: 'Undo last timeline edit' })).toHaveCount(0)
+    await expect(headerRedo(page)).toBeDisabled()
+
+    const blocks = page.locator('.track-timeline .tt-block')
+    await expect(blocks).toHaveCount(1)
+    await blocks.click()
+    await page.keyboard.press('Delete')
+    await expect(blocks).toHaveCount(0)
+
+    // The removal, then the add; each button greys out at its own end.
+    await headerUndo(page).click()
+    await expect(blocks).toHaveCount(1)
+    await expect(headerRedo(page)).toBeEnabled()
+    await headerUndo(page).click()
+    await expect(blocks).toHaveCount(0)
+    await expect(headerUndo(page)).toBeDisabled()
+
+    await headerRedo(page).click()
+    await expect(blocks).toHaveCount(1)
+    await headerRedo(page).click()
+    await expect(blocks).toHaveCount(0)
+    await expect(headerRedo(page)).toBeDisabled()
+    await expect(headerUndo(page)).toBeEnabled()
+  })
+
+  test('an open dialog covers them', async ({ page }) => {
+    await page.goto('./')
+    await page.getByRole('tab', { name: 'Timeline List', exact: true }).click()
+    await chooseFromAddMenu(page, ADD_SLATE)
+    const onTop = () =>
+      headerUndo(page).evaluate((button) => {
+        const { left, top, width, height } = button.getBoundingClientRect()
+        return button.contains(document.elementFromPoint(left + width / 2, top + height / 2))
+      })
+    await expect.poll(onTop).toBe(true)
+    await page.getByRole('button', { name: 'Export Project…' }).click()
+    await expect(page.getByRole('dialog', { name: 'Export project' })).toBeVisible()
+    expect(await onTop()).toBe(false)
+  })
+
+  test('with a title and unsaved changes the header is one row from 1280 px up, two at 360 px, and never scrolls sideways', async ({
+    page,
+  }) => {
+    await page.goto('./')
+    await page.getByRole('tab', { name: 'Timeline List', exact: true }).click()
+    await chooseFromAddMenu(page, ADD_SLATE)
+    await page.locator('.project-title-button').click()
+    await page.getByRole('textbox', { name: 'Project title' }).fill('Hawaii Vacation 2025')
+    await page.keyboard.press('Enter')
+    await expect(page.locator('.project-dirty')).toBeVisible()
+
+    for (const [width, tallest] of [
+      [1440, 40],
+      [1280, 40],
+      [1024, 72],
+      [800, 72],
+      [600, 72],
+      [480, 72],
+      [420, 72],
+      [390, 72],
+      [360, 72],
+    ] as const) {
+      await page.setViewportSize({ width, height: 720 })
+      const header = await page.evaluate(() => {
+        const box = (element: Element) => element.getBoundingClientRect()
+        return {
+          height: box(document.querySelector('.app-header')!).height,
+          right: Math.max(...[...document.querySelectorAll('.app-header button')].map((button) => box(button).right)),
+        }
+      })
+      expect(header.height, `${width}px: header height`).toBeLessThanOrEqual(tallest)
+      expect(header.right, `${width}px: the last button's right edge`).toBeLessThanOrEqual(width)
+      await expectNoHorizontalScroll(page, `${width}px`)
+    }
+  })
 })
 
 test('keyboard shortcuts undo a confirmed removal and redo it', async ({ page }) => {

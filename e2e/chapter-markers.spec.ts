@@ -196,7 +196,7 @@ test('a tick’s menu renames, moves and removes; each is one undo step', async 
   await moved.click()
   await page.getByRole('menuitem', { name: 'Remove' }).click()
   await expect(ticks(page)).toHaveCount(0)
-  const undo = page.getByRole('button', { name: /^Undo/ })
+  const undo = page.getByRole('button', { name: 'Undo last timeline edit' })
   await undo.click()
   await expect(page.getByRole('button', { name: 'Chapter marker Opening at 0:07' })).toBeVisible()
   await undo.click()
