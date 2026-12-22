@@ -1,0 +1,136 @@
+import { textsOf } from '../timeline'
+import type { Walkthrough, WalkthroughStep, WalkthroughTarget, WalkthroughWorld } from './engine'
+import { addMenuSteps, inListUnfolded, quoted, TIMELINE_LIST } from './sequences'
+
+/** The walkthroughs of the guide's **Text and subtitles** page (`text-and-subtitles.md`). */
+
+/** The project's first text overlay, with the words its Timeline List row is named by, or null. */
+function firstText(world: WalkthroughWorld): { id: string; position: string } | null {
+  const text = textsOf(world.timeline)[0]
+  // The row's accessible names (`Timeline.tsx`): "text overlay at position <n>".
+  return text === undefined ? null : { id: text.id, position: 'text overlay at position 1' }
+}
+const hasText = (world: WalkthroughWorld): boolean => firstText(world) !== null
+
+/** The Add ▾ steps every text walkthrough opens with: a text overlay on the timeline. */
+const textOverlaySteps: readonly WalkthroughStep[] = addMenuSteps('Text overlay', hasText)
+
+/**
+ * A settings step on the first text overlay's row in the Timeline List:
+ * `field` names its control from the row's position. While the Text
+ * section is folded or the row collapsed, it points at the fold's **▸**.
+ * **Next** is remembered for that overlay, so one removed and added again
+ * is walked through afresh.
+ */
+function textSettingStep(id: string, text: string, field: (position: string) => string, tag = ''): WalkthroughStep {
+  return {
+    id,
+    text,
+    panel: 'timeline',
+    next: true,
+    subject: (world) => firstText(world)?.id ?? null,
+    target: (world) => {
+      const overlay = firstText(world)
+      if (overlay === null) return null
+      const control: WalkthroughTarget = { selector: `${TIMELINE_LIST} ${tag}[aria-label=${quoted(field(overlay.position))}]` }
+      return inListUnfolded(world, control, overlay.position, 'Text')
+    },
+    done: hasText,
+  }
+}
+
+const textContentStep = textSettingStep(
+  'text-content',
+  'A new text overlay reads “Title”. Type your own words in its **Content** field: a line break there is a line break in the frame. Then press **Next**.',
+  (position) => `Content of ${position}`,
+)
+
+/**
+ * **Adding a title or text overlay** (#1307, batch 3): **Add ▾** ›
+ * **Text overlay**, then its words. It needs no clip: text is typed, not
+ * placed from the library.
+ */
+export const TEXT_OVERLAY_WALKTHROUGH: Walkthrough = {
+  id: 'text-overlay',
+  title: 'Text overlay',
+  guide: { section: 'text-and-subtitles', anchor: 'adding-a-title-or-text-overlay' },
+  steps: [...textOverlaySteps, textContentStep],
+  finish:
+    'Done: your title shows on the picture, centred, from the start of the video. Play it in the **Preview** to see it. The row\'s **✕** takes it away again.',
+}
+
+/**
+ * **The properties** (#1307, batch 3): a text overlay, then its
+ * properties in the order its row shows them, each a settings step with
+ * **Next**: the words, when it shows, where, the font, the size, and the
+ * colour with Bold and Italic. The fades have a walkthrough of their own.
+ */
+export const TEXT_PROPERTIES_WALKTHROUGH: Walkthrough = {
+  id: 'text-properties',
+  title: 'Text properties',
+  guide: { section: 'text-and-subtitles', anchor: 'the-properties' },
+  steps: [
+    ...textOverlaySteps,
+    textContentStep,
+    textSettingStep(
+      'text-timing',
+      '**Shows at** is the second the text appears, and the field after it, **Shows for**, how many seconds it stays. Change them, or press **Next**.',
+      (position) => `Start time of ${position} in seconds`,
+    ),
+    textSettingStep(
+      'text-centre',
+      'The **centre** is where the middle of the text sits: x across and y down, each 0 to 1 of the frame. 0.5 and 0.5 is the middle. **Adjust visually…** beside them lets you drag it instead. Change them, or press **Next**.',
+      (position) => `Centre X of ${position} (0 to 1)`,
+    ),
+    textSettingStep(
+      'text-font',
+      'Choose a **Font**. The list shows each name in its own face. Then press **Next**.',
+      (position) => `Font of ${position}`,
+      'select',
+    ),
+    textSettingStep(
+      'text-size',
+      '**Size** is the height of a line, as a fraction of the frame\'s height. Change it, or press **Next**.',
+      (position) => `Size of ${position} (fraction of frame height)`,
+    ),
+    textSettingStep(
+      'text-colour',
+      'Pick the text\'s **Color** here, and tick **Bold** or **Italic** beside it if you like. Then press **Next**.',
+      (position) => `Color of ${position}`,
+    ),
+  ],
+  finish:
+    'Done: that is every property of a text overlay but its fades. Each change you made is one step for **Undo**. The **Inspector** shows the same properties for a selected text overlay.',
+}
+
+/**
+ * **Fade-in and fade-out** (#1307, batch 3): a text overlay, then its
+ * **Fade in** and **out**, each a settings step with **Next**.
+ */
+export const TEXT_FADE_WALKTHROUGH: Walkthrough = {
+  id: 'text-fade',
+  title: 'Text fade',
+  guide: { section: 'text-and-subtitles', anchor: 'fade-in-and-fade-out' },
+  steps: [
+    ...textOverlaySteps,
+    textSettingStep(
+      'text-fade-in',
+      'Type how many seconds the text takes to appear in **Fade in**, for example 0.5. 0 makes it appear at once. Then press **Next**.',
+      (position) => `Fade-in of ${position} in seconds`,
+    ),
+    textSettingStep(
+      'text-fade-out',
+      'And in **out**, how many seconds it takes to disappear at the end of its window. Then press **Next**.',
+      (position) => `Fade-out of ${position} in seconds`,
+    ),
+  ],
+  finish:
+    'Done: the text fades in and out over the times you typed. Play it in the **Preview** to see it. The two fades never overlap: together they are held within the text\'s own window.',
+}
+
+/** The page's walkthroughs. */
+export const TEXT_AND_SUBTITLES_WALKTHROUGHS: readonly Walkthrough[] = [
+  TEXT_OVERLAY_WALKTHROUGH,
+  TEXT_PROPERTIES_WALKTHROUGH,
+  TEXT_FADE_WALKTHROUGH,
+]

@@ -22,7 +22,7 @@ steps, so that adding one costs little code and little testing.
 
 1. **A walkthrough is a list of steps, each with a "done when" check, and
    the bubble shows the first step that is not done** (`currentStep` in
-   `src/lib/walkthrough.ts`). The checks read the project (`TimelineState`,
+   `src/lib/walkthrough/engine.ts`). The checks read the project (`TimelineState`,
    the library), the selection, the panel arrangement, and the page itself
    for state that only the page holds (an open menu, an expanded group).
    They run again after every change: on every render, and when a

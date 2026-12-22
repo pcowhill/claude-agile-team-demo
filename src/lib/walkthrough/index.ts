@@ -1,0 +1,22 @@
+import { AUDIO_WALKTHROUGHS } from './audio'
+import { EDITING_VIDEO_WALKTHROUGHS } from './editingVideo'
+import type { Walkthrough } from './engine'
+import { GRAPHICAL_TIMELINE_WALKTHROUGHS } from './graphicalTimeline'
+import { TEXT_AND_SUBTITLES_WALKTHROUGHS } from './textAndSubtitles'
+
+/** Every walkthrough, a list per guide page (#1345). */
+export const WALKTHROUGHS: readonly Walkthrough[] = [
+  ...EDITING_VIDEO_WALKTHROUGHS,
+  ...GRAPHICAL_TIMELINE_WALKTHROUGHS,
+  ...TEXT_AND_SUBTITLES_WALKTHROUGHS,
+  ...AUDIO_WALKTHROUGHS,
+]
+
+/** The walkthrough a guide heading starts, or undefined when it has none. */
+export function walkthroughForHeading(section: string, anchor: string): Walkthrough | undefined {
+  return WALKTHROUGHS.find((each) => each.guide.section === section && each.guide.anchor === anchor)
+}
+
+export function walkthroughById(id: string): Walkthrough | undefined {
+  return WALKTHROUGHS.find((each) => each.id === id)
+}

@@ -9,8 +9,8 @@ import { createPlayheadStore } from '../lib/playheadStore'
 import type { PlayheadStore } from '../lib/playheadStore'
 import type { Selection } from '../lib/selection'
 import type { TimelineState } from '../lib/timeline'
-import { acknowledgedKey, currentStep, findTarget, stepCount } from '../lib/walkthrough'
-import type { CurrentStep, Walkthrough as WalkthroughSpec, WalkthroughWorld } from '../lib/walkthrough'
+import { acknowledgedKey, currentStep, findTarget, stepCount } from '../lib/walkthrough/engine'
+import type { CurrentStep, Walkthrough as WalkthroughSpec, WalkthroughWorld } from '../lib/walkthrough/engine'
 import { WALKTHROUGH_LARGE_NUDGE_PX, WALKTHROUGH_NUDGE_PX } from '../lib/shortcuts'
 import { clipBox, placeBubble } from '../lib/walkthroughPlacement'
 import type { Box } from '../lib/walkthroughPlacement'
@@ -19,7 +19,7 @@ import './Walkthrough.css'
 
 /**
  * A guide walkthrough's bubble and highlight (#1303; the design is #1301,
- * the rule `src/lib/walkthrough.ts`). It reads the project, the panels and
+ * the rule `src/lib/walkthrough/engine.ts`). It reads the project, the panels and
  * the page, shows the first step not done, points at that step's control
  * and outlines it, and waits for the user. It never edits: it has no
  * dispatch, so starting and ending one leaves the Undo history as it was.

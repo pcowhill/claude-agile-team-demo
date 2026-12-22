@@ -1,0 +1,451 @@
+import { splitTargetAt } from '../playback'
+import { audioTracksOf, isStillEntry, zoomsOf } from '../timeline'
+import type { TimelineEntry, TimelineState, ZoomEffect } from '../timeline'
+import type { WalkthroughStep, WalkthroughTarget, WalkthroughWorld } from './engine'
+
+// ---------------------------------------------------------------------------
+// What the shared sequences read.
+
+/** The sequence's video entries: zooms and the other picture effects work on these. */
+function videoEntries(timeline: TimelineState): TimelineEntry[] {
+  return timeline.entries.filter((entry) => !isStillEntry(entry))
+}
+
+/** The selected entry when it is a video entry on the sequence, or null. */
+export function selectedVideoEntry(world: WalkthroughWorld): { entry: TimelineEntry; position: string } | null {
+  const selection = world.selection
+  if (selection === null || selection.kind !== 'entry') return null
+  const index = world.timeline.entries.findIndex((entry) => entry.id === selection.id)
+  if (index < 0) return null
+  const entry = world.timeline.entries[index]
+  if (isStillEntry(entry)) return null
+  // The row's accessible names (`Timeline.tsx`): "<name> at position <n>".
+  return { entry, position: `${entry.name} at position ${index + 1}` }
+}
+
+/** The selected entry's first zoom, or null. */
+export function selectedZoom(world: WalkthroughWorld): ZoomEffect | null {
+  const selected = selectedVideoEntry(world)
+  if (selected === null) return null
+  return zoomsOf(world.timeline).find((zoom) => zoom.entryId === selected.entry.id) ?? null
+}
+
+/** CSS attribute values are quoted with `"`; a clip's name may hold one. */
+export const quoted = (value: string): string => `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
+
+/** A control in the Inspector, by its accessible name. */
+export const inInspector = (label: string): WalkthroughTarget => ({
+  selector: `section.inspector [aria-label=${quoted(label)}]`,
+})
+
+/** An Inspector group's disclosure (#1140), by the group's name: Effects, Timing. */
+const inspectorGroupToggle = (name: string): string =>
+  `section.inspector [role="group"][aria-label=${quoted(name)}] > .timeline-picture-summary > .timeline-disclosure`
+
+// ---------------------------------------------------------------------------
+// The shared sequences (#1303). Each later walkthrough reuses them (#1307).
+
+/** Whether the project has a video clip to work on: in the library, or already on the timeline. */
+function hasVideoClip(world: WalkthroughWorld): boolean {
+  return videoEntries(world.timeline).length > 0 || world.library.some((clip) => clip.kind === 'video')
+}
+
+/** The Sample media plugin's catalog id (`src/plugins/catalog.ts`, #1305). */
+export const SAMPLE_MEDIA_PLUGIN = 'sample-media'
+
+/** The header's File ▾, where Plugins… is. */
+const FILE_MENU_TARGET: WalkthroughTarget = { selector: '.project-file-menu > .menu-trigger' }
+const FILE_MENU = '[role="menu"][aria-label="File menu"]'
+/** The Plugins dialog (`PluginManager.tsx`), named by its heading, so found by its class. */
+const PLUGINS_DIALOG = '.plugin-manager'
+/** Free media… (#1304), named by its heading, so found by its class. */
+const FREE_MEDIA_DIALOG = '.free-media-dialog'
+/** A dialog's Close, the only button in its actions row. */
+const closeButtonOf = (dialog: string): WalkthroughTarget => ({ selector: `${dialog} .dialog-actions > button`, text: 'Close' })
+
+/**
+ * The way to a plugin's **Enable**, named as the Plugins dialog names it:
+ * File ▾ while it is closed, then its Plugins…, then the plugin's Enable.
+ */
+function enablePluginTarget(world: WalkthroughWorld, name: string): WalkthroughTarget {
+  const enable = { selector: `${PLUGINS_DIALOG} [aria-label=${quoted(`Enable ${name}`)}]` }
+  if (world.present(enable)) return enable
+  if (world.present({ selector: FILE_MENU })) return { selector: `${FILE_MENU} [role="menuitem"]`, text: 'Plugins…' }
+  return FILE_MENU_TARGET
+}
+
+/**
+ * The add-to-timeline control of the library's first video clip: the
+ * Clip opening's last step points at it, and Two clips points at it again.
+ */
+function addFirstVideoClip(world: WalkthroughWorld): WalkthroughTarget | null {
+  const clip = world.library.find((each) => each.kind === 'video')
+  return clip === undefined ? null : { selector: `.library-panel [aria-label=${quoted(`Add ${clip.name} to timeline`)}]` }
+}
+
+/**
+ * **A clip on the timeline** (#1303), with the sample clips (#1306, the
+ * design approved in #1301): a brand-new project has nothing to work on,
+ * so the first step offers a sample clip from Sample media (#1305) through
+ * **Free media…**, or one of the user's own through **Import clips**.
+ *
+ * Sample media starts off (#1301, question 5), so while it is off the
+ * first step is to turn it on, pointing at File ▾, then Plugins…, then its
+ * Enable. Each dialog the samples go through is then closed by a step of
+ * its own, since a modal dialog covers the control the next step needs.
+ * A Close step is not done only once its dialog has served (the plugin
+ * on, a clip added), so "Step n of m" grows by one exactly when one is
+ * needed.
+ * Every one of these steps is done once a video clip is in the library, so
+ * importing one's own clip skips them all, as in #1303.
+ */
+export const clipOnTimelineSteps: readonly WalkthroughStep[] = [
+  {
+    id: 'enable-sample-media',
+    text:
+      'Add a video clip to work with: turn on **Sample media** from **File ▾** › **Plugins…** for a sample clip, ' +
+      'or click **Import clips** and choose one of your own.',
+    target: (world) => enablePluginTarget(world, 'Sample media'),
+    done: (world) => hasVideoClip(world) || world.pluginOn(SAMPLE_MEDIA_PLUGIN),
+  },
+  {
+    id: 'close-plugins',
+    text: 'Sample media is on. Close **Plugins**.',
+    target: () => closeButtonOf(PLUGINS_DIALOG),
+    // Needed only once the plugin is on: before that, the step above
+    // points into the open dialog.
+    done: (world) =>
+      hasVideoClip(world) || !world.pluginOn(SAMPLE_MEDIA_PLUGIN) || !world.present({ selector: PLUGINS_DIALOG }),
+  },
+  {
+    id: 'add-clip',
+    text:
+      'Add a video clip to work with: open **Free media…** and **Add** one of the sample **Clips**, ' +
+      'or click **Import clips** and choose one of your own.',
+    panel: 'library',
+    target: (world) => {
+      // Sample media's whole Clips section, not one Add: the bubble never
+      // covers what it points at, so every clip's Add stays in reach.
+      const sample = { selector: `${FREE_MEDIA_DIALOG} [role="group"][aria-label="Sample media"] section[aria-label="Clips"]` }
+      if (world.present(sample)) return sample
+      return { selector: '.library-panel .library-header > button', text: 'Free media…' }
+    },
+    done: hasVideoClip,
+  },
+  {
+    id: 'close-free-media',
+    text: 'The clip is in your library. Close **Free media**.',
+    target: () => closeButtonOf(FREE_MEDIA_DIALOG),
+    // Needed only once a clip is in the library: before that, the step
+    // above points into the open dialog.
+    done: (world) =>
+      videoEntries(world.timeline).length > 0 ||
+      !world.library.some((clip) => clip.kind === 'video') ||
+      !world.present({ selector: FREE_MEDIA_DIALOG }),
+  },
+  {
+    id: 'add-to-timeline',
+    text: 'Add the clip to the timeline: press its **Add**.',
+    panel: 'library',
+    target: addFirstVideoClip,
+    done: (world) => videoEntries(world.timeline).length > 0,
+  },
+]
+
+/**
+ * **The clip selected, the Inspector showing it**: double-click the clip's
+ * block in the Timeline, which selects it and opens the Inspector (#1140).
+ * The Inspector's own step is its panel's layout step, so closing the
+ * Inspector brings back "Open the Inspector".
+ */
+export const selectClipStep: WalkthroughStep = {
+  id: 'select-clip',
+  text: 'Double-click the clip in the **Timeline** to select it and open its settings.',
+  panel: 'tracks',
+  target: (world) => {
+    const entry = videoEntries(world.timeline)[0]
+    return entry === undefined ? null : { selector: `.tt-block[data-id=${quoted(entry.id)}]` }
+  },
+  done: (world) => selectedVideoEntry(world) !== null,
+}
+
+/**
+ * The Inspector's group `name` open (#1140): a step of its own only while
+ * the group is closed, since every group but a few starts open.
+ */
+export function inspectorGroupStep(id: string, name: string): WalkthroughStep {
+  const toggle = inspectorGroupToggle(name)
+  return {
+    id,
+    text: `Open the **${name}** group in the Inspector.`,
+    panel: 'inspector',
+    target: () => ({ selector: toggle }),
+    done: (world) => world.present({ selector: `${toggle}[aria-expanded="true"]` }),
+  }
+}
+
+/** **Inspector**: the clip selected, its Effects group open, for the effect walkthroughs. */
+export const inspectorOnClipSteps: readonly WalkthroughStep[] = [selectClipStep, inspectorGroupStep('effects-group', 'Effects')]
+
+/** The selected clip's **+ Effect ▾** (#862), in the Inspector. */
+const effectMenuLabel = (world: WalkthroughWorld): string | null => {
+  const selected = selectedVideoEntry(world)
+  return selected === null ? null : `+ Effect on ${selected.position}`
+}
+
+/**
+ * **+ Effect ▾ open** on the selected clip, until `added` holds: an effect
+ * walkthrough passes what its effect's presence is, so the menu step is
+ * done once the effect is there and the menu has closed.
+ */
+export function effectMenuSteps(item: string, added: (world: WalkthroughWorld) => boolean): WalkthroughStep[] {
+  const menuOpen = (world: WalkthroughWorld): boolean => {
+    const label = effectMenuLabel(world)
+    return label !== null && world.present({ selector: `[role="menu"][aria-label=${quoted(label)}]` })
+  }
+  return [
+    {
+      id: 'open-effect-menu',
+      text: 'Click **+ Effect ▾**.',
+      panel: 'inspector',
+      target: (world) => {
+        const label = effectMenuLabel(world)
+        return label === null ? null : inInspector(label)
+      },
+      done: (world) => added(world) || menuOpen(world),
+    },
+    {
+      id: 'choose-effect',
+      text: `Choose **${item}**.`,
+      panel: 'inspector',
+      target: (world) => {
+        const label = effectMenuLabel(world)
+        return label === null ? null : { selector: `[role="menu"][aria-label=${quoted(label)}] [role="menuitem"]`, text: item }
+      },
+      done: added,
+    },
+  ]
+}
+
+/** The opening every clip-effect walkthrough shares: a clip, selected, its Effects group open. */
+export const clipEffectOpeningSteps: readonly WalkthroughStep[] = [...clipOnTimelineSteps, ...inspectorOnClipSteps]
+
+/** The opening of the trim walkthroughs (#1307): a clip, selected, its Timing group open. */
+export const clipTimingOpeningSteps: readonly WalkthroughStep[] = [
+  ...clipOnTimelineSteps,
+  selectClipStep,
+  inspectorGroupStep('timing-group', 'Timing'),
+]
+
+/**
+ * Whether the playhead is inside a video entry where it can be cut: off
+ * its start and end and outside any transition's overlap. That is the
+ * Preview's razor rule (`splitTargetAt`), so Split at playhead is enabled
+ * exactly when this holds.
+ */
+export function playheadInClip(world: WalkthroughWorld): boolean {
+  const target = splitTargetAt(world.timeline, world.playhead)
+  if (target === null) return false
+  const entry = world.timeline.entries.find((each) => each.id === target.entryId)
+  return entry !== undefined && !isStillEntry(entry)
+}
+
+/** The Preview's seek bar, where the playhead is moved. */
+const SEEK_BAR: WalkthroughTarget = { selector: '.preview-seek input[aria-label="Seek within sequence"]' }
+/** The Timeline panel's ruler (#1138), which moves the playhead too. */
+const TIMELINE_RULER: WalkthroughTarget = { selector: '.track-timeline .tt-ruler[aria-label="Playhead"]' }
+
+/**
+ * **Playhead** (#1307): the playhead moved into the clip, where it can be
+ * cut, until `passed` holds. A walkthrough passes what its own task leaves
+ * behind (a split), so moving the playhead afterwards, for example by
+ * playing the result, does not bring the step back. `from` is where the
+ * step points: the Preview's seek bar, or the Timeline's ruler for a task
+ * done in the Timeline. Either moves the same playhead, so either does the
+ * step.
+ */
+export function playheadSteps(from: 'preview' | 'tracks', passed: (world: WalkthroughWorld) => boolean): WalkthroughStep[] {
+  return [
+    {
+      id: 'move-playhead',
+      text:
+        from === 'preview'
+          ? 'Move the playhead into the clip, away from its start and end: click part way along the **Preview**\'s seek bar.'
+          : 'Move the playhead into the clip, away from its start and end: click the **Timeline**\'s ruler above the clip.',
+      panel: from,
+      target: () => (from === 'preview' ? SEEK_BAR : TIMELINE_RULER),
+      done: (world) => passed(world) || playheadInClip(world),
+    },
+  ]
+}
+
+/**
+ * Whether the project has a clip cut in two (#1307): two video entries side
+ * by side from one library clip, the first ending where the second starts
+ * in the source. That is what a split leaves (`entry-split`), so Undo of
+ * the split takes it away again.
+ */
+export function hasSplitClip(world: WalkthroughWorld): boolean {
+  const entries = world.timeline.entries
+  return entries.some((entry, index) => {
+    const next = entries[index + 1]
+    return (
+      next !== undefined &&
+      !isStillEntry(entry) &&
+      !isStillEntry(next) &&
+      entry.clipId === next.clipId &&
+      entry.outPoint === next.inPoint
+    )
+  })
+}
+
+/**
+ * **Two clips** (#1307, batch 2): a second entry on the sequence after the
+ * first, so the two meet at a boundary, until `passed` holds. The step
+ * points at the same **Add** as the Clip opening's last step: the same
+ * clip twice is two entries. Any second entry will do, a still or a slate
+ * included, since a boundary is what the walkthroughs that use it need.
+ * `passed` is what the walkthrough's own task leaves behind (a
+ * transition), so removing an entry afterwards does not bring the step
+ * back once the task is done.
+ */
+export function twoClipsSteps(passed: (world: WalkthroughWorld) => boolean): WalkthroughStep[] {
+  return [
+    {
+      id: 'add-second-clip',
+      text: 'Add a second clip after the first: press the clip\'s **Add** again. The same clip twice will do.',
+      panel: 'library',
+      target: addFirstVideoClip,
+      done: (world) => passed(world) || world.timeline.entries.length >= 2,
+    },
+  ]
+}
+
+/** The Timeline List panel (`Timeline.tsx`). */
+export const TIMELINE_LIST = 'section[aria-label="Timeline List"]'
+/** A control in the Timeline List, by its accessible name. */
+export const inList = (label: string): WalkthroughTarget => ({ selector: `${TIMELINE_LIST} [aria-label=${quoted(label)}]` })
+
+/**
+ * `target` in the Timeline List, or, while it is hidden by a fold, the
+ * fold's **▸**: its section folded (#300), the Sequence by default, then
+ * the row `rowPosition` collapsed, which hides the row's controls.
+ */
+export function inListUnfolded(
+  world: WalkthroughWorld,
+  target: WalkthroughTarget,
+  rowPosition?: string,
+  sectionTitle = 'Sequence',
+): WalkthroughTarget {
+  if (world.present(target)) return target
+  const section = inList(`Expand ${sectionTitle} section`)
+  if (world.present(section)) return section
+  if (rowPosition !== undefined) {
+    const row = inList(`Expand ${rowPosition}`)
+    if (world.present(row)) return row
+  }
+  return target
+}
+
+/** The Timeline List header's **Add ▾** (#418), and its open menu. */
+const ADD_MENU_TRIGGER: WalkthroughTarget = { selector: `${TIMELINE_LIST} .timeline-add-menu > .menu-trigger` }
+const ADD_MENU = '[role="menu"][aria-label="Add menu"]'
+
+/**
+ * **Add ▾** (#1307, batch 3): the Timeline List header's **Add ▾** open,
+ * then `item` in it, until `added` holds. As with **+ Effect ▾**, a
+ * walkthrough passes what its item's presence is, so the menu step is done
+ * once the item is there, and Undo of it brings the menu step back.
+ */
+export function addMenuSteps(item: string, added: (world: WalkthroughWorld) => boolean): WalkthroughStep[] {
+  return [
+    {
+      id: 'open-add-menu',
+      text: 'In the **Timeline List**, click **Add ▾** at the top.',
+      panel: 'timeline',
+      target: () => ADD_MENU_TRIGGER,
+      done: (world) => added(world) || world.present({ selector: ADD_MENU }),
+    },
+    {
+      id: 'choose-add-item',
+      text: `Choose **${item}**.`,
+      panel: 'timeline',
+      target: () => ({ selector: `${ADD_MENU} [role="menuitem"]`, text: item }),
+      done: added,
+    },
+  ]
+}
+
+/** The Sound library plugin's catalog id (`src/plugins/catalog.ts`, #861). */
+export const SOUND_LIBRARY_PLUGIN = 'sound-library'
+
+/** Whether the project has a sound to work on: in the library, or already a track on the timeline. */
+function hasSound(world: WalkthroughWorld): boolean {
+  return audioTracksOf(world.timeline).length > 0 || world.library.some((clip) => clip.kind === 'audio')
+}
+
+/** The add-to-timeline control of the library's first audio clip, which makes it a track. */
+function addFirstSound(world: WalkthroughWorld): WalkthroughTarget | null {
+  const clip = world.library.find((each) => each.kind === 'audio')
+  return clip === undefined ? null : { selector: `.library-panel [aria-label=${quoted(`Add ${clip.name} to timeline`)}]` }
+}
+
+/**
+ * **Sound** (#1307, batch 4): a sound on the timeline, as a track in the
+ * Audio section. It is the Clip opening's twin for a sound: a music track
+ * from the Sound library plugin (#861) through **Free media…**, with the
+ * steps that turn the plugin on and close each dialog, or one of the
+ * user's own through **Import clips**. Every step but the last is done
+ * once an audio clip is in the library, so importing one skips them all.
+ * The ids differ from the Clip opening's, since a walkthrough may hold
+ * both.
+ */
+export const soundOnTimelineSteps: readonly WalkthroughStep[] = [
+  {
+    id: 'enable-sound-library',
+    text:
+      'Add a sound to work with: turn on **Sound library** from **File ▾** › **Plugins…** for a free music track, ' +
+      'or click **Import clips** and choose a sound of your own.',
+    target: (world) => enablePluginTarget(world, 'Sound library'),
+    done: (world) => hasSound(world) || world.pluginOn(SOUND_LIBRARY_PLUGIN),
+  },
+  {
+    id: 'close-plugins-sound',
+    text: 'Sound library is on. Close **Plugins**.',
+    target: () => closeButtonOf(PLUGINS_DIALOG),
+    // Needed only once the plugin is on, as in the Clip opening.
+    done: (world) =>
+      hasSound(world) || !world.pluginOn(SOUND_LIBRARY_PLUGIN) || !world.present({ selector: PLUGINS_DIALOG }),
+  },
+  {
+    id: 'add-sound',
+    text:
+      'Add a sound to work with: open **Free media…** and **Add** one of the Sound library\'s **Music** tracks, ' +
+      'or click **Import clips** and choose a sound of your own.',
+    panel: 'library',
+    target: (world) => {
+      // The whole Music section, so every track's ▶ and Add stay in reach.
+      const music = { selector: `${FREE_MEDIA_DIALOG} [role="group"][aria-label="Sound library"] section[aria-label="Music"]` }
+      if (world.present(music)) return music
+      return { selector: '.library-panel .library-header > button', text: 'Free media…' }
+    },
+    done: hasSound,
+  },
+  {
+    id: 'close-free-media-sound',
+    text: 'The sound is in your library. Close **Free media**.',
+    target: () => closeButtonOf(FREE_MEDIA_DIALOG),
+    // Needed only once a sound is in the library, as in the Clip opening.
+    done: (world) =>
+      audioTracksOf(world.timeline).length > 0 ||
+      !world.library.some((clip) => clip.kind === 'audio') ||
+      !world.present({ selector: FREE_MEDIA_DIALOG }),
+  },
+  {
+    id: 'add-sound-to-timeline',
+    text: 'Add the sound to the timeline: press its **Add**. It becomes a track in the **Audio** section.',
+    panel: 'library',
+    target: addFirstSound,
+    done: (world) => audioTracksOf(world.timeline).length > 0,
+  },
+]

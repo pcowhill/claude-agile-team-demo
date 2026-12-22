@@ -1,0 +1,179 @@
+import { describe, expect, it } from 'vitest'
+import type { TimelineEntry, TimelineState } from '../timeline'
+import { clipProject, entry, exactly, halves, LIST, shownId, world } from '../../test/walkthroughWorld'
+import {
+  SEQUENCE_FADE_WALKTHROUGH,
+  SPLIT_AT_PLAYHEAD_WALKTHROUGH,
+  TRANSITION_WALKTHROUGH,
+  TRIM_WALKTHROUGH,
+  TRIM_WINDOW_WALKTHROUGH,
+} from './editingVideo'
+import { acknowledgedKey, currentStep } from './engine'
+
+/**
+ * The Editing video page's walkthroughs, each step by step to its last
+ * bubble and back. Zoom's steps are read in `engine.test.ts`.
+ */
+
+describe('trim and split walkthroughs (#1307, batch 1)', () => {
+  const TIMING_OPEN =
+    'section.inspector [role="group"][aria-label="Timing"] > .timeline-picture-summary > .timeline-disclosure[aria-expanded="true"]'
+  const TRIM_DIALOG = '[data-testid="trim-dialog"]'
+  const APPLY_READY = '[data-testid="trim-dialog"] .trim-apply:not(:disabled)'
+  const FRAME_MENU = '[role="menu"][aria-label="Frame menu"]'
+
+  /** A clip on the timeline and selected, the Timing group open, with these trims. */
+  const trimWorld = (trim: Partial<TimelineEntry> = {}, page: readonly string[] = [TIMING_OPEN]) =>
+    world({
+      timeline: { entries: [entry({ id: 'e1', ...trim })] },
+      library: [{ kind: 'video', name: 'clip.webm' }],
+      selection: { kind: 'entry', id: 'e1' },
+      present: exactly(page),
+    })
+
+  it('Trim: In, then Out, each a settings step with Next, on the selected clip', () => {
+    // The Timing group closed is a step of its own.
+    expect(shownId(currentStep(TRIM_WALKTHROUGH, trimWorld({}, [])))).toBe('timing-group')
+    const set = trimWorld()
+    const trimIn = currentStep(TRIM_WALKTHROUGH, set)
+    expect(shownId(trimIn)).toBe('trim-in')
+    if (trimIn.kind !== 'step') throw new Error('expected a step')
+    expect(trimIn.step.next).toBe(true)
+    expect(trimIn.step.target(set)?.selector).toBe('section.inspector [aria-label="Trim in point of clip.webm at position 1 in seconds"]')
+    const afterIn = { ...set, acknowledged: new Set([acknowledgedKey(trimIn.step, set)]) }
+    const trimOut = currentStep(TRIM_WALKTHROUGH, afterIn)
+    expect(shownId(trimOut)).toBe('trim-out')
+    if (trimOut.kind !== 'step') throw new Error('expected a step')
+    expect(trimOut.step.target(set)?.selector).toContain('Trim out point of clip.webm at position 1')
+    const afterOut = { ...set, acknowledged: new Set([...afterIn.acknowledged, acknowledgedKey(trimOut.step, set)]) }
+    expect(shownId(currentStep(TRIM_WALKTHROUGH, afterOut))).toBe('finish')
+    // Selecting nothing takes it back to selecting the clip.
+    expect(shownId(currentStep(TRIM_WALKTHROUGH, { ...afterOut, selection: null }))).toBe('select-clip')
+  })
+
+  it('the Trim window: Trim…, a clamp dragged, Apply; Cancel goes back to Trim…', () => {
+    const at = (trim: Partial<TimelineEntry>, page: readonly string[]) =>
+      shownId(currentStep(TRIM_WINDOW_WALKTHROUGH, trimWorld(trim, [TIMING_OPEN, ...page])))
+    expect(at({}, [])).toBe('open-trim-window')
+    const open = currentStep(TRIM_WINDOW_WALKTHROUGH, trimWorld())
+    if (open.kind !== 'step') throw new Error('expected a step')
+    expect(open.step.target(trimWorld())?.selector).toBe('section.inspector [aria-label="Trim clip.webm at position 1 in the Trim window"]')
+    // The window open, nothing moved: drag a clamp.
+    expect(at({}, [TRIM_DIALOG])).toBe('drag-clamp')
+    // A clamp moved, so Apply is enabled: press it.
+    expect(at({}, [TRIM_DIALOG, APPLY_READY])).toBe('apply-trim')
+    // Applied: the window closed on a trimmed clip.
+    expect(at({ inPoint: 2 }, [])).toBe('finish')
+    expect(at({ outPoint: 8 }, [])).toBe('finish')
+    // Cancelled: closed on an untrimmed clip, so back to Trim….
+    expect(at({}, [])).toBe('open-trim-window')
+    // A trimmed clip's window opened again: drag a clamp, then Apply.
+    expect(at({ inPoint: 2 }, [TRIM_DIALOG])).toBe('drag-clamp')
+    expect(at({ inPoint: 2 }, [TRIM_DIALOG, APPLY_READY])).toBe('apply-trim')
+  })
+
+  it('Split at playhead: the playhead into the clip, Frame ▾, Split at playhead; Undo goes back', () => {
+    const at = (entries: TimelineEntry[], playhead: number, page: readonly string[] = []) =>
+      shownId(
+        currentStep(
+          SPLIT_AT_PLAYHEAD_WALKTHROUGH,
+          world({ timeline: { entries }, library: [{ kind: 'video', name: 'clip.webm' }], playhead, present: exactly(page) }),
+        ),
+      )
+    const whole = [entry({ id: 'e1' })]
+    expect(at(whole, 0)).toBe('move-playhead')
+    expect(at(whole, 4)).toBe('open-frame-menu')
+    expect(at(whole, 4, [FRAME_MENU])).toBe('choose-split')
+    // Split: done, wherever the playhead goes next, such as playing it.
+    expect(at(halves, 4)).toBe('finish')
+    expect(at(halves, 0)).toBe('finish')
+    // Undo of the split: back to the menu, the playhead still in the clip.
+    expect(at(whole, 4)).toBe('open-frame-menu')
+    const [, , , , , move, frame, choose] = SPLIT_AT_PLAYHEAD_WALKTHROUGH.steps
+    expect([move.id, frame.id, choose.id]).toEqual(['move-playhead', 'open-frame-menu', 'choose-split'])
+    expect(frame.target(world())?.selector).toBe('.preview-frame-menu > .menu-trigger')
+    expect(choose.target(world())).toEqual({ selector: `${FRAME_MENU} [role="menuitem"]`, text: 'Split at playhead' })
+  })
+})
+
+describe('transitions and fades walkthroughs (#1307, batch 2)', () => {
+  const project = clipProject
+  const ADD_TRANSITION = `${LIST} [aria-label="Add transition between position 1 and 2"]`
+  const EXPAND_SEQUENCE = `${LIST} [aria-label="Expand Sequence section"]`
+  const EXPAND_FIRST_ROW = `${LIST} [aria-label="Expand clip.webm at position 1"]`
+  const ADD_FADE_IN = `${LIST} [data-testid="timeline-sequence-fade-in"] > button.timeline-sequence-fade-add`
+  const crossfade = (beforeId: string, afterId: string) => ({ beforeId, afterId, type: 'crossfade' as const, duration: 1 })
+  const fade = { duration: 1 }
+  const one = [entry({ id: 'e1' })]
+  const two = [entry({ id: 'e1' }), entry({ id: 'e2' })]
+
+  it('Transition: a second clip, + Transition in the Timeline List, its type and duration; Undo goes back', () => {
+    const at = (timeline: Partial<TimelineState>, page: readonly string[] = [], acknowledged: readonly string[] = []) =>
+      currentStep(TRANSITION_WALKTHROUGH, project(timeline, page, acknowledged))
+    expect(shownId(at({ entries: one }))).toBe('add-second-clip')
+    const add = at({ entries: two }, [ADD_TRANSITION])
+    expect(shownId(add)).toBe('add-transition')
+    if (add.kind !== 'step') throw new Error('expected a step')
+    expect(add.step.panel).toBe('timeline')
+    expect(add.step.target(project({ entries: two }, [ADD_TRANSITION]))?.selector).toBe(ADD_TRANSITION)
+    // Folded away: the Sequence's ▸ first, then the first row's.
+    expect(add.step.target(project({ entries: two }, [EXPAND_SEQUENCE]))?.selector).toBe(EXPAND_SEQUENCE)
+    expect(add.step.target(project({ entries: two }, [EXPAND_FIRST_ROW]))?.selector).toBe(EXPAND_FIRST_ROW)
+
+    const added = { entries: two, transitions: [crossfade('e1', 'e2')] }
+    const type = at(added)
+    expect(shownId(type)).toBe('transition-type')
+    if (type.kind !== 'step') throw new Error('expected a step')
+    expect(type.step.target(project(added))?.selector).toBe(`${LIST} [aria-label="Transition type between position 1 and 2"]`)
+    const duration = at(added, [], ['transition-type@e1>e2'])
+    expect(shownId(duration)).toBe('transition-duration')
+    if (duration.kind !== 'step') throw new Error('expected a step')
+    // Either field folded away: the Sequence's ▸, or its row's (#1344).
+    const fields = [
+      [type.step, 'Transition type between position 1 and 2'],
+      [duration.step, 'Transition duration between position 1 and 2 in seconds'],
+    ] as const
+    for (const [step, name] of fields) {
+      const field = `${LIST} [aria-label="${name}"]`
+      expect(step.target(project(added, [field]))?.selector).toBe(field)
+      expect(step.target(project(added, [EXPAND_SEQUENCE]))?.selector).toBe(EXPAND_SEQUENCE)
+      expect(step.target(project(added, [EXPAND_FIRST_ROW]))?.selector).toBe(EXPAND_FIRST_ROW)
+    }
+    expect(shownId(at(added, [], ['transition-type@e1>e2', 'transition-duration@e1>e2']))).toBe('finish')
+    // Undo of the transition: back to + Transition.
+    expect(shownId(at({ entries: two }, [], ['transition-type@e1>e2', 'transition-duration@e1>e2']))).toBe('add-transition')
+    // A transition on a later boundary does the task too; its settings are named by that boundary.
+    const later = { entries: [...two, entry({ id: 'e3' })], transitions: [crossfade('e2', 'e3')] }
+    const laterType = at(later)
+    if (laterType.kind !== 'step') throw new Error('expected a step')
+    expect(laterType.step.target(project(later))?.selector).toBe(`${LIST} [aria-label="Transition type between position 2 and 3"]`)
+    // Its fields sit in the second entry's row, so the first row's fold does not hide them (#1344).
+    const EXPAND_SECOND_ROW = `${LIST} [aria-label="Expand clip.webm at position 2"]`
+    expect(laterType.step.target(project(later, [EXPAND_FIRST_ROW, EXPAND_SECOND_ROW]))?.selector).toBe(EXPAND_SECOND_ROW)
+  })
+
+  it('Fade in and out: + Fade in from black, its length, + Fade out to black, its length; removing one goes back', () => {
+    const at = (timeline: Partial<TimelineState>, acknowledged: readonly string[] = [], page: readonly string[] = []) =>
+      currentStep(SEQUENCE_FADE_WALKTHROUGH, project(timeline, page, acknowledged))
+    // The clip in the library, not yet on the timeline: the opening's last step.
+    expect(shownId(at({ entries: [] }))).toBe('add-to-timeline')
+    const addIn = at({ entries: one }, [], [ADD_FADE_IN])
+    expect(shownId(addIn)).toBe('add-fade-in')
+    if (addIn.kind !== 'step') throw new Error('expected a step')
+    expect(addIn.step.panel).toBe('timeline')
+    expect(addIn.step.target(project({ entries: one }, [ADD_FADE_IN]))?.selector).toBe(ADD_FADE_IN)
+    expect(addIn.step.target(project({ entries: one }, [EXPAND_SEQUENCE]))?.selector).toBe(EXPAND_SEQUENCE)
+
+    const inLength = at({ entries: one, fadeFromBlack: fade })
+    expect(shownId(inLength)).toBe('fade-in-length')
+    if (inLength.kind !== 'step') throw new Error('expected a step')
+    expect(inLength.step.target(world())?.selector).toBe(`${LIST} [aria-label="Fade in from black duration in seconds"]`)
+    expect(inLength.step.target(project({ entries: one, fadeFromBlack: fade }, [EXPAND_SEQUENCE]))?.selector).toBe(EXPAND_SEQUENCE)
+    expect(shownId(at({ entries: one, fadeFromBlack: fade }, ['fade-in-length@']))).toBe('add-fade-out')
+    const both = { entries: one, fadeFromBlack: fade, fadeToBlack: fade }
+    expect(shownId(at(both, ['fade-in-length@']))).toBe('fade-out-length')
+    expect(shownId(at(both, ['fade-in-length@', 'fade-out-length@']))).toBe('finish')
+    // The fade-in removed: back to its + Fade in from black, the rest still done.
+    expect(shownId(at({ entries: one, fadeToBlack: fade }, ['fade-in-length@', 'fade-out-length@']))).toBe('add-fade-in')
+  })
+})
