@@ -20,17 +20,19 @@ import {
   TIMELINE_LIST,
   twoClipsSteps,
 } from './sequences'
+import type { FieldNames } from './sequences'
 
 /** The walkthroughs of the guide's **Editing video** page (`editing-video.md`). */
 
 /**
  * Settings steps on what `selectedOf` finds, or on one part of it, such as
- * an effect, which `subjectOf` finds: each field by its accessible name.
+ * an effect, which `subjectOf` finds: each field by its accessible name, and
+ * every field the step's text asks for, not the first alone (#1375).
  */
 const settingStepsOn =
   <Selected extends { position: string }>(selectedOf: (world: WalkthroughWorld) => Selected | null) =>
   (subjectOf: (world: WalkthroughWorld) => { id: string } | null) =>
-  (id: string, text: string, field: (position: string, selected: Selected) => string): WalkthroughStep => ({
+  (id: string, text: string, field: (position: string, selected: Selected) => FieldNames): WalkthroughStep => ({
     id,
     text,
     panel: 'inspector',
@@ -74,7 +76,7 @@ export const SPEED_WALKTHROUGH: Walkthrough = {
     speedSettingStep(
       'speed-range',
       '**from** and the **to** after it are the part of the clip that plays at another speed, in seconds into the clip. Change them, or press **Next**.',
-      (position) => `Speed segment 1 start of ${position} in seconds`,
+      (position) => [`Speed segment 1 start of ${position} in seconds`, `Speed segment 1 end of ${position} in seconds`],
     ),
     speedSettingStep(
       'speed-factor',
@@ -105,7 +107,11 @@ export const ZOOM_WALKTHROUGH: Walkthrough = {
     zoomSettingStep(
       'zoom-centre',
       '**centre** is the point it zooms towards, from 0 to 1 across and down. **Adjust visually…** sets it by dragging on the frame. Change it, or press **Next**.',
-      (position) => `Zoom 1 centre X of ${position} (0 to 1)`,
+      (position) => [
+        `Zoom 1 centre X of ${position} (0 to 1)`,
+        `Zoom 1 centre Y of ${position} (0 to 1)`,
+        `Adjust Zoom 1 of ${position} visually`,
+      ],
     ),
     zoomSettingStep(
       'zoom-at',
@@ -337,7 +343,7 @@ function addFadeStep(end: SequenceFadeEnd, text: string): WalkthroughStep {
 }
 
 /**
- * A fade's length and **With sound**: a settings step on its length field,
+ * A fade's length and **With sound**: a settings step on both,
  * or the Sequence section's **▸** while it is folded (#1344). No row holds
  * a fade, so only the section can hide it.
  */
@@ -347,7 +353,7 @@ function fadeSettingStep(end: SequenceFadeEnd, text: string): WalkthroughStep {
     text,
     panel: 'timeline',
     next: true,
-    target: (world) => inListUnfolded(world, inList(`${fadeName(end)} duration in seconds`)),
+    target: (world) => inListUnfolded(world, inList([`${fadeName(end)} duration in seconds`, `${fadeName(end)} with sound`])),
     done: hasFade(end),
   }
 }
@@ -397,7 +403,11 @@ export const COLOUR_WALKTHROUGH: Walkthrough = {
     clipSettingStep(
       'colour-dials',
       '**brightness**, and **contrast** and **saturation** after it, are in percent: 100 leaves the picture as it is. Change them, or press **Next**.',
-      (position) => `Brightness of ${position} (percent)`,
+      (position) => [
+        `Brightness of ${position} (percent)`,
+        `Contrast of ${position} (percent)`,
+        `Saturation of ${position} (percent)`,
+      ],
     ),
     clipSettingStep(
       'colour-look',
@@ -423,7 +433,7 @@ export const ORIENTATION_WALKTHROUGH: Walkthrough = {
     clipSettingStep(
       'flip',
       'Tick **Flip H** to mirror the picture left to right, or **Flip V** to mirror it top to bottom. Then press **Next**.',
-      (position) => `Flip ${position} horizontally`,
+      (position) => [`Flip ${position} horizontally`, `Flip ${position} vertically`],
     ),
   ],
   finish: 'Done: the clip plays the way you turned it, in the **Preview** and in the export. **Reset**, after the flips, puts it back.',
@@ -439,7 +449,13 @@ export const CROP_WALKTHROUGH: Walkthrough = {
     clipSettingStep(
       'crop-edges',
       '**left**, and **right**, **top** and **bottom** after it, are how much to cut off each edge, in percent of the picture. **Adjust visually…** sets them by dragging instead. Change them, then press **Next**.',
-      (position) => `Crop left of ${position} (percent)`,
+      (position) => [
+        `Crop left of ${position} (percent)`,
+        `Crop right of ${position} (percent)`,
+        `Crop top of ${position} (percent)`,
+        `Crop bottom of ${position} (percent)`,
+        `Adjust the crop of ${position} visually`,
+      ],
     ),
   ],
   finish: 'Done: only the part you kept shows, in the **Preview** and in the export. **Reset**, after **bottom**, brings the whole picture back.',
@@ -476,12 +492,17 @@ export const REDACT_WALKTHROUGH: Walkthrough = {
     redactionStep(
       'redaction-area',
       'The region starts in the middle of the picture. **left** and **top** are where it is, and **width** and **height** its size, in percent of the picture. Set them to cover what you want to hide, then press **Next**.',
-      (position) => `Redaction region 1 left of ${position} (percent)`,
+      (position) => [
+        `Redaction region 1 left of ${position} (percent)`,
+        `Redaction region 1 top of ${position} (percent)`,
+        `Redaction region 1 width of ${position} (percent)`,
+        `Redaction region 1 height of ${position} (percent)`,
+      ],
     ),
     redactionStep(
       'redaction-window',
       '**Shows from** and the **to** after it are when it hides, in seconds into the clip\'s file. A new region covers the whole clip. Change them, or press **Next**.',
-      (position) => `Redaction region 1 start of ${position} in seconds`,
+      (position) => [`Redaction region 1 start of ${position} in seconds`, `Redaction region 1 end of ${position} in seconds`],
     ),
     redactionStep(
       'redaction-style',
@@ -506,12 +527,17 @@ export const SPOTLIGHT_WALKTHROUGH: Walkthrough = {
     spotlightStep(
       'spotlight-area',
       'The lit region starts in the middle of the picture. **left** and **top** are where it is, and **width** and **height** its size, in percent of the picture. Set them around what you want to point at, then press **Next**.',
-      (position) => `Spotlight region 1 left of ${position} (percent)`,
+      (position) => [
+        `Spotlight region 1 left of ${position} (percent)`,
+        `Spotlight region 1 top of ${position} (percent)`,
+        `Spotlight region 1 width of ${position} (percent)`,
+        `Spotlight region 1 height of ${position} (percent)`,
+      ],
     ),
     spotlightStep(
       'spotlight-window',
       '**Shows from** and the **to** after it are when it is lit, in seconds into the clip\'s file. A new region covers the whole clip. Change them, or press **Next**.',
-      (position) => `Spotlight region 1 start of ${position} in seconds`,
+      (position) => [`Spotlight region 1 start of ${position} in seconds`, `Spotlight region 1 end of ${position} in seconds`],
     ),
     spotlightStep(
       'spotlight-shape',
@@ -521,7 +547,7 @@ export const SPOTLIGHT_WALKTHROUGH: Walkthrough = {
     spotlightStep(
       'spotlight-dim',
       '**dim** is how dark everything outside it gets, in percent, and **soften** after it how wide the edge is. Change them, or press **Next**.',
-      (position) => `Spotlight region 1 dim of ${position} (percent)`,
+      (position) => [`Spotlight region 1 dim of ${position} (percent)`, `Spotlight region 1 soften of ${position} (percent)`],
     ),
   ],
   finish:
@@ -636,7 +662,7 @@ export const OVERLAY_SHADOW_WALKTHROUGH: Walkthrough = {
     shadowSettingStep(
       'shadow-opacity',
       '**opacity** is how dark the shadow is, in percent, and the **colour** before it is its colour. Change them, or press **Next**.',
-      (position) => `Shadow opacity of ${position} in percent`,
+      (position) => [`Shadow opacity of ${position} in percent`, `Shadow colour of ${position}`],
     ),
     shadowSettingStep(
       'shadow-blur',
@@ -646,7 +672,7 @@ export const OVERLAY_SHADOW_WALKTHROUGH: Walkthrough = {
     shadowSettingStep(
       'shadow-offset',
       '**x**, and **y** after it, are how far it falls to the right and down, in pixels. A negative number sends it left or up. Change them, or press **Next**.',
-      (position) => `Shadow x offset of ${position} in pixels`,
+      (position) => [`Shadow x offset of ${position} in pixels`, `Shadow y offset of ${position} in pixels`],
     ),
   ],
   finish: 'Done: the overlay casts its shadow, in the **Preview** and in the export. It takes the overlay\'s shape, border included. Clear **Shadow** to take it away.',
@@ -671,12 +697,17 @@ export const OVERLAY_MOVE_WALKTHROUGH: Walkthrough = {
     moveSettingStep(
       'move-time',
       '**at** is when the overlay starts to move, in seconds after it appears, and **glide** after it is how long it takes to get there. Change them, or press **Next**.',
-      (position) => `Move 1 start of ${position} in seconds`,
+      (position) => [`Move 1 start of ${position} in seconds`, `Move 1 glide of ${position} in seconds`],
     ),
     moveSettingStep(
       'move-place',
       '**left** and **top** are where it goes, and **width** and **height** the size it ends at, in percent of the frame. It goes nowhere until you change them: set **left** to 0, say, then press **Next**.',
-      (position) => `Move 1 left edge of ${position} (percent of frame width)`,
+      (position) => [
+        `Move 1 left edge of ${position} (percent of frame width)`,
+        `Move 1 top edge of ${position} (percent of frame height)`,
+        `Move 1 width of ${position} (percent of frame width)`,
+        `Move 1 height of ${position} (percent of frame height)`,
+      ],
     ),
   ],
   finish:

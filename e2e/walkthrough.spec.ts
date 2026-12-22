@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { FRESH_PROFILE } from '../src/test/listLayout'
 import { expectNoHorizontalScroll } from './layout'
-import { bubble, CLIP, expectBubbleClear, expectOutlined, expectStep, importClip, inspector, POSITION, setUp, startWalkthrough, timeline, undo } from './walkthrough'
+import { bubble, CLIP, expectAllShown, expectBubbleClear, expectOutlined, expectStep, importClip, inspector, POSITION, setUp, startWalkthrough, timeline, undo } from './walkthrough'
 
 /**
  * Guide walkthroughs (#1303, the design the customer approved in #1301):
@@ -324,6 +324,41 @@ test.describe('guide walkthroughs (#1303)', () => {
       'Overlay move',
     ])
   })
+
+  // A step that names several fields shows them all (#1375): it used to
+  // point at the first alone, so the bubble covered the others, or they
+  // were below the Inspector's edge. In a new browser's layout, the guide
+  // open, as someone who has just pressed Show me in my project has it.
+  for (const [width, height] of [
+    [1280, 720],
+    [1280, 800],
+    [1440, 900],
+    [1920, 1080],
+  ] as const) {
+    test(`at ${width}×${height} the Crop and Colour steps show every field they name (#1375)`, async ({ page }, testInfo) => {
+      await page.setViewportSize({ width, height })
+      await page.goto('./')
+      await setUp(page)
+      const fields = (labels: readonly string[]) => labels.map((label) => inspector(page).getByLabel(label, { exact: true }))
+      await startWalkthrough(page, 'editing-video/crop', 'Crop')
+      await expectStep(page, 'picture-group')
+      await inspector(page).getByRole('group', { name: 'Picture', exact: true }).locator('> .timeline-picture-summary > .timeline-disclosure').click()
+      await expectStep(page, 'crop-edges')
+      await expectAllShown(
+        page,
+        fields([
+          ...['left', 'right', 'top', 'bottom'].map((edge) => `Crop ${edge} of ${POSITION} (percent)`),
+          `Adjust the crop of ${POSITION} visually`,
+        ]),
+        'crop-edges',
+      )
+      await page.screenshot({ path: testInfo.outputPath(`walkthrough-crop-${width}x${height}.png`) })
+      await startWalkthrough(page, 'editing-video/colour-adjustments', 'Colour adjustments')
+      await expectStep(page, 'colour-dials')
+      await expectAllShown(page, fields(['Brightness', 'Contrast', 'Saturation'].map((dial) => `${dial} of ${POSITION} (percent)`)), 'colour-dials')
+      await page.screenshot({ path: testInfo.outputPath(`walkthrough-colour-${width}x${height}.png`) })
+    })
+  }
 
   test('at 700×800 a control scrolled out of its panel is not outlined outside that panel (#1309)', async ({
     page,

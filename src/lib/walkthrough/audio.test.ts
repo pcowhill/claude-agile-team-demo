@@ -21,24 +21,33 @@ describe('audio track walkthroughs (#1307, batch 6)', () => {
   const field = (label: string) => `${LIST} [aria-label="${label}"]`
 
   it.each([
-    [AUDIO_TRACK_WALKTHROUGH, { 'track-start': `Start time of ${POSITION} in seconds`, 'track-trim': `Trim in point of ${POSITION} in seconds` }],
+    [
+      AUDIO_TRACK_WALKTHROUGH,
+      {
+        'track-start': `Start time of ${POSITION} in seconds`,
+        // Several fields in one step (#1375).
+        'track-trim': [`Trim in point of ${POSITION} in seconds`, `Trim out point of ${POSITION} in seconds`, `Trim ${POSITION} in the Trim window`],
+      },
+    ],
     [VOLUME_WALKTHROUGH, { 'track-volume': `Volume of ${POSITION} (0 to 4)` }],
     [AUDIO_FADE_WALKTHROUGH, { 'track-fade-in': `Fade-in of ${POSITION} in seconds`, 'track-fade-out': `Fade-out of ${POSITION} in seconds` }],
   ] as const)('$id: a sound, no clip, then its fields in turn, each with Next', (walkthrough, fields) => {
     // No Clip opening: an empty project starts at the sound.
     expect(shownId(currentStep(walkthrough, world()))).toBe('enable-sound-library')
     const acknowledged: string[] = []
-    for (const [id, label] of Object.entries(fields)) {
+    for (const [id, labels] of Object.entries<string | readonly string[]>(fields)) {
+      const selectors = [labels].flat().map(field)
       const project = world({
         timeline: { entries: [], audioTracks: [track('t1')] },
-        present: (target) => target.selector === field(label),
+        present: (target) => target.selector === selectors[0],
         acknowledged: new Set(acknowledged),
       })
       const shown = currentStep(walkthrough, project)
       expect(shownId(shown)).toBe(id)
       if (shown.kind !== 'step') throw new Error('expected a step')
       expect(shown.step.next).toBe(true)
-      expect(shown.step.target(project)).toEqual({ selector: field(label) })
+      const target = shown.step.target(project)
+      expect([target, ...(target?.also ?? [])].map((each) => each?.selector)).toEqual(selectors)
       acknowledged.push(`${id}@t1`)
     }
     const after = (id: string) =>

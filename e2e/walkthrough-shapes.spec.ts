@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
 import { FRESH_PROFILE } from '../src/test/listLayout'
-import { bubble, CLIP, expectBubbleClear, expectOutlined, expectStep, importClip, startWalkthrough, undo } from './walkthrough'
+import { bubble, CLIP, expectAllShown, expectBubbleClear, expectOutlined, expectStep, importClip, startWalkthrough, undo } from './walkthrough'
 
 /**
  * The Shapes and annotations page's walkthroughs (#1307, batch 9), each
@@ -24,10 +24,12 @@ async function expectPointsAt(page: Page, id: string, control: Locator) {
   await expectBubbleClear(page, id)
 }
 
-/** The settings step `id` on the field `label`, given `value` when there is one, then **Next**. */
-async function settle(page: Page, id: string, label: string, value?: string) {
-  const field = list(page).getByLabel(label, { exact: true })
+/** The settings step `id`, all of the fields it names showing (#1375), the first given `value` when there is one, then **Next**. */
+async function settle(page: Page, id: string, labels: string | [string, ...string[]], value?: string) {
+  const fields = [labels].flat().map((label) => list(page).getByLabel(label, { exact: true }))
+  const field = fields[0]
   await expectPointsAt(page, id, field)
+  await expectAllShown(page, fields, id)
   if (value !== undefined) {
     if ((await field.evaluate((element) => element.tagName)) === 'SELECT') await field.selectOption({ label: value })
     else {
@@ -97,7 +99,7 @@ test.describe('shape walkthroughs (#1307)', () => {
 
   test('A group\'s timing and fades: when it shows, then its fades', async ({ page }) => {
     await startWithGroup(page, 'a-group-s-timing-and-fades', "A group's timing and fades")
-    await settle(page, 'shape-timing', `Start time of ${GROUP} in seconds`, '1')
+    await settle(page, 'shape-timing', [`Start time of ${GROUP} in seconds`, `Duration of ${GROUP} in seconds`], '1')
     await settle(page, 'shape-fade-in', `Fade-in of ${GROUP} in seconds`, '0.5')
     await settle(page, 'shape-fade-out', `Fade-out of ${GROUP} in seconds`, '0.5')
     await expectFinish(page, 'fade and disappear together')
@@ -125,24 +127,34 @@ test.describe('shape walkthroughs (#1307)', () => {
     await addShape(page, 'Rectangle', 'menu')
     await expectStep(page, 'shape-box')
     await page.screenshot({ path: testInfo.outputPath('walkthrough-shape-box.png') })
-    await settle(page, 'shape-box', `Left edge of Ellipse 1 of ${GROUP} (0 to 1)`, '0.1')
+    await settle(page, 'shape-box', [
+      `Left edge of Ellipse 1 of ${GROUP} (0 to 1)`,
+      `Top edge of Ellipse 1 of ${GROUP} (0 to 1)`,
+      `Width of Ellipse 1 of ${GROUP} (fraction of frame width)`,
+      `Height of Ellipse 1 of ${GROUP} (fraction of frame height)`,
+    ], '0.1')
     await expectFinish(page, 'appear and disappear together')
   })
 
   test('A shape\'s style: border, thickness, line and fill', async ({ page }) => {
     await startWithGroup(page, 'a-shape-s-style', "A shape's style")
     const ellipse = `Ellipse 1 of ${GROUP}`
-    await settle(page, 'shape-border', `Border colour of ${ellipse}`)
+    await settle(page, 'shape-border', [`Border colour of ${ellipse}`, `Border opacity of ${ellipse} (percent)`])
     await settle(page, 'shape-thickness', `Border thickness of ${ellipse} in pixels`, '10')
     await settle(page, 'shape-line', `Line style of ${ellipse}`, 'Dashed')
-    await settle(page, 'shape-fill', `Fill opacity of ${ellipse} (percent)`, '35')
+    await settle(page, 'shape-fill', [`Fill opacity of ${ellipse} (percent)`, `Fill colour of ${ellipse}`], '35')
     await expectFinish(page, 'how a shape looks')
   })
 
   test('Arrows and lines: an arrow, its ends, then its heads', async ({ page }) => {
     await startWithGroup(page, 'arrows-and-lines', 'Arrows and lines')
     await addShape(page, 'Arrow', 'item')
-    await settle(page, 'arrow-ends', `Tail x of Arrow 2 of ${GROUP} (0 to 1)`, '0.2')
+    await settle(page, 'arrow-ends', [
+      `Tail x of Arrow 2 of ${GROUP} (0 to 1)`,
+      `Tail y of Arrow 2 of ${GROUP} (0 to 1)`,
+      `Tip x of Arrow 2 of ${GROUP} (0 to 1)`,
+      `Tip y of Arrow 2 of ${GROUP} (0 to 1)`,
+    ], '0.2')
     await settle(page, 'arrow-heads', `Arrow heads of Arrow 2 of ${GROUP}`, 'Both ends')
     await expectFinish(page, 'the arrow is on the picture')
   })
@@ -150,7 +162,7 @@ test.describe('shape walkthroughs (#1307)', () => {
   test('Numbered badges: a badge, where it sits, then its number', async ({ page }, testInfo) => {
     await startWithGroup(page, 'numbered-badges', 'Numbered badges')
     await addShape(page, 'Badge', 'item')
-    await settle(page, 'badge-centre', `Centre X of Badge 2 of ${GROUP} (0 to 1)`, '0.3')
+    await settle(page, 'badge-centre', [`Centre X of Badge 2 of ${GROUP} (0 to 1)`, `Centre Y of Badge 2 of ${GROUP} (0 to 1)`], '0.3')
     await settle(page, 'badge-number', `Number of Badge 2 of ${GROUP}`, '5')
     await expectFinish(page, 'the badge is on the picture')
     await page.screenshot({ path: testInfo.outputPath('walkthrough-badge.png') })
@@ -161,8 +173,8 @@ test.describe('shape walkthroughs (#1307)', () => {
     await addFromMenu(page, 'Progress bar')
     await expectStep(page, 'bar-position')
     await page.screenshot({ path: testInfo.outputPath('walkthrough-progress-bar.png') })
-    await settle(page, 'bar-position', 'Progress bar position', 'Top')
-    await settle(page, 'bar-colour', 'Progress bar colour')
+    await settle(page, 'bar-position', ['Progress bar position', 'Progress bar thickness (percent of frame height)'], 'Top')
+    await settle(page, 'bar-colour', ['Progress bar colour', 'Progress bar track colour'])
     await expectFinish(page, 'fills as the video plays')
   })
 })

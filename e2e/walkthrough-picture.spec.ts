@@ -2,7 +2,7 @@ import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
 import { chooseClipAction, clipMenu, openClipMenu } from './clipMenu'
 import { FRESH_PROFILE } from '../src/test/listLayout'
-import { bubble, CLIP, expectBubbleClear, expectOutlined, expectStep, importClip, inspector, POSITION, setUp, startWalkthrough, timeline, undo } from './walkthrough'
+import { bubble, CLIP, expectAllShown, expectBubbleClear, expectOutlined, expectStep, importClip, inspector, POSITION, setUp, startWalkthrough, timeline, undo } from './walkthrough'
 
 /**
  * The Editing video page's walkthroughs on a clip's **Picture ▸** (#1307,
@@ -30,10 +30,12 @@ async function expectPointsAt(page: Page, id: string, control: Locator) {
 
 const next = (page: Page) => bubble(page).getByRole('button', { name: 'Next', exact: true }).click()
 
-/** The settings step `id` on the field `label`, given `value`, then **Next**. */
-async function settle(page: Page, id: string, label: string, value: string) {
-  const control = field(page, label)
+/** The settings step `id`, all of the fields it names showing (#1375), the first given `value`, then **Next**. */
+async function settle(page: Page, id: string, labels: string | [string, ...string[]], value: string) {
+  const controls = [labels].flat().map((label) => field(page, label))
+  const control = controls[0]
   await expectPointsAt(page, id, control)
+  await expectAllShown(page, controls, id)
   if ((await control.evaluate((element) => element.tagName)) === 'SELECT') await control.selectOption({ label: value })
   else {
     await control.fill(value)
@@ -57,6 +59,15 @@ async function start(page: Page, anchor: string, heading: string) {
 }
 
 test.use({ storageState: FRESH_PROFILE })
+
+/** What Crop's one step names: the four edges and the button that opens the editor on them. */
+const CROP: [string, ...string[]] = [
+  `Crop left of ${POSITION} (percent)`,
+  `Crop right of ${POSITION} (percent)`,
+  `Crop top of ${POSITION} (percent)`,
+  `Crop bottom of ${POSITION} (percent)`,
+  `Adjust the crop of ${POSITION} visually`,
+]
 
 /** The overlay every walkthrough here ends on, by its accessible name. */
 const OVERLAY = `overlay ${CLIP} at position 1`
@@ -130,10 +141,10 @@ test.describe('overlay walkthroughs (#1307, batch 11)', () => {
     const shadow = field(page, `Shadow of ${OVERLAY}`)
     await expectPointsAt(page, 'add-shadow', shadow)
     await shadow.check()
-    await settle(page, 'shadow-opacity', `Shadow opacity of ${OVERLAY} in percent`, '80')
+    await settle(page, 'shadow-opacity', [`Shadow opacity of ${OVERLAY} in percent`, `Shadow colour of ${OVERLAY}`], '80')
     await settle(page, 'shadow-blur', `Shadow blur of ${OVERLAY} in pixels`, '4')
     await page.screenshot({ path: testInfo.outputPath('walkthrough-overlay-shadow.png') })
-    await settle(page, 'shadow-offset', `Shadow x offset of ${OVERLAY} in pixels`, '10')
+    await settle(page, 'shadow-offset', [`Shadow x offset of ${OVERLAY} in pixels`, `Shadow y offset of ${OVERLAY} in pixels`], '10')
     await expectFinish(page, 'casts its shadow')
   })
 
@@ -144,8 +155,13 @@ test.describe('overlay walkthroughs (#1307, batch 11)', () => {
     const move = page.getByRole('menu', { name: `+ Effect on ${OVERLAY}`, exact: true }).getByRole('menuitem', { name: 'Move', exact: true })
     await expectPointsAt(page, 'choose-effect', move)
     await move.click()
-    await settle(page, 'move-time', `Move 1 start of ${OVERLAY} in seconds`, '1')
-    await settle(page, 'move-place', `Move 1 left edge of ${OVERLAY} (percent of frame width)`, '0')
+    await settle(page, 'move-time', [`Move 1 start of ${OVERLAY} in seconds`, `Move 1 glide of ${OVERLAY} in seconds`], '1')
+    await settle(page, 'move-place', [
+      `Move 1 left edge of ${OVERLAY} (percent of frame width)`,
+      `Move 1 top edge of ${OVERLAY} (percent of frame height)`,
+      `Move 1 width of ${OVERLAY} (percent of frame width)`,
+      `Move 1 height of ${OVERLAY} (percent of frame height)`,
+    ], '0')
     await expectFinish(page, 'glides to the place you set')
     await page.screenshot({ path: testInfo.outputPath('walkthrough-overlay-move.png') })
   })
@@ -171,7 +187,7 @@ test.describe('picture walkthroughs (#1307)', () => {
     await pictureToggle(page).click()
     await expectStep(page, 'picture-group')
     await pictureToggle(page).click()
-    await settle(page, 'colour-dials', `Brightness of ${POSITION} (percent)`, '120')
+    await settle(page, 'colour-dials', [`Brightness of ${POSITION} (percent)`, `Contrast of ${POSITION} (percent)`, `Saturation of ${POSITION} (percent)`], '120')
     await settle(page, 'colour-look', `Look of ${POSITION}`, 'Sepia')
     await expectFinish(page, 'in its new colours')
   })
@@ -182,15 +198,17 @@ test.describe('picture walkthroughs (#1307)', () => {
     await inspector(page).getByRole('button', { name: /^Rotate / }).click()
     await expectPointsAt(page, 'rotate', inspector(page).getByRole('button', { name: `Rotate ${POSITION} 90 degrees clockwise (currently 90 degrees)`, exact: true }))
     await next(page)
-    await expectPointsAt(page, 'flip', field(page, `Flip ${POSITION} horizontally`))
-    await field(page, `Flip ${POSITION} horizontally`).check()
+    const flips = [field(page, `Flip ${POSITION} horizontally`), field(page, `Flip ${POSITION} vertically`)]
+    await expectPointsAt(page, 'flip', flips[0])
+    await expectAllShown(page, flips, 'flip')
+    await flips[0].check()
     await next(page)
     await expectFinish(page, 'the way you turned it')
   })
 
   test('Crop: its edges', async ({ page }) => {
     await start(page, 'crop', 'Crop')
-    await settle(page, 'crop-edges', `Crop left of ${POSITION} (percent)`, '10')
+    await settle(page, 'crop-edges', CROP, '10')
     await expectFinish(page, 'only the part you kept')
   })
 
@@ -205,8 +223,8 @@ test.describe('picture walkthroughs (#1307)', () => {
     await add.click()
     await expectStep(page, 'redaction-area')
     await page.screenshot({ path: testInfo.outputPath('walkthrough-redact.png') })
-    await settle(page, 'redaction-area', `Redaction region 1 left of ${POSITION} (percent)`, '10')
-    await settle(page, 'redaction-window', `Redaction region 1 start of ${POSITION} in seconds`, '0.5')
+    await settle(page, 'redaction-area', [`Redaction region 1 left of ${POSITION} (percent)`, `Redaction region 1 top of ${POSITION} (percent)`, `Redaction region 1 width of ${POSITION} (percent)`, `Redaction region 1 height of ${POSITION} (percent)`], '10')
+    await settle(page, 'redaction-window', [`Redaction region 1 start of ${POSITION} in seconds`, `Redaction region 1 end of ${POSITION} in seconds`], '0.5')
     await settle(page, 'redaction-style', `Redaction region 1 style of ${POSITION}`, 'Solid')
     await expectFinish(page, 'is hidden')
   })
@@ -216,11 +234,11 @@ test.describe('picture walkthroughs (#1307)', () => {
     const add = field(page, `Add a spotlight region on ${POSITION}`)
     await expectPointsAt(page, 'add-spotlight', add)
     await add.click()
-    await settle(page, 'spotlight-area', `Spotlight region 1 left of ${POSITION} (percent)`, '10')
-    await settle(page, 'spotlight-window', `Spotlight region 1 start of ${POSITION} in seconds`, '0')
+    await settle(page, 'spotlight-area', [`Spotlight region 1 left of ${POSITION} (percent)`, `Spotlight region 1 top of ${POSITION} (percent)`, `Spotlight region 1 width of ${POSITION} (percent)`, `Spotlight region 1 height of ${POSITION} (percent)`], '10')
+    await settle(page, 'spotlight-window', [`Spotlight region 1 start of ${POSITION} in seconds`, `Spotlight region 1 end of ${POSITION} in seconds`], '0')
     await settle(page, 'spotlight-shape', `Spotlight region 1 shape of ${POSITION}`, 'Oval')
     await page.screenshot({ path: testInfo.outputPath('walkthrough-spotlight.png') })
-    await settle(page, 'spotlight-dim', `Spotlight region 1 dim of ${POSITION} (percent)`, '70')
+    await settle(page, 'spotlight-dim', [`Spotlight region 1 dim of ${POSITION} (percent)`, `Spotlight region 1 soften of ${POSITION} (percent)`], '70')
     await expectFinish(page, 'is dimmed')
   })
 

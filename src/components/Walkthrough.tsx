@@ -8,10 +8,10 @@ import { createPlayheadStore } from '../lib/playheadStore'
 import type { PlayheadStore } from '../lib/playheadStore'
 import type { Selection } from '../lib/selection'
 import type { TimelineState } from '../lib/timeline'
-import { acknowledgedKey, currentStep, findTarget, stepCount } from '../lib/walkthrough/engine'
+import { acknowledgedKey, currentStep, findTarget, findTargets, stepCount } from '../lib/walkthrough/engine'
 import type { CurrentStep, Walkthrough as WalkthroughSpec, WalkthroughWorld } from '../lib/walkthrough/engine'
 import { WALKTHROUGH_LARGE_NUDGE_PX, WALKTHROUGH_NUDGE_PX } from '../lib/shortcuts'
-import { clipBox, placeBubble } from '../lib/walkthroughPlacement'
+import { clipBox, placeBubble, union } from '../lib/walkthroughPlacement'
 import type { Box } from '../lib/walkthroughPlacement'
 import { pluginRuntime } from '../plugins/runtime'
 import './Walkthrough.css'
@@ -124,6 +124,13 @@ function clientBox(element: Element): Box {
   }
 }
 
+/** What a step with nothing to point at has. One array, so it is the same from render to render. */
+const NO_ELEMENTS: readonly HTMLElement[] = []
+
+/** Whether two reads of a step's target found the same elements. */
+const sameElements = (a: readonly HTMLElement[], b: readonly HTMLElement[]): boolean =>
+  a.length === b.length && a.every((element, index) => element === b[index])
+
 const stepKey = (current: CurrentStep): string => (current.kind === 'finish' ? 'finish' : current.step.id)
 
 /**
@@ -199,18 +206,23 @@ export function Walkthrough({
   // Read in render, not memoized on `world`: the page is part of what it reads.
   const current = currentStep(walkthrough, world)
   const target = current.kind === 'finish' ? null : current.step.target(world)
-  const element = target === null ? null : findTarget(target)
+  // Every control the step names (#1375), kept as the one array while they
+  // stay the same elements, so the effects below run only when they change.
+  const elementsRef = useRef(NO_ELEMENTS)
+  const found = target === null ? NO_ELEMENTS : findTargets(target)
+  if (!sameElements(elementsRef.current, found)) elementsRef.current = found
+  const elements = elementsRef.current
   const count = stepCount(walkthrough, world, current, shown)
   const key = stepKey(current)
 
   // What was rendered, for the observer to compare a fresh read with.
-  const renderedRef = useRef({ key, element })
-  renderedRef.current = { key, element }
-  const readRef = useRef(() => ({ key, element }))
+  const renderedRef = useRef({ key, elements })
+  renderedRef.current = { key, elements }
+  const readRef = useRef(() => ({ key, elements }))
   readRef.current = () => {
     const fresh = currentStep(walkthrough, world)
     const freshTarget = fresh.kind === 'finish' ? null : fresh.step.target(world)
-    return { key: stepKey(fresh), element: freshTarget === null ? null : findTarget(freshTarget) }
+    return { key: stepKey(fresh), elements: freshTarget === null ? NO_ELEMENTS : findTargets(freshTarget) }
   }
 
   useEffect(() => {
@@ -225,7 +237,7 @@ export function Walkthrough({
         frame = 0
         const fresh = readRef.current()
         const rendered = renderedRef.current
-        if (fresh.key !== rendered.key || fresh.element !== rendered.element) pageChanged()
+        if (fresh.key !== rendered.key || !sameElements(fresh.elements, rendered.elements)) pageChanged()
       })
     })
     observer.observe(document.body, { subtree: true, childList: true, attributes: true })
@@ -245,7 +257,7 @@ export function Walkthrough({
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     const fresh = readRef.current()
-    if (fresh.key !== key || fresh.element !== element) {
+    if (fresh.key !== key || !sameElements(fresh.elements, elements)) {
       pageChanged()
       return
     }
@@ -253,10 +265,13 @@ export function Walkthrough({
       setShown((before) => new Set(before).add(current.step.id))
     }
   })
-  // Bring a new step's control into view: a panel may have it scrolled away.
+  // Bring a new step's controls into view: a panel may have them scrolled
+  // away. Each scroll is the least that shows its control, so when they all
+  // fit in the panel they all end up showing. The step's first control goes
+  // last, so when they do not all fit, it is one that shows (#1375).
   useEffect(() => {
-    element?.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
-  }, [element, key])
+    for (const element of elements.toReversed()) element.scrollIntoView?.({ block: 'nearest', inline: 'nearest' })
+  }, [elements, key])
   // A bubble that has just moved lets clicks through for a moment, so it
   // never takes the second click of a double-click whose first one moved
   // it: the clip's first click selects it, the next step's bubble can land
@@ -276,10 +291,11 @@ export function Walkthrough({
   // otherwise be outlined over whatever lies beyond the panel. Part shown,
   // the outline is cut at the panel's edge; none shown, there is no outline
   // and the bubble waits at the bottom of the window, as for a missing
-  // control, until the control is scrolled back.
+  // control, until the control is scrolled back. A step on several controls
+  // (#1375) is about the box around the parts of them that show.
   useLayoutEffect(() => {
     let frame = 0
-    const ancestors = element === null ? [] : clippingAncestors(element)
+    const controls = elements.map((element) => ({ element, ancestors: clippingAncestors(element) }))
     // A bubble dragged on another step goes back to automatic placement
     // (#1314), and stays there if that step comes back.
     if (movedRef.current !== null && movedRef.current.key !== key) movedRef.current = null
@@ -288,24 +304,27 @@ export function Walkthrough({
       const highlight = highlightRef.current
       const arrow = arrowRef.current
       if (bubble !== null && highlight !== null && arrow !== null) {
-        const rect = element?.isConnected === true ? element.getBoundingClientRect() : null
-        const clips = [
-          ...ancestors.map(clientBox),
-          { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight },
-        ]
-        const shown = rect === null || rect.width <= 0 || rect.height <= 0 ? null : clipBox(rect, clips)
-        const outline =
-          rect === null || shown === null
-            ? null
-            : clipBox(
-                {
-                  left: rect.left - OUTLINE_OFFSET,
-                  top: rect.top - OUTLINE_OFFSET,
-                  width: rect.width + 2 * OUTLINE_OFFSET,
-                  height: rect.height + 2 * OUTLINE_OFFSET,
-                },
-                clips,
-              )
+        const view = { left: 0, top: 0, width: window.innerWidth, height: window.innerHeight }
+        const parts = controls.flatMap(({ element, ancestors }) => {
+          const rect = element.isConnected ? element.getBoundingClientRect() : null
+          if (rect === null || rect.width <= 0 || rect.height <= 0) return []
+          const clips = [...ancestors.map(clientBox), view]
+          const part = clipBox(rect, clips)
+          if (part === null) return []
+          // Its share of the outline, cut at its panel's edge.
+          const outlined = clipBox(
+            {
+              left: rect.left - OUTLINE_OFFSET,
+              top: rect.top - OUTLINE_OFFSET,
+              width: rect.width + 2 * OUTLINE_OFFSET,
+              height: rect.height + 2 * OUTLINE_OFFSET,
+            },
+            clips,
+          )
+          return [{ part, outlined: outlined ?? part }]
+        })
+        const shown = parts.length === 0 ? null : union(parts.map(({ part }) => part))
+        const outline = parts.length === 0 ? null : union(parts.map(({ outlined }) => outlined))
         highlight.hidden = outline === null
         if (outline !== null) {
           highlight.style.left = `${outline.left}px`
@@ -324,7 +343,6 @@ export function Walkthrough({
           arrow.hidden = true
         } else {
           const size = { width: bubble.offsetWidth, height: bubble.offsetHeight }
-          const view = { width: window.innerWidth, height: window.innerHeight }
           const beside = shown === null ? null : placeBubble(shown, size, view, openMenus())
           // Nothing to sit beside, or no side with room, as when the step
           // points at a dialog that fills a small window: the bottom of the
@@ -342,7 +360,7 @@ export function Walkthrough({
     }
     place()
     return () => cancelAnimationFrame(frame)
-  }, [element, key])
+  }, [elements, key])
 
   const acknowledge = useCallback(() => {
     if (current.kind !== 'step') return
@@ -410,7 +428,7 @@ export function Walkthrough({
         aria-label={`Walkthrough: ${walkthrough.title}`}
         data-testid="walkthrough"
         data-step={key}
-        data-target-found={finish ? undefined : String(element !== null)}
+        data-target-found={finish ? undefined : String(elements.length > 0)}
         onKeyDown={onKeyDown}
       >
         <div ref={arrowRef} className="walkthrough-arrow" aria-hidden="true" />

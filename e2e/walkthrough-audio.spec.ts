@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
 import { FRESH_PROFILE } from '../src/test/listLayout'
-import { bubble, expectBubbleClear, expectOutlined, expectStep, startWalkthrough } from './walkthrough'
+import { bubble, expectAllShown, expectBubbleClear, expectOutlined, expectStep, startWalkthrough } from './walkthrough'
 
 /**
  * The audio track walkthroughs (#1307, batch 6): Audio › Audio tracks,
@@ -30,12 +30,13 @@ async function start(page: Page, hash: string, heading: string) {
   await page.getByRole('tab', { name: 'Timeline List', exact: true }).click()
 }
 
-/** The settings step `id`: its bubble on the field `label`, a value typed, then Next. */
-async function setField(page: Page, id: string, label: string, value: string) {
+/** The settings step `id`: its bubble on the field `label`, and `others` it names showing too (#1375), a value typed, then Next. */
+async function setField(page: Page, id: string, label: string, value: string, others: readonly string[] = []) {
   await expectStep(page, id)
   const field = list(page).getByLabel(label, { exact: true })
   await expectOutlined(field, label)
   await expectBubbleClear(page, label)
+  await expectAllShown(page, [label, ...others].map((name) => list(page).getByLabel(name, { exact: true })), id)
   await field.fill(value)
   await field.press('Enter')
   await expect(field).toHaveValue(value)
@@ -62,7 +63,10 @@ test.describe('audio track walkthroughs (#1307)', () => {
   test('Audio tracks: Starts at, then In', async ({ page }) => {
     await start(page, 'audio-tracks', 'Audio tracks')
     await setField(page, 'track-start', `Start time of ${POSITION} in seconds`, '1')
-    await setField(page, 'track-trim', `Trim in point of ${POSITION} in seconds`, '0.1')
+    await setField(page, 'track-trim', `Trim in point of ${POSITION} in seconds`, '0.1', [
+      `Trim out point of ${POSITION} in seconds`,
+      `Trim ${POSITION} in the Trim window`,
+    ])
     await expectFinish(page, 'plays from that second')
   })
 

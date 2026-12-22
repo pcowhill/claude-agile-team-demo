@@ -74,6 +74,40 @@ export async function expectOutlined(control: Locator, what: string) {
     .toBe(true)
 }
 
+/**
+ * Every one of `controls` shows (#1375): its whole box lies inside the
+ * outline, which is cut at its panel's edge, and none of it is under the
+ * bubble. For a step that names several fields. All read in one page read.
+ * 1 px for sub-pixel edges: a panel scrolls to a whole pixel, so the last
+ * control scrolled into view can end a fraction of one past its edge.
+ */
+export async function expectAllShown(page: Page, controls: readonly Locator[], what: string) {
+  await expect
+    .poll(
+      async () => {
+        const handles = await Promise.all(controls.map((control) => control.elementHandle()))
+        return page.evaluate((elements) => {
+          const bubble = document.querySelector('[data-testid="walkthrough"]')!.getBoundingClientRect()
+          const outline = document.querySelector('[data-testid="walkthrough-highlight"]')!.getBoundingClientRect()
+          return elements.flatMap((element) => {
+            const box = element!.getBoundingClientRect()
+            const name = element!.getAttribute('aria-label') ?? element!.textContent
+            const outlined =
+              box.width > 0 &&
+              box.left >= outline.left - 1 &&
+              box.top >= outline.top - 1 &&
+              box.right <= outline.right + 1 &&
+              box.bottom <= outline.bottom + 1
+            const covered = bubble.left < box.right && box.left < bubble.right && bubble.top < box.bottom && box.top < bubble.bottom
+            return [...(outlined ? [] : [`${name}: not in the outline`]), ...(covered ? [`${name}: under the bubble`] : [])]
+          })
+        }, handles)
+      },
+      { message: `${what}: every field the step names shows, inside the outline and off the bubble` },
+    )
+    .toEqual([])
+}
+
 /** Ctrl+Z, from no text field: the app's Undo (the Timeline List's button sits behind its tab). */
 export async function undo(page: Page) {
   await page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur())

@@ -1,7 +1,8 @@
 import { textsOf } from '../timeline'
 import { isStepDone } from './engine'
-import type { Walkthrough, WalkthroughStep, WalkthroughTarget, WalkthroughWorld } from './engine'
-import { addMenuSteps, inListUnfolded, pictureSteps, quoted, TIMELINE_LIST } from './sequences'
+import type { Walkthrough, WalkthroughStep, WalkthroughWorld } from './engine'
+import { addMenuSteps, controlsIn, inListUnfolded, pictureSteps, TIMELINE_LIST } from './sequences'
+import type { FieldNames } from './sequences'
 
 /** The walkthroughs of the guide's **Text and subtitles** page (`text-and-subtitles.md`). */
 
@@ -18,12 +19,13 @@ const textOverlaySteps: readonly WalkthroughStep[] = [...pictureSteps, ...addMen
 
 /**
  * A settings step on the first text overlay's row in the Timeline List:
- * `field` names its control from the row's position. While the Text
+ * `field` names its control, or each it asks for (#1375), from the row's
+ * position. While the Text
  * section is folded or the row collapsed, it points at the fold's **▸**.
  * **Next** is remembered for that overlay, so one removed and added again
  * is walked through afresh.
  */
-function textSettingStep(id: string, text: string, field: (position: string) => string, tag = ''): WalkthroughStep {
+function textSettingStep(id: string, text: string, field: (position: string) => FieldNames, tag = ''): WalkthroughStep {
   return {
     id,
     text,
@@ -33,8 +35,7 @@ function textSettingStep(id: string, text: string, field: (position: string) => 
     target: (world) => {
       const overlay = firstText(world)
       if (overlay === null) return null
-      const control: WalkthroughTarget = { selector: `${TIMELINE_LIST} ${tag}[aria-label=${quoted(field(overlay.position))}]` }
-      return inListUnfolded(world, control, overlay.position, 'Text')
+      return inListUnfolded(world, controlsIn(TIMELINE_LIST, field(overlay.position), tag), overlay.position, 'Text')
     },
     done: hasText,
   }
@@ -75,12 +76,12 @@ export const TEXT_PROPERTIES_WALKTHROUGH: Walkthrough = {
     textSettingStep(
       'text-timing',
       '**Shows at** is the second the text appears, and the field after it, **Shows for**, how many seconds it stays. Change them, or press **Next**.',
-      (position) => `Start time of ${position} in seconds`,
+      (position) => [`Start time of ${position} in seconds`, `Duration of ${position} in seconds`],
     ),
     textSettingStep(
       'text-centre',
       'The **centre** is where the middle of the text sits: x across and y down, each 0 to 1 of the frame. 0.5 and 0.5 is the middle. **Adjust visually…** beside them lets you drag it instead. Change them, or press **Next**.',
-      (position) => `Centre X of ${position} (0 to 1)`,
+      (position) => [`Centre X of ${position} (0 to 1)`, `Centre Y of ${position} (0 to 1)`, `Adjust the placement of ${position} visually`],
     ),
     textSettingStep(
       'text-font',
@@ -96,7 +97,7 @@ export const TEXT_PROPERTIES_WALKTHROUGH: Walkthrough = {
     textSettingStep(
       'text-colour',
       'Pick the text\'s **Color** here, and tick **Bold** or **Italic** beside it if you like. Then press **Next**.',
-      (position) => `Color of ${position}`,
+      (position) => [`Color of ${position}`, `Bold ${position}`, `Italic ${position}`],
     ),
   ],
   finish:

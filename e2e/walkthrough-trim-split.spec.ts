@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { FRESH_PROFILE } from '../src/test/listLayout'
-import { bubble, CLIP, expectBubbleClear, expectOutlined, expectStep, importClip, inspector, POSITION, setUp, startWalkthrough, timeline, undo } from './walkthrough'
+import { bubble, CLIP, expectAllShown, expectBubbleClear, expectOutlined, expectStep, importClip, inspector, POSITION, setUp, startWalkthrough, timeline, undo } from './walkthrough'
 
 /**
  * The trim and split walkthroughs (#1307, batch 1): Editing video ›
@@ -200,14 +200,15 @@ test.describe('trim and split walkthroughs (#1307)', () => {
     expect(await expectStep(page, 'choose-effect')).toContain('Speed segment')
     await page.getByRole('menu', { name: `+ Effect on ${POSITION}` }).getByRole('menuitem', { name: 'Speed segment', exact: true }).click()
 
-    for (const [id, label, value] of [
-      ['speed-range', `Speed segment 1 start of ${POSITION} in seconds`, '1'],
+    for (const [id, label, value, ...others] of [
+      ['speed-range', `Speed segment 1 start of ${POSITION} in seconds`, '1', `Speed segment 1 end of ${POSITION} in seconds`],
       ['speed-factor', `Speed segment 1 factor of ${POSITION}`, '2'],
     ] as const) {
       await expectStep(page, id)
       const field = inspector(page).getByLabel(label, { exact: true })
       await expectOutlined(field, label)
       await expectBubbleClear(page, label)
+      await expectAllShown(page, [label, ...others].map((name) => inspector(page).getByLabel(name, { exact: true })), id)
       await field.fill(value)
       await field.press('Enter')
       await expect(field).toHaveValue(value)

@@ -36,7 +36,7 @@ The editor is made of **panels** side by side and one above the other, like a de
 - **Going backwards brings a step back.** Close the Inspector halfway through and the bubble asks you to open it again. Press Undo after adding the zoom and it goes back to **+ Effect ▾**.
 - **The count.** "Step 3 of 9" counts the steps left in your project, so it goes down as steps are skipped.
 - **A panel you cannot see.** When a step's control is in one, or a clip is to be dropped on one, the bubble first shows you how to see it: **View ▾** for a closed panel, the panel's tab for one stacked behind another. That is a step of its own while you need it, so the total goes up by one: close the Inspector at "Step 1 of 6" and "Open the Inspector" reads "Step 1 of 7", then back to "Step 1 of 6" once it is open.
-- **A settings step**, such as a zoom's **scale** or a clip's **In**, waits for you to press **Next**: change the field first, or leave it as it is. A drag on the Timeline does too, so you can drag as often as you like.
+- **A settings step**, such as a zoom's **scale** or a clip's **In**, waits for you to press **Next**: change the field first, or leave it as it is. A drag on the Timeline does too, so you can drag as often as you like. When a step asks about several fields together, such as a crop's four edges, the glow goes round them all.
 
 A walkthrough can start from an empty project too. Its first steps then add what the task needs:
 
@@ -44,7 +44,7 @@ A walkthrough can start from an empty project too. Its first steps then add what
 - **A sound** as well, for the Duck others walkthroughs. With none in the library, they offer a music track from the [Sound library](plugins.md#sound-library) plugin the same way, or one of your own with **Import clips**.
 - **No clip at all**, for the rest of the Audio page's and [Dragging blocks](graphical-timeline.md#dragging-blocks), which need only the sound.
 
-The bubble sits on whichever side of the control has room, so it never covers it, and the rest of the editor stays usable. The guide stays open beside it, so you can read and do at once.
+The bubble sits on whichever side of the control has room, so it never covers it, or any of them when a step has several, and the rest of the editor stays usable. The guide stays open beside it, so you can read and do at once.
 
 - **Moving the bubble.** To see what is under it, drag it by the **⠿** at the start of its heading, on every bubble but the last, to anywhere in the window, or press the arrow keys while the **⠿** has the focus (Shift for bigger steps). It stays where you put it, without its arrow, and the glow stays on the control. Nothing under the place you drop it is clicked. At the next step, the bubble goes back beside that step's control.
 - **Open menus.** The bubble keeps off an open menu too: when a step says **View ▾** › **Timeline** and you open **View ▾**, the bubble moves aside so the whole menu shows and **Timeline** can be clicked, and it comes back when the menu closes. Only when no side has room for that does it go back beside the control, over the menu.

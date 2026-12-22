@@ -39,7 +39,7 @@ export function boxesOverlap(a: Box, b: Box): boolean {
 }
 
 /** The smallest box holding every one of `boxes` (at least one). */
-function union(boxes: readonly Box[]): Box {
+export function union(boxes: readonly Box[]): Box {
   const left = Math.min(...boxes.map((box) => box.left))
   const top = Math.min(...boxes.map((box) => box.top))
   const right = Math.max(...boxes.map((box) => box.left + box.width))

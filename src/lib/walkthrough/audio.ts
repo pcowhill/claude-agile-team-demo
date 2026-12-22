@@ -4,6 +4,7 @@ import { MAX_VOLUME } from '../volume'
 import { isStepDone } from './engine'
 import type { Walkthrough, WalkthroughStep, WalkthroughWorld } from './engine'
 import { clipOnTimelineSteps, inList, inListUnfolded, soundOnTimelineSteps, TIMELINE_LIST } from './sequences'
+import type { FieldNames } from './sequences'
 
 /** The walkthroughs of the guide's **Audio** page (`audio.md`). */
 
@@ -18,7 +19,8 @@ const ducks = (world: WalkthroughWorld): boolean => firstTrack(world)?.track.duc
 
 /**
  * A settings step on the first audio track's row in the Timeline List:
- * `field` names its control from the row's position. While the Audio
+ * `field` names its control, or each it asks for (#1375), from the row's
+ * position. While the Audio
  * section is folded or the row collapsed, it points at the fold's **▸**.
  * **Next** is remembered per track, so a track removed and added again is
  * walked through afresh.
@@ -26,7 +28,7 @@ const ducks = (world: WalkthroughWorld): boolean => firstTrack(world)?.track.duc
 function trackSettingStep(
   id: string,
   text: string,
-  field: (position: string) => string,
+  field: (position: string) => FieldNames,
   done: (world: WalkthroughWorld) => boolean = hasTrack,
 ): WalkthroughStep {
   return {
@@ -62,7 +64,11 @@ export const AUDIO_TRACK_WALKTHROUGH: Walkthrough = {
     trackSettingStep(
       'track-trim',
       '**In** and the **Out** after it are the part of the sound that plays, in seconds. **Trim…** beside them sets both while you listen. Change them, or press **Next**.',
-      (position) => `Trim in point of ${position} in seconds`,
+      (position) => [
+        `Trim in point of ${position} in seconds`,
+        `Trim out point of ${position} in seconds`,
+        `Trim ${position} in the Trim window`,
+      ],
     ),
   ],
   finish:

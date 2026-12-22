@@ -1,7 +1,7 @@
 import { splitTargetAt } from '../playback'
 import { audioTracksOf, isStillEntry, videoOverlaysOf, zoomsOf } from '../timeline'
 import type { TimelineEntry, TimelineState, VideoOverlay, ZoomEffect } from '../timeline'
-import { isStepDone } from './engine'
+import { allOf, isStepDone } from './engine'
 import type { WalkthroughStep, WalkthroughTarget, WalkthroughWorld } from './engine'
 
 // ---------------------------------------------------------------------------
@@ -45,10 +45,19 @@ export function selectedOverlay(world: WalkthroughWorld): { overlay: VideoOverla
 /** CSS attribute values are quoted with `"`; a clip's name may hold one. */
 export const quoted = (value: string): string => `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
 
-/** A control in the Inspector, by its accessible name. */
-export const inInspector = (label: string): WalkthroughTarget => ({
-  selector: `section.inspector [aria-label=${quoted(label)}]`,
-})
+/** The accessible names of the controls a step is about: one, or several it asks for together (#1375). */
+export type FieldNames = string | readonly [string, ...string[]]
+
+/** The controls `names`, of the element `tag` when given, in the part of the page `scope` selects. */
+export function controlsIn(scope: string, names: FieldNames, tag = ''): WalkthroughTarget {
+  const [first, ...others] = (typeof names === 'string' ? [names] : names).map((name) => ({
+    selector: `${scope} ${tag}[aria-label=${quoted(name)}]`,
+  }))
+  return allOf(first, others)
+}
+
+/** A control in the Inspector, or several, by accessible name. */
+export const inInspector = (names: FieldNames): WalkthroughTarget => controlsIn('section.inspector', names)
 
 /** An Inspector group's disclosure (#1140), by the group's name: Effects, Timing. */
 const inspectorGroupToggle = (name: string): string =>
@@ -439,8 +448,8 @@ export function twoClipsSteps(passed: (world: WalkthroughWorld) => boolean): Wal
 
 /** The Timeline List panel (`Timeline.tsx`). */
 export const TIMELINE_LIST = 'section[aria-label="Timeline List"]'
-/** A control in the Timeline List, by its accessible name. */
-export const inList = (label: string): WalkthroughTarget => ({ selector: `${TIMELINE_LIST} [aria-label=${quoted(label)}]` })
+/** A control in the Timeline List, or several, by accessible name. */
+export const inList = (names: FieldNames): WalkthroughTarget => controlsIn(TIMELINE_LIST, names)
 
 /**
  * `target` in the Timeline List, or, while it is hidden by a fold, the

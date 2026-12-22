@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
 import { FRESH_PROFILE } from '../src/test/listLayout'
-import { bubble, CLIP, expectBubbleClear, expectOutlined, expectStep, importClip, setUp, startWalkthrough, timeline, undo } from './walkthrough'
+import { bubble, CLIP, expectAllShown, expectBubbleClear, expectOutlined, expectStep, importClip, setUp, startWalkthrough, timeline, undo } from './walkthrough'
 
 /**
  * The transitions and fades walkthroughs (#1307, batch 2): Editing video ›
@@ -147,6 +147,7 @@ test.describe('transitions and fades walkthroughs (#1307)', () => {
     await expectBubbleClear(page, 'the fade-in\'s length')
     const inLength = list(page).getByLabel('Fade in from black duration in seconds')
     await foldAndUnfold(page, 'fade-in-length', 'Sequence section', inLength)
+    await expectAllShown(page, [inLength, list(page).getByLabel('Fade in from black with sound', { exact: true })], 'fade-in-length')
     await inLength.fill('2')
     await inLength.press('Enter')
     await expect(inLength).toHaveValue('2')
@@ -157,6 +158,11 @@ test.describe('transitions and fades walkthroughs (#1307)', () => {
     await list(page).getByRole('button', { name: '+ Fade out to black', exact: true }).click()
     await expectStep(page, 'fade-out-length')
     await expectBubbleClear(page, 'the fade-out\'s length')
+    await expectAllShown(
+      page,
+      ['duration in seconds', 'with sound'].map((field) => list(page).getByLabel(`Fade out to black ${field}`, { exact: true })),
+      'fade-out-length',
+    )
     await list(page).getByRole('checkbox', { name: 'Fade out to black with sound', exact: true }).check()
     await next(page)
 

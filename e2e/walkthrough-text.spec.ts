@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
 import { FRESH_PROFILE } from '../src/test/listLayout'
-import { bubble, CLIP, expectBubbleClear, expectOutlined, expectStep, importClip, setUp, startWalkthrough, undo } from './walkthrough'
+import { bubble, CLIP, expectAllShown, expectBubbleClear, expectOutlined, expectStep, importClip, setUp, startWalkthrough, undo } from './walkthrough'
 
 /**
  * The text walkthroughs (#1307, batch 3): Text and subtitles › Adding a
@@ -42,6 +42,16 @@ async function addTextOverlay(page: Page) {
   await expectBubbleClear(page, 'Text overlay in the menu')
   await page.getByRole('menu', { name: 'Add menu' }).getByRole('menuitem', { name: 'Text overlay' }).click()
   await expect(textRows(page)).toHaveCount(1)
+}
+
+/** A step that names several fields: the bubble inside the window, and every one of them showing (#1375). */
+async function expectFieldsShown(page: Page, step: string, labels: readonly string[]) {
+  await expectBubbleClear(page, step)
+  await expectAllShown(
+    page,
+    labels.map((label) => list(page).getByLabel(label, { exact: true })),
+    step,
+  )
 }
 
 /** A number field in the text row, typed and committed. */
@@ -132,11 +142,15 @@ test.describe('text walkthroughs (#1307)', () => {
     await expectStep(page, 'text-content')
     await next(page)
     expect(await expectStep(page, 'text-timing')).toContain('Shows at')
-    await expectBubbleClear(page, 'Shows at')
+    await expectFieldsShown(page, 'text-timing', [`Start time of ${POSITION} in seconds`, `Duration of ${POSITION} in seconds`])
     await type(page, `Start time of ${POSITION} in seconds`, '1')
     await next(page)
     expect(await expectStep(page, 'text-centre')).toContain('centre')
-    await expectBubbleClear(page, 'the centre')
+    await expectFieldsShown(page, 'text-centre', [
+      `Centre X of ${POSITION} (0 to 1)`,
+      `Centre Y of ${POSITION} (0 to 1)`,
+      `Adjust the placement of ${POSITION} visually`,
+    ])
     await next(page)
     expect(await expectStep(page, 'text-font')).toContain('Font')
     await expectBubbleClear(page, 'the Font menu')
@@ -146,7 +160,7 @@ test.describe('text walkthroughs (#1307)', () => {
     await expectBubbleClear(page, 'the Size field')
     await next(page)
     expect(await expectStep(page, 'text-colour')).toContain('Bold')
-    await expectBubbleClear(page, 'the Color swatch')
+    await expectFieldsShown(page, 'text-colour', [`Color of ${POSITION}`, `Bold ${POSITION}`, `Italic ${POSITION}`])
     await list(page).getByRole('checkbox', { name: `Bold ${POSITION}`, exact: true }).check()
     await next(page)
 

@@ -4,6 +4,7 @@ import { ZOOM_WALKTHROUGH } from './editingVideo'
 import {
   acknowledgedKey,
   currentStep,
+  findTargets,
   isStepDone,
   layoutStepFor,
   panelTabTarget,
@@ -80,6 +81,41 @@ describe('layout steps (#1301)', () => {
     // The Inspector is closed, but the clip is not on the timeline yet.
     const closed = world({ panelOpen: (id) => id !== 'inspector', panelShowing: (id) => id !== 'inspector' })
     expect(shownId(currentStep(ZOOM_WALKTHROUGH, closed))).toBe('enable-sample-media')
+  })
+})
+
+describe('a step on several controls (#1375)', () => {
+  const page = document.createElement('div')
+  page.innerHTML = `
+    <span class="timeline-labelled"><span>left</span><span class="timeline-unit-box"><input aria-label="left" /></span></span>
+    <span class="timeline-labelled"><span>right</span><span class="timeline-field"><input aria-label="right" /></span></span>
+    <label><input type="checkbox" aria-label="flip" /> Flip</label>
+    <span class="timeline-field"><span class="timeline-unit-box"><input aria-label="slid" /></span></span>
+    <span class="timeline-unit-box"><input aria-label="from" /></span>
+    <button aria-label="adjust">Adjust visually…</button>`
+  const named = (name: string) => ({ selector: `[aria-label="${name}"]` })
+  const of = (name: string, ...also: string[]) => findTargets({ ...named(name), also: also.map(named) }, page)
+
+  it('names one control as it is, without its label', () => {
+    expect(findTargets(named('left'), page)).toEqual([page.querySelector('[aria-label="left"]')])
+  })
+
+  it('names several with the labels, units and sliders wrapped with them', () => {
+    const [left, right] = page.querySelectorAll('.timeline-labelled')
+    expect(of('left', 'right', 'flip', 'slid', 'from', 'adjust')).toEqual([
+      left,
+      right,
+      page.querySelector('label'),
+      page.querySelector(':scope > .timeline-field'),
+      page.querySelector(':scope > .timeline-unit-box'),
+      page.querySelector('button'),
+    ])
+  })
+
+  it('leaves out the others that are not in the page, and is nothing without its first', () => {
+    // Adjust visually… goes away with the visual editors turned off.
+    expect(of('left', 'gone')).toEqual([page.querySelector('[aria-label="left"]')])
+    expect(of('gone', 'left')).toEqual([])
   })
 })
 

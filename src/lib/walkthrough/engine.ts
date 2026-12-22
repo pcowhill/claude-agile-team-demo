@@ -49,7 +49,19 @@ import type { TimelineState } from '../timeline'
 export interface WalkthroughTarget {
   selector: string
   text?: string
+  /**
+   * The other controls the step's text names (#1375), such as a crop's
+   * **right**, **top** and **bottom** after its **left**. The outline, the
+   * bubble and the scroll into view take the box around all of them that
+   * are in the page. The first control alone decides whether the target is
+   * there, since some of the others come and go with a setting.
+   */
+  also?: readonly WalkthroughTarget[]
 }
+
+/** A target on the controls `first` and `others` name, which one step asks the user to set (#1375). */
+export const allOf = (first: WalkthroughTarget, others: readonly WalkthroughTarget[]): WalkthroughTarget =>
+  others.length === 0 ? first : { ...first, also: others }
 
 /** The element a target names, or null: the first match, by text when it gives one. */
 export function findTarget(target: WalkthroughTarget, root: ParentNode = document): HTMLElement | null {
@@ -62,6 +74,34 @@ export function findTarget(target: WalkthroughTarget, root: ParentNode = documen
       return label.textContent?.trim() === target.text
     }) ?? null
   )
+}
+
+/**
+ * What the app wraps a field in, from the outside in: its label and all that
+ * goes with it, its number and slider, its number and unit (`Timeline.tsx`),
+ * or a checkbox's label.
+ */
+const FIELD_WRAPPERS = ['.timeline-labelled', '.timeline-field', '.timeline-unit-box', 'label']
+
+/** A control with its label, unit and slider, as far as the app wraps them together. */
+function wholeField(control: HTMLElement): HTMLElement {
+  for (const wrapper of FIELD_WRAPPERS) {
+    const found = control.closest<HTMLElement>(wrapper)
+    if (found !== null) return found
+  }
+  return control
+}
+
+/**
+ * Every element a target names: its own first, then those `also` finds.
+ * None without its own. When there are several, each is the whole field, so
+ * the box around them all does not cut through their labels (#1375).
+ */
+export function findTargets(target: WalkthroughTarget, root: ParentNode = document): HTMLElement[] {
+  const first = findTarget(target, root)
+  if (first === null) return []
+  const others = (target.also ?? []).flatMap((other) => findTarget(other, root) ?? [])
+  return others.length === 0 ? [first] : [first, ...others].map(wholeField)
 }
 
 /** What the steps read: the project, the panels, and the page. */

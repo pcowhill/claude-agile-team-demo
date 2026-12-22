@@ -3,6 +3,7 @@ import type { Shape, ShapeGroup } from '../shapes'
 import { shapeGroupsOf } from '../timeline'
 import type { Walkthrough, WalkthroughStep, WalkthroughTarget, WalkthroughWorld } from './engine'
 import { addMenuSteps, inList, inListUnfolded, pictureSteps, quoted } from './sequences'
+import type { FieldNames } from './sequences'
 
 /** The walkthroughs of the guide's **Shapes and annotations** page (`shapes-and-annotations.md`). */
 
@@ -31,20 +32,20 @@ function shapeWhere(world: WalkthroughWorld, accepts: (shape: Shape) => boolean)
   return { id: shape.id, name: `${SHAPE_KIND_LABELS[shape.kind]} ${index + 1} of ${found.row}`, row: found.row }
 }
 
-/** A control in a shape group's row, or the **▸** of the fold that hides it. */
-const inRow = (world: WalkthroughWorld, row: string, control: string): WalkthroughTarget =>
-  inListUnfolded(world, inList(control), row, 'Shapes')
+/** A control in a shape group's row, or several, or the **▸** of the fold that hides them. */
+const inRow = (world: WalkthroughWorld, row: string, controls: FieldNames): WalkthroughTarget =>
+  inListUnfolded(world, inList(controls), row, 'Shapes')
 
 /**
  * A settings step on the group or shape `subjectOf` finds: `field` names
- * its control. **Next** is remembered for that one, so another added after
+ * its control, or each control it asks for (#1375). **Next** is remembered for that one, so another added after
  * an Undo is walked through afresh.
  */
 const settingStep = (
   id: string,
   text: string,
   subjectOf: (world: WalkthroughWorld) => Subject | null,
-  field: (name: string, world: WalkthroughWorld) => string,
+  field: (name: string, world: WalkthroughWorld) => FieldNames,
 ): WalkthroughStep => ({
   id,
   text,
@@ -125,7 +126,7 @@ export const SHAPE_TIMING_WALKTHROUGH: Walkthrough = {
       'shape-timing',
       '**Shows at** is the second the group appears, and the field after it, **Shows for**, how many seconds it stays. Change them, or press **Next**.',
       firstGroup,
-      (name) => `Start time of ${name} in seconds`,
+      (name) => [`Start time of ${name} in seconds`, `Duration of ${name} in seconds`],
     ),
     settingStep(
       'shape-fade-in',
@@ -189,7 +190,15 @@ export const GROUP_SHAPES_WALKTHROUGH: Walkthrough = {
       'Each shape has fields of its own. A rectangle\'s or an ellipse\'s **Box** is where it sits: **x** and **y** are its left and top edges, **w** and **h** its width and height, each 0 to 1 of the frame. Change them, or press **Next**.',
       (world) => shapeWhere(world, isBox) ?? shapeWhere(world, () => true),
       // A group may hold arrows and badges alone: its first shape's block then.
-      (name, world) => (shapeWhere(world, isBox) === null ? name : `Left edge of ${name} (0 to 1)`),
+      (name, world) =>
+        shapeWhere(world, isBox) === null
+          ? name
+          : [
+              `Left edge of ${name} (0 to 1)`,
+              `Top edge of ${name} (0 to 1)`,
+              `Width of ${name} (fraction of frame width)`,
+              `Height of ${name} (fraction of frame height)`,
+            ],
     ),
   ],
   finish:
@@ -211,7 +220,7 @@ export const SHAPE_STYLE_WALKTHROUGH: Walkthrough = {
       'shape-border',
       '**Border** is the outline\'s colour, and beside it how solid it is, in %. Change them, or press **Next**.',
       styledShape,
-      (name) => `Border colour of ${name}`,
+      (name) => [`Border colour of ${name}`, `Border opacity of ${name} (percent)`],
     ),
     settingStep(
       'shape-thickness',
@@ -229,7 +238,7 @@ export const SHAPE_STYLE_WALKTHROUGH: Walkthrough = {
       'shape-fill',
       '**Fill** is the colour inside, and the number beside it how solid that is: 0 % is a clear centre, and 35 % a highlighter. An arrow has none. Change them, or press **Next**.',
       styledShape,
-      (name) => `Fill opacity of ${name} (percent)`,
+      (name) => [`Fill opacity of ${name} (percent)`, `Fill colour of ${name}`],
     ),
   ],
   finish:
@@ -250,7 +259,7 @@ export const ARROW_WALKTHROUGH: Walkthrough = {
       'arrow-ends',
       '**Tail** is where the arrow starts and **Tip** where it points: **x** across and **y** down, each 0 to 1 of the frame. Change them, or press **Next**.',
       arrow,
-      (name) => `Tail x of ${name} (0 to 1)`,
+      (name) => [`Tail x of ${name} (0 to 1)`, `Tail y of ${name} (0 to 1)`, `Tip x of ${name} (0 to 1)`, `Tip y of ${name} (0 to 1)`],
     ),
     settingStep(
       'arrow-heads',
@@ -277,7 +286,7 @@ export const BADGE_WALKTHROUGH: Walkthrough = {
       'badge-centre',
       '**Centre** is where the badge sits: **x** across and **y** down, each 0 to 1 of the frame. 0.5 and 0.5 is the middle. Change them, or press **Next**.',
       badge,
-      (name) => `Centre X of ${name} (0 to 1)`,
+      (name) => [`Centre X of ${name} (0 to 1)`, `Centre Y of ${name} (0 to 1)`],
     ),
     settingStep(
       'badge-number',
@@ -291,12 +300,12 @@ export const BADGE_WALKTHROUGH: Walkthrough = {
 }
 
 /** A settings step on the project's one progress bar, whose row is under the list's header, in no section. */
-const barStep = (id: string, text: string, control: string): WalkthroughStep => ({
+const barStep = (id: string, text: string, controls: FieldNames): WalkthroughStep => ({
   id,
   text,
   panel: 'timeline',
   next: true,
-  target: () => inList(control),
+  target: () => inList(controls),
   done: (world) => world.timeline.progressBar !== undefined,
 })
 
@@ -311,12 +320,12 @@ export const PROGRESS_BAR_WALKTHROUGH: Walkthrough = {
     barStep(
       'bar-position',
       'The bar has a row of its own under the buttons. **Position** puts it at the **Bottom** or the **Top** of the picture, and **Thickness** is a share of its height. Change them, or press **Next**.',
-      'Progress bar position',
+      ['Progress bar position', 'Progress bar thickness (percent of frame height)'],
     ),
     barStep(
       'bar-colour',
       '**Colour** is the part already played, and **Track**, beside it, the part still to play. Change them, or press **Next**.',
-      'Progress bar colour',
+      ['Progress bar colour', 'Progress bar track colour'],
     ),
   ],
   finish:
