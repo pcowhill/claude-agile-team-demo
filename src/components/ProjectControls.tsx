@@ -44,7 +44,7 @@ import './ProjectControls.css'
 
 interface ProjectControlsProps {
   /**
-   * The edit history's two steps, shown as ↺ and ↻ before File ▾ (#1378).
+   * The edit history's two steps, shown as ↺ and ↻ beside Save (#1378).
    * Undo covers edits made in every panel, so its buttons are here as well
    * as in the Timeline List, which may be closed or behind another tab.
    * Optional so tests of the project controls alone need not supply it.
@@ -863,24 +863,6 @@ export function ProjectControls({
 
   return (
     <div className="project-controls">
-      {/* Named plainly, where the Timeline List's pair is "Undo last timeline
-          edit" and "Redo timeline edit", so the two pairs can be told apart. */}
-      {history !== undefined && (
-        <div className="project-history">
-          <button type="button" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!history.canUndo} onClick={history.onUndo}>
-            <span aria-hidden="true">↺</span>
-          </button>
-          <button
-            type="button"
-            aria-label="Redo"
-            title="Redo (Ctrl+Shift+Z)"
-            disabled={!history.canRedo}
-            onClick={history.onRedo}
-          >
-            <span aria-hidden="true">↻</span>
-          </button>
-        </div>
-      )}
       <Menu
         label="File"
         menuLabel="File menu"
@@ -902,6 +884,27 @@ export function ProjectControls({
         data-testid="project-file-input"
         onChange={handleOpenInputChange}
       />
+      {/* Named plainly, where the Timeline List's pair is "Undo last timeline
+          edit" and "Redo timeline edit", so the two pairs can be told apart.
+          After the menus and beside Save, the other icon button: before
+          File ▾, the pair pushed View ▾ far enough right at 360 px that its
+          Workspace submenu had no room on either side. */}
+      {history !== undefined && (
+        <div className="project-history">
+          <button type="button" aria-label="Undo" title="Undo (Ctrl+Z)" disabled={!history.canUndo} onClick={history.onUndo}>
+            <span aria-hidden="true">↺</span>
+          </button>
+          <button
+            type="button"
+            aria-label="Redo"
+            title="Redo (Ctrl+Shift+Z)"
+            disabled={!history.canRedo}
+            onClick={history.onRedo}
+          >
+            <span aria-hidden="true">↻</span>
+          </button>
+        </div>
+      )}
       {/* Save stays out of the menu as a compact icon (#415): it is the one
           frequent action here, and the ● dot has to stay visible to mean
           anything. The glyph has no accessible name of its own, so the label

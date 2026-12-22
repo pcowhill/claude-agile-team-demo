@@ -4,7 +4,7 @@ Every edit to the timeline can be taken back, and taken back again. This page co
 
 ## Undo and Redo
 
-**Where to find it.** **↺** and **↻** at the top of the window, just before **File ▾**; **↺ Undo** and **↻ Redo** in the [Timeline List's header](timeline.md#the-header); or Ctrl+Z and Ctrl+Shift+Z / Ctrl+Y (Cmd on a Mac).
+**Where to find it.** **↺** and **↻** at the top of the window, beside **💾**; **↺ Undo** and **↻ Redo** in the [Timeline List's header](timeline.md#the-header); or Ctrl+Z and Ctrl+Shift+Z / Ctrl+Y (Cmd on a Mac).
 
 **What it does.** Walks the history of timeline edits one step back, or one step forward again.
 
