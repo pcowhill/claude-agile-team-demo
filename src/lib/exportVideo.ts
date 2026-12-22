@@ -2872,11 +2872,6 @@ export interface TrackReplayElement {
   volume: number
   currentTime: number
   readonly paused: boolean
-  /**
-   * Whether the element has played to its media's end (#1335). Optional so
-   * a test double that never ends needs no field it never reads.
-   */
-  readonly ended?: boolean
   play(): Promise<void>
   pause(): void
 }
@@ -2955,20 +2950,14 @@ function alignReplayClock(
 ): void {
   if (shouldPlay) {
     if (element.paused) {
-      const due = Math.abs(element.currentTime - sourceTime) <= START_SEEK_EPSILON
-      // Played to its media's end a moment before the clock leaves its
-      // window (#1335): the source can finish at 2.000 s with the clock at
-      // 1.997 s. It has nothing left to play there, and play() on an ended
-      // element restarts it from 0, so the export would carry the source's
-      // first instants after its end, until the next tick paused it. 32 of
-      // 300 Chromium exports did, measured on #1334.
-      if (due && element.ended === true) return
       // Cued already (the pipeline cues every track and overlay to the
       // window's start before playback, and the paused branch below keeps
       // it there): start it where it stands. A seek of a few milliseconds would hold the start
       // until the seek lands, which put a track's first sound one or two
       // frames late in the export (#908).
-      if (!due) element.currentTime = sourceTime
+      if (Math.abs(element.currentTime - sourceTime) > START_SEEK_EPSILON) {
+        element.currentTime = sourceTime
+      }
       // play() rejects (AbortError) when interrupted by pause — an expected
       // outcome, matching the video replay elements.
       element.play().catch(() => {})
