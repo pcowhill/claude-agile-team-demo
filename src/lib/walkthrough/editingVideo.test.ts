@@ -7,12 +7,18 @@ import type { RemapEffect, TimelineEntry, TimelineState, VideoOverlay } from '..
 import { clipProject, EFFECTS_OPEN, entry, exactly, halves, LIST, overlay, selectedClip, shownId, world } from '../../test/walkthroughWorld'
 import {
   BACKGROUND_WALKTHROUGH,
+  CHROMATIC_ABERRATION_WALKTHROUGH,
   COLOUR_WALKTHROUGH,
   CROP_WALKTHROUGH,
+  FILM_GRAIN_WALKTHROUGH,
+  GLITCH_WALKTHROUGH,
+  OLD_FILM_WALKTHROUGH,
   ORIENTATION_WALKTHROUGH,
   OVERLAY_BORDER_WALKTHROUGH,
   OVERLAY_MOVE_WALKTHROUGH,
   OVERLAY_SHADOW_WALKTHROUGH,
+  OVERLAY_VISUAL_EFFECT_WALKTHROUGH,
+  PIXELATE_WALKTHROUGH,
   REDACT_WALKTHROUGH,
   SEQUENCE_FADE_WALKTHROUGH,
   SHAPE_MASK_WALKTHROUGH,
@@ -22,9 +28,12 @@ import {
   TRANSITION_WALKTHROUGH,
   TRIM_WALKTHROUGH,
   TRIM_WINDOW_WALKTHROUGH,
+  VHS_WALKTHROUGH,
+  VIGNETTE_WALKTHROUGH,
 } from './editingVideo'
 import { acknowledgedKey, currentStep } from './engine'
 import type { Walkthrough } from './engine'
+import { VISUAL_EFFECTS_PLUGIN } from './sequences'
 
 /**
  * The Editing video page's walkthroughs, each step by step to its last
@@ -261,6 +270,73 @@ describe('overlay walkthroughs (#1307, batch 11)', () => {
     ])
     expect(shown(OVERLAY_MOVE_WALKTHROUGH, { moves: [move('m1')] }, ['move-time@m1', 'move-place@m1'])).toBe('finish')
     expect(shown(OVERLAY_MOVE_WALKTHROUGH, { moves: [move('m2')] }, ['move-time@m1', 'move-place@m1'])[0]).toBe('move-time')
+  })
+})
+
+describe('visual effect walkthroughs (#1307, batch 12)', () => {
+  const pluginOn = (id: string) => id === VISUAL_EFFECTS_PLUGIN
+  const effect = (id: string, type: string, start = 0) => ({ id, type, start, end: start + 2, params: {} })
+  /** The step shown and the accessible names of the fields it points at, or its target's text. */
+  const read = (walkthrough: Walkthrough, at: ReturnType<typeof world>) => {
+    const step = currentStep(walkthrough, at)
+    if (step.kind === 'finish') return ['finish']
+    const target = step.step.target(at)
+    if (target?.text !== undefined) return [step.step.id, target.text]
+    const fields = target === null ? [] : [target, ...(target.also ?? [])]
+    return [step.step.id, ...fields.map((field) => /aria-label="(.*)"\]/.exec(field.selector)?.[1])]
+  }
+  const POSITION = 'clip.webm at position 1'
+
+  it.each([
+    [VIGNETTE_WALKTHROUGH, 'vignette', 'Vignette', [`strength of ${POSITION} (percent)`]],
+    [FILM_GRAIN_WALKTHROUGH, 'film-grain', 'Film grain', [`amount of ${POSITION} (percent)`, `size of ${POSITION}`]],
+    [OLD_FILM_WALKTHROUGH, 'old-film', 'Old film', [`amount of ${POSITION} (percent)`]],
+    [VHS_WALKTHROUGH, 'vhs', 'VHS', [`amount of ${POSITION} (percent)`]],
+    [CHROMATIC_ABERRATION_WALKTHROUGH, 'chromatic-aberration', 'Chromatic aberration', [`amount of ${POSITION} (percent)`]],
+    [GLITCH_WALKTHROUGH, 'glitch', 'Glitch', [`intensity of ${POSITION} (percent)`, `frequency of ${POSITION} (percent)`]],
+    [PIXELATE_WALKTHROUGH, 'pixelate', 'Pixelate', [`block size of ${POSITION} in pixels`]],
+  ])('$title: the plugin, + Effect ▾, then when it shows and how it looks', (walkthrough, type, name, fields) => {
+    const shown = (effects: readonly { id: string; type: string; entryId: string }[], acknowledged: string[] = [], over = {}) => {
+      const clip = selectedClip({ pictureEffects: effects as TimelineState['pictureEffects'] })
+      return read(walkthrough, world({ ...clip, pluginOn, acknowledged: new Set(acknowledged), ...over }))
+    }
+    const on = (id: string, kind = type, entryId = 'e1') => ({ ...effect(id, kind), entryId })
+    expect(shown([], [], { pluginOn: () => false })[0]).toBe('enable-visual-effects')
+    expect(shown([])).toEqual(['open-effect-menu', `+ Effect on ${POSITION}`])
+    expect(shown([], [], { page: [EFFECTS_OPEN, `[role="menu"][aria-label="+ Effect on ${POSITION}"]`] })).toEqual(['choose-effect', name])
+    // Another effect on the clip, or this one on another clip, is not it.
+    expect(shown([on('x', 'blur'), on('y', type, 'e2')])[0]).toBe('open-effect-menu')
+
+    expect(shown([on('v1')])).toEqual(['effect-window', `${name} 1 start of ${POSITION} in seconds`, `${name} 1 end of ${POSITION} in seconds`])
+    expect(shown([on('v1')], ['effect-window@v1'])).toEqual(['effect-look', ...fields.map((field) => `${name} 1 ${field}`)])
+    expect(shown([on('v1')], ['effect-window@v1', 'effect-look@v1'])).toEqual(['finish'])
+    // Undone and added again: its settings are asked for afresh.
+    expect(shown([on('v2')], ['effect-window@v1', 'effect-look@v1'])[0]).toBe('effect-window')
+  })
+
+  it('on an overlay: the plugin, its own + Effect ▾, then its Vignette', () => {
+    const position = 'overlay clip.webm at position 1'
+    const shown = (effects: ReturnType<typeof effect>[], acknowledged: string[] = [], over = {}) =>
+      read(
+        OVERLAY_VISUAL_EFFECT_WALKTHROUGH,
+        world({
+          ...selectedClip({ videoOverlays: [overlay({ id: 'o1', pictureEffects: effects as VideoOverlay['pictureEffects'] })] }),
+          selection: { kind: 'video-overlay', id: 'o1' },
+          pluginOn,
+          acknowledged: new Set(acknowledged),
+          ...over,
+        }),
+      )
+    expect(shown([], [], { pluginOn: () => false })[0]).toBe('enable-visual-effects')
+    expect(shown([])).toEqual(['open-effect-menu', `+ Effect on ${position}`])
+    expect(shown([effect('b', 'blur')])[0]).toBe('open-effect-menu')
+    expect(shown([effect('v', 'vignette')])).toEqual([
+      'effect-window',
+      `Vignette 1 start of ${position} in seconds`,
+      `Vignette 1 end of ${position} in seconds`,
+    ])
+    expect(shown([effect('v', 'vignette')], ['effect-window@v'])).toEqual(['effect-look', `Vignette 1 strength of ${position} (percent)`])
+    expect(shown([effect('v', 'vignette')], ['effect-window@v', 'effect-look@v'])).toEqual(['finish'])
   })
 })
 

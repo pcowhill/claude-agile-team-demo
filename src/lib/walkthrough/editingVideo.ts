@@ -1,4 +1,4 @@
-import { remapsOf, sequenceFadeOf, transitionsOf } from '../timeline'
+import { pictureEffectsForEntry, remapsOf, sequenceFadeOf, transitionsOf } from '../timeline'
 import type { RemapEffect, SequenceFadeEnd, VideoOverlay } from '../timeline'
 import type { Walkthrough, WalkthroughStep, WalkthroughWorld } from './engine'
 import {
@@ -19,6 +19,7 @@ import {
   selectedZoom,
   TIMELINE_LIST,
   twoClipsSteps,
+  withVisualEffects,
 } from './sequences'
 import type { FieldNames } from './sequences'
 
@@ -714,6 +715,154 @@ export const OVERLAY_MOVE_WALKTHROUGH: Walkthrough = {
     'Done: the overlay glides to the place you set and stays there. Play it in the **Preview** to see it. Another **+ Effect ▾** › **Move** sends it on from there, and the Move\'s **✕** takes it away.',
 }
 
+/** What a visual effect's walkthrough says and points at, on the shared steps (#1307, batch 12). */
+interface VisualEffectTask {
+  /** The effect's type, as the project records it (`src/plugins/visualEffectsIds.ts`). */
+  type: string
+  /** Its name in **+ Effect ▾**, and on its row, numbered. */
+  name: string
+  anchor: string
+  /** The step on its settings: its text, and its fields' accessible names for the row "<name> at position <n>". */
+  settings: string
+  fields: (position: string) => FieldNames
+  finish: string
+}
+
+/**
+ * A visual effect on a clip (#1307, batch 12): the Visual effects plugin,
+ * the Effects opening, + Effect ▾ › the effect, then when it shows and how
+ * it looks, each with **Next**. The effect's rows are alike but for their
+ * settings (`PictureEffectRows` in `Timeline.tsx`), so its walkthroughs are
+ * too.
+ */
+function visualEffectWalkthrough({ type, name, anchor, settings, fields, finish }: VisualEffectTask): Walkthrough {
+  /** The selected clip's first effect of this type: its row is named "<name> 1". */
+  const selectedEffect = (world: WalkthroughWorld): { id: string } | null => {
+    const selected = selectedVideoEntry(world)
+    if (selected === null) return null
+    return pictureEffectsForEntry(world.timeline, selected.entry.id).find((effect) => effect.type === type) ?? null
+  }
+  const settingStep = effectSettingStep(selectedEffect)
+  return {
+    id: type,
+    title: name,
+    guide: { section: 'editing-video', anchor },
+    steps: [
+      ...withVisualEffects(clipEffectOpeningSteps),
+      ...effectMenuSteps(name, (world) => selectedEffect(world) !== null),
+      settingStep('effect-window', '**from** and the **to** after it are when it shows, in seconds into the clip. Change them, or press **Next**.', (position) => [
+        `${name} 1 start of ${position} in seconds`,
+        `${name} 1 end of ${position} in seconds`,
+      ]),
+      settingStep('effect-look', settings, fields),
+    ],
+    finish,
+  }
+}
+
+/** **Vignette and blur**: the Vignette. The two are used alike, and the last bubble says where Blur is. */
+export const VIGNETTE_WALKTHROUGH = visualEffectWalkthrough({
+  type: 'vignette',
+  name: 'Vignette',
+  anchor: 'vignette-and-blur',
+  settings: '**strength** is how dark the corners get, in percent. Change it, or press **Next**.',
+  fields: (position) => `Vignette 1 strength of ${position} (percent)`,
+  finish:
+    'Done: the edges of the picture go dark for that part of the clip. Play it in the **Preview** to see it. **Blur** is added the same way, and softens the whole picture instead.',
+})
+
+export const FILM_GRAIN_WALKTHROUGH = visualEffectWalkthrough({
+  type: 'film-grain',
+  name: 'Film grain',
+  anchor: 'film-grain',
+  settings: '**amount** is how strong the grain is, in percent, and **size** after it how coarse, from 2 to 10. Change them, or press **Next**.',
+  fields: (position) => [`Film grain 1 amount of ${position} (percent)`, `Film grain 1 size of ${position}`],
+  finish:
+    'Done: fine, moving grain lies over that part of the clip. Play it in the **Preview** to see it move. The export has the same grain.',
+})
+
+export const OLD_FILM_WALKTHROUGH = visualEffectWalkthrough({
+  type: 'old-film',
+  name: 'Old film',
+  anchor: 'old-film',
+  settings: '**amount** is how old it looks, in percent: the brown tone, the flicker, the grain, the scratches and the dust together. Change it, or press **Next**.',
+  fields: (position) => `Old film 1 amount of ${position} (percent)`,
+  finish:
+    'Done: that part of the clip looks like old film. Play it in the **Preview** to see it flicker, with a scratch or a speck of dust now and then.',
+})
+
+export const VHS_WALKTHROUGH = visualEffectWalkthrough({
+  type: 'vhs',
+  name: 'VHS',
+  anchor: 'vhs',
+  settings: '**amount** is how worn the tape looks, in percent: the softness, the colour fringes, the lines and the rolling band together. Change it, or press **Next**.',
+  fields: (position) => `VHS 1 amount of ${position} (percent)`,
+  finish:
+    'Done: that part of the clip looks like a worn videotape. Play it in the **Preview** to see the lines shimmer, and a noisy band roll down now and then.',
+})
+
+export const CHROMATIC_ABERRATION_WALKTHROUGH = visualEffectWalkthrough({
+  type: 'chromatic-aberration',
+  name: 'Chromatic aberration',
+  anchor: 'chromatic-aberration',
+  settings: '**amount** is how far the red and the blue move apart, in percent. Change it, or press **Next**.',
+  fields: (position) => `Chromatic aberration 1 amount of ${position} (percent)`,
+  finish:
+    'Done: the edges in that part of the clip have a reddish fringe on one side and a bluish one on the other. Play it in the **Preview** to see it.',
+})
+
+export const GLITCH_WALKTHROUGH = visualEffectWalkthrough({
+  type: 'glitch',
+  name: 'Glitch',
+  anchor: 'glitch',
+  settings: '**intensity** is how far the picture tears, and **frequency** after it how often, both in percent. Change them, or press **Next**.',
+  fields: (position) => [`Glitch 1 intensity of ${position} (percent)`, `Glitch 1 frequency of ${position} (percent)`],
+  finish:
+    'Done: that part of the clip tears and snaps back, like a broken signal. Play it in the **Preview** to see it. The export glitches at the same moments.',
+})
+
+export const PIXELATE_WALKTHROUGH = visualEffectWalkthrough({
+  type: 'pixelate',
+  name: 'Pixelate',
+  anchor: 'pixelate',
+  settings: '**block size** is how wide each square is, in pixels of a 1080p picture. Change it, or press **Next**.',
+  fields: (position) => `Pixelate 1 block size of ${position} in pixels`,
+  finish:
+    'Done: that part of the clip shows in large square blocks. Play it in the **Preview** to see it. To hide one place only, such as a face, use **Redact** in the **Picture** group instead.',
+})
+
+/** The selected overlay's first Vignette, or null. */
+const selectedOverlayVignette = (world: WalkthroughWorld) =>
+  selectedOverlay(world)?.overlay.pictureEffects?.find((effect) => effect.type === 'vignette') ?? null
+const overlayVignetteStep = overlaySettingStep(selectedOverlayVignette)
+
+/**
+ * **Visual effects on an overlay** (#1307, batch 12): the plugin, the
+ * overlay's Effects opening, then a Vignette, as on a clip. Any of the
+ * eight goes the same way, which the last bubble says.
+ */
+export const OVERLAY_VISUAL_EFFECT_WALKTHROUGH: Walkthrough = {
+  id: 'overlay-visual-effect',
+  title: 'Effect on an overlay',
+  guide: { section: 'editing-video', anchor: 'visual-effects-on-an-overlay' },
+  steps: [
+    ...withVisualEffects(overlayEffectOpeningSteps),
+    ...effectMenuSteps('Vignette', (world) => selectedOverlayVignette(world) !== null, selectedOverlay),
+    overlayVignetteStep(
+      'effect-window',
+      '**from** and the **to** after it are when it shows, in seconds after the overlay appears. Change them, or press **Next**.',
+      (position) => [`Vignette 1 start of ${position} in seconds`, `Vignette 1 end of ${position} in seconds`],
+    ),
+    overlayVignetteStep(
+      'effect-look',
+      '**strength** is how dark the overlay\'s corners get, in percent. Change it, or press **Next**.',
+      (position) => `Vignette 1 strength of ${position} (percent)`,
+    ),
+  ],
+  finish:
+    'Done: the overlay\'s own edges go dark, and the picture around it stays as it was. Play it in the **Preview** to see it. The plugin\'s other effects work the same way.',
+}
+
 /** The page's walkthroughs. */
 export const EDITING_VIDEO_WALKTHROUGHS: readonly Walkthrough[] = [
   ZOOM_WALKTHROUGH,
@@ -733,4 +882,12 @@ export const EDITING_VIDEO_WALKTHROUGHS: readonly Walkthrough[] = [
   OVERLAY_BORDER_WALKTHROUGH,
   OVERLAY_SHADOW_WALKTHROUGH,
   OVERLAY_MOVE_WALKTHROUGH,
+  VIGNETTE_WALKTHROUGH,
+  FILM_GRAIN_WALKTHROUGH,
+  OLD_FILM_WALKTHROUGH,
+  VHS_WALKTHROUGH,
+  CHROMATIC_ABERRATION_WALKTHROUGH,
+  GLITCH_WALKTHROUGH,
+  PIXELATE_WALKTHROUGH,
+  OVERLAY_VISUAL_EFFECT_WALKTHROUGH,
 ]

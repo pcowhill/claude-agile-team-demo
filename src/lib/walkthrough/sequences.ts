@@ -95,6 +95,41 @@ function enablePluginTarget(world: WalkthroughWorld, name: string): WalkthroughT
   return FILE_MENU_TARGET
 }
 
+/** A plugin a walkthrough needs: its catalog id and name (`src/plugins/catalog.ts`), and the step that asks for it. */
+interface NeededPlugin {
+  id: string
+  name: string
+  /** What the step says while the plugin is off. */
+  text: string
+  /** The Close step's id, unique within a walkthrough. */
+  closeId?: string
+  /** When neither step is needed whatever the plugin is, as once a clip is in the library. Never, by default. */
+  passed?: (world: WalkthroughWorld) => boolean
+}
+
+/**
+ * **Plugin** (#1307, batch 12): a plugin turned on in the Plugins dialog,
+ * then the dialog closed, since it is modal and covers what comes next.
+ * The Close step is needed only once the plugin is on: before that, the
+ * first step points into the open dialog.
+ */
+export function pluginSteps({ id, name, text, closeId = `close-plugins-${id}`, passed = () => false }: NeededPlugin): WalkthroughStep[] {
+  return [
+    {
+      id: `enable-${id}`,
+      text,
+      target: (world) => enablePluginTarget(world, name),
+      done: (world) => passed(world) || world.pluginOn(id),
+    },
+    {
+      id: closeId,
+      text: `${name} is on. Close **Plugins**.`,
+      target: () => closeButtonOf(PLUGINS_DIALOG),
+      done: (world) => passed(world) || !world.pluginOn(id) || !world.present({ selector: PLUGINS_DIALOG }),
+    },
+  ]
+}
+
 /**
  * The add-to-timeline control of the library's first video clip: the
  * Clip opening's last step points at it, and Two clips points at it again.
@@ -121,23 +156,15 @@ function addFirstVideoClip(world: WalkthroughWorld): WalkthroughTarget | null {
  * importing one's own clip skips them all, as in #1303.
  */
 export const clipInLibrarySteps: readonly WalkthroughStep[] = [
-  {
-    id: 'enable-sample-media',
+  ...pluginSteps({
+    id: SAMPLE_MEDIA_PLUGIN,
+    name: 'Sample media',
     text:
       'Add a video clip to work with: turn on **Sample media** from **File ▾** › **Plugins…** for a sample clip, ' +
       'or click **Import clips** and choose one of your own.',
-    target: (world) => enablePluginTarget(world, 'Sample media'),
-    done: (world) => hasVideoClip(world) || world.pluginOn(SAMPLE_MEDIA_PLUGIN),
-  },
-  {
-    id: 'close-plugins',
-    text: 'Sample media is on. Close **Plugins**.',
-    target: () => closeButtonOf(PLUGINS_DIALOG),
-    // Needed only once the plugin is on: before that, the step above
-    // points into the open dialog.
-    done: (world) =>
-      hasVideoClip(world) || !world.pluginOn(SAMPLE_MEDIA_PLUGIN) || !world.present({ selector: PLUGINS_DIALOG }),
-  },
+    closeId: 'close-plugins',
+    passed: hasVideoClip,
+  }),
   {
     id: 'add-clip',
     text:
@@ -362,6 +389,25 @@ export const overlayEffectOpeningSteps: readonly WalkthroughStep[] = [
   inspectorGroupStep('effects-group', 'Effects'),
 ]
 
+/** The Visual effects plugin's catalog id (`src/plugins/catalog.ts`, #862). */
+export const VISUAL_EFFECTS_PLUGIN = 'visual-effects'
+
+/**
+ * The Visual effects plugin on, then `opening`, an effect walkthrough's
+ * opening on a clip or an overlay (#1307, batch 12). The plugin comes
+ * first, so in a brand-new project one visit to **Plugins** turns on both
+ * it and Sample media: its Close step waits while `opening`'s own first
+ * step still points into the dialog.
+ */
+export function withVisualEffects(opening: readonly WalkthroughStep[]): WalkthroughStep[] {
+  const [enable, close] = pluginSteps({
+    id: VISUAL_EFFECTS_PLUGIN,
+    name: 'Visual effects',
+    text: 'This effect comes with the **Visual effects** plugin. In **File ▾** › **Plugins…**, turn it on.',
+  })
+  return [enable, { ...close, done: (world) => close.done(world) || !isStepDone(opening[0], world) }, ...opening]
+}
+
 /**
  * Whether the playhead is inside a video entry where it can be cut: off
  * its start and end and outside any transition's overlap. That is the
@@ -569,22 +615,15 @@ function addFirstSound(world: WalkthroughWorld): WalkthroughTarget | null {
  * both.
  */
 export const soundOnTimelineSteps: readonly WalkthroughStep[] = [
-  {
-    id: 'enable-sound-library',
+  ...pluginSteps({
+    id: SOUND_LIBRARY_PLUGIN,
+    name: 'Sound library',
     text:
       'Add a sound to work with: turn on **Sound library** from **File ▾** › **Plugins…** for a free music track, ' +
       'or click **Import clips** and choose a sound of your own.',
-    target: (world) => enablePluginTarget(world, 'Sound library'),
-    done: (world) => hasSound(world) || world.pluginOn(SOUND_LIBRARY_PLUGIN),
-  },
-  {
-    id: 'close-plugins-sound',
-    text: 'Sound library is on. Close **Plugins**.',
-    target: () => closeButtonOf(PLUGINS_DIALOG),
-    // Needed only once the plugin is on, as in the Clip opening.
-    done: (world) =>
-      hasSound(world) || !world.pluginOn(SOUND_LIBRARY_PLUGIN) || !world.present({ selector: PLUGINS_DIALOG }),
-  },
+    closeId: 'close-plugins-sound',
+    passed: hasSound,
+  }),
   {
     id: 'add-sound',
     text:

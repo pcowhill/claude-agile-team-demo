@@ -235,7 +235,7 @@ The preview, **Save frame as PNG…** and every export format show the same fade
 
 With the plugin disabled, the items leave the menu, and an effect already on an entry stays with its row named *(unavailable)*, *vignette 1 (unavailable)*: its stretch can still be moved and ✕ still removes it, and the picture shows without it until the plugin is enabled again. A [Trim](#the-trim-window) that cuts into an effect says so on its warning line, as it does for a zoom, and a [split](#split-at-playhead) or [cut](#cut-out-marked-range) divides an effect across it as it divides a speed segment.
 
-**Related.** [+ Effect ▾](timeline.md#effect) · [Plugins › Visual effects](plugins.md#visual-effects) · [Zooms](#zooms)
+**Related.** [+ Effect ▾](timeline.md#effect) · [Plugins › Visual effects](plugins.md#visual-effects) · [Zooms](#zooms) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Film grain
 
@@ -245,7 +245,7 @@ With the plugin disabled, the items leave the menu, and an effect already on an 
 
 **Details.** The row has the stretch, *from* and *to* in seconds into the entry, and two settings: *amount*, 0 to 100 %, how strongly the grain lightens and darkens the picture, and *size*, 2 to 10, how coarse each grain is. Size is a grain's width in pixels of a 1080p frame, and the grain keeps that share of the frame at any size. A new one runs for {{DEFAULT_PICTURE_EFFECT}} s at 30 % and size 3. The grain changes 24 times a second, and the pattern at any moment is fixed: the same instant shows the same grain each time it plays, in the preview and in the exported file. Everything else works as for [Vignette and blur](#vignette-and-blur): it stacks with them, eases in and out, is named *Film grain 1*, *Film grain 2* in time order, ✕ removes it, and Trim, split and cut treat it the same way.
 
-**Related.** [+ Effect ▾](timeline.md#effect) · [Plugins › Visual effects](plugins.md#visual-effects) · [Vignette and blur](#vignette-and-blur)
+**Related.** [+ Effect ▾](timeline.md#effect) · [Plugins › Visual effects](plugins.md#visual-effects) · [Vignette and blur](#vignette-and-blur) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Old film
 
@@ -255,7 +255,7 @@ With the plugin disabled, the items leave the menu, and an effect already on an 
 
 **Details.** The row has the stretch, *from* and *to* in seconds into the entry, and one setting, *amount*, 0 to 100 %, which sets them all together: at 100 % the picture is strongly toned brown, its brightness flickers by up to 8 % either way, the grain is about two thirds as strong as [Film grain](#film-grain)'s default, and the scratches and dust are at their strongest. A moment shows up to three scratches, each running the full height of the picture, though most show one or none, and up to six specks, most dark and some light. Lower amounts make them fainter, not rarer. A new one runs for {{DEFAULT_PICTURE_EFFECT}} s at 70 %. Like the grain, the flicker, the scratches and the dust change 24 times a second and are fixed for each moment, so the preview and the exported file show the same ones at the same instant. A browser whose canvas cannot apply filters refuses to export a timeline with Old film, as it does for a Blur, rather than writing a file without the tone. Everything else works as for [Vignette and blur](#vignette-and-blur): it stacks with the other effects, eases in and out, is named *Old film 1*, *Old film 2* in time order, ✕ removes it, and Trim, split and cut treat it the same way.
 
-**Related.** [+ Effect ▾](timeline.md#effect) · [Plugins › Visual effects](plugins.md#visual-effects) · [Film grain](#film-grain)
+**Related.** [+ Effect ▾](timeline.md#effect) · [Plugins › Visual effects](plugins.md#visual-effects) · [Film grain](#film-grain) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## VHS
 
@@ -265,7 +265,7 @@ With the plugin disabled, the items leave the menu, and an effect already on an 
 
 **Details.** The row has the stretch, *from* and *to* in seconds into the entry, and one setting, *amount*, 0 to 100 %, which sets all four together. At 100 % the picture is blurred by about 3 pixels of a 1080p frame, much less than a [Blur](#vignette-and-blur), its red is moved about 4 pixels of a 1080p frame to the left and its blue as far to the right, the lines are at their darkest, and the band at its brightest. The moved colours show only where the picture changes: a reddish or bluish fringe beside an edge, while a flat area keeps its colour. The fringes run sideways across the screen whichever way the clip is turned by its [orientation](#orientation). There is one line every 4 pixels of a 1080p frame, at any size of the picture. Each line is a little lighter or darker than the next, and the lines shimmer 24 times a second. Like the grain, the shimmer is fixed for each moment, so the preview and the exported file show the same lines at the same instant. The band is about 48 pixels of a 1080p frame tall and runs the picture's whole width, brightest along its middle, in short streaks of noise that change 24 times a second. It comes in half-seconds of the entry's own time: about 4 half-seconds in 10 show it, the rest none. Through a half-second that shows it, the band starts at a place of its own and rolls down the picture by about 8 pixels of a 1080p frame each 24th of a second. Which half-seconds, where the band starts and its noise are fixed for each moment too, so the preview and the file show the same band in the same place. A new one runs for {{DEFAULT_PICTURE_EFFECT}} s at 70 %. A browser whose canvas cannot apply filters refuses to export a timeline with VHS, as it does for a Blur, rather than writing a file without the softening. Everything else works as for [Vignette and blur](#vignette-and-blur): it stacks with the other effects, eases in and out, is named *VHS 1*, *VHS 2* in time order, ✕ removes it, and Trim, split and cut treat it the same way.
 
-**Related.** [+ Effect ▾](timeline.md#effect) · [Plugins › Visual effects](plugins.md#visual-effects) · [Old film](#old-film)
+**Related.** [+ Effect ▾](timeline.md#effect) · [Plugins › Visual effects](plugins.md#visual-effects) · [Old film](#old-film) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Chromatic aberration
 
@@ -275,7 +275,7 @@ With the plugin disabled, the items leave the menu, and an effect already on an 
 
 **Details.** The row has the stretch, *from* and *to* in seconds into the entry, and one setting, *amount*, 0 to 100 %, how far the colours move. At 100 % the red moves about 19 pixels of a 1080p frame to the left and the blue as far to the right; a new one runs for {{DEFAULT_PICTURE_EFFECT}} s at 30 %, about 6 pixels. The green stays where it is, and a flat area keeps its colour: the fringes show only where the picture changes. The split is the same across the whole frame, sideways on the screen whichever way the clip is turned by its [orientation](#orientation), and it keeps its share of the frame at any size of the picture, so the preview and the exported file show the same fringes. A browser whose canvas cannot apply filters refuses to export a timeline with Chromatic aberration, as it does for a Blur, rather than writing a file without it. Everything else works as for [Vignette and blur](#vignette-and-blur): it stacks with the other effects, eases in and out, is named *Chromatic aberration 1*, *Chromatic aberration 2* in time order, ✕ removes it, and Trim, split and cut treat it the same way.
 
-**Related.** [+ Effect ▾](timeline.md#effect) · [Plugins › Visual effects](plugins.md#visual-effects) · [VHS](#vhs) · [Glitch](#glitch)
+**Related.** [+ Effect ▾](timeline.md#effect) · [Plugins › Visual effects](plugins.md#visual-effects) · [VHS](#vhs) · [Glitch](#glitch) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Glitch
 
@@ -285,7 +285,7 @@ With the plugin disabled, the items leave the menu, and an effect already on an 
 
 **Details.** The row has the stretch, *from* and *to* in seconds into the entry, and two settings, both 0 to 100 %. *Intensity* is how far the picture tears and the colours jump: at 100 % the largest jumps move the red about 38 pixels of a 1080p frame to the left and the blue as far to the right, and the torn bands, three in each glitch, each from 2 to 10 % of the frame's height at heights of their own, move left or right by up to about 96 pixels. *Frequency* is the chance that each eighth of a second glitches: at 30 % about 3 in 10 do, at 100 % every one, at 0 % none. Each glitch has a size of its own, from 40 % of the Intensity to all of it, so one is a twitch and the next a lurch, and its own bands, which hold still for its eighth of a second. Which moments glitch, where they tear, and how far, are fixed for each moment of the entry rather than random, so the preview and the exported file glitch at the same instants by the same amount, and raising the Frequency keeps every glitch the lower one had and adds more. A new one runs for {{DEFAULT_PICTURE_EFFECT}} s at Intensity 50 % and Frequency 30 %. As for [Chromatic aberration](#chromatic-aberration), the split is the same across the whole frame, and both the split and the tear run sideways on the screen whichever way the clip is turned or zoomed, and a browser whose canvas cannot apply filters refuses to export a timeline with Glitch rather than writing a file without it. Everything else works as for [Vignette and blur](#vignette-and-blur): it stacks with the other effects, eases in and out, is named *Glitch 1*, *Glitch 2* in time order, ✕ removes it, and Trim, split and cut treat it the same way.
 
-**Related.** [+ Effect ▾](timeline.md#effect) · [Plugins › Visual effects](plugins.md#visual-effects) · [Chromatic aberration](#chromatic-aberration) · [Pixelate](#pixelate)
+**Related.** [+ Effect ▾](timeline.md#effect) · [Plugins › Visual effects](plugins.md#visual-effects) · [Chromatic aberration](#chromatic-aberration) · [Pixelate](#pixelate) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Pixelate
 
@@ -295,7 +295,7 @@ With the plugin disabled, the items leave the menu, and an effect already on an 
 
 **Details.** The row has the stretch, *from* and *to* in seconds into the entry, and one setting, *block size*, 5 to 200 pixels: a block's width in pixels of a 1080p frame. A new one runs for {{DEFAULT_PICTURE_EFFECT}} s at 20 pixels, which divides a 1920 × 1080 frame into 96 × 54 blocks. The blocks keep their share of the frame at any size of the picture, so the preview shows the same grid of blocks, in the same colours, as the exported file. A size that does not divide the frame is rounded to whole blocks that stretch to fill it, so no part-block sits at an edge: 50 pixels gives 38 × 22 blocks. As it eases in at the start of its stretch, the blocks grow out of the full-detail picture, and they shrink back as it eases out. The blocks sit on the frame: a [zoom](#zooms) magnifies the picture under them, not the blocks, and whichever way the clip is turned by its [orientation](#orientation), their rows and columns stay level on the screen. The blocks are drawn from the picture after its [colour adjustments](#colour-adjustments) and after the effects that change the picture itself on the same stretch: a Blur, Chromatic aberration, Glitch, Old film's tone and flicker, and VHS's softness and colour offset all show in the blocks' colours. What other effects draw over the picture stays sharp on top of the blocks: a Vignette, and the grain, scratches, dust, lines and band of Film grain, Old film and VHS. So do [redactions](#redact-a-region) and [spotlights](#spotlight-a-region). Unlike a Blur, Pixelate needs no canvas filters, so a browser that cannot apply them still exports it. Everything else works as for [Vignette and blur](#vignette-and-blur): it stacks with the other effects, is named *Pixelate 1*, *Pixelate 2* in time order, ✕ removes it, and Trim, split and cut treat it the same way.
 
-**Related.** [+ Effect ▾](timeline.md#effect) · [Plugins › Visual effects](plugins.md#visual-effects) · [Glitch](#glitch) · [Vignette and blur](#vignette-and-blur)
+**Related.** [+ Effect ▾](timeline.md#effect) · [Plugins › Visual effects](plugins.md#visual-effects) · [Glitch](#glitch) · [Vignette and blur](#vignette-and-blur) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Visual effects on an overlay
 
@@ -313,7 +313,7 @@ With the plugin disabled, the items leave the menu, and an effect already on an 
 - **Editing elsewhere.** [Split…](#split), [Cut…](#cut) and [Cut out marked range](#cut-out-marked-range) keep each effect at its moment in the video, as they keep a Move. An effect running across the cut is divided there into two of the same kind and settings, which meet at full strength. Changing the overlay's In, Out or *Shows for* fits its effects into what is left. The [Trim window](#the-trim-window)'s warning line names an effect a trim would shorten or remove.
 - **Duplicating, undo and saving.** [Duplicate](timeline.md#duplicate) copies the effects with the overlay, and removing the overlay removes them. Copy settings does not carry them. Adding, editing and removing an effect is one undo step each. The effects save with the project, and the preview and every export draw them through one rule.
 
-**Related.** [+ Effect ▾](timeline.md#effect) · [Plugins › Visual effects](plugins.md#visual-effects) · [Overlay move](#overlay-move) · [Shape mask](#shape-mask)
+**Related.** [+ Effect ▾](timeline.md#effect) · [Plugins › Visual effects](plugins.md#visual-effects) · [Overlay move](#overlay-move) · [Shape mask](#shape-mask) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Colour adjustments
 

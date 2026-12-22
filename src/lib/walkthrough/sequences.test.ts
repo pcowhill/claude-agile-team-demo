@@ -18,7 +18,7 @@ import {
   ZOOM_MENU,
 } from '../../test/walkthroughWorld'
 import { DUCK_WALKTHROUGH } from './audio'
-import { ZOOM_WALKTHROUGH } from './editingVideo'
+import { VIGNETTE_WALKTHROUGH, ZOOM_WALKTHROUGH } from './editingVideo'
 import { currentStep, stepCount } from './engine'
 import type { WalkthroughStep, WalkthroughWorld } from './engine'
 import { EXPORT_DIALOG_WALKTHROUGH } from './export'
@@ -40,6 +40,7 @@ import {
   SOUND_LIBRARY_PLUGIN,
   soundOnTimelineSteps,
   twoClipsSteps,
+  VISUAL_EFFECTS_PLUGIN,
 } from './sequences'
 
 /**
@@ -376,6 +377,39 @@ describe('Overlay (#1307, batch 11)', () => {
 
   it('Overlay: one already there, over an empty sequence, still needs a clip under it', () => {
     expect(at({ timeline: { entries: [], videoOverlays } })[0]).toBe('add-to-timeline')
+  })
+})
+
+describe('Plugin (#1307, batch 12)', () => {
+  const FILE_MENU = '[role="menu"][aria-label="File menu"]'
+  const PLUGINS = '.plugin-manager'
+  const on = (...ids: string[]) => ({ pluginOn: (id: string) => ids.includes(id) })
+  const current = (over: Parameters<typeof world>[0] = {}) => {
+    const shown = currentStep(VIGNETTE_WALKTHROUGH, world(over))
+    if (shown.kind !== 'step') throw new Error(`expected a step, got ${shown.kind}`)
+    return [shown.step.id, shown.step.target(world(over))]
+  }
+
+  it('Plugin: the way to its Enable, whatever the project holds; turned off, it is asked for again', () => {
+    expect(current()).toEqual(['enable-visual-effects', { selector: '.project-file-menu > .menu-trigger' }])
+    expect(current({ page: [FILE_MENU] })).toEqual(['enable-visual-effects', { selector: `${FILE_MENU} [role="menuitem"]`, text: 'Plugins…' }])
+    expect(current({ page: [PLUGINS] })).toEqual(['enable-visual-effects', { selector: `${PLUGINS} [aria-label="Enable Visual effects"]` }])
+    // Another plugin being on does not do it, nor does a clip.
+    expect(current({ ...on(SAMPLE_MEDIA_PLUGIN), library: [VIDEO] })[0]).toBe('enable-visual-effects')
+  })
+
+  it('Plugin: Plugins is closed once nothing more is needed from it', () => {
+    const close = ['close-plugins-visual-effects', { selector: `${PLUGINS} .dialog-actions > button`, text: 'Close' }]
+    // With a clip in the library, at once.
+    expect(current({ ...on(VISUAL_EFFECTS_PLUGIN), library: [VIDEO], page: [PLUGINS] })).toEqual(close)
+    // Without one, after Sample media, in the same visit.
+    expect(current({ ...on(VISUAL_EFFECTS_PLUGIN), page: [PLUGINS] })).toEqual([
+      'enable-sample-media',
+      { selector: `${PLUGINS} [aria-label="Enable Sample media"]` },
+    ])
+    expect(current({ ...on(VISUAL_EFFECTS_PLUGIN, SAMPLE_MEDIA_PLUGIN), page: [PLUGINS] })).toEqual(close)
+    // Closed: on to the clip.
+    expect(current(on(VISUAL_EFFECTS_PLUGIN, SAMPLE_MEDIA_PLUGIN))[0]).toBe('add-clip')
   })
 })
 
