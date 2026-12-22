@@ -1,9 +1,30 @@
-import { audioTracksOf } from '../timeline'
-import type { AudioTrack } from '../timeline'
+import {
+  audioTracksOf,
+  effectiveDuration,
+  endWithVideoOutPoint,
+  fitPhotosShare,
+  MARKER_TIME_EPSILON,
+  REPEAT_TO_END_MAX_COPIES,
+  repeatToEndPlan,
+  totalDuration,
+} from '../timeline'
+import type { AudioTrack, TimelineState } from '../timeline'
 import { MAX_VOLUME } from '../volume'
 import { isStepDone } from './engine'
-import type { Walkthrough, WalkthroughStep, WalkthroughWorld } from './engine'
-import { clipOnTimelineSteps, inList, inListUnfolded, soundOnTimelineSteps, TIMELINE_LIST } from './sequences'
+import type { Walkthrough, WalkthroughStep, WalkthroughTarget, WalkthroughWorld } from './engine'
+import {
+  addToLibrarySteps,
+  clipInLibrarySteps,
+  clipOnTimelineSteps,
+  inList,
+  inListUnfolded,
+  libraryMenuSteps,
+  pictureSteps,
+  quoted,
+  rowMenuSteps,
+  soundOnTimelineSteps,
+  TIMELINE_LIST,
+} from './sequences'
 import type { FieldNames } from './sequences'
 
 /** The walkthroughs of the guide's **Audio** page (`audio.md`). */
@@ -214,6 +235,234 @@ export const DUCK_LEVEL_WALKTHROUGH: Walkthrough = {
     'Done: the other sound drops to that level while the track plays. Each track has a level of its own, and turning **Duck others** off keeps it for next time.',
 }
 
+// ---------------------------------------------------------------------------
+// The track's ⋯ (#1307, batch 16). End with video, Fit photos and Repeat to
+// end of video are each greyed where there is nothing for them to do, so each
+// walkthrough has a step that says what is missing, and follows the first
+// track its item is not greyed for, read by the rule the menu itself reads.
+
+const sameTime = (a: number, b: number): boolean => Math.abs(a - b) <= MARKER_TIME_EPSILON
+const trackEnd = (track: AudioTrack): number => track.offset + effectiveDuration(track)
+
+/** The Timeline List row of the first track `ready` holds for, else of the first track; null without one. */
+const trackRow =
+  (ready: (timeline: TimelineState, trackId: string) => boolean) =>
+  (world: WalkthroughWorld): string | null => {
+    const tracks = audioTracksOf(world.timeline)
+    const index = Math.max(0, tracks.findIndex((track) => ready(world.timeline, track.id)))
+    return tracks[index] === undefined ? null : `audio track ${tracks[index].name} at position ${index + 1}`
+  }
+
+/**
+ * A track's **⋯** › `item`, behind the step `missing`, which shows while
+ * every track has the item greyed. All are passed once `done` holds.
+ */
+function trackMenuSteps(
+  item: string,
+  offered: (timeline: TimelineState, trackId: string) => boolean,
+  done: (world: WalkthroughWorld) => boolean,
+  missing: { id: string; text: string; panel: 'library' | 'timeline'; target: (world: WalkthroughWorld) => WalkthroughTarget | null },
+): WalkthroughStep[] {
+  return [
+    {
+      ...missing,
+      done: (world) => done(world) || audioTracksOf(world.timeline).some((track) => offered(world.timeline, track.id)),
+    },
+    ...rowMenuSteps(trackRow(offered), item, done, { row: 'the sound\'s row in the **Audio** section', section: 'Audio' }),
+  ]
+}
+
+/**
+ * Where another sound is added: the **Add** of the newest sound in the
+ * library that is not on the timeline yet, else the top of the Media
+ * library, with **Import clips** and **Free media…**.
+ */
+function addAnotherSound(world: WalkthroughWorld): WalkthroughTarget {
+  const used = new Set(audioTracksOf(world.timeline).map((track) => track.name))
+  const unused = world.library.filter((clip) => clip.kind === 'audio' && !used.has(clip.name)).at(-1)
+  return { selector: unused === undefined ? '.library-panel .library-header' : `.library-panel [aria-label=${quoted(`Add ${unused.name} to timeline`)}]` }
+}
+
+/** Whether a sound ends where the video does, which End with video and Fit photos both leave. */
+const endsWithVideo = (world: WalkthroughWorld): boolean => {
+  const end = totalDuration(world.timeline)
+  return end > 0 && audioTracksOf(world.timeline).some((track) => sameTime(trackEnd(track), end))
+}
+
+/** **End with video** (#1307, batch 16): a picture and a sound that runs past it, then the track's **⋯** › **End with video**. */
+export const END_WITH_VIDEO_WALKTHROUGH: Walkthrough = {
+  id: 'end-with-video',
+  title: 'End with video',
+  guide: { section: 'audio', anchor: 'end-with-video' },
+  steps: [
+    ...pictureSteps,
+    ...soundOnTimelineSteps,
+    ...trackMenuSteps('End with video', (timeline, id) => endWithVideoOutPoint(timeline, id) !== null, endsWithVideo, {
+      id: 'needs-longer-sound',
+      text: 'This is for a sound that runs past the end of the video, and yours stops before it. Add a longer sound here, then press its **Add**.',
+      panel: 'library',
+      target: addAnotherSound,
+    }),
+  ],
+  finish:
+    'Done: the sound now stops where the video does, and fades out before it. If the video gets longer or shorter later, choose **End with video** again.',
+}
+
+/** Whether a sound has been played again right after itself: another track of its clip starts where it ends. */
+const repeats = (world: WalkthroughWorld): boolean => {
+  const tracks = audioTracksOf(world.timeline)
+  return tracks.some((track) =>
+    tracks.some((other) => other.id !== track.id && other.clipId === track.clipId && sameTime(other.offset, trackEnd(track))),
+  )
+}
+
+/** **Repeat to end of video** (#1307, batch 16): a picture and a sound shorter than it, then the track's **⋯** › **Repeat to end of video**. */
+export const REPEAT_TO_END_WALKTHROUGH: Walkthrough = {
+  id: 'repeat-to-end',
+  title: 'Repeat to end of video',
+  guide: { section: 'audio', anchor: 'repeat-to-end-of-video' },
+  steps: [
+    ...pictureSteps,
+    ...soundOnTimelineSteps,
+    ...trackMenuSteps('Repeat to end of video', (timeline, id) => repeatToEndPlan(timeline, id) !== null, repeats, {
+      id: 'needs-shorter-sound',
+      text:
+        'This is for a sound that ends before the video does. To try it with yours, type an earlier **Out** here, for example 2, and press **Enter**. ' +
+        `A very short sound, which would take more than ${REPEAT_TO_END_MAX_COPIES} copies, needs a shorter video.`,
+      panel: 'timeline',
+      target: (world) => {
+        const first = firstTrack(world)
+        if (first === null) return null
+        return inListUnfolded(world, inList(`Trim out point of ${first.position} in seconds`), first.position, 'Audio')
+      },
+    }),
+  ],
+  finish:
+    'Done: the sound plays again until the video ends, and its last copy fades out there. Each copy is a track of its own. **Undo** takes them all away at once.',
+}
+
+const isPhoto = (entry: { kind?: string }): boolean => entry.kind === 'image'
+const hasPhotoEntry = (world: WalkthroughWorld): boolean => world.timeline.entries.some(isPhoto)
+
+/**
+ * **Fit photos to this track** (#1307, batch 16): a photo in the video, from
+ * Sample media's **Images** or one's own, and a sound, then the track's
+ * **⋯** › **Fit photos to this track**.
+ */
+export const FIT_PHOTOS_WALKTHROUGH: Walkthrough = {
+  id: 'fit-photos',
+  title: 'Fit photos to this track',
+  guide: { section: 'audio', anchor: 'fit-photos-to-this-track' },
+  steps: [
+    ...addToLibrarySteps(
+      {
+        enable:
+          'Add photos to work with: turn on **Sample media** from **File ▾** › **Plugins…** for sample images, ' +
+          'or click **Import clips** and choose photos of your own.',
+        add:
+          'Add photos to work with: open **Free media…** and **Add** the sample **Images**, ' +
+          'or click **Import clips** and choose photos of your own.',
+        close: 'The photo is in your library. Close **Free media** once you have all you want.',
+      },
+      (world) => hasPhotoEntry(world) || world.library.some(isPhoto),
+      hasPhotoEntry,
+      'Images',
+    ),
+    {
+      id: 'add-photo-to-timeline',
+      text: 'Add the photo to the timeline: press its **Add**. Add more of them the same way if you like.',
+      panel: 'library',
+      target: (world) => {
+        const photo = world.library.find(isPhoto)
+        return photo === undefined ? null : { selector: `.library-panel [aria-label=${quoted(`Add ${photo.name} to timeline`)}]` }
+      },
+      done: hasPhotoEntry,
+    },
+    ...soundOnTimelineSteps,
+    ...trackMenuSteps(
+      'Fit photos to this track',
+      (timeline, id) => fitPhotosShare(timeline, id) !== null,
+      (world) => hasPhotoEntry(world) && endsWithVideo(world),
+      {
+        id: 'needs-longer-sound',
+        text: 'The sound leaves the photos no time to show: it is too short for them, or the videos beside them already last as long. Add a longer sound here, then press its **Add**.',
+        panel: 'library',
+        target: addAnotherSound,
+      },
+    ),
+  ],
+  finish:
+    'Done: every photo now shows for the same time, and the video ends with the sound. If you add a photo or change the sound, choose **Fit photos to this track** again.',
+}
+
+const hasVolumeChange = (world: WalkthroughWorld): boolean => (firstTrack(world)?.track.volumeChanges ?? []).length > 0
+
+/** The open **+ Effect ▾** menu of the track at `position`. */
+const trackEffectMenu = (position: string): string => `[role="menu"][aria-label=${quoted(`+ Effect on ${position}`)}]`
+
+/** **Volume change** (#1307, batch 16): a sound, **+ Effect ▾** › **Volume change** on its row, then when, how long and how loud. */
+export const VOLUME_CHANGE_WALKTHROUGH: Walkthrough = {
+  id: 'volume-change',
+  title: 'Volume change',
+  guide: { section: 'audio', anchor: 'volume-change' },
+  steps: [
+    ...soundOnTimelineSteps,
+    {
+      id: 'open-track-effect-menu',
+      text: 'In the **Timeline List**, click **+ Effect ▾** on the sound\'s row in the **Audio** section.',
+      panel: 'timeline',
+      target: (world) => {
+        const first = firstTrack(world)
+        return first === null ? null : inListUnfolded(world, inList(`+ Effect on ${first.position}`), first.position, 'Audio')
+      },
+      done: (world) => {
+        const first = firstTrack(world)
+        return hasVolumeChange(world) || (first !== null && world.present({ selector: trackEffectMenu(first.position) }))
+      },
+    },
+    {
+      id: 'choose-volume-change',
+      text: 'Choose **Volume change**.',
+      panel: 'timeline',
+      target: (world) => {
+        const first = firstTrack(world)
+        return first === null ? null : { selector: `${trackEffectMenu(first.position)} [role="menuitem"]`, text: 'Volume change' }
+      },
+      done: hasVolumeChange,
+    },
+    trackSettingStep(
+      'volume-change-time',
+      '**at** is when the change begins, in seconds into the sound, and **length** is how long it lasts. Change them, or press **Next**.',
+      (position) => [`Volume change 1 start of ${position} in seconds`, `Volume change 1 length of ${position} in seconds`],
+      hasVolumeChange,
+    ),
+    trackSettingStep(
+      'volume-change-level',
+      '**level** is how loud that stretch is: 0 is silent, 1 is unchanged and 2 is twice as loud. Change it, or press **Next**.',
+      (position) => `Volume change 1 level of ${position} (0 to ${MAX_VOLUME})`,
+      hasVolumeChange,
+    ),
+  ],
+  finish:
+    'Done: the sound slides to that level and back again. A video clip with sound has **Volume change** in its own **+ Effect ▾** too.',
+}
+
+/** **Extract audio** (#1307, batch 16): a video in the library, then its **⋯** › **Extract audio**. */
+export const EXTRACT_AUDIO_WALKTHROUGH: Walkthrough = {
+  id: 'extract-audio',
+  title: 'Extract audio',
+  guide: { section: 'audio', anchor: 'extract-audio' },
+  steps: [
+    ...clipInLibrarySteps,
+    ...libraryMenuSteps('Extract audio', (world) => world.library.some((clip) => clip.extractedFrom !== undefined), {
+      open: 'In the **Media library**, click the **⋯** on a video that has sound. Of the sample clips, that is **Countdown**.',
+      clipOf: (world) => world.library.find((clip) => clip.kind === 'video'),
+    }),
+  ],
+  finish:
+    'Done: the video\'s sound is now a clip of its own in the **Media library**, with **(audio)** after its name. Its **Add** makes it an audio track. The video keeps its sound, so tick the video\'s **Mute** if you do not want both.',
+}
+
 /** The page's walkthroughs. */
 export const AUDIO_WALKTHROUGHS: readonly Walkthrough[] = [
   AUDIO_TRACK_WALKTHROUGH,
@@ -222,4 +471,9 @@ export const AUDIO_WALKTHROUGHS: readonly Walkthrough[] = [
   AUDIO_FADE_WALKTHROUGH,
   DUCK_WALKTHROUGH,
   DUCK_LEVEL_WALKTHROUGH,
+  END_WITH_VIDEO_WALKTHROUGH,
+  FIT_PHOTOS_WALKTHROUGH,
+  REPEAT_TO_END_WALKTHROUGH,
+  VOLUME_CHANGE_WALKTHROUGH,
+  EXTRACT_AUDIO_WALKTHROUGH,
 ]

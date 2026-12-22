@@ -28,7 +28,7 @@ Everything the video sounds like: the sequence's own sound, [audio tracks](#audi
 - **Other settings follow the trim.** It is a trim, so the track's [volume changes](#volume-change) are fitted to the new length as [Trimming](editing-video.md#trimming) fits them: one past the new end shrinks to nothing, without being removed. [Duck others](#duck-others) stays as it was and ducks for the track's new, shorter time.
 - **Undo.** One undo step restores both the old **Out** and the old **Fade out**.
 
-**Related.** [Audio tracks](#audio-tracks) · [Fade-in and fade-out](#fade-in-and-fade-out) · [Trimming](editing-video.md#trimming) · [The ⋯ menu](timeline.md#the-menu) · [Fit photos to this track](#fit-photos-to-this-track)
+**Related.** [Audio tracks](#audio-tracks) · [Fade-in and fade-out](#fade-in-and-fade-out) · [Trimming](editing-video.md#trimming) · [The ⋯ menu](timeline.md#the-menu) · [Fit photos to this track](#fit-photos-to-this-track) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Fit photos to this track
 
@@ -46,7 +46,7 @@ Everything the video sounds like: the sequence's own sound, [audio tracks](#audi
 - **Which track.** The item is on the track's own menu, so with a song and a voice-over you choose which one the photos fit.
 - **Undo.** One undo step restores every photo's old **Shows for**.
 
-**Related.** [Audio tracks](#audio-tracks) · [End with video](#end-with-video) · [New still or slate duration](settings.md#new-still-or-slate-duration) · [The ⋯ menu](timeline.md#the-menu)
+**Related.** [Audio tracks](#audio-tracks) · [End with video](#end-with-video) · [New still or slate duration](settings.md#new-still-or-slate-duration) · [The ⋯ menu](timeline.md#the-menu) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Repeat to end of video
 
@@ -68,7 +68,7 @@ Everything the video sounds like: the sequence's own sound, [audio tracks](#audi
   - more than {{REPEAT_TO_END_MAX_COPIES}} copies would be needed, as with a very short sound under a long video.
 - **Undo.** One undo step removes every copy.
 
-**Related.** [Audio tracks](#audio-tracks) · [End with video](#end-with-video) · [Fit photos to this track](#fit-photos-to-this-track) · [Duplicate](timeline.md#duplicate) · [The ⋯ menu](timeline.md#the-menu)
+**Related.** [Audio tracks](#audio-tracks) · [End with video](#end-with-video) · [Fit photos to this track](#fit-photos-to-this-track) · [Duplicate](timeline.md#duplicate) · [The ⋯ menu](timeline.md#the-menu) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Volume and mute
 
@@ -155,7 +155,7 @@ Everything the video sounds like: the sequence's own sound, [audio tracks](#audi
   - [Copy settings](timeline.md#copy-settings-and-paste-settings) leaves them out, because they belong to that track's, entry's or overlay's timing.
 - **Saving.** Volume changes save with the project. A project holding one opens only in a version of the editor that has them.
 
-**Related.** [Volume and mute](#volume-and-mute) · [Duck others](#duck-others) · [Fade-in and fade-out](#fade-in-and-fade-out) · [+ Effect ▾](timeline.md#effect)
+**Related.** [Volume and mute](#volume-and-mute) · [Duck others](#duck-others) · [Fade-in and fade-out](#fade-in-and-fade-out) · [+ Effect ▾](timeline.md#effect) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Extract audio
 
@@ -165,7 +165,7 @@ Everything the video sounds like: the sequence's own sound, [audio tracks](#audi
 
 **Details.** The new clip is named after the video with *(audio)* appended, and it is the same imported bytes played as sound — no re-encoding, no loss, and no wait. Its lifetime is its own: removing the video from the library leaves the extracted clip working. In a project saved with references only, the extracted clip re-links from the original video file, since it has no file of its own on disk. A failure is reported in the library's failure list. [Download](media-library.md#downloading-a-clip) saves the extracted clip as a WAV of its sound.
 
-**Related.** [The ⋯ menu](media-library.md#the-menu) · [Open Project… and re-linking media](projects.md#open-project-and-re-linking-media)
+**Related.** [The ⋯ menu](media-library.md#the-menu) · [Open Project… and re-linking media](projects.md#open-project-and-re-linking-media) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## One mix for preview and export
 

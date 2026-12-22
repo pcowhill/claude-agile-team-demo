@@ -1,16 +1,22 @@
 import { describe, expect, it } from 'vitest'
-import type { AudioTrack } from '../timeline'
-import { LIST, shownId, soundProject, track, world } from '../../test/walkthroughWorld'
+import { timelineReducer } from '../timeline'
+import type { AudioTrack, TimelineEntry, TimelineState } from '../timeline'
+import { entry, exactly, LIST, shownId, SOUND, soundProject, track, VIDEO, world } from '../../test/walkthroughWorld'
 import {
   AUDIO_FADE_WALKTHROUGH,
   AUDIO_TRACK_WALKTHROUGH,
   DUCK_LEVEL_WALKTHROUGH,
   DUCK_WALKTHROUGH,
+  END_WITH_VIDEO_WALKTHROUGH,
+  EXTRACT_AUDIO_WALKTHROUGH,
+  FIT_PHOTOS_WALKTHROUGH,
   MATCH_LEVELS_WALKTHROUGH,
+  REPEAT_TO_END_WALKTHROUGH,
+  VOLUME_CHANGE_WALKTHROUGH,
   VOLUME_WALKTHROUGH,
 } from './audio'
 import { currentStep } from './engine'
-import type { WalkthroughStep } from './engine'
+import type { Walkthrough, WalkthroughStep, WalkthroughWorld } from './engine'
 
 /**
  * The Audio page's walkthroughs, step by step.
@@ -76,6 +82,100 @@ describe('audio track walkthroughs (#1307, batch 6)', () => {
     expect(report.step.target(soundProject())).toEqual({ selector: REPORT })
     expect(shownId(at([REPORT], ['match-report@']))).toBe('finish')
     expect(shownId(at([], ['match-report@']))).toBe('finish')
+  })
+})
+
+describe("the track's ⋯ and + Effect ▾, and Extract audio (#1307, batch 16)", () => {
+  const photo = (id: string): TimelineEntry => entry({ id, clipId: `photo-${id}`, name: 'logo.png', kind: 'image', duration: 5, outPoint: 5 })
+  const row = (position: number) => `audio track Horizon.webm at position ${position}`
+  const menu = (position: number) => `[role="menu"][aria-label="More actions for ${row(position)}"]`
+  const more = (position: number) => `${LIST} [aria-label="More actions for ${row(position)}"]`
+  /** The step shown on `timeline`, and what it points at. The clip lasts 10 s. */
+  const at = (walkthrough: Walkthrough, timeline: Partial<TimelineState>, over: Partial<WalkthroughWorld> & { page?: string[] } = {}) => {
+    const { page = [], ...rest } = over
+    const state = world({ timeline: { entries: [entry({ id: 'e1' })], ...timeline }, library: [VIDEO], present: exactly(page), ...rest })
+    const step = currentStep(walkthrough, state)
+    return [shownId(step), step.kind === 'finish' ? null : step.step.target(state)?.selector]
+  }
+  const lasting = (id: string, outPoint: number, offset = 0): AudioTrack => ({ ...track(id), outPoint, offset })
+
+  it('End with video: a sound past the end, its ⋯, the item; what the item leaves is done, and Undo of it is not', () => {
+    const long: TimelineState = { entries: [entry({ id: 'e1' })], audioTracks: [lasting('t1', 30)] }
+    expect(at(END_WITH_VIDEO_WALKTHROUGH, {})[0]).toBe('enable-sound-library')
+    expect(at(END_WITH_VIDEO_WALKTHROUGH, long)).toEqual(['open-row-menu', more(1)])
+    const item = `${menu(1)} [role="menuitem"]`
+    expect(at(END_WITH_VIDEO_WALKTHROUGH, long, { page: [menu(1), item] })).toEqual(['choose-row-item', item])
+    expect(at(END_WITH_VIDEO_WALKTHROUGH, timelineReducer(long, { type: 'audio-track-ended-with-video', id: 't1' }))[0]).toBe('finish')
+    // Greyed for a sound that stops first, until a longer one is added: then that one's row.
+    const short = lasting('t1', 4)
+    expect(at(END_WITH_VIDEO_WALKTHROUGH, { audioTracks: [short] })).toEqual(['needs-longer-sound', '.library-panel .library-header'])
+    const library = [VIDEO, SOUND, { ...SOUND, name: 'long.wav' }]
+    expect(at(END_WITH_VIDEO_WALKTHROUGH, { audioTracks: [short] }, { library: library.slice(0, 2) })[1]).toBe('.library-panel .library-header')
+    expect(at(END_WITH_VIDEO_WALKTHROUGH, { audioTracks: [short] }, { library })[1]).toBe('.library-panel [aria-label="Add long.wav to timeline"]')
+    expect(at(END_WITH_VIDEO_WALKTHROUGH, { audioTracks: [short, lasting('t2', 30)] })).toEqual(['open-row-menu', more(2)])
+  })
+
+  it('Repeat to end of video: a sound that ends first, or its Out to make it so, then the item', () => {
+    expect(at(REPEAT_TO_END_WALKTHROUGH, { audioTracks: [lasting('t1', 30)] }, { page: [`${LIST} [aria-label="Trim out point of ${row(1)} in seconds"]`] })).toEqual([
+      'needs-shorter-sound',
+      `${LIST} [aria-label="Trim out point of ${row(1)} in seconds"]`,
+    ])
+    const short: TimelineState = { entries: [entry({ id: 'e1' })], audioTracks: [lasting('t1', 4)] }
+    expect(at(REPEAT_TO_END_WALKTHROUGH, short)).toEqual(['open-row-menu', more(1)])
+    const repeated = timelineReducer(short, { type: 'audio-track-repeated-to-end', id: 't1', newIds: ['c1', 'c2'] })
+    expect(repeated.audioTracks).toHaveLength(3)
+    expect(at(REPEAT_TO_END_WALKTHROUGH, repeated)[0]).toBe('finish')
+    // Another track of the clip somewhere else is not a repeat.
+    expect(at(REPEAT_TO_END_WALKTHROUGH, { audioTracks: [lasting('t1', 4), lasting('t2', 4, 5)] })[0]).toBe('open-row-menu')
+  })
+
+  it('Fit photos: a photo in the library, then in the video, a sound with room for it, then the item', () => {
+    // A video alone is no photo, so Sample media's Images are offered.
+    const on = { pluginOn: () => true }
+    const images = '.free-media-dialog [role="group"][aria-label="Sample media"] section[aria-label="Images"]'
+    expect(at(FIT_PHOTOS_WALKTHROUGH, {})[0]).toBe('enable-sample-media')
+    expect(at(FIT_PHOTOS_WALKTHROUGH, {}, { ...on, page: [images] })).toEqual(['add-clip', images])
+    const library = [VIDEO, { kind: 'image' as const, name: 'logo.png' }]
+    expect(at(FIT_PHOTOS_WALKTHROUGH, {}, { library })).toEqual([
+      'add-photo-to-timeline',
+      '.library-panel [aria-label="Add logo.png to timeline"]',
+    ])
+    const project: TimelineState = { entries: [entry({ id: 'e1' }), photo('p1'), photo('p2')], audioTracks: [lasting('t1', 30)] }
+    expect(at(FIT_PHOTOS_WALKTHROUGH, { ...project, audioTracks: [] })[0]).toBe('enable-sound-library')
+    expect(at(FIT_PHOTOS_WALKTHROUGH, project)).toEqual(['open-row-menu', more(1)])
+    // The 10 s clip alone reaches the end of a 10 s sound.
+    expect(at(FIT_PHOTOS_WALKTHROUGH, { ...project, audioTracks: [lasting('t1', 10)] })[0]).toBe('needs-longer-sound')
+    const fitted = timelineReducer(project, { type: 'photos-fitted-to-track', trackId: 't1' })
+    expect(fitted.entries[1].duration).toBeCloseTo(10)
+    expect(at(FIT_PHOTOS_WALKTHROUGH, fitted)[0]).toBe('finish')
+  })
+
+  it('Volume change: + Effect ▾ on the row, its item, then when and how loud, each with Next', () => {
+    const audioTracks = [track('t1')]
+    const changed = [{ ...track('t1'), volumeChanges: [{ id: 'v1', start: 0, length: 2, level: 0.2 }] }]
+    const effects = `[role="menu"][aria-label="+ Effect on ${row(1)}"]`
+    // A sound is all it needs.
+    const shown = (tracks: AudioTrack[], over: Parameters<typeof at>[2] = {}) => at(VOLUME_CHANGE_WALKTHROUGH, { entries: [], audioTracks: tracks }, over)
+    expect(shown(audioTracks)).toEqual(['open-track-effect-menu', `${LIST} [aria-label="+ Effect on ${row(1)}"]`])
+    expect(shown(audioTracks, { page: [effects] })).toEqual(['choose-volume-change', `${effects} [role="menuitem"]`])
+    expect(shown(changed)[0]).toBe('volume-change-time')
+    const acknowledged = new Set(['volume-change-time@t1'])
+    expect(shown(changed, { acknowledged })[0]).toBe('volume-change-level')
+    expect(shown(changed, { acknowledged: new Set([...acknowledged, 'volume-change-level@t1']) })[0]).toBe('finish')
+    // Undo of it brings the menu back.
+    expect(shown(audioTracks, { acknowledged })[0]).toBe('open-track-effect-menu')
+  })
+
+  it('Extract audio: a video\'s ⋯ and its item, until the library holds a sound made from one', () => {
+    const library = [{ kind: 'image' as const, name: 'logo.png' }, VIDEO]
+    expect(at(EXTRACT_AUDIO_WALKTHROUGH, { entries: [] }, { library })).toEqual([
+      'open-library-menu',
+      '.library-panel [aria-label="More actions for clip.webm"]',
+    ])
+    // A sound imported is not one extracted.
+    expect(at(EXTRACT_AUDIO_WALKTHROUGH, {}, { library: [VIDEO, { kind: 'audio', name: 'clip.webm (audio)' }] })[0]).toBe('open-library-menu')
+    const extracted = { kind: 'audio' as const, name: 'clip.webm (audio)', extractedFrom: 'clip.webm' }
+    expect(at(EXTRACT_AUDIO_WALKTHROUGH, {}, { library: [VIDEO, extracted] })[0]).toBe('finish')
   })
 })
 

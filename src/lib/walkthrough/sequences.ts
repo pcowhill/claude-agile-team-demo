@@ -156,12 +156,14 @@ function addFirstVideoClip(world: WalkthroughWorld): WalkthroughTarget | null {
  * needed.
  * Every one of these steps is done once `enough` holds, so importing one's
  * own clip skips them all, as in #1303. The last is passed whatever is open
- * once the clip is `used`.
+ * once the clip is `used`. `section` is the part of Sample media it points
+ * at.
  */
 export function addToLibrarySteps(
   texts: { enable: string; add: string; close: string },
   enough: (world: WalkthroughWorld) => boolean,
   used: (world: WalkthroughWorld) => boolean = () => false,
+  section: 'Clips' | 'Images' = 'Clips',
 ): WalkthroughStep[] {
   return [
     ...pluginSteps({ id: SAMPLE_MEDIA_PLUGIN, name: 'Sample media', text: texts.enable, closeId: 'close-plugins', passed: enough }),
@@ -172,7 +174,7 @@ export function addToLibrarySteps(
       target: (world) => {
         // Sample media's whole Clips section, not one Add: the bubble never
         // covers what it points at, so every clip's Add stays in reach.
-        const sample = { selector: `${FREE_MEDIA_DIALOG} [role="group"][aria-label="Sample media"] section[aria-label="Clips"]` }
+        const sample = { selector: `${FREE_MEDIA_DIALOG} [role="group"][aria-label="Sample media"] section[aria-label="${section}"]` }
         return world.present(sample) ? sample : FREE_MEDIA_BUTTON
       },
       done: enough,
@@ -605,11 +607,11 @@ const rowMenu = (position: string): string => `[role="menu"][aria-label=${quoted
 /**
  * Where `item` in the **⋯** menu of the Timeline List's row `position` is
  * chosen: the item while the menu is open, else the row's **⋯**, or the
- * fold's **▸** while the Sequence section is folded.
+ * fold's **▸** while its section, the Sequence by default, is folded.
  */
-export function rowMenuTarget(world: WalkthroughWorld, position: string, item: string): WalkthroughTarget {
+export function rowMenuTarget(world: WalkthroughWorld, position: string, item: string, section?: string): WalkthroughTarget {
   const inMenu = { selector: `${rowMenu(position)} [role="menuitem"]`, text: item }
-  return world.present(inMenu) ? inMenu : inListUnfolded(world, inList(`More actions for ${position}`))
+  return world.present(inMenu) ? inMenu : inListUnfolded(world, inList(`More actions for ${position}`), undefined, section)
 }
 
 /**
@@ -617,20 +619,22 @@ export function rowMenuTarget(world: WalkthroughWorld, position: string, item: s
  * then `item` in it, until `chosen` holds. As with **Add ▾**, a walkthrough
  * passes what its item leaves behind (a copy, the name's field), so the
  * menu step is done once it is there, and Undo of it brings the menu back.
+ * `row` says whose row it is, and `section` the part of the list it is in.
  */
 export function rowMenuSteps(
   rowOf: (world: WalkthroughWorld) => string | null,
   item: string,
   chosen: (world: WalkthroughWorld) => boolean,
+  { row = 'the clip\'s row', section }: { row?: string; section?: string } = {},
 ): WalkthroughStep[] {
   const target = (world: WalkthroughWorld): WalkthroughTarget | null => {
     const position = rowOf(world)
-    return position === null ? null : rowMenuTarget(world, position, item)
+    return position === null ? null : rowMenuTarget(world, position, item, section)
   }
   return [
     {
       id: 'open-row-menu',
-      text: 'In the **Timeline List**, click the **⋯** on the clip\'s row.',
+      text: `In the **Timeline List**, click the **⋯** on ${row}.`,
       panel: 'timeline',
       target,
       done: (world) => {
