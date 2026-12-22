@@ -51,12 +51,13 @@ describe('capture size (#359)', () => {
   })
 })
 
-describe('captureVideoThumbnail waits for the sought frame to be presented (#1015)', () => {
+describe('captureVideoThumbnail waits for the frame to be presented (#1015, #1387)', () => {
   /**
    * A detached <video> whose events are fired by hand, so the order of
-   * `seeked` and presentation is pinned rather than assumed. `frame` is
-   * the picture a draw would get: 0 s until a frame is presented, as when
-   * Chromium fires `seeked` before presenting the sought frame (#1015).
+   * the events and presentation is pinned rather than assumed. `frame` is
+   * the picture a draw would get: black until a frame is presented, as when
+   * Chromium fires `loadeddata` before the first one (#1387), then the last
+   * one presented, as when it fires `seeked` before the sought one (#1015).
    */
   class FakeVideo {
     muted = false
@@ -64,14 +65,16 @@ describe('captureVideoThumbnail waits for the sought frame to be presented (#101
     videoWidth = 320
     videoHeight = 180
     seeking = false
-    frame = 0
+    frame: number | 'black' = 'black'
     seeks: number[] = []
     private listeners = new Map<string, (() => void)[]>()
     private frameCallbacks: ((now: number, metadata: { mediaTime: number }) => void)[] = []
     addEventListener(name: string, listener: () => void) {
       this.listeners.set(name, [...(this.listeners.get(name) ?? []), listener])
     }
+    fired: string[] = []
     fire(name: string) {
+      this.fired.push(name)
       const listeners = this.listeners.get(name) ?? []
       this.listeners.delete(name)
       for (const listener of listeners) listener()
@@ -101,7 +104,7 @@ describe('captureVideoThumbnail waits for the sought frame to be presented (#101
   }
 
   function stubElements(video: FakeVideo) {
-    const draws: number[] = []
+    const draws: (number | 'black')[] = []
     const realCreate = document.createElement.bind(document)
     const spy = vi.spyOn(document, 'createElement').mockImplementation(((name: string) => {
       if (name === 'video') return video as unknown as HTMLVideoElement
@@ -142,12 +145,45 @@ describe('captureVideoThumbnail waits for the sought frame to be presented (#101
     }
   })
 
-  it('draws at once at the in-point 0, where no seek happens', async () => {
+  it('at the in-point 0, does not draw on loadeddata alone, and draws the first frame once it is presented', async () => {
     const video = new FakeVideo()
     const { draws, restore } = stubElements(video)
     try {
-      expect(await captureVideoThumbnail('blob:clip', 0)).toBe('data:image/jpeg;frame=0')
+      const pending = captureVideoThumbnail('blob:clip', 0)
+      for (let i = 0; i < 20; i++) await Promise.resolve()
+      // `loadeddata` has fired, but nothing was presented: drawing now would
+      // get the black picture #1387 measured.
+      expect(video.fired).toEqual(['loadeddata'])
+      expect(draws).toEqual([])
+      video.present(0)
+      expect(await pending).toBe('data:image/jpeg;frame=0')
       expect(video.seeks).toEqual([])
+      expect(draws).toEqual([0])
+    } finally {
+      restore()
+    }
+  })
+
+  it('at the in-point 0, a first frame presented before loadeddata is not waited for again', async () => {
+    const video = new FakeVideo()
+    const { draws, restore } = stubElements(video)
+    try {
+      const pending = captureVideoThumbnail('blob:clip', 0)
+      video.present(0)
+      expect(await pending).toBe('data:image/jpeg;frame=0')
+      expect(draws).toEqual([0])
+    } finally {
+      restore()
+    }
+  })
+
+  it('without requestVideoFrameCallback, draws at once', async () => {
+    const video = new FakeVideo()
+    Object.defineProperty(video, 'requestVideoFrameCallback', { value: undefined })
+    video.frame = 0
+    const { draws, restore } = stubElements(video)
+    try {
+      expect(await captureVideoThumbnail('blob:clip', 0)).toBe('data:image/jpeg;frame=0')
       expect(draws).toEqual([0])
     } finally {
       restore()

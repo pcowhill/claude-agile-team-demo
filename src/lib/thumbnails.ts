@@ -90,6 +90,12 @@ export async function captureVideoThumbnail(url: string, atTime: number): Promis
   video.preload = 'auto'
   let timer: ReturnType<typeof setTimeout> | undefined
   try {
+    // 'loadeddata' can fire before the first frame is presented, and a draw
+    // then gets a black picture, which the cache keeps for the session
+    // (#1387): 26 of 2880 captures at 0 s in local Chromium, and 0 of 2880
+    // with this wait.
+    // Armed before the load, as #276 requires.
+    const firstPresented = armPresentedFrame(video)
     const drawn = new Promise<string | null>((resolve) => {
       video.addEventListener('error', () => resolve(null))
       video.addEventListener(
@@ -118,8 +124,8 @@ export async function captureVideoThumbnail(url: string, atTime: number): Promis
               resolve(null)
             }
           }
-          // loadeddata leaves the first frame current; only a real trim
-          // needs a seek (seeking to the current 0 fires no 'seeked').
+          // Only a real trim needs a seek (seeking to the current 0 fires no
+          // 'seeked').
           if (atTime > 0.001) {
             // 'seeked' can fire before the sought frame is presented, and a
             // draw then gets the frame loadeddata left current, the 0 s one
@@ -131,7 +137,7 @@ export async function captureVideoThumbnail(url: string, atTime: number): Promis
             video.addEventListener('seeked', () => void presented().then(draw), { once: true })
             video.currentTime = atTime
           } else {
-            draw()
+            void firstPresented().then(draw)
           }
         },
         { once: true },
