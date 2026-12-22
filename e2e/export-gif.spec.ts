@@ -8,8 +8,8 @@ import { ADD_SLATE, chooseFromAddMenu } from './timelineMenu'
  * manager (the real lazy chunk, gifenc included, fetched over the dev
  * server), export a short slate-based timeline as Animated GIF, and verify
  * the downloaded bytes are a plausible animated GIF — GIF89a header, capped
- * logical-screen dimensions, several image frames at the plugin's fixed
- * 10 cs delay.
+ * logical-screen dimensions, several image frames, and delays that add up
+ * to the video's length.
  */
 
 /** Counts a GIF's image frames and reads its header facts by walking the
@@ -20,8 +20,8 @@ function parseGif(bytes: Buffer): {
   width: number
   height: number
   frames: number
-  /** The first Graphic Control Extension's delay, in centiseconds. */
-  firstDelayCs: number | null
+  /** Each Graphic Control Extension's delay, one per frame, in centiseconds. */
+  delaysCs: number[]
   trailer: boolean
 } {
   const signature = bytes.subarray(0, 6).toString('latin1')
@@ -31,7 +31,7 @@ function parseGif(bytes: Buffer): {
   let offset = 13
   if (packed & 0x80) offset += 3 * 2 ** ((packed & 0x07) + 1) // global color table
   let frames = 0
-  let firstDelayCs: number | null = null
+  const delaysCs: number[] = []
   let trailer = false
   const skipSubBlocks = () => {
     for (;;) {
@@ -49,10 +49,8 @@ function parseGif(bytes: Buffer): {
     }
     if (block === 0x21) {
       const label = bytes[offset + 1]
-      if (label === 0xf9 && firstDelayCs === null) {
-        // GCE: introducer, label, size(4), packed, delay lo, delay hi ...
-        firstDelayCs = bytes.readUInt16LE(offset + 4)
-      }
+      // GCE: introducer, label, size(4), packed, delay lo, delay hi ...
+      if (label === 0xf9) delaysCs.push(bytes.readUInt16LE(offset + 4))
       offset += 2
       skipSubBlocks()
     } else if (block === 0x2c) {
@@ -66,7 +64,21 @@ function parseGif(bytes: Buffer): {
       break // unknown block: stop rather than loop forever
     }
   }
-  return { signature, width, height, frames, firstDelayCs, trailer }
+  return { signature, width, height, frames, delaysCs, trailer }
+}
+
+/**
+ * The GIF lasts exactly the 2 s of video it was made from (#1358): a tick
+ * the real-time pipeline skipped holds the frame before it, so every delay
+ * is a whole number of 10 cs ticks and together they are 20 of them.
+ */
+function expectTwoSeconds(gif: ReturnType<typeof parseGif>) {
+  expect(gif.delaysCs).toHaveLength(gif.frames)
+  for (const delay of gif.delaysCs) {
+    expect(delay).toBeGreaterThan(0)
+    expect(delay % 10).toBe(0)
+  }
+  expect(gif.delaysCs.reduce((sum, delay) => sum + delay, 0)).toBe(200)
 }
 
 test('the enabled GIF plugin exports a slate timeline as a plausible animated GIF', async ({
@@ -112,26 +124,37 @@ test('the enabled GIF plugin exports a slate timeline as a plausible animated GI
   // is, the plugin's dimension cap bounds the GIF.
   expect(Math.max(gif.width, gif.height)).toBeLessThanOrEqual(480)
   expect(Math.min(gif.width, gif.height)).toBeGreaterThan(0)
-  // ~2 s at 10 fps is ~20 frames; real-time capture can drop a few at the
-  // edges, but a GIF that ignored the animation would have 1.
+  // 2 s at 10 fps is 20 frames; real-time capture can skip a few, but a GIF
+  // that ignored the animation would have 1.
   expect(gif.frames).toBeGreaterThanOrEqual(10)
-  expect(gif.frames).toBeLessThanOrEqual(30)
-  // The plugin's fixed sampling rate, exactly representable in GIF timing.
-  expect(gif.firstDelayCs).toBe(10)
+  expect(gif.frames).toBeLessThanOrEqual(20)
+  expectTwoSeconds(gif)
   expect(gif.trailer).toBe(true)
 
   // The canvas preset flows into the GIF too (#274): the plugin encodes
   // whatever frame the shared pipeline composes, so fixing the canvas to
   // 9:16 reshapes the slate timeline's fallback frame to 648×1152, which the
   // plugin's own dimension cap scales to exactly 270×480 (gifOutputSize).
+  // This time the page is busy for 150 ms at a time, longer than a tick, so
+  // ticks are skipped: the GIF has fewer frames, and lasts as long (#1358).
   await page.getByRole('combobox', { name: 'Canvas aspect' }).selectOption('9:16')
   const presetDownload = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Export Project…' }).click()
   await page.getByRole('radio', { name: 'Animated GIF' }).check()
+  await page.evaluate(() => {
+    const stall = () => {
+      const start = performance.now()
+      while (performance.now() - start < 150);
+      setTimeout(stall, 40)
+    }
+    setTimeout(stall, 200)
+  })
   await page.getByRole('button', { name: 'Export', exact: true }).click()
   const presetGif = parseGif(await readFile((await (await presetDownload).path()) as string))
   expect(presetGif.signature).toBe('GIF89a')
   expect(presetGif.width).toBe(270)
   expect(presetGif.height).toBe(480)
-  expect(presetGif.frames).toBeGreaterThanOrEqual(10)
+  expect(presetGif.frames).toBeGreaterThan(1)
+  expect(presetGif.frames).toBeLessThan(20)
+  expectTwoSeconds(presetGif)
 })

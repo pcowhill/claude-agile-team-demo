@@ -1,9 +1,7 @@
 import { createPcmAudioSink } from '../../lib/exportMp3'
-import { exportedDuration, exportTimeline, resolveExportRange } from '../../lib/exportVideo'
+import { exportedDuration, exportTimeline } from '../../lib/exportVideo'
 import { exportFormats } from '../../lib/exportFormats'
-import type { ExportRange } from '../../lib/exportVideo'
-import { totalDuration } from '../../lib/timeline'
-import type { TimelineState } from '../../lib/timeline'
+import { exportWindow } from '../exportTicks'
 import { APNG_FRAME_RATE, APNG_MAX_DIMENSION, WEBP_FRAME_RATE, WEBP_MAX_DIMENSION } from '../moreFormatsLimits'
 import { createApngFrameSink } from './apngSink'
 import { createPngSequenceFrameSink } from './pngSequenceSink'
@@ -79,17 +77,6 @@ export function canvasEncodesPng(): boolean {
   } catch {
     return false
   }
-}
-
-/**
- * The exported window, by the pipeline's own rule, so an animation lasts
- * exactly as long (#1357) and a PNG sequence has a file for every tick
- * before its end (#904's review). A range that collapses throws, with the
- * message the pipeline would give; `encode` is async, so that rejects.
- */
-function exportWindow(timeline: TimelineState, range: ExportRange | undefined): ExportRange {
-  const total = totalDuration(timeline)
-  return resolveExportRange(total, range) ?? { start: 0, end: total }
 }
 
 /** Registers the plugin's export formats; returns the undo (#197's contract). */

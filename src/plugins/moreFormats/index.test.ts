@@ -2,9 +2,10 @@ import { afterEach, describe, expect, it } from 'vitest'
 import { exportFormats } from '../../lib/exportFormats'
 import type { TimelineState } from '../../lib/timeline'
 import { builtInPlugins } from '../catalog'
+import { tickAt, tickDurations, tickToKeep } from '../exportTicks'
 import { APNG_FRAME_RATE, APNG_MAX_DIMENSION, WEBP_FRAME_RATE, WEBP_MAX_DIMENSION } from '../moreFormatsLimits'
 import { activate, APNG_FORMAT_ID, PNG_SEQUENCE_FORMAT_ID, WAV_FORMAT_ID, WEBP_FORMAT_ID } from './index'
-import { webpFrameDurations, webpOutputSize, webpTickAt, webpTickToKeep } from './webpSink'
+import { webpOutputSize } from './webpSink'
 
 /**
  * The More export formats plugin (#858). Like the GIF plugin's tests, these
@@ -192,27 +193,27 @@ describe('the Animated WebP sink\'s sampling (#858)', () => {
 
   it('puts a time that lands on a tick on that tick, despite floating point', () => {
     // 0.7 × 20 is 13.999… in floating point; 0.3 × 10 is 3.0000…4.
-    expect(webpTickAt(0.7, 20)).toBe(14)
-    expect(webpTickAt(0.3, 10)).toBe(3)
-    expect(webpTickAt(0.299, 10)).toBe(2)
-    expect(webpTickAt(0, 10)).toBe(0)
+    expect(tickAt(0.7, 20)).toBe(14)
+    expect(tickAt(0.3, 10)).toBe(3)
+    expect(tickAt(0.299, 10)).toBe(2)
+    expect(tickAt(0, 10)).toBe(0)
   })
 
   it('a frame lasts until the next kept tick, so a skipped tick holds the frame before it', () => {
-    expect(webpFrameDurations([0, 1, 2, 3], 10)).toEqual([100, 100, 100, 100])
+    expect(tickDurations([0, 1, 2, 3], 10)).toEqual([100, 100, 100, 100])
     // Tick 2 was never delivered: frame 1 shows for two ticks, and the
     // animation still lasts as long as the export did.
-    expect(webpFrameDurations([0, 1, 3], 10)).toEqual([100, 200, 100])
+    expect(tickDurations([0, 1, 3], 10)).toEqual([100, 200, 100])
   })
 
   /** The durations of an export whose frames were composed at `times`. */
   const durations = (times: number[], window?: { start: number; end: number }) => {
     const ticks: number[] = []
     for (const time of times) {
-      const tick = webpTickToKeep(time, ticks.at(-1), 10, window)
+      const tick = tickToKeep(time, ticks.at(-1), 10, window)
       if (tick !== null) ticks.push(tick)
     }
-    return webpFrameDurations(ticks, 10, window?.end)
+    return tickDurations(ticks, 10, window?.end)
   }
 
   it('lasts exactly the exported window, however late the last frame is composed (#1357)', () => {
@@ -233,7 +234,7 @@ describe('the Animated WebP sink\'s sampling (#858)', () => {
   })
 
   it('rounds on the running clock, so a rate that does not divide 1000 keeps exact time', () => {
-    const durations = webpFrameDurations([0, 1, 2, 3, 4, 5], 15)
+    const durations = tickDurations([0, 1, 2, 3, 4, 5], 15)
     expect(durations).toEqual([67, 66, 67, 67, 66, 67])
     expect(durations.reduce((sum, value) => sum + value, 0)).toBe(400)
   })

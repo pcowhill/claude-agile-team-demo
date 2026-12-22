@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
+import { lastTickBefore } from '../exportTicks'
 import { createPngSequenceFrameSink, pngSequenceFrameName } from './pngSequenceSink'
-import { lastTickBefore } from './webpSink'
 import { zipCrc32 } from './zipStore'
 
 /**

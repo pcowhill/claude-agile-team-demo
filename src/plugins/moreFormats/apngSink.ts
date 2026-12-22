@@ -1,8 +1,9 @@
 import type { ExportFrameSink, ExportRange } from '../../lib/exportVideo'
+import { tickDurations, tickToKeep } from '../exportTicks'
 import { APNG_FRAME_RATE, APNG_MAX_DIMENSION } from '../moreFormatsLimits'
 import { muxApng, pngFrameData } from './apngMux'
 import type { PngAnimationFrame } from './apngMux'
-import { webpFrameDurations, webpOutputSize, webpTickToKeep } from './webpSink'
+import { webpOutputSize } from './webpSink'
 
 /**
  * The Animated PNG frame sink (#864). It receives every frame the shared
@@ -55,7 +56,7 @@ export function createApngFrameSink(options: ApngSinkOptions = {}): ExportFrameS
 
   return {
     frame(canvas, sequenceTime) {
-      const tick = webpTickToKeep(sequenceTime, ticks.at(-1), frameRate, options.window)
+      const tick = tickToKeep(sequenceTime, ticks.at(-1), frameRate, options.window)
       if (tick === null) return
       size ??= webpOutputSize(canvas.width, canvas.height, cap)
       const copy = document.createElement('canvas')
@@ -73,7 +74,7 @@ export function createApngFrameSink(options: ApngSinkOptions = {}): ExportFrameS
     },
     async finish() {
       if (size === null) throw new Error('The export produced no frames.')
-      const durations = webpFrameDurations(ticks, frameRate, options.window?.end)
+      const durations = tickDurations(ticks, frameRate, options.window?.end)
       const encoded = await Promise.all(stills)
       const frames: PngAnimationFrame[] = encoded.map((bytes, index) => ({
         data: pngFrameData(bytes),

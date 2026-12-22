@@ -1,5 +1,7 @@
 import { GIFEncoder, applyPalette, quantize } from 'gifenc'
-import type { ExportFrameSink } from '../../lib/exportVideo'
+import type { GifPalette } from 'gifenc'
+import type { ExportFrameSink, ExportRange } from '../../lib/exportVideo'
+import { tickDurations, tickToKeep } from '../exportTicks'
 import { GIF_FRAME_RATE, GIF_MAX_DIMENSION } from '../gifLimits'
 
 /**
@@ -13,7 +15,7 @@ import { GIF_FRAME_RATE, GIF_MAX_DIMENSION } from '../gifLimits'
  * modal via the format `note`):
  *
  * - **10 fps.** GIF frame delays are stored in centiseconds, so 10 fps is
- *   exactly 10 cs per frame — timing stays exact, files stay a third of a
+ *   exactly 10 cs per tick — timing stays exact, files stay a third of a
  *   30 fps recording, and 10 fps is the conventional screen-capture GIF
  *   rate. The pipeline plays in real time; the sink samples down to this
  *   rate by sequence time, whatever the modal's frame-rate setting says.
@@ -27,8 +29,6 @@ import { GIF_FRAME_RATE, GIF_MAX_DIMENSION } from '../gifLimits'
  *   one global palette across unrelated shots.
  */
 export { GIF_FRAME_RATE, GIF_MAX_DIMENSION }
-/** GIF frame delay for the sampling rate, in milliseconds (10 cs exactly). */
-export const GIF_FRAME_DELAY_MS = 1000 / GIF_FRAME_RATE
 /** GIF's palette-size ceiling. */
 export const GIF_MAX_COLORS = 256
 
@@ -50,60 +50,76 @@ export function gifOutputSize(
   }
 }
 
-/**
- * When the next frame is kept, given that one was just kept at
- * `sequenceTime` (#198): the next tick of the fixed `GIF_FRAME_RATE` grid.
- * Anchoring to the grid rather than to the kept frame's exact time keeps
- * real-time jitter from drifting the GIF's clock. Exported for unit tests.
- */
-export function nextGifSampleAt(sequenceTime: number): number {
-  return (Math.floor(sequenceTime * GIF_FRAME_RATE) + 1) / GIF_FRAME_RATE
+/** The sink's parameters. */
+export interface GifSinkOptions {
+  /**
+   * The exported window, in sequence seconds, as the Animated WebP sink's
+   * (#1357, #1358): the GIF covers exactly its ticks. Absent, it runs from
+   * the first frame's tick to one tick after the last's.
+   */
+  window?: ExportRange
+}
+
+/** A frame encoded but not written yet, on the tick it was kept on. */
+interface PendingFrame {
+  tick: number
+  indexed: Uint8Array
+  palette: GifPalette
 }
 
 /**
  * A sink that samples the pipeline's real-time frames down to
  * `GIF_FRAME_RATE` by sequence time and encodes each kept frame: scale into
  * an offscreen canvas at the capped size, quantize that frame's pixels to a
- * palette, map, and write with the fixed delay. `finish` returns the
- * assembled bytes as an `image/gif` Blob.
+ * palette, and map. `finish` returns the assembled bytes as an `image/gif`
+ * Blob.
+ *
+ * GIF writes a frame's delay in front of its pixels, and how long a frame
+ * lasts is known only once the next one is kept: a busy page composes no
+ * frame for some ticks, and the frame before them holds through them
+ * (#1358; a fixed delay made a 2 s GIF last 1.1 s). So each frame waits for
+ * the next, and the last one for `finish`. One frame is held at a time.
  */
-export function createGifFrameSink(): ExportFrameSink {
+export function createGifFrameSink(options: GifSinkOptions = {}): ExportFrameSink {
   const encoder = GIFEncoder()
   let scaled: HTMLCanvasElement | null = null
   let scaledContext: CanvasRenderingContext2D | null = null
-  /** Sequence time at or past which the next frame is kept. */
-  let nextSampleAt = 0
+  let size = { width: 0, height: 0 }
+  let pending: PendingFrame | null = null
+
+  const write = (frame: PendingFrame, delay: number) =>
+    encoder.writeFrame(frame.indexed, size.width, size.height, { palette: frame.palette, delay })
 
   return {
     frame(canvas, sequenceTime) {
-      if (sequenceTime < nextSampleAt) return
-      nextSampleAt = nextGifSampleAt(sequenceTime)
+      const tick = tickToKeep(sequenceTime, pending?.tick, GIF_FRAME_RATE, options.window)
+      if (tick === null) return
       if (scaled === null) {
-        const size = gifOutputSize(canvas.width, canvas.height)
+        size = gifOutputSize(canvas.width, canvas.height)
         scaled = document.createElement('canvas')
         scaled.width = size.width
         scaled.height = size.height
         scaledContext = scaled.getContext('2d', { willReadFrequently: true })
       }
-      if (scaledContext === null || scaled === null) return
-      scaledContext.drawImage(canvas, 0, 0, scaled.width, scaled.height)
-      const { data } = scaledContext.getImageData(0, 0, scaled.width, scaled.height)
+      if (scaledContext === null) return
+      scaledContext.drawImage(canvas, 0, 0, size.width, size.height)
+      const { data } = scaledContext.getImageData(0, 0, size.width, size.height)
       // The composition draws on an opaque black stage — no transparency to
       // preserve — so quantize in the palette format without alpha.
       const palette = quantize(data, GIF_MAX_COLORS, { format: 'rgb444' })
       const indexed = applyPalette(data, palette, 'rgb444')
-      encoder.writeFrame(indexed, scaled.width, scaled.height, {
-        palette,
-        delay: GIF_FRAME_DELAY_MS,
-      })
+      if (pending !== null) write(pending, tickDurations([pending.tick, tick], GIF_FRAME_RATE)[0])
+      pending = { tick, indexed, palette }
     },
-    finish() {
+    async finish() {
+      if (pending === null) throw new Error('The export produced no frames.')
+      write(pending, tickDurations([pending.tick], GIF_FRAME_RATE, options.window?.end)[0])
       encoder.finish()
       // Copy the encoder's view into a fresh buffer: BlobPart wants a plain
       // ArrayBuffer-backed array, and the copy detaches the Blob from the
       // encoder's growing internal buffer.
       const bytes = Uint8Array.from(encoder.bytesView())
-      return Promise.resolve(new Blob([bytes], { type: 'image/gif' }))
+      return new Blob([bytes], { type: 'image/gif' })
     },
   }
 }

@@ -1,6 +1,6 @@
 import { EXPORT_FRAME_RATE } from '../../lib/exportVideo'
 import type { ExportFrameSink } from '../../lib/exportVideo'
-import { lastTickBefore, webpTickAt } from './webpSink'
+import { lastTickBefore, tickAt } from '../exportTicks'
 import { ZIP_MAX_ENTRIES, zipCrc32, zipStore, zipStoreLimitError } from './zipStore'
 import type { ZipStoreEntry } from './zipStore'
 
@@ -16,7 +16,7 @@ import type { ZipStoreEntry } from './zipStore'
  * composes a frame per animation frame of the page, which need not land on
  * every tick: a 60 fps export on a 60 Hz display skips some, and any rate
  * above the display's skips many. A frame sequence has no durations to hold
- * a frame longer, as the Animated WebP does (`webpFrameDurations`). So a
+ * a frame longer, as the Animated WebP does (`tickDurations`). So a
  * skipped tick repeats the frame before it, as a held frame would show, and
  * the archive always holds one file per tick: `frame rate × duration`.
  * A repeat stores the same PNG again and encodes nothing new. The same
@@ -86,7 +86,7 @@ export function createPngSequenceFrameSink(options: PngSequenceSinkOptions = {})
 
   return {
     frame(canvas, sequenceTime) {
-      const tick = webpTickAt(sequenceTime, frameRate)
+      const tick = tickAt(sequenceTime, frameRate)
       if (lastTick !== null && tick <= lastTick) return
       // A range export's pipeline can compose one frame past the window's
       // end (1.517 s for a range ending at 1.5 s, measured on #904's

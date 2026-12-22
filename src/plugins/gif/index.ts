@@ -1,5 +1,6 @@
 import { exportTimeline } from '../../lib/exportVideo'
 import { exportFormats } from '../../lib/exportFormats'
+import { exportWindow } from '../exportTicks'
 import { createGifFrameSink, GIF_FRAME_RATE, GIF_MAX_DIMENSION } from './gifSink'
 
 /**
@@ -35,11 +36,11 @@ export function activate(): () => void {
     note:
       `GIFs are soundless and sample at ${GIF_FRAME_RATE} fps, scaled down to at ` +
       `most ${GIF_MAX_DIMENSION} px, to keep files manageable.`,
-    encode: (timeline, options = {}) =>
+    encode: async (timeline, options = {}) =>
       exportTimeline(timeline, {
         ...options,
         container: { label: 'Animated GIF', candidates: [], candidatesWithAudio: [] },
-        sink: createGifFrameSink(),
+        sink: createGifFrameSink({ window: exportWindow(timeline, options.range) }),
       }),
   })
   return () => exportFormats.unregister(GIF_FORMAT_ID)
