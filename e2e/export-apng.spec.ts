@@ -231,16 +231,14 @@ test('the enabled More export formats plugin exports a slate timeline as a valid
   // A slate-only timeline exports at the dialog's Auto size, 640×360, which
   // the plugin's cap scales to exactly 480×270.
   expect(apng.canvas).toEqual({ width: 480, height: 270 })
-  // 2 s at 10 fps is 20 ticks, within one either way. The frame count
-  // alone is load-sensitive: where the real-time pipeline skips a tick, the
-  // frame before it holds for two, so the same 2 s has one frame fewer
-  // (#1274, measured on the WebP export, whose sink keeps frames on the
-  // same tick grid: 17 and 18 frames in CI, and locally a 200 ms frame
-  // with the total unchanged). So the frames' total duration, below, counts the
-  // ticks, and the count is held to the sampling rate: no more frames than
-  // ticks, and most frames one tick long, which a sink keeping only every
-  // other tick would fail.
-  expect(apng.animation.frames).toBeLessThanOrEqual(21)
+  // 2 s at 10 fps is 20 ticks, which the frames' total duration, below,
+  // must come to exactly, however late the last frame was composed (#1357).
+  // The frame count is load-sensitive: where the real-time pipeline skips a
+  // tick, the frame before it holds for two, so the same 2 s has one frame
+  // fewer (#1274: 17 and 18 frames in CI). So the count is held to the
+  // sampling rate alone: no more frames than ticks, and most frames one tick
+  // long, which a sink keeping only every other tick would fail.
+  expect(apng.animation.frames).toBeLessThanOrEqual(20)
   expect(apng.frames).toHaveLength(apng.animation.frames)
   expect(apng.animation.plays, 'loops forever').toBe(0)
   expect(apng.sequence).toEqual(apng.sequence.map((_, index) => index))
@@ -252,8 +250,7 @@ test('the enabled More export formats plugin exports a slate timeline as a valid
     expect(frame.delayMs).toBeGreaterThan(0)
   }
   const totalMs = apng.frames.reduce((sum, frame) => sum + frame.delayMs, 0)
-  expect(totalMs).toBeGreaterThanOrEqual(1900)
-  expect(totalMs).toBeLessThanOrEqual(2100)
+  expect(totalMs).toBe(2000)
   const oneTick = apng.frames.filter((frame) => frame.delayMs === 1000 / FPS).length
   expect(oneTick, `frames one tick long, of ${apng.frames.length}`).toBeGreaterThan(apng.frames.length / 2)
 

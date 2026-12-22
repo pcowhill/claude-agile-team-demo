@@ -4,7 +4,7 @@ import type { TimelineState } from '../../lib/timeline'
 import { builtInPlugins } from '../catalog'
 import { APNG_FRAME_RATE, APNG_MAX_DIMENSION, WEBP_FRAME_RATE, WEBP_MAX_DIMENSION } from '../moreFormatsLimits'
 import { activate, APNG_FORMAT_ID, PNG_SEQUENCE_FORMAT_ID, WAV_FORMAT_ID, WEBP_FORMAT_ID } from './index'
-import { webpFrameDurations, webpOutputSize, webpTickAt } from './webpSink'
+import { webpFrameDurations, webpOutputSize, webpTickAt, webpTickToKeep } from './webpSink'
 
 /**
  * The More export formats plugin (#858). Like the GIF plugin's tests, these
@@ -203,6 +203,33 @@ describe('the Animated WebP sink\'s sampling (#858)', () => {
     // Tick 2 was never delivered: frame 1 shows for two ticks, and the
     // animation still lasts as long as the export did.
     expect(webpFrameDurations([0, 1, 3], 10)).toEqual([100, 200, 100])
+  })
+
+  /** The durations of an export whose frames were composed at `times`. */
+  const durations = (times: number[], window?: { start: number; end: number }) => {
+    const ticks: number[] = []
+    for (const time of times) {
+      const tick = webpTickToKeep(time, ticks.at(-1), 10, window)
+      if (tick !== null) ticks.push(tick)
+    }
+    return webpFrameDurations(ticks, 10, window?.end)
+  }
+
+  it('lasts exactly the exported window, however late the last frame is composed (#1357)', () => {
+    const window = { start: 0, end: 0.5 }
+    const onTime = [0, 0.1, 0.2, 0.3, 0.4]
+    expect(durations([...onTime, 0.5], window)).toEqual([100, 100, 100, 100, 100])
+    expect(durations([...onTime, 0.67], window)).toEqual([100, 100, 100, 100, 100])
+    // The page was busy from 0.25 s until after the end.
+    expect(durations([0, 0.1, 0.2, 0.67], window)).toEqual([100, 100, 300])
+    // Without a window, the late frame counts, as it always did.
+    expect(durations([...onTime, 0.67])).toEqual([100, 100, 100, 100, 200, 100])
+  })
+
+  it('shows a late first frame from the start, even one past the end, and starts a range at its own start (#1357)', () => {
+    expect(durations([0.23, 0.3, 0.4], { start: 0, end: 0.5 })).toEqual([300, 100, 100])
+    expect(durations([0.23], { start: 0, end: 0.1 })).toEqual([100])
+    expect(durations([1.5, 1.6, 1.8], { start: 1.5, end: 1.8 })).toEqual([100, 200])
   })
 
   it('rounds on the running clock, so a rate that does not divide 1000 keeps exact time', () => {

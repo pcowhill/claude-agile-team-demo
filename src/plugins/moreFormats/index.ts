@@ -1,7 +1,9 @@
 import { createPcmAudioSink } from '../../lib/exportMp3'
 import { exportedDuration, exportTimeline, resolveExportRange } from '../../lib/exportVideo'
 import { exportFormats } from '../../lib/exportFormats'
+import type { ExportRange } from '../../lib/exportVideo'
 import { totalDuration } from '../../lib/timeline'
+import type { TimelineState } from '../../lib/timeline'
 import { APNG_FRAME_RATE, APNG_MAX_DIMENSION, WEBP_FRAME_RATE, WEBP_MAX_DIMENSION } from '../moreFormatsLimits'
 import { createApngFrameSink } from './apngSink'
 import { createPngSequenceFrameSink } from './pngSequenceSink'
@@ -79,6 +81,17 @@ export function canvasEncodesPng(): boolean {
   }
 }
 
+/**
+ * The exported window, by the pipeline's own rule, so an animation lasts
+ * exactly as long (#1357) and a PNG sequence has a file for every tick
+ * before its end (#904's review). A range that collapses throws, with the
+ * message the pipeline would give; `encode` is async, so that rejects.
+ */
+function exportWindow(timeline: TimelineState, range: ExportRange | undefined): ExportRange {
+  const total = totalDuration(timeline)
+  return resolveExportRange(total, range) ?? { start: 0, end: total }
+}
+
 /** Registers the plugin's export formats; returns the undo (#197's contract). */
 export function activate(): () => void {
   exportFormats.register({
@@ -93,11 +106,11 @@ export function activate(): () => void {
     note:
       `Animated WebP is soundless and samples at ${WEBP_FRAME_RATE} fps, scaled down to at ` +
       `most ${WEBP_MAX_DIMENSION} px, in full colour.`,
-    encode: (timeline, options = {}) =>
+    encode: async (timeline, options = {}) =>
       exportTimeline(timeline, {
         ...options,
         container: { label: 'Animated WebP', candidates: [], candidatesWithAudio: [] },
-        sink: createWebpFrameSink(),
+        sink: createWebpFrameSink({ window: exportWindow(timeline, options.range) }),
       }),
   })
   exportFormats.register({
@@ -113,11 +126,11 @@ export function activate(): () => void {
     note:
       `Animated PNG is soundless, lossless and large: it samples at ${APNG_FRAME_RATE} fps, ` +
       `scaled down to at most ${APNG_MAX_DIMENSION} px.`,
-    encode: (timeline, options = {}) =>
+    encode: async (timeline, options = {}) =>
       exportTimeline(timeline, {
         ...options,
         container: { label: 'Animated PNG', candidates: [], candidatesWithAudio: [] },
-        sink: createApngFrameSink(),
+        sink: createApngFrameSink({ window: exportWindow(timeline, options.range) }),
       }),
   })
   exportFormats.register({
@@ -133,18 +146,12 @@ export function activate(): () => void {
     note:
       'A ZIP of lossless PNGs, one per frame at the Frame rate and Frame size below, ' +
       'named frame-00001.png onwards. It is soundless and large.',
-    encode: async (timeline, options = {}) => {
-      // The window's end, by the pipeline's own rule, so the archive has a
-      // file for every tick up to it (#904's review). A range that collapses
-      // rejects here, with the message the pipeline would give.
-      const total = totalDuration(timeline)
-      const end = resolveExportRange(total, options.range)?.end ?? total
-      return exportTimeline(timeline, {
+    encode: async (timeline, options = {}) =>
+      exportTimeline(timeline, {
         ...options,
         container: { label: 'PNG image sequence', candidates: [], candidatesWithAudio: [] },
-        sink: createPngSequenceFrameSink({ frameRate: options.frameRate, end }),
-      })
-    },
+        sink: createPngSequenceFrameSink({ frameRate: options.frameRate, end: exportWindow(timeline, options.range).end }),
+      }),
   })
   exportFormats.register({
     id: WAV_FORMAT_ID,

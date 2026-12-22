@@ -1,6 +1,6 @@
 import { EXPORT_FRAME_RATE } from '../../lib/exportVideo'
 import type { ExportFrameSink } from '../../lib/exportVideo'
-import { webpTickAt } from './webpSink'
+import { lastTickBefore, webpTickAt } from './webpSink'
 import { ZIP_MAX_ENTRIES, zipCrc32, zipStore, zipStoreLimitError } from './zipStore'
 import type { ZipStoreEntry } from './zipStore'
 
@@ -69,15 +69,6 @@ function encodeFrame(canvas: HTMLCanvasElement): Promise<EncodedFrame> {
       resolve(blob)
     }, 'image/png')
   }).then(async (data) => ({ data, crc32: zipCrc32(new Uint8Array(await data.arrayBuffer())) }))
-}
-
-/**
- * The last tick of `frameRate`'s grid that starts before `end`: the window
- * `[start, end)` is half-open, so a tick exactly at `end` is not in it. The
- * epsilon is `webpTickAt`'s, so 0.7 s at 20 fps ends on tick 13.
- */
-export function lastTickBefore(end: number, frameRate: number): number {
-  return Math.ceil(end * frameRate - 1e-6) - 1
 }
 
 /**

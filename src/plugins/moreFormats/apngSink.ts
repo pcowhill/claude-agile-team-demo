@@ -1,8 +1,8 @@
-import type { ExportFrameSink } from '../../lib/exportVideo'
+import type { ExportFrameSink, ExportRange } from '../../lib/exportVideo'
 import { APNG_FRAME_RATE, APNG_MAX_DIMENSION } from '../moreFormatsLimits'
 import { muxApng, pngFrameData } from './apngMux'
 import type { PngAnimationFrame } from './apngMux'
-import { webpFrameDurations, webpOutputSize, webpTickAt } from './webpSink'
+import { webpFrameDurations, webpOutputSize, webpTickToKeep } from './webpSink'
 
 /**
  * The Animated PNG frame sink (#864). It receives every frame the shared
@@ -14,7 +14,7 @@ import { webpFrameDurations, webpOutputSize, webpTickAt } from './webpSink'
  * It samples exactly as the Animated WebP sink does, through that sink's
  * grid, size and duration rules (`webpSink.ts`): the first frame on or
  * after each tick, scaled down to the cap, and lasting until the next kept
- * tick. Only the still encoder and the muxer differ. The numbers, and why,
+ * tick, the last one until the exported window's end. Only the still encoder and the muxer differ. The numbers, and why,
  * are in `moreFormatsLimits.ts`.
  */
 
@@ -22,6 +22,8 @@ import { webpFrameDurations, webpOutputSize, webpTickAt } from './webpSink'
 export interface ApngSinkOptions {
   frameRate?: number
   maxDimension?: number
+  /** The exported window, in sequence seconds, as the Animated WebP sink's (#1357). */
+  window?: ExportRange
 }
 
 /** The still PNG of a canvas, or a rejection when the browser cannot make one. */
@@ -53,9 +55,8 @@ export function createApngFrameSink(options: ApngSinkOptions = {}): ExportFrameS
 
   return {
     frame(canvas, sequenceTime) {
-      const last = ticks.length > 0 ? ticks[ticks.length - 1] : -Infinity
-      const tick = webpTickAt(sequenceTime, frameRate)
-      if (tick <= last) return
+      const tick = webpTickToKeep(sequenceTime, ticks.at(-1), frameRate, options.window)
+      if (tick === null) return
       size ??= webpOutputSize(canvas.width, canvas.height, cap)
       const copy = document.createElement('canvas')
       copy.width = size.width
@@ -72,7 +73,7 @@ export function createApngFrameSink(options: ApngSinkOptions = {}): ExportFrameS
     },
     async finish() {
       if (size === null) throw new Error('The export produced no frames.')
-      const durations = webpFrameDurations(ticks, frameRate)
+      const durations = webpFrameDurations(ticks, frameRate, options.window?.end)
       const encoded = await Promise.all(stills)
       const frames: PngAnimationFrame[] = encoded.map((bytes, index) => ({
         data: pngFrameData(bytes),
