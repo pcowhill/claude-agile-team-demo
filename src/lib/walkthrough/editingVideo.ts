@@ -1,9 +1,10 @@
 import { remapsOf, sequenceFadeOf, transitionsOf } from '../timeline'
-import type { RemapEffect, SequenceFadeEnd } from '../timeline'
+import type { RemapEffect, SequenceFadeEnd, TimelineEntry } from '../timeline'
 import type { Walkthrough, WalkthroughStep, WalkthroughWorld } from './engine'
 import {
   clipEffectOpeningSteps,
   clipOnTimelineSteps,
+  clipPictureOpeningSteps,
   clipTimingOpeningSteps,
   effectMenuSteps,
   hasSplitClip,
@@ -19,10 +20,10 @@ import {
 
 /** The walkthroughs of the guide's **Editing video** page (`editing-video.md`). */
 
-/** Settings steps on one effect of the selected clip, which `effectOf` finds: each field by its accessible name. */
+/** Settings steps on the selected clip or one effect of it, which `effectOf` finds: each field by its accessible name. */
 const effectSettingStep =
   (effectOf: (world: WalkthroughWorld) => { id: string } | null) =>
-  (id: string, text: string, field: (position: string) => string): WalkthroughStep => ({
+  (id: string, text: string, field: (position: string, entry: TimelineEntry) => string): WalkthroughStep => ({
     id,
     text,
     panel: 'inspector',
@@ -30,10 +31,13 @@ const effectSettingStep =
     subject: (world) => effectOf(world)?.id ?? null,
     target: (world) => {
       const selected = selectedVideoEntry(world)
-      return selected === null ? null : inInspector(field(selected.position))
+      return selected === null ? null : inInspector(field(selected.position, selected.entry))
     },
     done: (world) => effectOf(world) !== null,
   })
+
+/** A settings step on the selected clip itself. */
+const clipSettingStep = effectSettingStep((world) => selectedVideoEntry(world)?.entry ?? null)
 
 const zoomSettingStep = effectSettingStep(selectedZoom)
 
@@ -123,22 +127,6 @@ function selectedTrimmed(world: WalkthroughWorld): boolean {
   return selected !== null && (selected.entry.inPoint > 0 || selected.entry.outPoint < selected.entry.duration)
 }
 
-/** A settings step on the selected clip's trim: the field by its accessible name. */
-function trimSettingStep(id: string, text: string, field: (position: string) => string): WalkthroughStep {
-  return {
-    id,
-    text,
-    panel: 'inspector',
-    next: true,
-    subject: (world) => selectedVideoEntry(world)?.entry.id ?? null,
-    target: (world) => {
-      const selected = selectedVideoEntry(world)
-      return selected === null ? null : inInspector(field(selected.position))
-    },
-    done: (world) => selectedVideoEntry(world) !== null,
-  }
-}
-
 /**
  * **Trimming** (#1307, batch 1): the opening, then the clip's **In** and
  * **Out** one at a time, each a settings step with **Next**, as a zoom's
@@ -150,12 +138,12 @@ export const TRIM_WALKTHROUGH: Walkthrough = {
   guide: { section: 'editing-video', anchor: 'trimming' },
   steps: [
     ...clipTimingOpeningSteps,
-    trimSettingStep(
+    clipSettingStep(
       'trim-in',
       '**In** is where the clip starts playing, in seconds into its file. Type a later time and press Enter to cut off its start. Change it if you like, then press **Next**.',
       (position) => `Trim in point of ${position} in seconds`,
     ),
-    trimSettingStep(
+    clipSettingStep(
       'trim-out',
       '**Out** is where the clip stops playing. Type an earlier time and press Enter to cut off its end. Change it if you like, then press **Next**.',
       (position) => `Trim out point of ${position} in seconds`,
@@ -385,6 +373,177 @@ export const SEQUENCE_FADE_WALKTHROUGH: Walkthrough = {
     'Done: your video fades in from black and out to black. Play it in the **Preview** to see it. Each fade\'s **✕** takes it away again.',
 }
 
+/**
+ * **Colour adjustments** (#1307, batch 10): the Picture opening, then the
+ * dials and the look. As with a trim, every value is the user's to leave,
+ * so each is a settings step with **Next**.
+ */
+export const COLOUR_WALKTHROUGH: Walkthrough = {
+  id: 'colour',
+  title: 'Colour adjustments',
+  guide: { section: 'editing-video', anchor: 'colour-adjustments' },
+  steps: [
+    ...clipPictureOpeningSteps,
+    clipSettingStep(
+      'colour-dials',
+      '**brightness**, and **contrast** and **saturation** after it, are in percent: 100 leaves the picture as it is. Change them, or press **Next**.',
+      (position) => `Brightness of ${position} (percent)`,
+    ),
+    clipSettingStep(
+      'colour-look',
+      'Choose **Grayscale** or **Sepia** here for a one-click look, or press **Next**.',
+      (position) => `Look of ${position}`,
+    ),
+  ],
+  finish: 'Done: the **Preview** shows the clip in its new colours, and so does the export. **Reset**, after the look, puts the picture back.',
+}
+
+/** **Orientation** (#1307, batch 10): the Picture opening, then the turn and the flips. */
+export const ORIENTATION_WALKTHROUGH: Walkthrough = {
+  id: 'orientation',
+  title: 'Orientation',
+  guide: { section: 'editing-video', anchor: 'orientation' },
+  steps: [
+    ...clipPictureOpeningSteps,
+    clipSettingStep(
+      'rotate',
+      '**Rotate** turns the picture a quarter turn clockwise each time you click it. Click it until the picture is upright, then press **Next**.',
+      (position, entry) => `Rotate ${position} 90 degrees clockwise (currently ${entry.orientation?.rotation ?? 0} degrees)`,
+    ),
+    clipSettingStep(
+      'flip',
+      'Tick **Flip H** to mirror the picture left to right, or **Flip V** to mirror it top to bottom. Then press **Next**.',
+      (position) => `Flip ${position} horizontally`,
+    ),
+  ],
+  finish: 'Done: the clip plays the way you turned it, in the **Preview** and in the export. **Reset**, after the flips, puts it back.',
+}
+
+/** **Crop** (#1307, batch 10): the Picture opening, then the four edges in one step, since they sit side by side. */
+export const CROP_WALKTHROUGH: Walkthrough = {
+  id: 'crop',
+  title: 'Crop',
+  guide: { section: 'editing-video', anchor: 'crop' },
+  steps: [
+    ...clipPictureOpeningSteps,
+    clipSettingStep(
+      'crop-edges',
+      '**left**, and **right**, **top** and **bottom** after it, are how much to cut off each edge, in percent of the picture. **Adjust visually…** sets them by dragging instead. Change them, then press **Next**.',
+      (position) => `Crop left of ${position} (percent)`,
+    ),
+  ],
+  finish: 'Done: only the part you kept shows, in the **Preview** and in the export. **Reset**, after **bottom**, brings the whole picture back.',
+}
+
+/** The selected clip's first region of a kind, or null: what the region's settings steps are on. */
+const firstRegion = (kind: 'redactions' | 'spotlights') => (world: WalkthroughWorld) =>
+  selectedVideoEntry(world)?.entry[kind]?.[0] ?? null
+
+/** **+ Add region** beside **Redact** or **Spotlight**, until the clip has one. */
+function addRegionStep(kind: 'redactions' | 'spotlights', id: string, text: string, control: string): WalkthroughStep {
+  return {
+    id,
+    text,
+    panel: 'inspector',
+    target: (world) => {
+      const selected = selectedVideoEntry(world)
+      return selected === null ? null : inInspector(`${control} on ${selected.position}`)
+    },
+    done: (world) => firstRegion(kind)(world) !== null,
+  }
+}
+
+const redactionStep = effectSettingStep(firstRegion('redactions'))
+
+/** **Redact a region** (#1307, batch 10): the Picture opening, **+ Add region**, then where, when and how it hides. */
+export const REDACT_WALKTHROUGH: Walkthrough = {
+  id: 'redact',
+  title: 'Redact a region',
+  guide: { section: 'editing-video', anchor: 'redact-a-region' },
+  steps: [
+    ...clipPictureOpeningSteps,
+    addRegionStep('redactions', 'add-redaction', 'Click **+ Add region** beside **Redact**.', 'Add a redaction region'),
+    redactionStep(
+      'redaction-area',
+      'The region starts in the middle of the picture. **left** and **top** are where it is, and **width** and **height** its size, in percent of the picture. Set them to cover what you want to hide, then press **Next**.',
+      (position) => `Redaction region 1 left of ${position} (percent)`,
+    ),
+    redactionStep(
+      'redaction-window',
+      '**Shows from** and the **to** after it are when it hides, in seconds into the clip\'s file. A new region covers the whole clip. Change them, or press **Next**.',
+      (position) => `Redaction region 1 start of ${position} in seconds`,
+    ),
+    redactionStep(
+      'redaction-style',
+      'Choose how it hides: **Pixelate**, **Solid** or **Blur**. Blur can be partly undone on small text, so use one of the others for anything that matters. Then press **Next**.',
+      (position) => `Redaction region 1 style of ${position}`,
+    ),
+  ],
+  finish:
+    'Done: that part of the picture is hidden, in the **Preview** and in the export. Play it to check that it stays covered. **Remove** takes the region away.',
+}
+
+const spotlightStep = effectSettingStep(firstRegion('spotlights'))
+
+/** **Spotlight a region** (#1307, batch 10): the Picture opening, **+ Add region**, then where, when, its shape and how dark. */
+export const SPOTLIGHT_WALKTHROUGH: Walkthrough = {
+  id: 'spotlight',
+  title: 'Spotlight a region',
+  guide: { section: 'editing-video', anchor: 'spotlight-a-region' },
+  steps: [
+    ...clipPictureOpeningSteps,
+    addRegionStep('spotlights', 'add-spotlight', 'Click **+ Add region** beside **Spotlight**.', 'Add a spotlight region'),
+    spotlightStep(
+      'spotlight-area',
+      'The lit region starts in the middle of the picture. **left** and **top** are where it is, and **width** and **height** its size, in percent of the picture. Set them around what you want to point at, then press **Next**.',
+      (position) => `Spotlight region 1 left of ${position} (percent)`,
+    ),
+    spotlightStep(
+      'spotlight-window',
+      '**Shows from** and the **to** after it are when it is lit, in seconds into the clip\'s file. A new region covers the whole clip. Change them, or press **Next**.',
+      (position) => `Spotlight region 1 start of ${position} in seconds`,
+    ),
+    spotlightStep(
+      'spotlight-shape',
+      'Choose a **Rectangle** or an **Oval** for its shape, or press **Next**.',
+      (position) => `Spotlight region 1 shape of ${position}`,
+    ),
+    spotlightStep(
+      'spotlight-dim',
+      '**dim** is how dark everything outside it gets, in percent, and **soften** after it how wide the edge is. Change them, or press **Next**.',
+      (position) => `Spotlight region 1 dim of ${position} (percent)`,
+    ),
+  ],
+  finish:
+    'Done: everything outside the region is dimmed, in the **Preview** and in the export. Another **+ Add region** lights a second place as well. **Remove** takes a region away.',
+}
+
+/**
+ * **Background fill** (#1307, batch 10): the Picture opening, then a fill
+ * chosen. A clip that fills the frame shows none, which one clip on its own
+ * always does with the canvas on Auto, so the last bubble says so.
+ */
+export const BACKGROUND_WALKTHROUGH: Walkthrough = {
+  id: 'background-fill',
+  title: 'Background fill',
+  guide: { section: 'editing-video', anchor: 'background-fill' },
+  steps: [
+    ...clipPictureOpeningSteps,
+    {
+      id: 'choose-background',
+      text: 'Set **Background** to **Blur**, for a blurred copy of the clip itself, or to **Color**, for a colour you pick beside it.',
+      panel: 'inspector',
+      target: (world) => {
+        const selected = selectedVideoEntry(world)
+        return selected === null ? null : inInspector(`Background fill of ${selected.position}`)
+      },
+      done: (world) => selectedVideoEntry(world)?.entry.backgroundFill !== undefined,
+    },
+  ],
+  finish:
+    'Done: the background shows wherever the clip leaves part of the frame empty. A clip that fills the frame shows none of it. To see it, choose another shape in **Canvas**, at the top of the **Timeline List**. **None** takes the background away.',
+}
+
 /** The page's walkthroughs. */
 export const EDITING_VIDEO_WALKTHROUGHS: readonly Walkthrough[] = [
   ZOOM_WALKTHROUGH,
@@ -394,4 +553,10 @@ export const EDITING_VIDEO_WALKTHROUGHS: readonly Walkthrough[] = [
   TRANSITION_WALKTHROUGH,
   SEQUENCE_FADE_WALKTHROUGH,
   SPEED_WALKTHROUGH,
+  COLOUR_WALKTHROUGH,
+  ORIENTATION_WALKTHROUGH,
+  CROP_WALKTHROUGH,
+  REDACT_WALKTHROUGH,
+  SPOTLIGHT_WALKTHROUGH,
+  BACKGROUND_WALKTHROUGH,
 ]

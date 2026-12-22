@@ -244,6 +244,16 @@ export const clipTimingOpeningSteps: readonly WalkthroughStep[] = [
 ]
 
 /**
+ * **Picture ▸** (#1307, batch 10): a clip, selected, its Picture group open.
+ * It is the one group that starts closed, so its step usually shows.
+ */
+export const clipPictureOpeningSteps: readonly WalkthroughStep[] = [
+  ...clipOnTimelineSteps,
+  selectClipStep,
+  inspectorGroupStep('picture-group', 'Picture'),
+]
+
+/**
  * Whether the playhead is inside a video entry where it can be cut: off
  * its start and end and outside any transition's overlap. That is the
  * Preview's razor rule (`splitTargetAt`), so Split at playhead is enabled

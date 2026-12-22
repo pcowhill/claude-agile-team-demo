@@ -1,15 +1,26 @@
 import { describe, expect, it } from 'vitest'
+import { DEFAULT_REDACTION_STYLE } from '../redaction'
+import type { RedactionRegion } from '../redaction'
+import { DEFAULT_SPOTLIGHT_DIM } from '../spotlight'
+import type { SpotlightRegion } from '../spotlight'
 import type { RemapEffect, TimelineEntry, TimelineState } from '../timeline'
 import { clipProject, EFFECTS_OPEN, entry, exactly, halves, LIST, selectedClip, shownId, world } from '../../test/walkthroughWorld'
 import {
+  BACKGROUND_WALKTHROUGH,
+  COLOUR_WALKTHROUGH,
+  CROP_WALKTHROUGH,
+  ORIENTATION_WALKTHROUGH,
+  REDACT_WALKTHROUGH,
   SEQUENCE_FADE_WALKTHROUGH,
   SPEED_WALKTHROUGH,
   SPLIT_AT_PLAYHEAD_WALKTHROUGH,
+  SPOTLIGHT_WALKTHROUGH,
   TRANSITION_WALKTHROUGH,
   TRIM_WALKTHROUGH,
   TRIM_WINDOW_WALKTHROUGH,
 } from './editingVideo'
 import { acknowledgedKey, currentStep } from './engine'
+import type { Walkthrough } from './engine'
 
 /**
  * The Editing video page's walkthroughs, each step by step to its last
@@ -114,6 +125,79 @@ describe('the speed walkthrough (#1307, batch 7)', () => {
       selector: 'section.inspector [aria-label="Speed segment 1 factor of clip.webm at position 1"]',
     })
     expect(shownId(at([speed], ['speed-range@s1', 'speed-factor@s1']))).toBe('finish')
+  })
+})
+
+describe('picture walkthroughs (#1307, batch 10)', () => {
+  const PICTURE_OPEN =
+    'section.inspector [role="group"][aria-label="Picture"] > .timeline-picture-summary > .timeline-disclosure[aria-expanded="true"]'
+  const POSITION = 'clip.webm at position 1'
+  const box = { left: 0.3, top: 0.4, width: 0.4, height: 0.2, start: 0, end: 10 }
+  const redaction = (id: string): RedactionRegion => ({ id, ...box, style: DEFAULT_REDACTION_STYLE })
+  const spotlight = (id: string): SpotlightRegion => ({ id, ...box, shape: 'rectangle', dim: DEFAULT_SPOTLIGHT_DIM })
+
+  /** The step shown for the clip with this picture, selected, and the label it points at; `page` is what is open. */
+  const shown = (walkthrough: Walkthrough, over: Partial<TimelineEntry> = {}, acknowledged: string[] = [], page = [PICTURE_OPEN]) => {
+    const at = world({
+      ...selectedClip({ entries: [entry({ id: 'e1', ...over })] }),
+      present: exactly(page),
+      acknowledged: new Set(acknowledged),
+    })
+    const step = currentStep(walkthrough, at)
+    if (step.kind === 'finish') return 'finish'
+    return [step.step.id, /aria-label="(.*)"\]/.exec(step.step.target(at)?.selector ?? '')?.[1]]
+  }
+  /** Walks settings steps in order, each done with **Next** on `subject`, to the last bubble. */
+  const expectSettings = (walkthrough: Walkthrough, over: Partial<TimelineEntry>, subject: string, steps: [string, string][]) => {
+    for (const [index, step] of steps.entries())
+      expect(shown(walkthrough, over, steps.slice(0, index).map(([id]) => `${id}@${subject}`))).toEqual(step)
+    expect(shown(walkthrough, over, steps.map(([id]) => `${id}@${subject}`))).toBe('finish')
+  }
+
+  it('open with the Picture group, which starts closed', () => {
+    for (const walkthrough of [COLOUR_WALKTHROUGH, ORIENTATION_WALKTHROUGH, CROP_WALKTHROUGH, REDACT_WALKTHROUGH, SPOTLIGHT_WALKTHROUGH, BACKGROUND_WALKTHROUGH])
+      expect(shown(walkthrough, {}, [], [])).toEqual(['picture-group', 'Picture'])
+  })
+
+  it('colour, orientation and crop are settings of the clip, each with Next', () => {
+    expectSettings(COLOUR_WALKTHROUGH, {}, 'e1', [
+      ['colour-dials', `Brightness of ${POSITION} (percent)`],
+      ['colour-look', `Look of ${POSITION}`],
+    ])
+    // The button's name says how far the clip is turned already.
+    expectSettings(ORIENTATION_WALKTHROUGH, { orientation: { rotation: 90 } }, 'e1', [
+      ['rotate', `Rotate ${POSITION} 90 degrees clockwise (currently 90 degrees)`],
+      ['flip', `Flip ${POSITION} horizontally`],
+    ])
+    expect(shown(ORIENTATION_WALKTHROUGH)).toEqual(['rotate', `Rotate ${POSITION} 90 degrees clockwise (currently 0 degrees)`])
+    expectSettings(CROP_WALKTHROUGH, {}, 'e1', [['crop-edges', `Crop left of ${POSITION} (percent)`]])
+  })
+
+  it('redact: + Add region, then the first region\'s settings; another region after an Undo is walked through afresh', () => {
+    expect(shown(REDACT_WALKTHROUGH)).toEqual(['add-redaction', `Add a redaction region on ${POSITION}`])
+    expectSettings(REDACT_WALKTHROUGH, { redactions: [redaction('r1'), redaction('r2')] }, 'r1', [
+      ['redaction-area', `Redaction region 1 left of ${POSITION} (percent)`],
+      ['redaction-window', `Redaction region 1 start of ${POSITION} in seconds`],
+      ['redaction-style', `Redaction region 1 style of ${POSITION}`],
+    ])
+    expect(shown(REDACT_WALKTHROUGH, { redactions: [redaction('r3')] }, ['redaction-area@r1'])[0]).toBe('redaction-area')
+    // A spotlight is not a redaction.
+    expect(shown(REDACT_WALKTHROUGH, { spotlights: [spotlight('s1')] })[0]).toBe('add-redaction')
+  })
+
+  it('spotlight: + Add region, then its area, window, shape and dim', () => {
+    expect(shown(SPOTLIGHT_WALKTHROUGH, { redactions: [redaction('r1')] })).toEqual(['add-spotlight', `Add a spotlight region on ${POSITION}`])
+    expectSettings(SPOTLIGHT_WALKTHROUGH, { spotlights: [spotlight('s1')] }, 's1', [
+      ['spotlight-area', `Spotlight region 1 left of ${POSITION} (percent)`],
+      ['spotlight-window', `Spotlight region 1 start of ${POSITION} in seconds`],
+      ['spotlight-shape', `Spotlight region 1 shape of ${POSITION}`],
+      ['spotlight-dim', `Spotlight region 1 dim of ${POSITION} (percent)`],
+    ])
+  })
+
+  it('background fill: done once the clip has one', () => {
+    expect(shown(BACKGROUND_WALKTHROUGH)).toEqual(['choose-background', `Background fill of ${POSITION}`])
+    expect(shown(BACKGROUND_WALKTHROUGH, { backgroundFill: { kind: 'blur' } })).toBe('finish')
   })
 })
 

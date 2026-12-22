@@ -26,6 +26,7 @@ import {
   addMenuSteps,
   clipEffectOpeningSteps,
   clipOnTimelineSteps,
+  clipPictureOpeningSteps,
   clipTimingOpeningSteps,
   effectMenuSteps,
   hasSplitClip,
@@ -220,6 +221,12 @@ describe('the Timing group, the Playhead sequence and a clip cut in two (#1307, 
       ...clipOnTimelineSteps.map((step) => step.id),
       'select-clip',
       'timing-group',
+    ])
+    // The Picture opening is the same, with the Picture group.
+    expect(clipPictureOpeningSteps.map((step) => step.id)).toEqual([
+      ...clipOnTimelineSteps.map((step) => step.id),
+      'select-clip',
+      'picture-group',
     ])
   })
 

@@ -323,7 +323,7 @@ With the plugin disabled, the items leave the menu, and an effect already on an 
 
 **Details.** Three dials, *brightness*, *contrast* and *saturation*, from {{COLOR_ADJUSTMENT_MIN}} to {{COLOR_ADJUSTMENT_MAX}} %, where 100 leaves the picture as it is, and a **Look** of **Grayscale** or **Sepia**, or none. **Reset** clears the group. A browser whose canvas cannot apply filters refuses to export — or to save a frame from — a timeline with colour adjustments, with a message saying so, rather than exporting it unadjusted; the preview still shows the adjustment.
 
-**Related.** [Picture ▸](timeline.md#picture) · [Copy settings and Paste settings](timeline.md#copy-settings-and-paste-settings)
+**Related.** [Picture ▸](timeline.md#picture) · [Copy settings and Paste settings](timeline.md#copy-settings-and-paste-settings) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Orientation
 
@@ -333,7 +333,7 @@ With the plugin disabled, the items leave the menu, and an effect already on an 
 
 **Details.** One button rotates 90° clockwise each press, through 90°, 180° and 270° and back; two toggles flip horizontally and vertically; **Reset** clears all three. A quarter-turned clip letterboxes into the frame like any portrait source and reshapes the output frame the same way. Orientation composes with zooms, transitions and colour, and is applied after the crop.
 
-**Related.** [Crop](#crop) · [The output frame](concepts.md#the-output-frame)
+**Related.** [Crop](#crop) · [The output frame](concepts.md#the-output-frame) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Crop
 
@@ -343,7 +343,7 @@ With the plugin disabled, the items leave the menu, and an effect already on an 
 
 **Details.** Four fields, *left*, *right*, *top* and *bottom*, in percent of the source. Only the kept region renders; each axis always keeps at least {{CROP_MIN_KEPT_PERCENT}} % of the source. The crop applies in the source's own space, before orientation, and reshapes the output frame like any source. **Reset** clears it. **Adjust visually…** beside the fields opens the [crop editor](visual-editors.md#what-each-editor-shows).
 
-**Related.** [Orientation](#orientation) · [Background fill](#background-fill) · [Visual editors](visual-editors.md)
+**Related.** [Orientation](#orientation) · [Background fill](#background-fill) · [Visual editors](visual-editors.md) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Redact a region
 
@@ -367,7 +367,7 @@ The region shows in the preview as you play, and is drawn into the export, a [sa
 
 **If a blurred region cannot be drawn.** A browser without canvas filters refuses the export and the saved frame outright, naming the redaction, rather than writing out the thing you meant to hide — the same rule [colour adjustments](#colour-adjustments) follow. Switching that region to Pixelate or Solid exports anywhere, since neither needs the filter.
 
-**Related.** [Spotlight a region](#spotlight-a-region) · [Crop](#crop) · [Background fill](#background-fill) · [Copy settings and Paste settings](timeline.md#copy-settings-and-paste-settings) · [Visual editors](visual-editors.md)
+**Related.** [Spotlight a region](#spotlight-a-region) · [Crop](#crop) · [Background fill](#background-fill) · [Copy settings and Paste settings](timeline.md#copy-settings-and-paste-settings) · [Visual editors](visual-editors.md) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Spotlight a region
 
@@ -393,7 +393,7 @@ The dimming shows in the preview as you play, and is drawn into the export, a [s
 
 **A redaction is dimmed with the rest of the picture.** A [redaction](#redact-a-region) outside every lit region is dimmed by the same amount as the picture around it, and one inside a lit region stays as bright as that region. A redaction across a region's edge is dimmed on the outside and left alone on the inside, following a soft edge's ramp like any other part of the picture. The dim only darkens what is already drawn, so it never brings back what a redaction hides.
 
-**Related.** [Redact a region](#redact-a-region) · [Zooms](#zooms) · [Crop](#crop) · [Copy settings and Paste settings](timeline.md#copy-settings-and-paste-settings) · [Visual editors](visual-editors.md)
+**Related.** [Redact a region](#redact-a-region) · [Zooms](#zooms) · [Crop](#crop) · [Copy settings and Paste settings](timeline.md#copy-settings-and-paste-settings) · [Visual editors](visual-editors.md) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Background fill
 
@@ -403,7 +403,7 @@ The dimming shows in the preview as you play, and is drawn into the export, a [s
 
 **Details.** **None** leaves the frame's black bars; **Blur** fills them with a blurred, cover-fit copy of the clip's own current frame; **Color** fills them with a flat colour you pick. The backdrop renders behind the normally fitted clip, moves and fades with it through zooms and transitions, and never reshapes the output frame. A clip that already fills the frame draws no backdrop.
 
-**Related.** [Crop](#crop) · [The output frame](concepts.md#the-output-frame)
+**Related.** [Crop](#crop) · [The output frame](concepts.md#the-output-frame) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Shape mask
 

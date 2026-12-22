@@ -312,6 +312,12 @@ test.describe('guide walkthroughs (#1303)', () => {
       'Fade in from black and fade out to black',
       'Speed segments and pauses',
       'Zooms',
+      'Colour adjustments',
+      'Orientation',
+      'Crop',
+      'Redact a region',
+      'Spotlight a region',
+      'Background fill',
     ])
   })
 
