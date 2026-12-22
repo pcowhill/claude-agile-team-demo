@@ -2948,7 +2948,13 @@ function alignReplayClock(
   sourceTime: number,
   drift = AUDIO_DRIFT_EPSILON,
 ): void {
+  const probe = element as TrackReplayElement & { ended?: boolean; duration?: number }
   if (shouldPlay) {
+    if (element.paused && probe.ended === true && Math.abs(element.currentTime - sourceTime) <= START_SEEK_EPSILON) {
+      // MEASUREMENT ONLY (#1334): candidate fix 1, an ended element is not restarted.
+      console.log(`PROBE1334 ended-in-window ct=${element.currentTime.toFixed(4)} src=${sourceTime.toFixed(4)}`)
+      return
+    }
     if (element.paused) {
       // Cued already (the pipeline cues every track and overlay to the
       // window's start before playback, and the paused branch below keeps
@@ -2965,6 +2971,16 @@ function alignReplayClock(
       element.currentTime = sourceTime
     }
   } else {
+    const atNaturalEnd = probe.duration !== undefined && sourceTime >= probe.duration - 0.001
+    if (!element.paused && (element.currentTime < sourceTime || atNaturalEnd) && sourceTime - element.currentTime <= drift) {
+      // MEASUREMENT ONLY (#1334): candidate fix 2, an element short of its
+      // out-point plays on to it rather than pausing on the clock.
+      console.log(`PROBE1334 play-on ct=${element.currentTime.toFixed(4)} src=${sourceTime.toFixed(4)} dur=${probe.duration}`)
+      return
+    }
+    if (!element.paused) {
+      console.log(`PROBE1334 pause ct=${element.currentTime.toFixed(4)} src=${sourceTime.toFixed(4)} ended=${probe.ended}`)
+    }
     if (!element.paused) element.pause()
     // Keep the paused element cued to the position (its in-point while the
     // clock is before the window) so starting is only ever a play().

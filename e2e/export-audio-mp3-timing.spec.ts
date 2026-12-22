@@ -217,6 +217,14 @@ function toneAfterQuietHead(head: number): Buffer {
  * in-point trims it off, so the tone is still the track's first sound.
  */
 async function exportAgainstReference(page: Page, browserName: string, headTrim = 0) {
+  // MEASUREMENT ONLY (#1334): the app's PROBE1334 lines, deduplicated in order.
+  const appLines: string[] = []
+  page.on('console', (message) => {
+    const text = message.text()
+    if (!text.startsWith('PROBE1334')) return
+    const short = text.slice(10)
+    if (appLines[appLines.length - 1] !== short) appLines.push(short)
+  })
   await page.goto('./')
   // A click first gives the page the user activation an AudioContext needs.
   await page.getByRole('heading', { name: 'Browser Video Editor' }).click()
@@ -259,7 +267,7 @@ async function exportAgainstReference(page: Page, browserName: string, headTrim 
       `Reference: ${reference.duration.toFixed(4)} s, tone ${reference.onset.toFixed(4)}–` +
       `${reference.offset.toFixed(4)} s. Export lag ${(lag * 1000).toFixed(1)} ms, opening level ${exported.level.toFixed(3)}. ` +
       `PROBE1334 ${browserName} trim=${headTrim} lag=${(lag * 1000).toFixed(1)} ` +
-      `span=${((exported.offset - exported.onset) * 1000).toFixed(1)} up=${exported.arrivals.join(',')}`,
+      `span=${((exported.offset - exported.onset) * 1000).toFixed(1)} up=${exported.arrivals.join(',')} app=[${appLines.join(' | ')}]`,
   )
   return { exported, lag }
 }
