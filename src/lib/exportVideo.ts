@@ -3569,7 +3569,7 @@ export async function exportTimeline(
     // trimmed-off audio, and run that much late for its whole length.
     for (const { track, element } of recordedTracks) {
       throwIfAborted()
-      await cueTo(element, track.url, audioTrackPlaybackAt(track, windowStart).sourceTime)
+      await cueTo(element, track.url, 0)
     }
     // Overlay layers (#146) load and cue up front: it validates each source
     // decodes, and the element holds the right first frame from the very

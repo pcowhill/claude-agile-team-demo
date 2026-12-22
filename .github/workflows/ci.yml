@@ -308,7 +308,8 @@ jobs:
       # here, in one job (#586); with a job per browser the job's log is
       # already one browser's (#1047), and with shards one shard's.
       - name: Browser tests
-        run: npm run test:e2e -- --project=${{ matrix.project }} --shard=${{ matrix.shard }}/3
+        # MEASUREMENT ONLY (#1108): never merged. The head-trim test with the tracks' up-front cue removed: it must fail.
+        run: npm run test:e2e -- --project=${{ matrix.project }} e2e/export-audio-mp3-timing.spec.ts -g "trimmed" --repeat-each=5 --retries=0 --reporter=line --workers=2
 
       - uses: actions/upload-artifact@v4
         if: failure()
