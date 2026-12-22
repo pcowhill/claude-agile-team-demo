@@ -102,7 +102,12 @@
      user had just given it. */
   overflow-y: auto;
   flex: 0 1 auto;
-  min-height: 0;
+  /* Room for one row, whatever the header leaves (#1398): without a floor
+     the list gave way to nothing in a panel little taller than its header,
+     as the guide leaves the library in a narrow window. With it the panel
+     scrolls instead (PanelLayout.css). A row on one line is 39px, so the
+     floor is under it and a short list stays its rows' height. */
+  min-height: 2.4rem;
 }
 
 /* A small gap between the items and the scrollbar (#460, feedback #457),

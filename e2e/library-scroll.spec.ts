@@ -6,6 +6,7 @@ import { expectDefaultArrangement } from './panelDividers'
 import { sineWav } from './sineWav'
 import { FRESH_PROFILE } from '../src/test/listLayout'
 import { showTimelineList } from './timelineListTab'
+import { bubble, CLIP, importClip, startWalkthrough } from './walkthrough'
 
 // This spec measures the fresh-profile default arrangement, which follows
 // the window across 700px, so it starts with nothing stored rather than
@@ -227,6 +228,55 @@ test('the list stays inside its panel and scrolls there, at window heights the 5
   await expectDefaultArrangement(page, 360)
   await expectInsidePanel('at 360×640 with 30 rows')
   expect(await scrolls(), 'the list scrolls at 360×640 with 30 rows').toBe(true)
+})
+
+/**
+ * The list keeps room for one row (#1398). In a narrow window every panel
+ * shares one column, and opening the guide there left the library 77px at
+ * 700×800: the header took it all, the list shrank to 0px and the panel had
+ * nothing to scroll. The user sees no clip, and a guide walkthrough's
+ * "press its Add" outlined nothing. So here the walkthrough does the
+ * scrolling and its outline is checked too, on a list row and on a card.
+ */
+test('a library squeezed by the guide in a narrow window still brings a clip into view (#1398)', async ({ page }, testInfo) => {
+  const panel = page.getByRole('region', { name: 'Media library' })
+  const add = page.getByRole('button', { name: `Add ${CLIP} to timeline` })
+  /** How much of Add's height the library's list and panel show, and whether the outline is around it. */
+  const shown = () =>
+    add.evaluate((button) => {
+      const box = button.getBoundingClientRect()
+      const list = button.closest('.clip-list')!.getBoundingClientRect()
+      const frame = button.closest('.library-panel')!.getBoundingClientRect()
+      const visible = Math.min(box.bottom, list.bottom, frame.bottom) - Math.max(box.top, list.top, frame.top)
+      const highlight = document.querySelector<HTMLElement>('[data-testid="walkthrough-highlight"]')
+      const outline = highlight === null || highlight.hidden ? null : highlight.getBoundingClientRect()
+      return {
+        // A share, since a panel scrolls to a whole pixel and its content need not lie on one.
+        wholeButton: visible >= box.height * 0.95,
+        outlined: outline !== null && outline.top <= box.top + 1 && outline.bottom >= box.bottom - 1,
+      }
+    })
+
+  for (const [width, height] of [
+    [700, 800],
+    [390, 844],
+  ] as const) {
+    await page.setViewportSize({ width, height })
+    await page.goto('./')
+    await importClip(page)
+    await expect(add).toBeAttached()
+    await startWalkthrough(page, 'editing-video/zooms', 'Zooms')
+    await expect(bubble(page)).toHaveAttribute('data-step', 'add-to-timeline')
+    await expect.poll(shown, { message: `Add at ${width}×${height}, in the list view` }).toEqual({ wholeButton: true, outlined: true })
+    await page.screenshot({ path: testInfo.outputPath(`library-squeezed-${width}x${height}.png`) })
+    await expectWithin(panel.locator('.clip-list'), panel, { axis: 'x', what: 'the clip list' })
+    // A walkthrough scrolls its control into view when its step starts, so
+    // the card is scrolled to as a user would.
+    await chooseView(page, 'Thumbnails')
+    await add.scrollIntoViewIfNeeded()
+    await expect.poll(shown, { message: `Add at ${width}×${height}, on a card` }).toEqual({ wholeButton: true, outlined: true })
+    await chooseView(page, 'List')
+  }
 })
 
 test('a small library does not scroll and reserves no space (#308)', async ({ page }) => {
