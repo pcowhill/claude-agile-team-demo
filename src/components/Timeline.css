@@ -679,12 +679,27 @@
 }
 
 /* A number field and its slider (#426), kept together: the rows around them
-   wrap, and a value separated from its own slider by a line break would be
-   worse than either row being one line longer. */
+   wrap between pairs, not inside one. Where a line is too narrow for a
+   label, its number and its slider, as in the Inspector at 1280px with the
+   guide docked, the slider first narrows, to 3.5rem, and below that goes
+   under its own number at full width (#1362). Kept beside the number there,
+   Brightness's would be 31px, which leaves its thumb 15px to travel. The
+   5rem is each slider's own width, below. */
 .timeline-field {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.3rem;
+}
+
+.timeline-field > input[type='range'],
+.timeline-field > .timeline-slider {
+  flex: 1 1 3.5rem;
+  max-width: 5rem;
+}
+
+.timeline-field input[type='range'] {
+  min-width: 0;
 }
 
 /* A box's own visible label and the box, as one item in the row's
