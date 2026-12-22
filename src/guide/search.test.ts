@@ -274,6 +274,8 @@ describe('ranking within a kind (#1315)', () => {
       ['save', 'projects › Save and Save As…'],
       ['duck', 'audio › Duck others'],
       ['saved where', 'concepts › What is saved where'],
+      // Adding a title to the video, not renaming the project (#1329).
+      ['title', 'text-and-subtitles › Adding a title or text overlay'],
     ])('`%s` finds %s first', (query, expected) => {
       expect(top(query)).toBe(expected)
     })

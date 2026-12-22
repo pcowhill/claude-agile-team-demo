@@ -502,7 +502,7 @@ This list is checked against the running editor in CI: a control the app shows a
 
 - **Tail x** — an arrow in an expanded shape group row › Tail; the tail's distance across the frame, 0 to 1. [Shapes and annotations › Arrows and lines](shapes-and-annotations.md#arrows-and-lines)
 - **Tail y** — an arrow in an expanded shape group row › Tail; the tail's distance down the frame, 0 to 1. [Shapes and annotations › Arrows and lines](shapes-and-annotations.md#arrows-and-lines)
-- **Text overlay** — Add ▾. [Text and subtitles › Adding a text overlay](text-and-subtitles.md#adding-a-text-overlay)
+- **Text overlay** — Add ▾. [Text and subtitles › Adding a title or text overlay](text-and-subtitles.md#adding-a-title-or-text-overlay)
 - **Thumbnails** — the media library's View ▾; the thumbnail layout. [Media library › List and Thumbnail views](media-library.md#list-and-thumbnail-views)
 - **Time fields** — Settings; shows the boxes where you type a time in seconds or as minutes and seconds (1:23.500). [Settings › Time fields](settings.md#time-fields)
 - **Timeline** — the header's View ▾; shows or hides the graphical Timeline panel, or brings it to the front of its stack. And the panel's tab: click it to show the panel, drag it to move or stack the panel. [Timeline › The tracks](graphical-timeline.md#the-tracks) · [Panels › Closing and reopening a panel](panels.md#closing-and-reopening-a-panel)

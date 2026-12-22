@@ -1,8 +1,8 @@
 # Text and subtitles
 
-Words on the picture: titles, captions, labels and imported subtitles, each a **text overlay** — a block of text at a point in the frame for a window of time, drawn above everything else. This page covers [adding a text overlay](#adding-a-text-overlay), [its properties](#the-properties), [fading it in and out](#fade-in-and-fade-out), [how it renders](#how-text-renders) in the preview and the export, [importing subtitles](#subtitles-from-an-srt-file) from an `.srt` file, [the default subtitle style](#the-default-subtitle-style) that restyles them all at once, and [pinned properties](#pinned-properties). Placing the block by dragging it instead of typing its centre is the [visual text editor](visual-editors.md#what-each-editor-shows). Where the Text section sits among the timeline's rows is on [Timeline List](timeline.md#the-five-sections).
+Words on the picture: titles, captions, labels and imported subtitles, each a **text overlay** — a block of text at a point in the frame for a window of time, drawn above everything else. This page covers [adding a title or text overlay](#adding-a-title-or-text-overlay), [its properties](#the-properties), [fading it in and out](#fade-in-and-fade-out), [how it renders](#how-text-renders) in the preview and the export, [importing subtitles](#subtitles-from-an-srt-file) from an `.srt` file, [the default subtitle style](#the-default-subtitle-style) that restyles them all at once, and [pinned properties](#pinned-properties). Placing the block by dragging it instead of typing its centre is the [visual text editor](visual-editors.md#what-each-editor-shows). Where the Text section sits among the timeline's rows is on [Timeline List](timeline.md#the-five-sections).
 
-## Adding a text overlay
+## Adding a title or text overlay
 
 **Where to find it.** Timeline List header › **Add ▾** › **Text overlay**.
 

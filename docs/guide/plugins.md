@@ -138,7 +138,7 @@ What is placed is ordinary: the text overlays appear in the Text section and the
 
 The gallery works from the keyboard: the arrow keys move between templates, **Tab** moves on to the words, **Enter** places, and **Esc** closes it without placing anything.
 
-**Related.** [Adding a text overlay](text-and-subtitles.md#adding-a-text-overlay) · [Adding a shape group](shapes-and-annotations.md#adding-a-shape-group) · [Fade-in and fade-out](text-and-subtitles.md#fade-in-and-fade-out)
+**Related.** [Adding a title or text overlay](text-and-subtitles.md#adding-a-title-or-text-overlay) · [Adding a shape group](shapes-and-annotations.md#adding-a-shape-group) · [Fade-in and fade-out](text-and-subtitles.md#fade-in-and-fade-out)
 
 ## Sound library
 
