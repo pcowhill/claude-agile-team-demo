@@ -176,6 +176,24 @@ worse than no test, because it manufactures false confidence.
   finds both:
   `git grep -n "requestAnimationFrame(record)" 6343b86 -- e2e` returns 2
   hits.
+- **A flake fix that sets or relies on a tolerance says what the exact
+  value is** (#1365). The PR body names the value a correct product gives.
+  It then explains each measured reading that differs from it, in one of
+  two ways: a limit of the measurement, with its size, or a defect in the
+  product. A reading nobody can explain is filed as a `bug` before the PR
+  opens. That a reading falls inside the bound explains nothing: the bound
+  may be hiding the defect. #1341 is the worked example. Two export specs
+  failed because a busy machine skipped frames, so it relied on the
+  frames' total time instead, 1900 to 2100 ms for a 2 s video. In the
+  lightest-loaded round of the measurement on #1274, 7 of 16 exports read
+  2100 ms, and the thread concluded "This is not a product bug". It was
+  one: the file kept a frame composed after the video's end. The test
+  failed again some ten hours later, at 2200 ms (#1357), and fixing the
+  export let both specs assert exactly 2000. #1333 went the other way. It
+  widened a bound for #1108 and reported that some tones also came out
+  short, which latency did not explain. Its review filed that as #1334,
+  and measuring it found #1335, a replayed fragment in 32 of 300 Chromium
+  exports.
 - **Never read a value once, straight after a synthetic input.** A browser
   driver's `keyboard.press` or `mouse.up` resolves when the event has been
   *dispatched*, not when the framework has committed the render it causes,

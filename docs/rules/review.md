@@ -56,7 +56,9 @@ Evaluate against:
   in `development.md`, "Pull Requests").
 - architecture and fit with existing code
 - maintainability and readability
-- tests: do they exist, pass, and provide real evidence of correctness?
+- tests: do they exist, pass, and provide real evidence of correctness? For
+  a flake fix with a tolerance, does the PR explain every measured reading
+  that is not the exact value (`quality-and-ci.md`, #1365)?
 - documentation: a user-facing change carries its `docs/guide/` update (the
   Definition of Done in `development.md`), and the update says what the
   code does — spot-check one stated fact against the code or the running
