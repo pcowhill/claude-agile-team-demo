@@ -32,9 +32,30 @@ async function expectPointsAt(page: Page, id: string, control: Locator) {
   await expectBubbleClear(page, id)
 }
 
+/**
+ * The last bubble, off the open dialog's **Cancel** and **Export**: it says
+ * to press **Export**, and has no control of its own to sit beside. Read as
+ * boxes, since a bubble that has just moved lets clicks through for a
+ * moment, which would hide that it covers them.
+ */
 async function expectFinish(page: Page, text: string) {
   await expect(bubble(page)).toHaveAttribute('data-step', 'finish')
   await expect(bubble(page)).toContainText(text)
+  await expect
+    .poll(
+      () =>
+        page.evaluate(() => {
+          const box = document.querySelector('[data-testid="walkthrough"]')!.getBoundingClientRect()
+          const inside = box.left >= 0 && box.top >= 0 && box.right <= window.innerWidth && box.bottom <= window.innerHeight
+          const covered = [...document.querySelectorAll('.export-dialog-actions > button')].filter((button) => {
+            const under = button.getBoundingClientRect()
+            return box.left < under.right && under.left < box.right && box.top < under.bottom && under.top < box.bottom
+          })
+          return { inside, covered: covered.map((button) => button.textContent) }
+        }),
+      { message: "the last bubble inside the window and off the dialog's buttons" },
+    )
+    .toEqual({ inside: true, covered: [] })
 }
 
 test.use({ storageState: FRESH_PROFILE })

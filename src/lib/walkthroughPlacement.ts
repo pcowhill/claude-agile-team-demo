@@ -64,7 +64,9 @@ function union(boxes: readonly Box[]): Box {
  * 3. Else as if nothing were avoided: step 1's rule alone (#1303's).
  *
  * With no target, or no side with room, it sits at the bottom centre of
- * the window.
+ * the window. With no target, that spot can lie over the boxes in `avoid`,
+ * such as an open dialog's buttons under a walkthrough's last bubble
+ * (#1307); it then goes beside them, in step 2's order, with no arrow.
  */
 export function placeBubble(
   target: Box | null,
@@ -78,9 +80,11 @@ export function placeBubble(
     side: 'none',
     arrow: 0,
   }
-  if (target === null) return fallback
-  const centreX = target.left + target.width / 2
-  const centreY = target.top + target.height / 2
+  if (target === null && avoid.length === 0) return fallback
+  // With no target there is nothing to centre on but the avoided boxes.
+  const anchor = target ?? union(avoid)
+  const centreX = anchor.left + anchor.width / 2
+  const centreY = anchor.top + anchor.height / 2
   const maxLeft = view.width - size.width - WINDOW_MARGIN
   const maxTop = view.height - size.height - WINDOW_MARGIN
   const fitsAcross = size.width <= view.width - 2 * WINDOW_MARGIN
@@ -105,7 +109,16 @@ export function placeBubble(
   }
   const clear = (placed: BubblePlacement): boolean => {
     const box = { left: placed.left, top: placed.top, width: size.width, height: size.height }
-    return !boxesOverlap(box, target) && avoid.every((other) => !boxesOverlap(box, other))
+    return (target === null || !boxesOverlap(box, target)) && avoid.every((other) => !boxesOverlap(box, other))
+  }
+
+  if (target === null) {
+    if (clear(fallback)) return fallback
+    for (const side of ['right', 'left', 'below', 'above'] as const) {
+      const placed = on(side, anchor)
+      if (placed !== null) return { ...placed, side: 'none', arrow: 0 }
+    }
+    return fallback
   }
 
   const sides = ['below', 'above', 'right', 'left'] as const

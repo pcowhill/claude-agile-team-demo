@@ -47,7 +47,7 @@ export const EXPORT_DIALOG_WALKTHROUGH: Walkthrough = {
   steps: exportDialogSteps([
     setting(
       'export-start',
-      '**Export** makes the file, from the settings above it. It runs in real time: 30 seconds of video take about 30 seconds. **Cancel** closes the dialog instead. Press **Next**.',
+      '**Export** makes the file, from the settings above it. It runs in real time: 30 seconds of video take about 30 seconds. **Cancel** closes the dialog instead. Press **Next** first, since exporting closes the dialog.',
       EXPORT_BUTTON,
     ),
   ]),
@@ -152,7 +152,7 @@ export const EXPORT_RANGE_WALKTHROUGH: Walkthrough = {
 
 const soundStep = setting(
   'export-sound',
-  '**Export** now saves only the sound, mixed as the **Preview** plays it. The picture\'s size and frame rate are gone from the dialog. Press **Next**.',
+  '**Export** now saves only the sound, mixed as the **Preview** plays it. The picture\'s size and frame rate are gone from the dialog. Press **Next** first, since exporting closes the dialog.',
   EXPORT_BUTTON,
 )
 

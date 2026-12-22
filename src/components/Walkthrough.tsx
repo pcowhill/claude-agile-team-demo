@@ -92,8 +92,23 @@ function clippingAncestors(element: Element): Element[] {
  * bubble moves as a menu opens and comes back as it closes.
  */
 function openMenus(): Box[] {
-  return [...document.querySelectorAll('[role="menu"]')].flatMap((menu) => {
-    const rect = menu.getBoundingClientRect()
+  return boxesOf('[role="menu"]')
+}
+
+/**
+ * The buttons of the dialogs open on the page (#1307): **Export** and
+ * **Cancel**, say. A bubble with no control to sit beside, such as the last
+ * one, goes to the bottom of the window, where a dialog has its buttons,
+ * and the export walkthroughs' last bubbles are about them.
+ */
+function dialogButtons(): Box[] {
+  return boxesOf('[role="dialog"] .dialog-actions')
+}
+
+/** The boxes of the elements matching `selector` that take up room. */
+function boxesOf(selector: string): Box[] {
+  return [...document.querySelectorAll(selector)].flatMap((element) => {
+    const rect = element.getBoundingClientRect()
     return rect.width > 0 && rect.height > 0 ? [{ left: rect.left, top: rect.top, width: rect.width, height: rect.height }] : []
   })
 }
@@ -312,7 +327,7 @@ export function Walkthrough({
             shown,
             { width: bubble.offsetWidth, height: bubble.offsetHeight },
             { width: window.innerWidth, height: window.innerHeight },
-            openMenus(),
+            shown === null ? dialogButtons() : openMenus(),
           )
           bubble.style.left = `${placed.left}px`
           bubble.style.top = `${placed.top}px`

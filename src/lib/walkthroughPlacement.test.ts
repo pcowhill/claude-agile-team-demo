@@ -181,6 +181,22 @@ describe('placeBubble (#1303)', () => {
     }
   })
 
+  it('with no control, keeps off an open dialog\'s buttons when the bottom centre would cover them (#1307)', () => {
+    // The Export dialog's actions row at 1280x800, and at 390x700, where only above has room.
+    const row = { left: 469, top: 738, width: 342, height: 22 }
+    const beside = placeBubble(null, SIZE, { width: 1280, height: 800 }, [row])
+    expect(boxesOverlap({ left: beside.left, top: beside.top, ...SIZE }, row)).toBe(false)
+    expect(beside).toMatchObject({ side: 'none', left: row.left + row.width + BUBBLE_GAP })
+    const narrow = { left: 37, top: 646, width: 316, height: 22 }
+    expect(placeBubble(null, SIZE, { width: 390, height: 700 }, [narrow])).toMatchObject({
+      side: 'none',
+      top: narrow.top - BUBBLE_GAP - SIZE.height,
+    })
+    // Buttons the bottom centre does not cover move nothing.
+    const high = { ...row, top: 100 }
+    expect(placeBubble(null, SIZE, VIEW, [high])).toEqual(placeBubble(null, SIZE, VIEW))
+  })
+
   it('with no control, or no side with room, sits at the bottom centre', () => {
     expect(placeBubble(null, SIZE, VIEW)).toMatchObject({ side: 'none', left: 480 })
     const everywhere = { left: 0, top: 0, width: 1280, height: 720 }
