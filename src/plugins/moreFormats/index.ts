@@ -137,7 +137,7 @@ export function activate(): () => void {
       exportTimeline(timeline, {
         ...options,
         container: { label: 'PNG image sequence', candidates: [], candidatesWithAudio: [] },
-        sink: createPngSequenceFrameSink({ frameRate: options.frameRate, end: exportWindow(timeline, options.range).end }),
+        sink: createPngSequenceFrameSink({ frameRate: options.frameRate, window: exportWindow(timeline, options.range) }),
       }),
   })
   exportFormats.register({

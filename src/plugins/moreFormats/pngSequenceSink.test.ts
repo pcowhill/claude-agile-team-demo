@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { lastTickBefore } from '../exportTicks'
+import { lastTickIn } from '../exportTicks'
 import { createPngSequenceFrameSink, pngSequenceFrameName } from './pngSequenceSink'
 import { zipCrc32 } from './zipStore'
 
@@ -147,7 +147,7 @@ describe('PNG image sequence sink (#865)', () => {
     // A 2 s export at 120 fps from a 60 Hz pipeline whose last frame lands
     // one refresh early, at 118/60 s: tick 236. Ticks 237 to 239 are still
     // before the end, so they hold it, and the archive has 2 × 120 files.
-    const sink = createPngSequenceFrameSink({ frameRate: 120, end: 2 })
+    const sink = createPngSequenceFrameSink({ frameRate: 120, window: { start: 0, end: 2 } })
     for (let index = 0; index <= 118; index += 1) sink.frame(pipeline(`f${index}`), index / 60)
     const files = await unzip(await sink.finish())
     expect(files).toHaveLength(240)
@@ -159,24 +159,43 @@ describe('PNG image sequence sink (#865)', () => {
 
   it('ends a range on the last tick before its end, not on the tick at it', async () => {
     useFakeCanvases()
-    // A range from 4.0 s to 4.5 s at 10 fps is ticks 40 to 44: five files.
-    const sink = createPngSequenceFrameSink({ frameRate: 10, end: 4.5 })
+    // A range from 4.0 s to 4.5 s at 10 fps is ticks 0 to 4: five files.
+    const sink = createPngSequenceFrameSink({ frameRate: 10, window: { start: 4, end: 4.5 } })
     sink.frame(pipeline('x'), 4.0)
     sink.frame(pipeline('y'), 4.1)
     const files = await unzip(await sink.finish())
     expect(files.map(([, data]) => data)).toEqual(['x', 'y', 'y', 'y', 'y'])
-    expect(lastTickBefore(4.5, 10)).toBe(44)
+    expect(lastTickIn({ start: 4, end: 4.5 }, 10)).toBe(4)
     // A time on a tick by floating point still ends just before it.
-    expect(lastTickBefore(0.7, 20)).toBe(13)
-    expect(lastTickBefore(2, 120)).toBe(239)
+    expect(lastTickIn({ start: 0, end: 0.7 }, 20)).toBe(13)
+    expect(lastTickIn({ start: 0, end: 2 }, 120)).toBe(239)
+  })
+
+  it('writes rate × duration files for a range that starts between ticks (#1360)', async () => {
+    useFakeCanvases()
+    // 2.25 s to 2.75 s at 10 fps, composed at 60 Hz: five files, the first
+    // showing the range's own first frame and each next one 0.1 s on.
+    const sink = createPngSequenceFrameSink({ frameRate: 10, window: { start: 2.25, end: 2.75 } })
+    for (let index = 0; index <= 30; index += 1) sink.frame(pipeline(`f${index}`), 2.25 + index / 60)
+    const files = await unzip(await sink.finish())
+    expect(files.map(([, data]) => data)).toEqual(['f0', 'f6', 'f12', 'f18', 'f24'])
+  })
+
+  it('shows a late first frame from the range\'s start, so the count still holds (#1360)', async () => {
+    useFakeCanvases()
+    const sink = createPngSequenceFrameSink({ frameRate: 10, window: { start: 0, end: 0.5 } })
+    sink.frame(pipeline('late'), 0.23)
+    sink.frame(pipeline('next'), 0.3)
+    const files = await unzip(await sink.finish())
+    expect(files.map(([, data]) => data)).toEqual(['late', 'late', 'late', 'next', 'next'])
   })
 
   it('gives no file to a frame the pipeline composes at or past the window end', async () => {
     useFakeCanvases()
-    // A range ending at 1.5 s at 30 fps is ticks up to 44. The pipeline
-    // composed one more frame, at 1.517 s (tick 45), as measured.
-    const sink = createPngSequenceFrameSink({ frameRate: 30, end: 1.5 })
-    sink.frame(pipeline('in'), 1.4999)
+    // A range of one tick at 30 fps, ending at 1.5 s. The pipeline composed
+    // one more frame, at 1.517 s, as measured.
+    const sink = createPngSequenceFrameSink({ frameRate: 30, window: { start: 1.5 - 1 / 30, end: 1.5 } })
+    sink.frame(pipeline('in'), 1.5 - 1 / 30)
     sink.frame(pipeline('past'), 1.5167)
     const files = await unzip(await sink.finish())
     expect(files.map(([, data]) => data)).toEqual(['in'])
@@ -186,7 +205,7 @@ describe('PNG image sequence sink (#865)', () => {
 
   it('refuses an export whose held tail would pass the ZIP file count', async () => {
     useFakeCanvases()
-    const sink = createPngSequenceFrameSink({ frameRate: 1, end: 65536 })
+    const sink = createPngSequenceFrameSink({ frameRate: 1, window: { start: 0, end: 65536 } })
     sink.frame(pipeline('first'), 0)
     // Ticks 0 to 65,535 are 65,536 files.
     await expect(sink.finish()).rejects.toThrow(/at most 65,535 files/)

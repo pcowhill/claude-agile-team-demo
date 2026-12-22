@@ -213,7 +213,7 @@ describe('the Animated WebP sink\'s sampling (#858)', () => {
       const tick = tickToKeep(time, ticks.at(-1), 10, window)
       if (tick !== null) ticks.push(tick)
     }
-    return tickDurations(ticks, 10, window?.end)
+    return tickDurations(ticks, 10, window)
   }
 
   it('lasts exactly the exported window, however late the last frame is composed (#1357)', () => {
@@ -231,6 +231,22 @@ describe('the Animated WebP sink\'s sampling (#858)', () => {
     expect(durations([0.23, 0.3, 0.4], { start: 0, end: 0.5 })).toEqual([300, 100, 100])
     expect(durations([0.23], { start: 0, end: 0.1 })).toEqual([100])
     expect(durations([1.5, 1.6, 1.8], { start: 1.5, end: 1.8 })).toEqual([100, 200])
+  })
+
+  it('counts a range\'s ticks from its own start, so one starting between ticks is not longer (#1360)', () => {
+    const composed = (start: number, end: number) => {
+      const times: number[] = []
+      for (let index = 0; start + index / 60 < end + 1 / 60; index += 1) times.push(start + index / 60)
+      return durations(times, { start, end })
+    }
+    // Whole numbers of ticks, starting between two: 2 s and 0.5 s.
+    expect(composed(2.05, 4.05)).toEqual(Array(20).fill(100))
+    expect(composed(2.25, 2.75)).toEqual(Array(5).fill(100))
+    // Not a whole number of ticks: rounded up to the next, never down.
+    expect(composed(2.09, 2.11)).toEqual([100])
+    expect(composed(1.27, 2.32)).toEqual(Array(11).fill(100))
+    // A skipped tick and a late last frame, as in the whole project.
+    expect(durations([2.25, 2.35, 2.56, 2.93], { start: 2.25, end: 2.75 })).toEqual([100, 200, 200])
   })
 
   it('rounds on the running clock, so a rate that does not divide 1000 keeps exact time', () => {

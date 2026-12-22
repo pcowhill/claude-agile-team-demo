@@ -113,7 +113,7 @@ export function createGifFrameSink(options: GifSinkOptions = {}): ExportFrameSin
     },
     async finish() {
       if (pending === null) throw new Error('The export produced no frames.')
-      write(pending, tickDurations([pending.tick], GIF_FRAME_RATE, options.window?.end)[0])
+      write(pending, tickDurations([pending.tick], GIF_FRAME_RATE, options.window)[0])
       encoder.finish()
       // Copy the encoder's view into a fresh buffer: BlobPart wants a plain
       // ArrayBuffer-backed array, and the copy detaches the Blob from the

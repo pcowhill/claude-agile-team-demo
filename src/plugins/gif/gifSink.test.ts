@@ -129,6 +129,16 @@ describe('createGifFrameSink (#198, #1358)', () => {
     expect(await encode([1.73, 1.85], { start: 1.5, end: 1.8 })).toEqual([[0, 300]])
   })
 
+  it('lasts as long as a range that starts between ticks (#1360)', async () => {
+    expect(await encode([2.25, 2.35, 2.45, 2.55, 2.65, 2.77], { start: 2.25, end: 2.75 })).toEqual([
+      [0, 100],
+      [1, 100],
+      [2, 100],
+      [3, 100],
+      [4, 100],
+    ])
+  })
+
   it('rejects when the pipeline composed no frame', async () => {
     await expect(encode([], window)).rejects.toThrow('The export produced no frames.')
   })

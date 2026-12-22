@@ -1,6 +1,6 @@
 import { EXPORT_FRAME_RATE } from '../../lib/exportVideo'
-import type { ExportFrameSink } from '../../lib/exportVideo'
-import { lastTickBefore, tickAt } from '../exportTicks'
+import type { ExportFrameSink, ExportRange } from '../../lib/exportVideo'
+import { lastTickIn, tickToKeep } from '../exportTicks'
 import { ZIP_MAX_ENTRIES, zipCrc32, zipStore, zipStoreLimitError } from './zipStore'
 import type { ZipStoreEntry } from './zipStore'
 
@@ -22,7 +22,7 @@ import type { ZipStoreEntry } from './zipStore'
  * A repeat stores the same PNG again and encodes nothing new. The same
  * holds at the tail: the pipeline's last frame lands about one display
  * refresh before the window ends, so `finish` repeats it for every tick
- * left before `end` (measured on #904's review: 119 files for 2 s at
+ * left before that end (measured on #904's review: 119 files for 2 s at
  * 60 fps, and 238 at 120 fps, without it).
  *
  * **Kept as encoded PNGs.** Each kept frame is copied out of the reused
@@ -38,12 +38,14 @@ export interface PngSequenceSinkOptions {
   /** Frames per second: the export's Frame rate setting (`EXPORT_FRAME_RATE` when absent). */
   frameRate?: number
   /**
-   * The exported window's end, in sequence seconds. Every tick before it
-   * gets a file, the ones after the last composed frame holding that
-   * frame, and a frame on a tick at or after it gets none. Absent, the
-   * archive ends at the last composed frame's tick.
+   * The exported window, in sequence seconds, as the Animated WebP sink's
+   * (#1360). Ticks count from its start, and every one before its end gets
+   * a file: the first frame's from the start, and the ones after the last
+   * composed frame holding that frame. A frame on a tick at or after the end
+   * gets none. Absent, the archive runs from the first composed frame's tick
+   * to the last's.
    */
-  end?: number
+  window?: ExportRange
   /** The time written into the ZIP's headers; now when absent. */
   modified?: () => Date
 }
@@ -74,27 +76,26 @@ function encodeFrame(canvas: HTMLCanvasElement): Promise<EncodedFrame> {
 /**
  * A sink that writes one PNG per tick of `frameRate` from the first frame
  * it receives, repeating the previous PNG for any tick the pipeline did not
- * compose, up to the last tick before `end` when given, and zips them in
+ * compose, up to the last tick of `window` when given, and zips them in
  * order on `finish`.
  */
 export function createPngSequenceFrameSink(options: PngSequenceSinkOptions = {}): ExportFrameSink {
   const frameRate = options.frameRate ?? EXPORT_FRAME_RATE
   const frames: Promise<EncodedFrame>[] = []
-  let lastTick: number | null = null
-  const lastDue = options.end === undefined ? null : lastTickBefore(options.end, frameRate)
+  let lastTick: number | undefined
+  const lastDue = options.window === undefined ? null : lastTickIn(options.window, frameRate)
   let overflow = false
 
   return {
     frame(canvas, sequenceTime) {
-      const tick = tickAt(sequenceTime, frameRate)
-      if (lastTick !== null && tick <= lastTick) return
-      // A range export's pipeline can compose one frame past the window's
-      // end (1.517 s for a range ending at 1.5 s, measured on #904's
-      // review); its tick is outside the window, so it gets no file.
-      if (lastDue !== null && tick > lastDue) return
+      // Null for a tick that has its frame, and for the frame a range
+      // export's pipeline can compose past the window's end (1.517 s for a
+      // range ending at 1.5 s, measured on #904's review).
+      const tick = tickToKeep(sequenceTime, lastTick, frameRate, options.window)
+      if (tick === null) return
       // Past the ZIP's file count nothing more is encoded: `finish` refuses
       // the export, so holding more frames would only cost memory.
-      const ticks = lastTick === null ? 1 : tick - lastTick
+      const ticks = lastTick === undefined ? 1 : tick - lastTick
       if (frames.length + ticks > ZIP_MAX_ENTRIES) {
         overflow = true
         lastTick = tick
@@ -126,7 +127,7 @@ export function createPngSequenceFrameSink(options: PngSequenceSinkOptions = {})
     async finish() {
       if (frames.length === 0) throw new Error('The export produced no frames.')
       // The ticks after the last composed frame hold it, as skipped ones do.
-      const tail = lastDue === null || lastTick === null ? 0 : Math.max(0, lastDue - lastTick)
+      const tail = lastDue === null || lastTick === undefined ? 0 : Math.max(0, lastDue - lastTick)
       if (frames.length + tail > ZIP_MAX_ENTRIES) overflow = true
       if (overflow) {
         throw new Error(

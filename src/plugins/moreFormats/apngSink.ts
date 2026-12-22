@@ -74,7 +74,7 @@ export function createApngFrameSink(options: ApngSinkOptions = {}): ExportFrameS
     },
     async finish() {
       if (size === null) throw new Error('The export produced no frames.')
-      const durations = tickDurations(ticks, frameRate, options.window?.end)
+      const durations = tickDurations(ticks, frameRate, options.window)
       const encoded = await Promise.all(stills)
       const frames: PngAnimationFrame[] = encoded.map((bytes, index) => ({
         data: pngFrameData(bytes),
