@@ -4,11 +4,13 @@ import type { Walkthrough } from './engine'
 import { EXPORT_WALKTHROUGHS } from './export'
 import { GRAPHICAL_TIMELINE_WALKTHROUGHS } from './graphicalTimeline'
 import { TEXT_AND_SUBTITLES_WALKTHROUGHS } from './textAndSubtitles'
+import { TIMELINE_LIST_WALKTHROUGHS } from './timelineList'
 
 /** Every walkthrough, a list per guide page (#1345). */
 export const WALKTHROUGHS: readonly Walkthrough[] = [
   ...EDITING_VIDEO_WALKTHROUGHS,
   ...GRAPHICAL_TIMELINE_WALKTHROUGHS,
+  ...TIMELINE_LIST_WALKTHROUGHS,
   ...TEXT_AND_SUBTITLES_WALKTHROUGHS,
   ...AUDIO_WALKTHROUGHS,
   ...EXPORT_WALKTHROUGHS,

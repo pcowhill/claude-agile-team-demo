@@ -3050,7 +3050,7 @@ function PasteSettingsDialog({ name, groups, onCancel, onApply }: PasteSettingsD
         role="dialog"
         aria-modal="true"
         aria-labelledby={headingId}
-        className="dialog"
+        className="dialog paste-settings-dialog"
         onClick={(event) => event.stopPropagation()}
       >
         <h3 id={headingId}>Paste settings onto {name}?</h3>
@@ -3190,7 +3190,7 @@ function PasteSettingsToAllDialog({ groups, rows, onCancel, onApply }: PasteSett
         role="dialog"
         aria-modal="true"
         aria-labelledby={headingId}
-        className="dialog"
+        className="dialog paste-settings-dialog"
         onClick={(event) => event.stopPropagation()}
       >
         <h3 id={headingId}>Paste settings to all?</h3>

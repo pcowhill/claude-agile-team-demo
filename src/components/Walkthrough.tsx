@@ -98,8 +98,9 @@ function openMenus(): Box[] {
 /**
  * The buttons of the dialogs open on the page (#1307): **Export** and
  * **Cancel**, say. A bubble with no control to sit beside, such as the last
- * one, goes to the bottom of the window, where a dialog has its buttons,
- * and the export walkthroughs' last bubbles are about them.
+ * one, or with no room beside it, goes to the bottom of the window, where a
+ * dialog has its buttons, and the export walkthroughs' last bubbles are
+ * about them.
  */
 function dialogButtons(): Box[] {
   return boxesOf('[role="dialog"] .dialog-actions')
@@ -323,12 +324,13 @@ export function Walkthrough({
           bubble.dataset.side = 'moved'
           arrow.hidden = true
         } else {
-          const placed = placeBubble(
-            shown,
-            { width: bubble.offsetWidth, height: bubble.offsetHeight },
-            { width: window.innerWidth, height: window.innerHeight },
-            shown === null ? dialogButtons() : openMenus(),
-          )
+          const size = { width: bubble.offsetWidth, height: bubble.offsetHeight }
+          const view = { width: window.innerWidth, height: window.innerHeight }
+          const beside = shown === null ? null : placeBubble(shown, size, view, openMenus())
+          // Nothing to sit beside, or no side with room, as when the step
+          // points at a dialog that fills a small window: the bottom of the
+          // window, off an open dialog's buttons.
+          const placed = beside === null || beside.side === 'none' ? placeBubble(null, size, view, dialogButtons()) : beside
           bubble.style.left = `${placed.left}px`
           bubble.style.top = `${placed.top}px`
           bubble.dataset.side = placed.side

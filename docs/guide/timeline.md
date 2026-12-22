@@ -63,7 +63,7 @@ The **thumbnail** on a video entry or video overlay is the first frame of its tr
 
 **Details.** The controls on the main line do what they always did and select nothing: **▾**, **↑**, **↓**, **✕** and **⋯**, and double-clicking the name still renames it. Opening a row's [visual editor](visual-editors.md) with **Adjust visually…** or **Draw shapes…** selects the row too. A click on another row moves the selection to it. To select several elements, hold **Ctrl** (**Cmd** on a Mac) and click each row: the click adds a row to the selection, or takes it out if it was already selected. **Shift**-click selects every row of the same section, such as *Sequence* or *Text overlays*, from the row you last clicked without Shift to this one, in place of what was selected; a Shift-click in another section selects that row alone. The Timeline rings the blocks of every selected row. **Esc** while the focus is in the list clears the selection, except in a field, a menu or a dialog, which keep their own Escape. Removing a selected element takes it out of the selection. Selecting is not an edit: it is not saved with the project, and **Undo** skips it, undoing your last edit instead. An open [Inspector](inspector.md) shows the selected element's settings. Selecting does not open a closed Inspector: **Properties** in the row's **⋯** menu does.
 
-**Related.** [Selecting in the Timeline](graphical-timeline.md#selecting) · [A row](#a-row) · [Inspector](inspector.md)
+**Related.** [Selecting in the Timeline](graphical-timeline.md#selecting) · [A row](#a-row) · [Inspector](inspector.md) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## The ⋯ menu
 
@@ -94,7 +94,7 @@ A move or a removal from the menu is one undo step, as it is from the button.
 
 **Details.** The copy takes the trim, volume and fades, colour, orientation, crop, background fill, speed segments and pauses, zooms, overlay placement, shape mask, border and shadow, text content and style, or a shape group's shapes, fades, entrance and name — whatever the row has. A duplicated sequence entry lands right after the original; its transitions are never copied, since a transition belongs to a boundary, and the transition on the original's next boundary is dropped because the copy now sits there. A duplicated audio track, overlay, text or shape group starts where the original ends, so the two never stack; a shape group's copy is also listed right after the original.
 
-**Related.** [Copy settings and Paste settings](#copy-settings-and-paste-settings)
+**Related.** [Copy settings and Paste settings](#copy-settings-and-paste-settings) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Copy settings and Paste settings
 
@@ -108,7 +108,7 @@ A row's sound is two groups. **Volume and mute** carries the volume, and the mut
 
 A shape group's one group is **Timing and fades**: when it shows (*Shows at*), for how long (*Shows for*), its *Entrance* (*Fade* or *Draw on*), and its *Fade in* or draw-on time and *out*, so one annotation can be matched to another's moment. Its shapes are never carried. This is the one paste that moves a row: a shape group has nothing else to carry. No other kind of row holds this group, and a shape group holds no other, so a paste between a shape group and any other row says that nothing applies. The copied settings live only in this session: they are never saved with the project, and a reload starts with nothing copied.
 
-**Related.** [Duplicate](#duplicate) · [Paste settings to all…](#paste-settings-to-all) · [What is saved where](concepts.md#what-is-saved-where)
+**Related.** [Duplicate](#duplicate) · [Paste settings to all…](#paste-settings-to-all) · [What is saved where](concepts.md#what-is-saved-where) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Paste settings to all…
 
@@ -124,7 +124,7 @@ A shape group's one group is **Timing and fades**: when it shows (*Shows at*), f
 - **Afterwards every row is its own.** Change any one of them to make it differ. Nothing links the rows to the source, or to each other.
 - **Undo.** The whole paste is one undo step. A paste that changes nothing adds no step.
 
-**Related.** [Copy settings and Paste settings](#copy-settings-and-paste-settings) · [The five sections](#the-five-sections)
+**Related.** [Copy settings and Paste settings](#copy-settings-and-paste-settings) · [The five sections](#the-five-sections) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Rename…
 
@@ -136,7 +136,7 @@ A shape group's one group is **Timing and fades**: when it shows (*Shows at*), f
 
 A **shape group** is named after its shapes until you rename it (*Ellipse*, *2 ellipses + Arrow*). Its new name shows on its row, while its controls stay labelled by position (*shape group at position 1*). To go back to the name taken from its shapes, empty the field and press Enter.
 
-**Related.** [The ⋯ menu](#the-menu) · [Renaming a clip](media-library.md#renaming-a-clip) · [The Inspector's Name and Content fields](inspector.md#the-name-and-content-fields)
+**Related.** [The ⋯ menu](#the-menu) · [Renaming a clip](media-library.md#renaming-a-clip) · [The Inspector's Name and Content fields](inspector.md#the-name-and-content-fields) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Picture ▸
 
@@ -172,7 +172,7 @@ Clips still close up to one another: moving or trimming a clip, here or on the T
 
 To close a gap, remove it with its **✕** or its ⋯ menu's **Remove**, or select it on the Timeline and press **Delete**. The entries after it move up. A gap saves with the project. A project saved before gaps existed opens without any.
 
-**Related.** [The five sections](#the-five-sections) · [The graphical Timeline](graphical-timeline.md) · [Concepts](concepts.md#the-five-sections-of-the-timeline)
+**Related.** [The five sections](#the-five-sections) · [The graphical Timeline](graphical-timeline.md) · [Concepts](concepts.md#the-five-sections-of-the-timeline) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Collapsing rows and folding sections
 

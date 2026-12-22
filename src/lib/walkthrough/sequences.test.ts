@@ -21,6 +21,7 @@ import { ZOOM_WALKTHROUGH } from './editingVideo'
 import { currentStep, stepCount } from './engine'
 import type { WalkthroughStep, WalkthroughWorld } from './engine'
 import { EXPORT_DIALOG_WALKTHROUGH } from './export'
+import { DUPLICATE_WALKTHROUGH } from './timelineList'
 import {
   addMenuSteps,
   clipEffectOpeningSteps,
@@ -300,6 +301,30 @@ describe('Add ▾ (#1307, batch 3)', () => {
     expect(choose.target(project([], [ADD_MENU]))).toEqual({ selector: `${ADD_MENU} [role="menuitem"]`, text: 'Text overlay' })
     expect(choose.done(project([], [ADD_MENU]))).toBe(false)
     expect(choose.done(project(['t1']))).toBe(true)
+  })
+})
+
+describe('Row ⋯ (#1307, batch 8)', () => {
+  const ROW = 'clip.webm at position 1'
+  const MENU = `[role="menu"][aria-label="More actions for ${ROW}"]`
+  const at = (entries: Parameters<typeof clipProject>[0]['entries'], page: readonly string[] = []) => {
+    const project = clipProject({ entries }, page)
+    const step = currentStep(DUPLICATE_WALKTHROUGH, project)
+    return step.kind === 'finish' ? 'finish' : [step.step.id, step.step.target(project)]
+  }
+  const one = [entry({ id: 'e1' })]
+
+  it('Row ⋯: the row\'s ⋯, then the item in its menu; closing the menu, or Undo, goes back', () => {
+    expect(at(one)).toEqual(['open-row-menu', { selector: `${LIST} [aria-label="More actions for ${ROW}"]` }])
+    expect(at(one, [MENU, `${MENU} [role="menuitem"]`])).toEqual(['choose-row-item', { selector: `${MENU} [role="menuitem"]`, text: 'Duplicate' }])
+    // Another row's menu is not this one's.
+    expect(at(one, ['[role="menu"][aria-label="More actions for clip.webm at position 2"]'])[0]).toBe('open-row-menu')
+    expect(at([...one, entry({ id: 'e2' })])).toBe('finish')
+  })
+
+  it('Row ⋯: a folded Sequence section is unfolded first', () => {
+    const fold = `${LIST} [aria-label="Expand Sequence section"]`
+    expect(at(one, [fold])).toEqual(['open-row-menu', { selector: fold }])
   })
 })
 

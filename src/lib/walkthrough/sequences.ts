@@ -377,6 +377,49 @@ export function addMenuSteps(item: string, added: (world: WalkthroughWorld) => b
   ]
 }
 
+/** An open row's **⋯** menu (#419), named for the row by its position: "<name> at position <n>". */
+const rowMenu = (position: string): string => `[role="menu"][aria-label=${quoted(`More actions for ${position}`)}]`
+
+/**
+ * Where `item` in the **⋯** menu of the Timeline List's row `position` is
+ * chosen: the item while the menu is open, else the row's **⋯**, or the
+ * fold's **▸** while the Sequence section is folded.
+ */
+export function rowMenuTarget(world: WalkthroughWorld, position: string, item: string): WalkthroughTarget {
+  const inMenu = { selector: `${rowMenu(position)} [role="menuitem"]`, text: item }
+  return world.present(inMenu) ? inMenu : inListUnfolded(world, inList(`More actions for ${position}`))
+}
+
+/**
+ * **Row ⋯** (#1307, batch 8): the **⋯** of the row `rowOf` names, open,
+ * then `item` in it, until `chosen` holds. As with **Add ▾**, a walkthrough
+ * passes what its item leaves behind (a copy, the name's field), so the
+ * menu step is done once it is there, and Undo of it brings the menu back.
+ */
+export function rowMenuSteps(
+  rowOf: (world: WalkthroughWorld) => string | null,
+  item: string,
+  chosen: (world: WalkthroughWorld) => boolean,
+): WalkthroughStep[] {
+  const target = (world: WalkthroughWorld): WalkthroughTarget | null => {
+    const position = rowOf(world)
+    return position === null ? null : rowMenuTarget(world, position, item)
+  }
+  return [
+    {
+      id: 'open-row-menu',
+      text: 'In the **Timeline List**, click the **⋯** on the clip\'s row.',
+      panel: 'timeline',
+      target,
+      done: (world) => {
+        const position = rowOf(world)
+        return chosen(world) || (position !== null && world.present({ selector: rowMenu(position) }))
+      },
+    },
+    { id: 'choose-row-item', text: `Choose **${item}**.`, panel: 'timeline', target, done: chosen },
+  ]
+}
+
 /** The Sound library plugin's catalog id (`src/plugins/catalog.ts`, #861). */
 export const SOUND_LIBRARY_PLUGIN = 'sound-library'
 
