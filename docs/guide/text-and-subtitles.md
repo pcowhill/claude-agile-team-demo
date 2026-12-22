@@ -10,7 +10,7 @@ Words on the picture: titles, captions, labels and imported subtitles, each a **
 
 **Details.** The new overlay is white sans-serif at {{DEFAULT_TEXT_SIZE_PERCENT}} % of the frame's height, neither bold nor italic, with no fade. It needs no import — text is typed, not placed from the library — and adding it is one undo step. Its row shows its content — collapsed, the text on one line — so the words you type are how the row is told apart; text rows have no Rename…, since the content is the name. Take it off the timeline with the row's **✕**, which asks first. For a ready-made title — a lower third with a name and a role, a chapter card, an end card, a before / after pair of labels, a call-out or a numbered step — enable the [Title templates](plugins.md#title-templates) plugin, which places one as ordinary text overlays and a shape group.
 
-**Related.** [The properties](#the-properties) · [Add a title](quick-start.md#5-add-a-title) · [The header](timeline.md#the-header) · [Title templates](plugins.md#title-templates)
+**Related.** [The properties](#the-properties) · [Add a title](quick-start.md#5-add-a-title) · [The header](timeline.md#the-header) · [Title templates](plugins.md#title-templates) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## The properties
 
@@ -30,7 +30,7 @@ Words on the picture: titles, captions, labels and imported subtitles, each a **
 
 The number fields commit on Enter or when you leave them; in Firefox, a click on a field's arrows commits at once. The row's ⋯ menu offers [Duplicate](timeline.md#duplicate) (the copy starts where the original ends), [Copy settings and Paste settings](timeline.md#copy-settings-and-paste-settings), which carry the *Text style* group (font, size, colour, bold, italic, fades) between text rows, [Paste settings to all…](timeline.md#paste-settings-to-all), which carries it onto every text row at once, and **Remove**, as the row's ✕ does.
 
-**Related.** [Fade-in and fade-out](#fade-in-and-fade-out) · [Visual editors](visual-editors.md) · [The output frame](concepts.md#the-output-frame)
+**Related.** [Fade-in and fade-out](#fade-in-and-fade-out) · [Visual editors](visual-editors.md) · [The output frame](concepts.md#the-output-frame) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Fade-in and fade-out
 
@@ -40,7 +40,7 @@ The number fields commit on Enter or when you leave them; in Firefox, a click on
 
 **Details.** Both are in seconds and both start at zero, which is an instant appearance and disappearance. The ramps are linear. Together they never exceed the overlay's duration: the fade-in is clamped to the duration and the fade-out to what remains, so the two meet at full opacity but never overlap. The same envelope is drawn by the preview and by the export.
 
-**Related.** [The properties](#the-properties) · [Audio: fade-in and fade-out](audio.md#fade-in-and-fade-out)
+**Related.** [The properties](#the-properties) · [Audio: fade-in and fade-out](audio.md#fade-in-and-fade-out) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## How text renders
 
