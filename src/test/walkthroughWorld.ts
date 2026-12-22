@@ -1,6 +1,6 @@
 import type { PanelId } from '../lib/panelLayout'
 import { DEFAULT_TEXT } from '../lib/textOverlay'
-import type { AudioTrack, TimelineEntry, TimelineState, ZoomEffect } from '../lib/timeline'
+import type { AudioTrack, TimelineEntry, TimelineState, VideoOverlay, ZoomEffect } from '../lib/timeline'
 import type { currentStep, WalkthroughTarget, WalkthroughWorld } from '../lib/walkthrough/engine'
 
 /**
@@ -98,6 +98,21 @@ export const track = (id: string, duck?: boolean): AudioTrack => ({
   inPoint: 0,
   outPoint: 30,
   ...(duck === undefined ? {} : { duck }),
+})
+/** An overlay of the sample clip, in the bottom right corner. */
+export const overlay = (over: Partial<VideoOverlay> & { id: string }): VideoOverlay => ({
+  clipId: 'clip-a',
+  name: 'clip.webm',
+  duration: 10,
+  url: 'blob:clip-a',
+  offset: 0,
+  inPoint: 0,
+  outPoint: 10,
+  x: 0.6,
+  y: 0.6,
+  width: 0.35,
+  height: 0.35,
+  ...over,
 })
 export const VIDEO = { kind: 'video' as const, name: 'clip.webm' }
 export const SOUND = { kind: 'audio' as const, name: 'Horizon.webm' }

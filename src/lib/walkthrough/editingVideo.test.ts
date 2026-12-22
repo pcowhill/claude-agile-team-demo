@@ -3,15 +3,19 @@ import { DEFAULT_REDACTION_STYLE } from '../redaction'
 import type { RedactionRegion } from '../redaction'
 import { DEFAULT_SPOTLIGHT_DIM } from '../spotlight'
 import type { SpotlightRegion } from '../spotlight'
-import type { RemapEffect, TimelineEntry, TimelineState } from '../timeline'
-import { clipProject, EFFECTS_OPEN, entry, exactly, halves, LIST, selectedClip, shownId, world } from '../../test/walkthroughWorld'
+import type { RemapEffect, TimelineEntry, TimelineState, VideoOverlay } from '../timeline'
+import { clipProject, EFFECTS_OPEN, entry, exactly, halves, LIST, overlay, selectedClip, shownId, world } from '../../test/walkthroughWorld'
 import {
   BACKGROUND_WALKTHROUGH,
   COLOUR_WALKTHROUGH,
   CROP_WALKTHROUGH,
   ORIENTATION_WALKTHROUGH,
+  OVERLAY_BORDER_WALKTHROUGH,
+  OVERLAY_MOVE_WALKTHROUGH,
+  OVERLAY_SHADOW_WALKTHROUGH,
   REDACT_WALKTHROUGH,
   SEQUENCE_FADE_WALKTHROUGH,
+  SHAPE_MASK_WALKTHROUGH,
   SPEED_WALKTHROUGH,
   SPLIT_AT_PLAYHEAD_WALKTHROUGH,
   SPOTLIGHT_WALKTHROUGH,
@@ -198,6 +202,65 @@ describe('picture walkthroughs (#1307, batch 10)', () => {
   it('background fill: done once the clip has one', () => {
     expect(shown(BACKGROUND_WALKTHROUGH)).toEqual(['choose-background', `Background fill of ${POSITION}`])
     expect(shown(BACKGROUND_WALKTHROUGH, { backgroundFill: { kind: 'blur' } })).toBe('finish')
+  })
+})
+
+describe('overlay walkthroughs (#1307, batch 11)', () => {
+  const PICTURE_OPEN =
+    'section.inspector [role="group"][aria-label="Picture"] > .timeline-picture-summary > .timeline-disclosure[aria-expanded="true"]'
+  const POSITION = 'overlay clip.webm at position 2'
+  const MENU = `[role="menu"][aria-label="+ Effect on ${POSITION}"]`
+
+  /** The step shown for the second overlay with these settings, selected, and the control it points at. */
+  const shown = (walkthrough: Walkthrough, over: Partial<VideoOverlay> = {}, acknowledged: string[] = [], page = [PICTURE_OPEN, EFFECTS_OPEN]) => {
+    const at = world({
+      ...selectedClip({ videoOverlays: [overlay({ id: 'o1' }), overlay({ id: 'o2', ...over })] }),
+      selection: { kind: 'video-overlay', id: 'o2' },
+      present: exactly(page),
+      acknowledged: new Set(acknowledged),
+    })
+    const step = currentStep(walkthrough, at)
+    if (step.kind === 'finish') return 'finish'
+    const target = step.step.target(at)
+    return [step.step.id, target?.text ?? /aria-label="(.*)"\]/.exec(target?.selector ?? '')?.[1]]
+  }
+
+  it('shape mask: done once the overlay has a shape', () => {
+    expect(shown(SHAPE_MASK_WALKTHROUGH, {}, [], [])).toEqual(['picture-group', 'Picture'])
+    expect(shown(SHAPE_MASK_WALKTHROUGH)).toEqual(['choose-shape', `Shape mask of ${POSITION}`])
+    expect(shown(SHAPE_MASK_WALKTHROUGH, { shapeMask: { kind: 'ellipse' } })).toBe('finish')
+  })
+
+  it('border: a thickness, then its colour; the border taken away goes back', () => {
+    const border = { color: '#ff0000', thickness: 0.01 }
+    expect(shown(OVERLAY_BORDER_WALKTHROUGH)).toEqual(['border-thickness', `Border thickness of ${POSITION} in pixels`])
+    expect(shown(OVERLAY_BORDER_WALKTHROUGH, { border })).toEqual(['border-colour', `Border colour of ${POSITION}`])
+    expect(shown(OVERLAY_BORDER_WALKTHROUGH, { border }, ['border-colour@o2'])).toBe('finish')
+    expect(shown(OVERLAY_BORDER_WALKTHROUGH, {}, ['border-colour@o2'])[0]).toBe('border-thickness')
+  })
+
+  it('shadow: Shadow ticked, then how it looks and where it falls', () => {
+    const shadow = { color: '#000000', opacity: 0.5, blur: 0.01, offsetX: 0.01, offsetY: 0.01 }
+    expect(shown(OVERLAY_SHADOW_WALKTHROUGH)).toEqual(['add-shadow', `Shadow of ${POSITION}`])
+    expect(shown(OVERLAY_SHADOW_WALKTHROUGH, { shadow })).toEqual(['shadow-opacity', `Shadow opacity of ${POSITION} in percent`])
+    expect(shown(OVERLAY_SHADOW_WALKTHROUGH, { shadow }, ['shadow-opacity@o2'])).toEqual(['shadow-blur', `Shadow blur of ${POSITION} in pixels`])
+    const two = ['shadow-opacity@o2', 'shadow-blur@o2']
+    expect(shown(OVERLAY_SHADOW_WALKTHROUGH, { shadow }, two)).toEqual(['shadow-offset', `Shadow x offset of ${POSITION} in pixels`])
+    expect(shown(OVERLAY_SHADOW_WALKTHROUGH, { shadow }, [...two, 'shadow-offset@o2'])).toBe('finish')
+  })
+
+  it('move: the overlay\'s own + Effect ▾, Move, then when and where; a Move after an Undo is walked through afresh', () => {
+    const move = (id: string) => ({ id, start: 0, glide: 1, x: 0.6, y: 0.6, width: 0.35, height: 0.35 })
+    expect(shown(OVERLAY_MOVE_WALKTHROUGH, {}, [], [])).toEqual(['effects-group', 'Effects'])
+    expect(shown(OVERLAY_MOVE_WALKTHROUGH)).toEqual(['open-effect-menu', `+ Effect on ${POSITION}`])
+    expect(shown(OVERLAY_MOVE_WALKTHROUGH, {}, [], [EFFECTS_OPEN, MENU])).toEqual(['choose-effect', 'Move'])
+    expect(shown(OVERLAY_MOVE_WALKTHROUGH, { moves: [move('m1')] })).toEqual(['move-time', `Move 1 start of ${POSITION} in seconds`])
+    expect(shown(OVERLAY_MOVE_WALKTHROUGH, { moves: [move('m1')] }, ['move-time@m1'])).toEqual([
+      'move-place',
+      `Move 1 left edge of ${POSITION} (percent of frame width)`,
+    ])
+    expect(shown(OVERLAY_MOVE_WALKTHROUGH, { moves: [move('m1')] }, ['move-time@m1', 'move-place@m1'])).toBe('finish')
+    expect(shown(OVERLAY_MOVE_WALKTHROUGH, { moves: [move('m2')] }, ['move-time@m1', 'move-place@m1'])[0]).toBe('move-time')
   })
 })
 

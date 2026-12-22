@@ -6,6 +6,7 @@ import {
   exactly,
   halves,
   LIST,
+  overlay,
   selectedClip,
   shownId,
   SOUND,
@@ -32,6 +33,7 @@ import {
   hasSplitClip,
   inspectorGroupStep,
   inspectorOnClipSteps,
+  overlayPictureOpeningSteps,
   playheadInClip,
   playheadSteps,
   SAMPLE_MEDIA_PLUGIN,
@@ -332,6 +334,48 @@ describe('Row ⋯ (#1307, batch 8)', () => {
   it('Row ⋯: a folded Sequence section is unfolded first', () => {
     const fold = `${LIST} [aria-label="Expand Sequence section"]`
     expect(at(one, [fold])).toEqual(['open-row-menu', { selector: fold }])
+  })
+})
+
+describe('Overlay (#1307, batch 11)', () => {
+  const LIBRARY_ITEM = '[role="menu"][aria-label^="More actions for "] [role="menuitem"]'
+  const FREE_MEDIA = '.free-media-dialog'
+  const steps = overlayPictureOpeningSteps
+  const at = (over: Partial<WalkthroughWorld> & { page?: string[] } = {}) => {
+    const project = world({ library: [{ kind: 'video', name: 'clip.webm' }], ...over })
+    const step = steps.find((each) => !each.done(project))
+    return step === undefined ? 'done' : [step.id, step.target(project)?.selector]
+  }
+  const entries = [entry({ id: 'e1' })]
+  const videoOverlays = [overlay({ id: 'o1' })]
+  const MORE = '.library-panel [aria-label="More actions for clip.webm"]'
+
+  it('Overlay: a clip on the sequence, its ⋯ in the library, Add as overlay, then the overlay selected', () => {
+    expect(at({ library: [] })[0]).toBe('enable-sample-media')
+    expect(at()[0]).toBe('add-to-timeline')
+    expect(at({ timeline: { entries } })).toEqual(['open-library-menu', MORE])
+    expect(at({ timeline: { entries }, page: [LIBRARY_ITEM] })).toEqual(['add-as-overlay', LIBRARY_ITEM])
+    expect(at({ timeline: { entries, videoOverlays } })).toEqual(['select-overlay', '.tt-block[data-id="o1"]'])
+    // The clip selected is not the overlay.
+    expect(at({ timeline: { entries, videoOverlays }, selection: { kind: 'entry', id: 'e1' } })[0]).toBe('select-overlay')
+    expect(at({ timeline: { entries, videoOverlays }, selection: { kind: 'video-overlay', id: 'o1' } })[0]).toBe('picture-group')
+  })
+
+  it('Overlay: a photo will do for the sequence and the overlay; a sound will not', () => {
+    const photo = [entry({ id: 'p1', kind: 'image', name: 'photo.png' })]
+    expect(at({ timeline: { entries: photo }, library: [SOUND, { kind: 'image', name: 'photo.png' }] })).toEqual([
+      'open-library-menu',
+      '.library-panel [aria-label="More actions for photo.png"]',
+    ])
+    // A slate, and nothing to lay over it: a clip first, and Free media closed after it.
+    const slate = [entry({ id: 's1', kind: 'slate' })]
+    expect(at({ timeline: { entries: slate }, library: [SOUND] })[0]).toBe('enable-sample-media')
+    expect(at({ timeline: { entries: slate }, page: [FREE_MEDIA] })[0]).toBe('close-free-media')
+    expect(at({ timeline: { entries: slate } })[0]).toBe('open-library-menu')
+  })
+
+  it('Overlay: one already there, over an empty sequence, still needs a clip under it', () => {
+    expect(at({ timeline: { entries: [], videoOverlays } })[0]).toBe('add-to-timeline')
   })
 })
 

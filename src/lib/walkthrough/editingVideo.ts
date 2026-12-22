@@ -1,5 +1,5 @@
 import { remapsOf, sequenceFadeOf, transitionsOf } from '../timeline'
-import type { RemapEffect, SequenceFadeEnd, TimelineEntry } from '../timeline'
+import type { RemapEffect, SequenceFadeEnd, VideoOverlay } from '../timeline'
 import type { Walkthrough, WalkthroughStep, WalkthroughWorld } from './engine'
 import {
   clipEffectOpeningSteps,
@@ -11,7 +11,10 @@ import {
   inInspector,
   inList,
   inListUnfolded,
+  overlayEffectOpeningSteps,
+  overlayPictureOpeningSteps,
   playheadSteps,
+  selectedOverlay,
   selectedVideoEntry,
   selectedZoom,
   TIMELINE_LIST,
@@ -20,21 +23,28 @@ import {
 
 /** The walkthroughs of the guide's **Editing video** page (`editing-video.md`). */
 
-/** Settings steps on the selected clip or one effect of it, which `effectOf` finds: each field by its accessible name. */
-const effectSettingStep =
-  (effectOf: (world: WalkthroughWorld) => { id: string } | null) =>
-  (id: string, text: string, field: (position: string, entry: TimelineEntry) => string): WalkthroughStep => ({
+/**
+ * Settings steps on what `selectedOf` finds, or on one part of it, such as
+ * an effect, which `subjectOf` finds: each field by its accessible name.
+ */
+const settingStepsOn =
+  <Selected extends { position: string }>(selectedOf: (world: WalkthroughWorld) => Selected | null) =>
+  (subjectOf: (world: WalkthroughWorld) => { id: string } | null) =>
+  (id: string, text: string, field: (position: string, selected: Selected) => string): WalkthroughStep => ({
     id,
     text,
     panel: 'inspector',
     next: true,
-    subject: (world) => effectOf(world)?.id ?? null,
+    subject: (world) => subjectOf(world)?.id ?? null,
     target: (world) => {
-      const selected = selectedVideoEntry(world)
-      return selected === null ? null : inInspector(field(selected.position, selected.entry))
+      const selected = selectedOf(world)
+      return selected === null ? null : inInspector(field(selected.position, selected))
     },
-    done: (world) => effectOf(world) !== null,
+    done: (world) => subjectOf(world) !== null,
   })
+
+/** Settings steps on the selected clip or one effect of it. */
+const effectSettingStep = settingStepsOn(selectedVideoEntry)
 
 /** A settings step on the selected clip itself. */
 const clipSettingStep = effectSettingStep((world) => selectedVideoEntry(world)?.entry ?? null)
@@ -408,7 +418,7 @@ export const ORIENTATION_WALKTHROUGH: Walkthrough = {
     clipSettingStep(
       'rotate',
       '**Rotate** turns the picture a quarter turn clockwise each time you click it. Click it until the picture is upright, then press **Next**.',
-      (position, entry) => `Rotate ${position} 90 degrees clockwise (currently ${entry.orientation?.rotation ?? 0} degrees)`,
+      (position, { entry }) => `Rotate ${position} 90 degrees clockwise (currently ${entry.orientation?.rotation ?? 0} degrees)`,
     ),
     clipSettingStep(
       'flip',
@@ -544,6 +554,135 @@ export const BACKGROUND_WALKTHROUGH: Walkthrough = {
     'Done: the background shows wherever the clip leaves part of the frame empty. A clip that fills the frame shows none of it. To see it, choose another shape in **Canvas**, at the top of the **Timeline List**. **None** takes the background away.',
 }
 
+/** Settings steps on the selected overlay or one part of it. */
+const overlaySettingStep = settingStepsOn(selectedOverlay)
+
+/** The selected overlay while it has `part`, or null: a step on the part comes back once it is taken away. */
+const overlayWith = (part: 'border' | 'shadow') => (world: WalkthroughWorld): VideoOverlay | null => {
+  const overlay = selectedOverlay(world)?.overlay
+  return overlay?.[part] === undefined ? null : overlay
+}
+
+/** A step that gives the selected overlay `part`, with the control `label` names. */
+const addToOverlayStep = (
+  part: 'shapeMask' | 'border' | 'shadow',
+  id: string,
+  text: string,
+  label: (position: string) => string,
+): WalkthroughStep => ({
+  id,
+  text,
+  panel: 'inspector',
+  target: (world) => {
+    const selected = selectedOverlay(world)
+    return selected === null ? null : inInspector(label(selected.position))
+  },
+  done: (world) => selectedOverlay(world)?.overlay[part] !== undefined,
+})
+
+/** **Shape mask** (#1307, batch 11): the overlay's Picture opening, then a shape chosen. */
+export const SHAPE_MASK_WALKTHROUGH: Walkthrough = {
+  id: 'shape-mask',
+  title: 'Shape mask',
+  guide: { section: 'editing-video', anchor: 'shape-mask' },
+  steps: [
+    ...overlayPictureOpeningSteps,
+    addToOverlayStep(
+      'shapeMask',
+      'choose-shape',
+      'Set **Shape** to **Ellipse**, for an oval, or to **Rounded**, for round corners.',
+      (position) => `Shape mask of ${position}`,
+    ),
+  ],
+  finish:
+    'Done: the overlay is cut to that shape, in the **Preview** and in the export. The **radius** beside **Rounded** sets how round the corners are, and **Rectangle** brings the whole picture back.',
+}
+
+/**
+ * **Overlay border** (#1307, batch 11): the overlay's Picture opening, then
+ * a thickness, which is what makes a border, then its colour.
+ */
+export const OVERLAY_BORDER_WALKTHROUGH: Walkthrough = {
+  id: 'overlay-border',
+  title: 'Overlay border',
+  guide: { section: 'editing-video', anchor: 'overlay-border' },
+  steps: [
+    ...overlayPictureOpeningSteps,
+    addToOverlayStep(
+      'border',
+      'border-thickness',
+      'Beside **Border**, type a **thickness** in pixels, for example 8, and press Enter. 0 is no border.',
+      (position) => `Border thickness of ${position} in pixels`,
+    ),
+    overlaySettingStep(overlayWith('border'))(
+      'border-colour',
+      'Pick the border\'s **colour** here, then press **Next**.',
+      (position) => `Border colour of ${position}`,
+    ),
+  ],
+  finish: 'Done: the overlay has its border, in the **Preview** and in the export. It is drawn around the picture, so it hides none of it. A **thickness** of 0 takes it away.',
+}
+
+const shadowSettingStep = overlaySettingStep(overlayWith('shadow'))
+
+/** **Overlay shadow** (#1307, batch 11): the overlay's Picture opening, **Shadow** ticked, then how it looks and where it falls. */
+export const OVERLAY_SHADOW_WALKTHROUGH: Walkthrough = {
+  id: 'overlay-shadow',
+  title: 'Overlay shadow',
+  guide: { section: 'editing-video', anchor: 'overlay-shadow' },
+  steps: [
+    ...overlayPictureOpeningSteps,
+    addToOverlayStep('shadow', 'add-shadow', 'Tick **Shadow**.', (position) => `Shadow of ${position}`),
+    shadowSettingStep(
+      'shadow-opacity',
+      '**opacity** is how dark the shadow is, in percent, and the **colour** before it is its colour. Change them, or press **Next**.',
+      (position) => `Shadow opacity of ${position} in percent`,
+    ),
+    shadowSettingStep(
+      'shadow-blur',
+      '**blur** is how soft its edge is, in pixels: 0 is a hard edge. Change it, or press **Next**.',
+      (position) => `Shadow blur of ${position} in pixels`,
+    ),
+    shadowSettingStep(
+      'shadow-offset',
+      '**x**, and **y** after it, are how far it falls to the right and down, in pixels. A negative number sends it left or up. Change them, or press **Next**.',
+      (position) => `Shadow x offset of ${position} in pixels`,
+    ),
+  ],
+  finish: 'Done: the overlay casts its shadow, in the **Preview** and in the export. It takes the overlay\'s shape, border included. Clear **Shadow** to take it away.',
+}
+
+/** The selected overlay's first Move, or null. */
+const selectedMove = (world: WalkthroughWorld) => selectedOverlay(world)?.overlay.moves?.[0] ?? null
+const moveSettingStep = overlaySettingStep(selectedMove)
+
+/**
+ * **Overlay move** (#1307, batch 11): the overlay's Effects opening, + Effect
+ * ▾ › Move, then when and where, each with **Next**. A new Move ends where
+ * the overlay already is, so the step on its place says to change it.
+ */
+export const OVERLAY_MOVE_WALKTHROUGH: Walkthrough = {
+  id: 'overlay-move',
+  title: 'Overlay move',
+  guide: { section: 'editing-video', anchor: 'overlay-move' },
+  steps: [
+    ...overlayEffectOpeningSteps,
+    ...effectMenuSteps('Move', (world) => selectedMove(world) !== null, selectedOverlay),
+    moveSettingStep(
+      'move-time',
+      '**at** is when the overlay starts to move, in seconds after it appears, and **glide** after it is how long it takes to get there. Change them, or press **Next**.',
+      (position) => `Move 1 start of ${position} in seconds`,
+    ),
+    moveSettingStep(
+      'move-place',
+      '**left** and **top** are where it goes, and **width** and **height** the size it ends at, in percent of the frame. It goes nowhere until you change them: set **left** to 0, say, then press **Next**.',
+      (position) => `Move 1 left edge of ${position} (percent of frame width)`,
+    ),
+  ],
+  finish:
+    'Done: the overlay glides to the place you set and stays there. Play it in the **Preview** to see it. Another **+ Effect ▾** › **Move** sends it on from there, and the Move\'s **✕** takes it away.',
+}
+
 /** The page's walkthroughs. */
 export const EDITING_VIDEO_WALKTHROUGHS: readonly Walkthrough[] = [
   ZOOM_WALKTHROUGH,
@@ -559,4 +698,8 @@ export const EDITING_VIDEO_WALKTHROUGHS: readonly Walkthrough[] = [
   REDACT_WALKTHROUGH,
   SPOTLIGHT_WALKTHROUGH,
   BACKGROUND_WALKTHROUGH,
+  SHAPE_MASK_WALKTHROUGH,
+  OVERLAY_BORDER_WALKTHROUGH,
+  OVERLAY_SHADOW_WALKTHROUGH,
+  OVERLAY_MOVE_WALKTHROUGH,
 ]

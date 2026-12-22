@@ -318,6 +318,10 @@ test.describe('guide walkthroughs (#1303)', () => {
       'Redact a region',
       'Spotlight a region',
       'Background fill',
+      'Shape mask',
+      'Overlay border',
+      'Overlay shadow',
+      'Overlay move',
     ])
   })
 

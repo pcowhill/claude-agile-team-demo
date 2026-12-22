@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
+import { chooseClipAction, clipMenu, openClipMenu } from './clipMenu'
 import { FRESH_PROFILE } from '../src/test/listLayout'
 import { bubble, CLIP, expectBubbleClear, expectOutlined, expectStep, importClip, inspector, POSITION, setUp, startWalkthrough, timeline, undo } from './walkthrough'
 
@@ -7,15 +8,18 @@ import { bubble, CLIP, expectBubbleClear, expectOutlined, expectStep, importClip
  * The Editing video page's walkthroughs on a clip's **Picture ▸** (#1307,
  * batch 10), each from a set-up project to its last bubble. Colour runs from
  * an empty project, for the new **Picture ▸** sequence, and goes backwards
- * once: the group closed again.
+ * once: the group closed again. Then the page's four on an overlay (batch
+ * 11): Shape mask runs from an empty project, for the new **Overlay**
+ * sequence, and goes backwards once, by Undo of the overlay.
  *
  * As in `walkthrough.spec.ts`, every action is the test's own, as a user's
  * would be: the walkthrough only points.
  */
 
 const field = (page: Page, label: string): Locator => inspector(page).getByLabel(label, { exact: true })
-const pictureToggle = (page: Page): Locator =>
-  inspector(page).getByRole('group', { name: 'Picture', exact: true }).locator('> .timeline-picture-summary > .timeline-disclosure')
+const inspectorGroup = (page: Page, name: string): Locator =>
+  inspector(page).getByRole('group', { name, exact: true }).locator('> .timeline-picture-summary > .timeline-disclosure')
+const pictureToggle = (page: Page): Locator => inspectorGroup(page, 'Picture')
 
 /** The step `id`, its outline on `control`, and the bubble clear of it. */
 async function expectPointsAt(page: Page, id: string, control: Locator) {
@@ -53,6 +57,99 @@ async function start(page: Page, anchor: string, heading: string) {
 }
 
 test.use({ storageState: FRESH_PROFILE })
+
+/** The overlay every walkthrough here ends on, by its accessible name. */
+const OVERLAY = `overlay ${CLIP} at position 1`
+const overlayBlock = (page: Page): Locator => timeline(page).locator('.tt-block-video-overlay')
+
+test.describe('overlay walkthroughs (#1307, batch 11)', () => {
+  test.beforeEach(async ({ page }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto('./')
+  })
+
+  /** A clip on the timeline, selected, and an overlay of it; then the walkthrough, whose first step selects the overlay. */
+  async function startOnOverlay(page: Page, anchor: string, heading: string, group: Locator) {
+    await setUp(page)
+    await chooseClipAction(page, CLIP, 'Add as overlay')
+    await startWalkthrough(page, `editing-video/${anchor}`, heading)
+    await expectPointsAt(page, 'select-overlay', overlayBlock(page))
+    await overlayBlock(page).dblclick()
+    if ((await group.getAttribute('aria-expanded')) === 'false') {
+      await expectPointsAt(page, 'picture-group', group)
+      await group.click()
+    }
+  }
+
+  test('Shape mask, from an empty project: a clip, its ⋯ › Add as overlay, the overlay selected, its shape; Undo goes back', async ({
+    page,
+  }, testInfo) => {
+    await startWalkthrough(page, 'editing-video/shape-mask', 'Shape mask')
+    await expectStep(page, 'enable-sample-media')
+    await importClip(page)
+    await expectStep(page, 'add-to-timeline')
+    await page.getByRole('button', { name: `Add ${CLIP} to timeline` }).click()
+    const more = page.getByRole('button', { name: `More actions for ${CLIP}`, exact: true })
+    await expectPointsAt(page, 'open-library-menu', more)
+    await openClipMenu(page, CLIP)
+    const item = clipMenu(page, CLIP).getByRole('menuitem', { name: 'Add as overlay', exact: true })
+    await expectPointsAt(page, 'add-as-overlay', item)
+    await page.screenshot({ path: testInfo.outputPath('walkthrough-add-as-overlay.png') })
+    await item.click()
+    await expectPointsAt(page, 'select-overlay', overlayBlock(page))
+    await undo(page)
+    await expectStep(page, 'open-library-menu')
+    await chooseClipAction(page, CLIP, 'Add as overlay')
+    await expectStep(page, 'select-overlay')
+    await overlayBlock(page).dblclick()
+    await expectPointsAt(page, 'picture-group', pictureToggle(page))
+    await pictureToggle(page).click()
+    const shape = field(page, `Shape mask of ${OVERLAY}`)
+    await expectPointsAt(page, 'choose-shape', shape)
+    await shape.selectOption({ label: 'Ellipse' })
+    await expectFinish(page, 'cut to that shape')
+    await page.screenshot({ path: testInfo.outputPath('walkthrough-shape-mask.png') })
+  })
+
+  test('Overlay border: a thickness, then its colour', async ({ page }, testInfo) => {
+    await startOnOverlay(page, 'overlay-border', 'Overlay border', pictureToggle(page))
+    const thickness = field(page, `Border thickness of ${OVERLAY} in pixels`)
+    await expectPointsAt(page, 'border-thickness', thickness)
+    await thickness.fill('8')
+    await thickness.press('Enter')
+    const colour = field(page, `Border colour of ${OVERLAY}`)
+    await expectPointsAt(page, 'border-colour', colour)
+    await colour.fill('#ff0000')
+    await next(page)
+    await expectFinish(page, 'has its border')
+    await page.screenshot({ path: testInfo.outputPath('walkthrough-overlay-border.png') })
+  })
+
+  test('Overlay shadow: Shadow ticked, then its opacity, blur and offset', async ({ page }, testInfo) => {
+    await startOnOverlay(page, 'overlay-shadow', 'Overlay shadow', pictureToggle(page))
+    const shadow = field(page, `Shadow of ${OVERLAY}`)
+    await expectPointsAt(page, 'add-shadow', shadow)
+    await shadow.check()
+    await settle(page, 'shadow-opacity', `Shadow opacity of ${OVERLAY} in percent`, '80')
+    await settle(page, 'shadow-blur', `Shadow blur of ${OVERLAY} in pixels`, '4')
+    await page.screenshot({ path: testInfo.outputPath('walkthrough-overlay-shadow.png') })
+    await settle(page, 'shadow-offset', `Shadow x offset of ${OVERLAY} in pixels`, '10')
+    await expectFinish(page, 'casts its shadow')
+  })
+
+  test('Overlay move: + Effect ▾ › Move, then when and where; the overlay ends there', async ({ page }, testInfo) => {
+    await startOnOverlay(page, 'overlay-move', 'Overlay move', inspectorGroup(page, 'Effects'))
+    await expectPointsAt(page, 'open-effect-menu', field(page, `+ Effect on ${OVERLAY}`))
+    await field(page, `+ Effect on ${OVERLAY}`).click()
+    const move = page.getByRole('menu', { name: `+ Effect on ${OVERLAY}`, exact: true }).getByRole('menuitem', { name: 'Move', exact: true })
+    await expectPointsAt(page, 'choose-effect', move)
+    await move.click()
+    await settle(page, 'move-time', `Move 1 start of ${OVERLAY} in seconds`, '1')
+    await settle(page, 'move-place', `Move 1 left edge of ${OVERLAY} (percent of frame width)`, '0')
+    await expectFinish(page, 'glides to the place you set')
+    await page.screenshot({ path: testInfo.outputPath('walkthrough-overlay-move.png') })
+  })
+})
 
 test.describe('picture walkthroughs (#1307)', () => {
   test.beforeEach(async ({ page }) => {

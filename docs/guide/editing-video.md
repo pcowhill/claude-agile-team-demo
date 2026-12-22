@@ -413,7 +413,7 @@ The dimming shows in the preview as you play, and is drawn into the export, a [s
 
 **Details.** The shape is cut from the overlay's **picture**: what its [crop](#crop) keeps, fitted inside the placed rectangle. Where the picture fills the rectangle the two are the same; where it is narrower or shorter — a crop that changes its proportions, or a source shaped differently from its rectangle — the shape follows the picture, and the empty sides of the rectangle stay empty. **Rectangle** is the picture as it is; **Ellipse** inscribes an ellipse in it, a circle when the picture is square; **Rounded** rounds its corners by a *radius* in percent of its shorter side, up to {{MAX_ROUNDED_RADIUS_PERCENT}} %, starting at {{DEFAULT_ROUNDED_RADIUS_PERCENT}} %. The silhouette is cut the same way in the preview and in every export. The overlay's placement editor outlines the same silhouette while you place it, on the picture rather than the whole rectangle, and the outline follows the picture as you drag or resize.
 
-**Related.** [Overlay border](#overlay-border) · [Overlay shadow](#overlay-shadow) · [Picture ▸](timeline.md#picture) · [Visual editors](visual-editors.md)
+**Related.** [Overlay border](#overlay-border) · [Overlay shadow](#overlay-shadow) · [Picture ▸](timeline.md#picture) · [Visual editors](visual-editors.md) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Overlay border
 
@@ -423,7 +423,7 @@ The dimming shows in the preview as you play, and is drawn into the export, a [s
 
 **Details.** **Thickness** is in pixels of the output frame, up to a tenth of its shorter side; 0, the default, is no border. The thickness keeps its proportion when the output frame changes, so a border looks the same at every export size, and the field shows it in pixels at the current frame. **Colour** sets the outline's colour; choosing one before any thickness starts the border at 4 px. The border follows the overlay's [shape mask](#shape-mask) — the rectangle, the ellipse or the rounded rectangle — cut from its picture, so a [cropped](#crop) overlay is outlined where its picture ends, not around its whole rectangle. It is drawn **outside** the shape, so the picture keeps every pixel and the outline hugs it. A part of the border past the frame's edge is cut off, as anything past the frame is. A later overlay covers an earlier one's border, as it covers its picture. The border shows exactly while the overlay does; an overlay's fades are its sound's, so the border does not fade. It is drawn the same way in the preview and in every export, saves with the project, and is copied when the overlay is duplicated. Copy settings does not carry it, as it does not carry the shape mask.
 
-**Related.** [Shape mask](#shape-mask) · [Overlay shadow](#overlay-shadow) · [Picture ▸](timeline.md#picture)
+**Related.** [Shape mask](#shape-mask) · [Overlay shadow](#overlay-shadow) · [Picture ▸](timeline.md#picture) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Overlay shadow
 
@@ -433,7 +433,7 @@ The dimming shows in the preview as you play, and is drawn into the export, a [s
 
 **Details.** The **Shadow** checkbox turns it on and off; it is off until you turn it on. Turned on, it starts black at {{DEFAULT_OVERLAY_SHADOW_OPACITY_PERCENT}} % opacity, with a {{DEFAULT_OVERLAY_SHADOW_BLUR_PX}} px blur, falling {{DEFAULT_OVERLAY_SHADOW_OFFSET_PX}} px right and {{DEFAULT_OVERLAY_SHADOW_OFFSET_PX}} px down. **Colour** and **opacity** (0 to 100 %) set how it looks. **Blur** softens its edge; at 0 the edge is hard. **x** and **y** move it right and down; a negative value moves it left or up. Blur and each offset are in pixels of the output frame, up to a tenth of its shorter side, and keep their proportion when the output frame changes, as a [border's](#overlay-border) thickness does. The shadow takes the overlay's [shape](#shape-mask) — the rectangle, the ellipse or the rounded rectangle, cut from its picture — grown by its border when it has one. So a [cropped](#crop) picture, or one narrower or shorter than its rectangle, casts from its own edges, and its shadow can fall in the empty sides of the rectangle. It is drawn only **outside** that shape, so a still with transparent parts never shows shadow through itself. It sits under the border and the picture, over everything beneath the overlay; a later overlay covers it, as it covers the earlier one's picture. A part past the frame's edge is cut off. It shows exactly while the overlay does and does not fade, since an overlay's fades are its sound's. It is drawn the same way in the preview and in every export, saves with the project, and is copied when the overlay is duplicated. Copy settings does not carry it, as it does not carry the border.
 
-**Related.** [Overlay border](#overlay-border) · [Shape mask](#shape-mask) · [Picture ▸](timeline.md#picture)
+**Related.** [Overlay border](#overlay-border) · [Shape mask](#shape-mask) · [Picture ▸](timeline.md#picture) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Overlay move
 
@@ -456,7 +456,7 @@ The dimming shows in the preview as you play, and is drawn into the export, a [s
 - **Duplicating and removing.** [Duplicate](timeline.md#duplicate) copies the Moves with the overlay, and removing the overlay removes them. Copy settings does not carry them, as it does not carry zooms. Adding, editing and removing a Move is one undo step each, and Moves save with the project.
 - **Dragging a Move's place.** **Adjust visually…** beside the **Rect** fields opens the [overlay editor](visual-editors.md#what-each-editor-shows) with a Preview slider. It edits the place that holds where the slider is: the overlay's own before its first Move, and a Move's destination from that Move's start on. A line beside the slider says which, for example *Editing: after Move 1*.
 
-**Related.** [+ Effect ▾](timeline.md#effect) · [Placement rectangle](glossary.md#placement-rectangle) · [Zooms](#zooms)
+**Related.** [+ Effect ▾](timeline.md#effect) · [Placement rectangle](glossary.md#placement-rectangle) · [Zooms](#zooms) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## The slider beside each number
 

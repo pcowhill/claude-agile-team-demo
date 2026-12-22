@@ -1,6 +1,6 @@
 import { splitTargetAt } from '../playback'
-import { audioTracksOf, isStillEntry, zoomsOf } from '../timeline'
-import type { TimelineEntry, TimelineState, ZoomEffect } from '../timeline'
+import { audioTracksOf, isStillEntry, videoOverlaysOf, zoomsOf } from '../timeline'
+import type { TimelineEntry, TimelineState, VideoOverlay, ZoomEffect } from '../timeline'
 import { isStepDone } from './engine'
 import type { WalkthroughStep, WalkthroughTarget, WalkthroughWorld } from './engine'
 
@@ -29,6 +29,17 @@ export function selectedZoom(world: WalkthroughWorld): ZoomEffect | null {
   const selected = selectedVideoEntry(world)
   if (selected === null) return null
   return zoomsOf(world.timeline).find((zoom) => zoom.entryId === selected.entry.id) ?? null
+}
+
+/** The selected overlay, a video or a picture, or null. */
+export function selectedOverlay(world: WalkthroughWorld): { overlay: VideoOverlay; position: string } | null {
+  const selection = world.selection
+  if (selection === null || selection.kind !== 'video-overlay') return null
+  const overlays = videoOverlaysOf(world.timeline)
+  const index = overlays.findIndex((overlay) => overlay.id === selection.id)
+  if (index < 0) return null
+  // The row's accessible names (`Timeline.tsx`): "overlay <name> at position <n>".
+  return { overlay: overlays[index], position: `overlay ${overlays[index].name} at position ${index + 1}` }
 }
 
 /** CSS attribute values are quoted with `"`; a clip's name may hold one. */
@@ -146,6 +157,12 @@ export const clipInLibrarySteps: readonly WalkthroughStep[] = [
   },
 ]
 
+/** An item in a library clip's open **⋯** menu, whichever clip's it is: no two menus are open at once. */
+const libraryMenuItem = (item: string): WalkthroughTarget => ({
+  selector: '[role="menu"][aria-label^="More actions for "] [role="menuitem"]',
+  text: item,
+})
+
 /** **A clip on the timeline** (#1303): a clip in the library, then its **Add**. */
 export const clipOnTimelineSteps: readonly WalkthroughStep[] = [
   ...clipInLibrarySteps,
@@ -205,18 +222,21 @@ export function inspectorGroupStep(id: string, name: string): WalkthroughStep {
 /** **Inspector**: the clip selected, its Effects group open, for the effect walkthroughs. */
 export const inspectorOnClipSteps: readonly WalkthroughStep[] = [selectClipStep, inspectorGroupStep('effects-group', 'Effects')]
 
-/** The selected clip's **+ Effect ▾** (#862), in the Inspector. */
-const effectMenuLabel = (world: WalkthroughWorld): string | null => {
-  const selected = selectedVideoEntry(world)
-  return selected === null ? null : `+ Effect on ${selected.position}`
-}
-
 /**
- * **+ Effect ▾ open** on the selected clip, until `added` holds: an effect
- * walkthrough passes what its effect's presence is, so the menu step is
- * done once the effect is there and the menu has closed.
+ * **+ Effect ▾ open** in the Inspector (#862), on the selected clip or what
+ * `selectedOf` finds, until `added` holds: an effect walkthrough passes what
+ * its effect's presence is, so the menu step is done once the effect is
+ * there and the menu has closed.
  */
-export function effectMenuSteps(item: string, added: (world: WalkthroughWorld) => boolean): WalkthroughStep[] {
+export function effectMenuSteps(
+  item: string,
+  added: (world: WalkthroughWorld) => boolean,
+  selectedOf: (world: WalkthroughWorld) => { position: string } | null = selectedVideoEntry,
+): WalkthroughStep[] {
+  const effectMenuLabel = (world: WalkthroughWorld): string | null => {
+    const selected = selectedOf(world)
+    return selected === null ? null : `+ Effect on ${selected.position}`
+  }
   const menuOpen = (world: WalkthroughWorld): boolean => {
     const label = effectMenuLabel(world)
     return label !== null && world.present({ selector: `[role="menu"][aria-label=${quoted(label)}]` })
@@ -263,6 +283,74 @@ export const clipPictureOpeningSteps: readonly WalkthroughStep[] = [
   ...clipOnTimelineSteps,
   selectClipStep,
   inspectorGroupStep('picture-group', 'Picture'),
+]
+
+/** The library's first clip with a picture, a video or an image: what **Add as overlay** can place. */
+const firstPictureClip = (world: WalkthroughWorld) => world.library.find((clip) => clip.kind !== 'audio')
+const hasOverlay = (world: WalkthroughWorld): boolean => videoOverlaysOf(world.timeline).length > 0
+
+/**
+ * **Overlay** (#1307, batch 11): an overlay on the timeline, over something
+ * on the sequence. The Clip opening runs first, until the sequence holds
+ * anything at all and there is an overlay or a clip to make one of, so a
+ * photo will do for both. Its two Close steps keep their own checks: a
+ * dialog still open covers the library whatever the project holds. Then the
+ * library clip's **⋯** › **Add as overlay**. The same clip as is on the
+ * sequence will do, since the overlay shows small, in a corner.
+ */
+export const overlayOnTimelineSteps: readonly WalkthroughStep[] = [
+  ...clipOnTimelineSteps.map((step) =>
+    step.id.startsWith('close-')
+      ? step
+      : {
+          ...step,
+          done: (world: WalkthroughWorld) =>
+            (world.timeline.entries.length > 0 && (hasOverlay(world) || firstPictureClip(world) !== undefined)) || step.done(world),
+        },
+  ),
+  {
+    id: 'open-library-menu',
+    text: 'Now a picture to lay over it: click the **⋯** on a clip in the **Media library**. The same clip will do.',
+    panel: 'library',
+    target: (world) => {
+      const clip = firstPictureClip(world)
+      return clip === undefined ? null : { selector: `.library-panel [aria-label=${quoted(`More actions for ${clip.name}`)}]` }
+    },
+    done: (world) => hasOverlay(world) || world.present(libraryMenuItem('Add as overlay')),
+  },
+  {
+    id: 'add-as-overlay',
+    text: 'Choose **Add as overlay**.',
+    panel: 'library',
+    target: () => libraryMenuItem('Add as overlay'),
+    done: hasOverlay,
+  },
+]
+
+/** **The overlay selected**, as `selectClipStep` selects the clip: its block double-clicked, which opens the Inspector on it. */
+export const selectOverlayStep: WalkthroughStep = {
+  id: 'select-overlay',
+  text: 'Double-click the overlay on the **Overlays** track of the **Timeline** to select it and open its settings.',
+  panel: 'tracks',
+  target: (world) => {
+    const overlay = videoOverlaysOf(world.timeline)[0]
+    return overlay === undefined ? null : { selector: `.tt-block[data-id=${quoted(overlay.id)}]` }
+  },
+  done: (world) => selectedOverlay(world) !== null,
+}
+
+/** The opening of the overlay's picture walkthroughs: an overlay, selected, its Picture group open. */
+export const overlayPictureOpeningSteps: readonly WalkthroughStep[] = [
+  ...overlayOnTimelineSteps,
+  selectOverlayStep,
+  inspectorGroupStep('picture-group', 'Picture'),
+]
+
+/** The opening of the overlay's effect walkthroughs: an overlay, selected, its Effects group open. */
+export const overlayEffectOpeningSteps: readonly WalkthroughStep[] = [
+  ...overlayOnTimelineSteps,
+  selectOverlayStep,
+  inspectorGroupStep('effects-group', 'Effects'),
 ]
 
 /**
