@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import guide from 'virtual:user-guide'
 import type { PanelId } from './panelLayout'
 import { DEFAULT_TEXT } from './textOverlay'
-import type { TimelineEntry, TimelineState, ZoomEffect } from './timeline'
+import type { AudioTrack, TimelineEntry, TimelineState, ZoomEffect } from './timeline'
 import {
   acknowledgedKey,
   addMenuSteps,
@@ -10,6 +10,8 @@ import {
   clipOnTimelineSteps,
   clipTimingOpeningSteps,
   currentStep,
+  DUCK_LEVEL_WALKTHROUGH,
+  DUCK_WALKTHROUGH,
   effectMenuSteps,
   hasSplitClip,
   inspectorGroupStep,
@@ -21,6 +23,8 @@ import {
   playheadSteps,
   SAMPLE_MEDIA_PLUGIN,
   SEQUENCE_FADE_WALKTHROUGH,
+  SOUND_LIBRARY_PLUGIN,
+  soundOnTimelineSteps,
   SPLIT_AT_PLAYHEAD_WALKTHROUGH,
   stepCount,
   TEXT_FADE_WALKTHROUGH,
@@ -725,6 +729,141 @@ describe('text walkthroughs (#1307, batch 3)', () => {
     expect(fadeOut.step.target(project(['t1']))?.selector).toBe(`${LIST} [aria-label="Fade-out of text overlay at position 1 in seconds"]`)
     expect(shownId(at(['t1'], ['text-fade-in@t1', 'text-fade-out@t1']))).toBe('finish')
     expect(shownId(at([], ['text-fade-in@t1', 'text-fade-out@t1']))).toBe('open-add-menu')
+  })
+})
+
+describe('duck walkthroughs and the Sound sequence (#1307, batch 4)', () => {
+  const LIST = 'section[aria-label="Timeline List"]'
+  const FILE_MENU = '[role="menu"][aria-label="File menu"]'
+  const PLUGINS = '.plugin-manager'
+  const FREE_MEDIA = '.free-media-dialog'
+  const MUSIC = `${FREE_MEDIA} [role="group"][aria-label="Sound library"] section[aria-label="Music"]`
+  const POSITION = 'audio track Horizon.webm at position 1'
+  const DUCK = `${LIST} [aria-label="Duck other audio while ${POSITION} plays"]`
+  const LEVEL = `${LIST} [aria-label="Duck level of ${POSITION} (0 to 1)"]`
+  const EXPAND_AUDIO = `${LIST} [aria-label="Expand Audio section"]`
+  const EXPAND_ROW = `${LIST} [aria-label="Expand ${POSITION}"]`
+  const soundsOn = (id: string) => id === SOUND_LIBRARY_PLUGIN
+  const track = (id: string, duck?: boolean): AudioTrack => ({
+    id,
+    clipId: 'sound-a',
+    name: 'Horizon.webm',
+    duration: 30,
+    url: 'blob:sound-a',
+    offset: 0,
+    inPoint: 0,
+    outPoint: 30,
+    ...(duck === undefined ? {} : { duck }),
+  })
+  const VIDEO = { kind: 'video' as const, name: 'clip.webm' }
+  const SOUND = { kind: 'audio' as const, name: 'Horizon.webm' }
+  /**
+   * A clip on the sequence, so the Clip opening is done, with these
+   * tracks and library sounds; `present` by exact selector.
+   */
+  const project = (
+    over: { tracks?: readonly AudioTrack[]; sounds?: number; page?: readonly string[]; acknowledged?: readonly string[] } & Partial<
+      Pick<WalkthroughWorld, 'pluginOn'>
+    > = {},
+  ): WalkthroughWorld => {
+    const { tracks = [], sounds = 0, page = [], acknowledged = [], ...rest } = over
+    return world({
+      timeline: { entries: [entry({ id: 'e1' })], audioTracks: [...tracks] },
+      library: [VIDEO, ...Array.from({ length: sounds }, () => SOUND)],
+      present: (target) => page.includes(target.selector),
+      acknowledged: new Set(acknowledged),
+      ...rest,
+    })
+  }
+  const shown = (over: Parameters<typeof project>[0] = {}) => {
+    const step = currentStep(DUCK_WALKTHROUGH, project(over))
+    if (step.kind === 'finish') return { id: 'finish', target: null, text: '' }
+    return { id: step.step.id, target: step.step.target(project(over)), text: step.step.text }
+  }
+
+  it('Sound, with the Sound library off: turn it on, or Import clips; the way to its Enable', () => {
+    const off = shown()
+    expect(off.id).toBe('enable-sound-library')
+    expect(off.text).toContain('turn on **Sound library** from **File ▾** › **Plugins…**')
+    expect(off.text).toContain('**Import clips**')
+    expect(off.target).toEqual({ selector: '.project-file-menu > .menu-trigger' })
+    expect(shown({ page: [FILE_MENU] }).target).toEqual({ selector: `${FILE_MENU} [role="menuitem"]`, text: 'Plugins…' })
+    expect(shown({ page: [`${PLUGINS} [aria-label="Enable Sound library"]`] }).target).toEqual({
+      selector: `${PLUGINS} [aria-label="Enable Sound library"]`,
+    })
+    // Sample media being on, from the Clip opening, does not do it.
+    expect(shown({ pluginOn: (id) => id === SAMPLE_MEDIA_PLUGIN }).id).toBe('enable-sound-library')
+  })
+
+  it('Sound, once the plugin is on: close Plugins, Free media…, its Music, close Free media, then Add', () => {
+    expect(shown({ pluginOn: soundsOn, page: [PLUGINS] }).id).toBe('close-plugins-sound')
+    const freeMedia = shown({ pluginOn: soundsOn })
+    expect(freeMedia.id).toBe('add-sound')
+    expect(freeMedia.target).toEqual({ selector: '.library-panel .library-header > button', text: 'Free media…' })
+    expect(shown({ pluginOn: soundsOn, page: [FREE_MEDIA, MUSIC] }).target).toEqual({ selector: MUSIC })
+    // A sound added: close Free media, then its Add.
+    expect(shown({ pluginOn: soundsOn, sounds: 1, page: [FREE_MEDIA] }).id).toBe('close-free-media-sound')
+    const add = shown({ pluginOn: soundsOn, sounds: 1 })
+    expect(add.id).toBe('add-sound-to-timeline')
+    expect(add.target).toEqual({ selector: '.library-panel [aria-label="Add Horizon.webm to timeline"]' })
+    // Turned off again before a sound was added: back to turning it on.
+    expect(shown().id).toBe('enable-sound-library')
+  })
+
+  it('Sound: a sound of your own skips all but Add; a video in the library is not a sound', () => {
+    for (const pluginOn of [() => false, soundsOn]) {
+      for (const page of [[], [PLUGINS]]) {
+        expect(shown({ sounds: 1, pluginOn, page }).id).toBe('add-sound-to-timeline')
+      }
+    }
+    const [enable, , addSound, , addToTimeline] = soundOnTimelineSteps
+    expect(enable.done(world({ library: [VIDEO] }))).toBe(false)
+    expect(addSound.done(world({ library: [VIDEO] }))).toBe(false)
+    expect(addSound.done(world({ library: [SOUND] }))).toBe(true)
+    expect(addToTimeline.done(world({ library: [SOUND] }))).toBe(false)
+    expect(addToTimeline.done(world({ timeline: { entries: [], audioTracks: [track('t1')] } }))).toBe(true)
+  })
+
+  it('Duck others: the opening, then Duck others on the first track, unfolded first; unticking or Undo goes back', () => {
+    // From an empty project, the Clip opening comes first.
+    expect(shownId(currentStep(DUCK_WALKTHROUGH, world()))).toBe('enable-sample-media')
+    expect(DUCK_WALKTHROUGH.steps.map((step) => step.id).slice(5)).toEqual([
+      'enable-sound-library',
+      'close-plugins-sound',
+      'add-sound',
+      'close-free-media-sound',
+      'add-sound-to-timeline',
+      'duck-on',
+    ])
+    const duck = shown({ tracks: [track('t1')], sounds: 1, page: [DUCK] })
+    expect(duck.id).toBe('duck-on')
+    expect(duck.target).toEqual({ selector: DUCK })
+    const step = DUCK_WALKTHROUGH.steps.find((each) => each.id === 'duck-on') as WalkthroughStep
+    expect(step.panel).toBe('timeline')
+    expect(step.target(project({ tracks: [track('t1')], page: [EXPAND_AUDIO] }))).toEqual({ selector: EXPAND_AUDIO })
+    expect(step.target(project({ tracks: [track('t1')], page: [EXPAND_ROW] }))).toEqual({ selector: EXPAND_ROW })
+    expect(shown({ tracks: [track('t1', true)], sounds: 1 }).id).toBe('finish')
+    // Unticked: back to Duck others. The track undone: back to its Add.
+    expect(shown({ tracks: [track('t1', false)], sounds: 1 }).id).toBe('duck-on')
+    expect(shown({ sounds: 1 }).id).toBe('add-sound-to-timeline')
+    // A second track ducking does not do the first's step.
+    expect(shown({ tracks: [track('t1'), track('t2', true)], sounds: 1 }).id).toBe('duck-on')
+  })
+
+  it('The duck level: Duck others, then the level with Next, remembered per track', () => {
+    const at = (tracks: readonly AudioTrack[], acknowledged: readonly string[] = []) =>
+      currentStep(DUCK_LEVEL_WALKTHROUGH, project({ tracks, sounds: 1, acknowledged }))
+    expect(shownId(at([track('t1')]))).toBe('duck-on')
+    const level = at([track('t1', true)])
+    expect(shownId(level)).toBe('duck-level')
+    if (level.kind !== 'step') throw new Error('expected a step')
+    expect(level.step.next).toBe(true)
+    expect(level.step.target(project({ tracks: [track('t1', true)], page: [LEVEL] }))).toEqual({ selector: LEVEL })
+    expect(shownId(at([track('t1', true)], ['duck-level@t1']))).toBe('finish')
+    // Off again: the field goes, so Duck others comes back first.
+    expect(shownId(at([track('t1', false)], ['duck-level@t1']))).toBe('duck-on')
+    // Another track in its place is walked through afresh.
+    expect(shownId(at([track('t2', true)], ['duck-level@t1']))).toBe('duck-level')
   })
 })
 

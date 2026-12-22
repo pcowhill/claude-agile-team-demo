@@ -116,7 +116,7 @@ Everything the video sounds like: the sequence's own sound, [audio tracks](#audi
 
 **Details.** While a duck-enabled track audibly plays, every other sound source — the other audio tracks, the video entries' own sound, the overlays' sound — drops to the track's [duck level](#the-duck-level). The drop ramps down over {{DUCK_RAMP_SECONDS}} s just *before* the track's window and back up over the same time just *after* it, so the track's first audible instant is already clear of the others and the return is smooth. Brief gaps in the track — a pause in a voice-over shorter than the ramp — are merged, so the music does not pump back up between sentences. The ducking track is never itself ducked, and neither is any other duck-enabled track: two voices can duck the music without ducking each other. Where two ducking windows overlap and disagree, the deeper duck wins. A duck-enabled track that is silent — volume 0 — ducks nothing. The setting saves with the project, and the preview and the export apply the identical rule.
 
-**Related.** [The duck level](#the-duck-level) · [Recording: Microphone](recording.md#microphone)
+**Related.** [The duck level](#the-duck-level) · [Recording: Microphone](recording.md#microphone) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## The duck level
 
@@ -126,7 +126,7 @@ Everything the video sounds like: the sequence's own sound, [audio tracks](#audi
 
 **Details.** A fraction of the others' own volume, from 0 (silence) to 1 (no drop); a new track ducks to {{DEFAULT_DUCK_LEVEL_PERCENT}} %. The level is per track — a narrator and a sound effect can each duck by a different amount — and each commit is one undo step. Turning Duck others off keeps the level for when it is turned on again.
 
-**Related.** [Duck others](#duck-others)
+**Related.** [Duck others](#duck-others) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Volume change
 

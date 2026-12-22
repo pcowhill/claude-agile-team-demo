@@ -4,8 +4,8 @@ import { PANEL_TITLES } from './panelLayout'
 import { splitTargetAt } from './playback'
 import type { PanelId } from './panelLayout'
 import type { Selection } from './selection'
-import { isStillEntry, sequenceFadeOf, textsOf, transitionsOf, zoomsOf } from './timeline'
-import type { SequenceFadeEnd, TimelineEntry, TimelineState, ZoomEffect } from './timeline'
+import { audioTracksOf, isStillEntry, sequenceFadeOf, textsOf, transitionsOf, zoomsOf } from './timeline'
+import type { AudioTrack, SequenceFadeEnd, TimelineEntry, TimelineState, ZoomEffect } from './timeline'
 
 /**
  * Guide walkthroughs (#1303, the design approved in #1301 for the customer's
@@ -238,6 +238,17 @@ const FREE_MEDIA_DIALOG = '.free-media-dialog'
 const closeButtonOf = (dialog: string): WalkthroughTarget => ({ selector: `${dialog} .dialog-actions > button`, text: 'Close' })
 
 /**
+ * The way to a plugin's **Enable**, named as the Plugins dialog names it:
+ * File ▾ while it is closed, then its Plugins…, then the plugin's Enable.
+ */
+function enablePluginTarget(world: WalkthroughWorld, name: string): WalkthroughTarget {
+  const enable = { selector: `${PLUGINS_DIALOG} [aria-label=${quoted(`Enable ${name}`)}]` }
+  if (world.present(enable)) return enable
+  if (world.present({ selector: FILE_MENU })) return { selector: `${FILE_MENU} [role="menuitem"]`, text: 'Plugins…' }
+  return FILE_MENU_TARGET
+}
+
+/**
  * The add-to-timeline control of the library's first video clip: the
  * Clip opening's last step points at it, and Two clips points at it again.
  */
@@ -268,12 +279,7 @@ export const clipOnTimelineSteps: readonly WalkthroughStep[] = [
     text:
       'Add a video clip to work with: turn on **Sample media** from **File ▾** › **Plugins…** for a sample clip, ' +
       'or click **Import clips** and choose one of your own.',
-    target: (world) => {
-      const enable = { selector: `${PLUGINS_DIALOG} [aria-label="Enable Sample media"]` }
-      if (world.present(enable)) return enable
-      if (world.present({ selector: FILE_MENU })) return { selector: `${FILE_MENU} [role="menuitem"]`, text: 'Plugins…' }
-      return FILE_MENU_TARGET
-    },
+    target: (world) => enablePluginTarget(world, 'Sample media'),
     done: (world) => hasVideoClip(world) || world.pluginOn(SAMPLE_MEDIA_PLUGIN),
   },
   {
@@ -543,6 +549,80 @@ export function addMenuSteps(item: string, added: (world: WalkthroughWorld) => b
     },
   ]
 }
+
+/** The Sound library plugin's catalog id (`src/plugins/catalog.ts`, #861). */
+export const SOUND_LIBRARY_PLUGIN = 'sound-library'
+
+/** Whether the project has a sound to work on: in the library, or already a track on the timeline. */
+function hasSound(world: WalkthroughWorld): boolean {
+  return audioTracksOf(world.timeline).length > 0 || world.library.some((clip) => clip.kind === 'audio')
+}
+
+/** The add-to-timeline control of the library's first audio clip, which makes it a track. */
+function addFirstSound(world: WalkthroughWorld): WalkthroughTarget | null {
+  const clip = world.library.find((each) => each.kind === 'audio')
+  return clip === undefined ? null : { selector: `.library-panel [aria-label=${quoted(`Add ${clip.name} to timeline`)}]` }
+}
+
+/**
+ * **Sound** (#1307, batch 4): a sound on the timeline, as a track in the
+ * Audio section. It is the Clip opening's twin for a sound: a music track
+ * from the Sound library plugin (#861) through **Free media…**, with the
+ * steps that turn the plugin on and close each dialog, or one of the
+ * user's own through **Import clips**. Every step but the last is done
+ * once an audio clip is in the library, so importing one skips them all.
+ * The ids differ from the Clip opening's, since a walkthrough may hold
+ * both.
+ */
+export const soundOnTimelineSteps: readonly WalkthroughStep[] = [
+  {
+    id: 'enable-sound-library',
+    text:
+      'Add a sound to work with: turn on **Sound library** from **File ▾** › **Plugins…** for a free music track, ' +
+      'or click **Import clips** and choose a sound of your own.',
+    target: (world) => enablePluginTarget(world, 'Sound library'),
+    done: (world) => hasSound(world) || world.pluginOn(SOUND_LIBRARY_PLUGIN),
+  },
+  {
+    id: 'close-plugins-sound',
+    text: 'Sound library is on. Close **Plugins**.',
+    target: () => closeButtonOf(PLUGINS_DIALOG),
+    // Needed only once the plugin is on, as in the Clip opening.
+    done: (world) =>
+      hasSound(world) || !world.pluginOn(SOUND_LIBRARY_PLUGIN) || !world.present({ selector: PLUGINS_DIALOG }),
+  },
+  {
+    id: 'add-sound',
+    text:
+      'Add a sound to work with: open **Free media…** and **Add** one of the Sound library\'s **Music** tracks, ' +
+      'or click **Import clips** and choose a sound of your own.',
+    panel: 'library',
+    target: (world) => {
+      // The whole Music section, so every track's ▶ and Add stay in reach.
+      const music = { selector: `${FREE_MEDIA_DIALOG} [role="group"][aria-label="Sound library"] section[aria-label="Music"]` }
+      if (world.present(music)) return music
+      return { selector: '.library-panel .library-header > button', text: 'Free media…' }
+    },
+    done: hasSound,
+  },
+  {
+    id: 'close-free-media-sound',
+    text: 'The sound is in your library. Close **Free media**.',
+    target: () => closeButtonOf(FREE_MEDIA_DIALOG),
+    // Needed only once a sound is in the library, as in the Clip opening.
+    done: (world) =>
+      audioTracksOf(world.timeline).length > 0 ||
+      !world.library.some((clip) => clip.kind === 'audio') ||
+      !world.present({ selector: FREE_MEDIA_DIALOG }),
+  },
+  {
+    id: 'add-sound-to-timeline',
+    text: 'Add the sound to the timeline: press its **Add**. It becomes a track in the **Audio** section.',
+    panel: 'library',
+    target: addFirstSound,
+    done: (world) => audioTracksOf(world.timeline).length > 0,
+  },
+]
 
 // ---------------------------------------------------------------------------
 // The walkthroughs.
@@ -1014,6 +1094,89 @@ export const TEXT_FADE_WALKTHROUGH: Walkthrough = {
     'Done: the text fades in and out over the times you typed. Play it in the **Preview** to see it. The two fades never overlap: together they are held within the text\'s own window.',
 }
 
+/** The project's first audio track, with the words its Timeline List row is named by, or null. */
+function firstTrack(world: WalkthroughWorld): { track: AudioTrack; position: string } | null {
+  const track = audioTracksOf(world.timeline)[0]
+  // The row's accessible names (`Timeline.tsx`): "audio track <name> at position <n>".
+  return track === undefined ? null : { track, position: `audio track ${track.name} at position 1` }
+}
+const ducks = (world: WalkthroughWorld): boolean => firstTrack(world)?.track.duck === true
+
+/**
+ * **Duck others** ticked on the first audio track's row in the Timeline
+ * List, or the fold's **▸** while the Audio section is folded or the row
+ * collapsed. Unticking it brings the step back.
+ */
+function duckOnStep(text: string): WalkthroughStep {
+  return {
+    id: 'duck-on',
+    text,
+    panel: 'timeline',
+    target: (world) => {
+      const first = firstTrack(world)
+      if (first === null) return null
+      return inListUnfolded(world, inList(`Duck other audio while ${first.position} plays`), first.position, 'Audio')
+    },
+    done: ducks,
+  }
+}
+
+/**
+ * **Duck others** (#1307, batch 4): a clip, whose own sound is what gets
+ * lowered, then a sound on the timeline (Sound), then **Duck others** on
+ * its row. The steps follow the first audio track, as the text
+ * walkthroughs follow the first text overlay.
+ */
+export const DUCK_WALKTHROUGH: Walkthrough = {
+  id: 'duck',
+  title: 'Duck others',
+  guide: { section: 'audio', anchor: 'duck-others' },
+  steps: [
+    ...clipOnTimelineSteps,
+    ...soundOnTimelineSteps,
+    duckOnStep(
+      'In the **Timeline List**, tick **Duck others** on the sound\'s row in the **Audio** section. If it is folded away, unfold it with **▸** first.',
+    ),
+  ],
+  finish:
+    'Done: while this track plays, every other sound drops, the clip\'s own sound included (Sample media\'s Countdown has some). Play it in the **Preview** to hear it. The **to** field beside **Duck others** sets how far.',
+}
+
+/**
+ * **The duck level** (#1307, batch 4): the same opening and **Duck
+ * others**, since the level field shows only while it is on, then the
+ * level, a settings step with **Next**. **Next** is remembered per track,
+ * so a track removed and added again is walked through afresh.
+ */
+export const DUCK_LEVEL_WALKTHROUGH: Walkthrough = {
+  id: 'duck-level',
+  title: 'Duck level',
+  guide: { section: 'audio', anchor: 'the-duck-level' },
+  steps: [
+    ...clipOnTimelineSteps,
+    ...soundOnTimelineSteps,
+    duckOnStep(
+      'The duck level shows once **Duck others** is on. In the **Timeline List**, tick **Duck others** on the sound\'s row in the **Audio** section. If it is folded away, unfold it with **▸** first.',
+    ),
+    {
+      id: 'duck-level',
+      text:
+        'The field after **to** is how far the other sound drops while this track plays: a fraction of its own volume, 0 for silence, 1 for no drop. Change it, or press **Next**.',
+      panel: 'timeline',
+      next: true,
+      subject: (world) => firstTrack(world)?.track.id ?? null,
+      target: (world) => {
+        const first = firstTrack(world)
+        if (first === null) return null
+        return inListUnfolded(world, inList(`Duck level of ${first.position} (0 to 1)`), first.position, 'Audio')
+      },
+      done: ducks,
+    },
+  ],
+  finish:
+    'Done: the other sound drops to that level while the track plays. Each track has a level of its own, and turning **Duck others** off keeps it for next time.',
+}
+
 /** Every walkthrough, by id. */
 export const WALKTHROUGHS: readonly Walkthrough[] = [
   ZOOM_WALKTHROUGH,
@@ -1026,6 +1189,8 @@ export const WALKTHROUGHS: readonly Walkthrough[] = [
   TEXT_OVERLAY_WALKTHROUGH,
   TEXT_PROPERTIES_WALKTHROUGH,
   TEXT_FADE_WALKTHROUGH,
+  DUCK_WALKTHROUGH,
+  DUCK_LEVEL_WALKTHROUGH,
 ]
 
 /** The walkthrough a guide heading starts, or undefined when it has none. */
