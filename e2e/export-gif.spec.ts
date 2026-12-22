@@ -135,8 +135,10 @@ test('the enabled GIF plugin exports a slate timeline as a plausible animated GI
   // whatever frame the shared pipeline composes, so fixing the canvas to
   // 9:16 reshapes the slate timeline's fallback frame to 648×1152, which the
   // plugin's own dimension cap scales to exactly 270×480 (gifOutputSize).
-  // This time the page is busy for 150 ms at a time, longer than a tick, so
+  // This time the page is busy for 250 ms at a time, longer than two ticks, so
   // ticks are skipped: the GIF has fewer frames, and lasts as long (#1358).
+  // Longer than one is not enough: a frame early in a tick and the next one
+  // 150 ms later are in neighbouring ticks, and nothing is skipped (#1385).
   await page.getByRole('combobox', { name: 'Canvas aspect' }).selectOption('9:16')
   const presetDownload = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Export Project…' }).click()
@@ -144,7 +146,7 @@ test('the enabled GIF plugin exports a slate timeline as a plausible animated GI
   await page.evaluate(() => {
     const stall = () => {
       const start = performance.now()
-      while (performance.now() - start < 150);
+      while (performance.now() - start < 250);
       setTimeout(stall, 40)
     }
     setTimeout(stall, 200)
