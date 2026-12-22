@@ -1,3 +1,4 @@
+import { clipFileName } from '../mediaLibrary'
 import { isGapEntry, isSlateEntry, isStillEntry } from '../timeline'
 import type { TimelineEntry } from '../timeline'
 import { isStepDone } from './engine'
@@ -76,9 +77,13 @@ export const DUPLICATE_WALKTHROUGH: Walkthrough = {
 
 /** The name's field on a Sequence row, open. */
 const NAME_FIELD: WalkthroughTarget = { selector: `${TIMELINE_LIST} .timeline-entry-main > .clip-name-field` }
-/** Whether a clip on the timeline has a name of its own: one that no clip in the library has. */
+/**
+ * Whether a clip on the timeline has a name of its own: one that no clip in
+ * the library has now, nor had as a file. Renaming a clip in the library
+ * leaves its entries the old name, which is not a rename of theirs (#1354).
+ */
 const hasRenamedClip = (world: WalkthroughWorld): boolean =>
-  world.timeline.entries.some((entry) => isVideo(entry) && !world.library.some((clip) => clip.name === entry.name))
+  world.timeline.entries.some((entry) => isVideo(entry) && !world.library.some((clip) => clip.name === entry.name || clipFileName(clip) === entry.name))
 
 /** **Rename…** (#1307, batch 8): a clip on the timeline, its **⋯** › **Rename…**, then a new name in the field. */
 export const RENAME_WALKTHROUGH: Walkthrough = {

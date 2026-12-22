@@ -67,7 +67,8 @@ export function findTarget(target: WalkthroughTarget, root: ParentNode = documen
 /** What the steps read: the project, the panels, and the page. */
 export interface WalkthroughWorld {
   timeline: TimelineState
-  library: readonly { kind: MediaKind; name: string }[]
+  /** `fileName` is there once the clip was renamed in the library (`LibraryClip`). */
+  library: readonly { kind: MediaKind; name: string; fileName?: string }[]
   /** The selection's anchor, or null. */
   selection: Selection | null
   panelOpen: (id: PanelId) => boolean

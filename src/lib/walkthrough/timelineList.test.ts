@@ -59,6 +59,20 @@ describe('timeline list walkthroughs (#1307, batch 8)', () => {
     expect(shown(RENAME_WALKTHROUGH, [photo, clip])[0]).toBe('open-row-menu')
   })
 
+  it('Rename: a clip renamed only in the library is not renamed on the timeline (#1354)', () => {
+    const at = (name: string) =>
+      shownId(
+        currentStep(RENAME_WALKTHROUGH, {
+          ...clipProject({ entries: [entry({ id: 'e1', name })] }),
+          library: [{ kind: 'video', name: 'Interview', fileName: 'clip.webm' }],
+        }),
+      )
+    // Added before the library's rename, and after it.
+    expect(at('clip.webm')).toBe('open-row-menu')
+    expect(at('Interview')).toBe('open-row-menu')
+    expect(at('Opening')).toBe('finish')
+  })
+
   it('Copy and paste settings: two rows that hold settings, the first one\'s Copy, the next one\'s Paste, then its dialog', () => {
     const at = (entries: TimelineEntry[], page: string[] = [], acknowledged: string[] = []) =>
       shown(PASTE_SETTINGS_WALKTHROUGH, entries, page, acknowledged)

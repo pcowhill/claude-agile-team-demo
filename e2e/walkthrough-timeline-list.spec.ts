@@ -91,6 +91,13 @@ test.describe('timeline list walkthroughs (#1307)', () => {
 
   test('Rename…: the name\'s field, given up once, then a new name', async ({ page }) => {
     await addClip(page)
+    // Renamed in the library alone, the clip on the timeline keeps its name (#1354).
+    const library = page.getByRole('region', { name: 'Media library' })
+    await library.getByRole('button', { name: `More actions for ${CLIP}`, exact: true }).click()
+    await page.getByRole('menuitem', { name: 'Rename…', exact: true }).click()
+    await library.getByLabel(`New name for ${CLIP}`, { exact: true }).fill('Interview')
+    await page.keyboard.press('Enter')
+    await expect(library.locator('.clip-name')).toHaveText('Interview')
     await startWalkthrough(page, 'timeline/rename', 'Rename…')
     await showList(page)
     await chooseInRow(page, FIRST, 'Rename…', ROW_MENU)

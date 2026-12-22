@@ -1,7 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react'
 import type { KeyboardEvent as ReactKeyboardEvent, PointerEvent as ReactPointerEvent, ReactNode } from 'react'
 import { createPortal } from 'react-dom'
-import type { MediaKind } from '../lib/mediaLibrary'
 import type { PanelArrangement } from '../lib/panelLayout'
 import type { PluginRuntime } from '../lib/plugins'
 import { isPanelOpen, isPanelShowing } from '../lib/panelLayout'
@@ -32,7 +31,7 @@ import './Walkthrough.css'
 export interface WalkthroughProps {
   walkthrough: WalkthroughSpec
   timeline: TimelineState
-  library: readonly { kind: MediaKind; name: string }[]
+  library: WalkthroughWorld['library']
   selection: Selection | null
   panels: PanelArrangement
   /** End walkthrough, Close, and Escape in the bubble. */
