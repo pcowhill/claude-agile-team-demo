@@ -1,5 +1,9 @@
 name: CI
 
+# A run dispatched for chosen tests (`playwright` below) says so in the run
+# list. An empty run-name leaves GitHub's own.
+run-name: "${{ inputs.playwright && format('Chosen tests: {0}', inputs.playwright) || '' }}"
+
 on:
   pull_request:
     branches: [main]
@@ -11,6 +15,11 @@ on:
   # deploy.yml acts only on a CI run of a push to main, or of a pull_request
   # on a PR labelled customer-preview (#1087).
   workflow_dispatch:
+    inputs:
+      playwright:
+        description: 'Run only these tests: arguments for `npx playwright test`, such as "e2e/export-gif.spec.ts --retries=0 --repeat-each=10". Empty: the whole suite.'
+        type: string
+        default: ''
 
 jobs:
   checks:
@@ -62,7 +71,10 @@ jobs:
     # re-read it), and deploy.yml follows the CI workflow's conclusion, not
     # job names, so neither needs a change. The flake-watch rule names these
     # jobs (docs/rules/quality-and-ci.md).
-    name: Browser tests (${{ matrix.name }} ${{ matrix.shard }}/${{ matrix.shards }})
+    # With chosen tests (#1391) the jobs have a name of their own, because
+    # their checks land on the same commit as a PR's, and a few repeated
+    # tests must not read as the suite.
+    name: ${{ inputs.playwright && 'Chosen tests' || 'Browser tests' }} (${{ matrix.name }} ${{ matrix.shard }}/${{ matrix.shards }})
     runs-on: ubuntu-latest
     strategy:
       # A failure in one leg cancels no other, so one run still reports
@@ -316,7 +328,18 @@ jobs:
       # here, in one job (#586); with a job per browser the job's log is
       # already one browser's (#1047), and with shards one shard's.
       - name: Browser tests
+        if: ${{ !inputs.playwright }}
         run: npm run test:e2e -- --project=${{ matrix.project }} --shard=${{ matrix.shard }}/${{ matrix.shards }}
+
+      # A dispatched run's chosen tests (#1391), whole in every leg and not
+      # sharded: a repeat is worth more on several machines than on one.
+      # xargs splits the arguments, honouring quotes (`-g "two words"`), and
+      # expands nothing, so the input is never run as shell code.
+      - name: Chosen tests
+        if: ${{ inputs.playwright }}
+        env:
+          PLAYWRIGHT_ARGS: ${{ inputs.playwright }}
+        run: printf '%s\n' "$PLAYWRIGHT_ARGS" | xargs npx playwright test --project=${{ matrix.project }}
 
       - uses: actions/upload-artifact@v4
         if: failure()
