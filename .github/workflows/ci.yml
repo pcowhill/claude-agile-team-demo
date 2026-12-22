@@ -48,19 +48,21 @@ jobs:
         run: npm run check:bundle
 
   e2e:
-    # One job per browser (#1047), and each browser's suite split into 3
+    # One job per browser (#1047), and each browser's suite split into
     # shards that run side by side (#1182, from the customer's answer on
-    # #1178). Before the split by browser both suites ran one after the
+    # #1178): 3 for Chromium and 4 for Firefox, which is slower (#1366). Before the split by browser both suites ran one after the
     # other in one job, `Browser tests (Playwright)`: Chromium 19 m and then
     # Firefox 27 m on #1044's run. Split by browser, CI still waited out the
     # Firefox suite: a median of 26.9 m over the 30 runs #1178 measured.
     # `fullyParallel` (playwright.config.ts) lets Playwright shard by test,
-    # not by file, so the 3 shards carry nearly equal shares. The `main`
+    # not by file, so a browser's shards carry nearly equal shares. With 3
+    # shards each, over 22 runs on 2026-12-22, the slowest job was Firefox's
+    # every time: 13.4 m on average, where Chromium's slowest took 9.5. The `main`
     # ruleset requires no status check by name (#1047 read it; #1182
     # re-read it), and deploy.yml follows the CI workflow's conclusion, not
     # job names, so neither needs a change. The flake-watch rule names these
     # jobs (docs/rules/quality-and-ci.md).
-    name: Browser tests (${{ matrix.name }} ${{ matrix.shard }}/3)
+    name: Browser tests (${{ matrix.name }} ${{ matrix.shard }}/${{ matrix.shards }})
     runs-on: ubuntu-latest
     strategy:
       # A failure in one leg cancels no other, so one run still reports
@@ -69,23 +71,29 @@ jobs:
       fail-fast: false
       matrix:
         project: [chromium, firefox]
-        # The shard count is also written as the `/3` in the job's name and
-        # in the Browser tests step: change all three together.
-        shard: [1, 2, 3]
+        # A browser's shard count is its `shards` below, which the job's name
+        # and the Browser tests step read. `shard` lists the most any browser
+        # has, and `exclude` drops the ones another does not have: change the
+        # three together, or a shard's tests run twice or not at all.
+        shard: [1, 2, 3, 4]
+        exclude:
+          - project: chromium
+            shard: 4
         include:
           - project: chromium
             name: Chromium
+            shards: 3
           - project: firefox
             name: Firefox
+            shards: 4
     # The browser install has hung silently for over an hour before (#68),
     # hence a bound at all. The bound must cover the worst case the step
     # caps below allow, or a slow mirror that the retry does get through
     # still cancels the job (#714, run 44343576004): the apt steps' caps on
     # the cache-miss path are 2 + 4 + 8 + 6 + 2 + 2 = 24 minutes. The slowest
-    # Firefox suite #1178 found took 33.4 minutes whole, so a third of it is
-    # 11.2, and setup about 2 more (each shard starts its own web servers):
-    # 24 + 12 + 2 = 38, rounded up to 40. Before the shards the bound was 55,
-    # for a whole suite per leg.
+    # single shard of #1366's 22 runs, a third of Firefox's suite, took 15.1
+    # minutes, setup included. A quarter of the suite is less, and 24 + 15.1
+    # rounds up to 40, which leaves the tests room to grow.
     timeout-minutes: 40
     steps:
       - uses: actions/checkout@v4
@@ -259,7 +267,7 @@ jobs:
       # Only the Firefox legs run it (#1047). A Chromium leg's outcome for it
       # is then `skipped`, so the collect step below never runs there, and
       # only a Firefox leg can save the apt cache: the set it saves still
-      # holds PulseAudio. On a miss the 3 Firefox shards (#1182) each collect
+      # holds PulseAudio. On a miss the Firefox shards (#1182) each collect
       # the same set and race to save one key; the first wins and the others'
       # save steps are told the key exists, a warning their
       # continue-on-error already covers.
@@ -303,12 +311,12 @@ jobs:
           path: ~/apt-debs
           key: ${{ steps.apt-cache.outputs.cache-primary-key }}
 
-      # The leg's third of one browser's suite (#1182). It used to be two
+      # The leg's share of one browser's suite (#1182). It used to be two
       # steps, Chromium's here before the PulseAudio step and Firefox's
       # here, in one job (#586); with a job per browser the job's log is
       # already one browser's (#1047), and with shards one shard's.
       - name: Browser tests
-        run: npm run test:e2e -- --project=${{ matrix.project }} --shard=${{ matrix.shard }}/3
+        run: npm run test:e2e -- --project=${{ matrix.project }} --shard=${{ matrix.shard }}/${{ matrix.shards }}
 
       - uses: actions/upload-artifact@v4
         if: failure()

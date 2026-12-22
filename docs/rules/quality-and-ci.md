@@ -51,10 +51,11 @@ worse than no test, because it manufactures false confidence.
   separate jobs (#1047), so a watched spec counts only its own browser's
   runs; an issue filed before that
   split under `Browser tests (Playwright)` counts the browser its failure
-  output names. Each browser's suite runs as three shards, jobs
-  `Browser tests (Chromium 1/3)` to `Browser tests (Firefox 3/3)`
-  (#1182). Which shard runs a given test moves as tests are added, so
-  the watch is on the browser's three shard jobs together, and an issue
+  output names. Each browser's suite runs as shards: jobs
+  `Browser tests (Chromium 1/3)` to `(Chromium 3/3)`, and
+  `Browser tests (Firefox 1/4)` to `(Firefox 4/4)` (#1182, #1366).
+  Which shard runs a given test moves as tests are added, so
+  the watch is on all of the browser's shard jobs together, and an issue
   filed before the shards under `Browser tests (Chromium)` or
   `Browser tests (Firefox)` means them too. A session that
   orients and finds an open `flake-watch` issue counts its runs (backlog
@@ -64,7 +65,7 @@ worse than no test, because it manufactures false confidence.
     its newest recurrence comment — in which the job reached its test
     step. A job that failed or was cancelled before running its tests says
     nothing about the flake and is skipped. For a browser's shards, the
-    run counts only when all three reached their test step, since any one
+    run counts only when all of them reached their test step, since any one
     of them may be the one that ran the watched test.
   - **What recurs:** the watched test failing in such a run on any
     attempt, including a Playwright test the summary reports `flaky`
@@ -75,8 +76,8 @@ worse than no test, because it manufactures false confidence.
     `ci.yml` for the runs, `list_workflow_jobs` for each run's jobs, and
     the tail of `get_job_logs` for a Playwright job or any failed job,
     where the reporter's summary names the failed and flaky tests. For a
-    browser's shards, that is all three shards' logs. A successful unit job
-    needs no log: vitest does not retry.
+    browser's shards, that is every one of their logs. A successful unit
+    job needs no log: vitest does not retry.
   - **At five clean runs, and no sooner than 24 hours after the last
     sighting**, close the issue as `not_planned`, listing the five runs.
     Short of five, comment the count and its runs, but only when it has
@@ -203,7 +204,7 @@ worse than no test, because it manufactures false confidence.
   1. Push a measurement-only commit to the session's own branch, for
      example a spec that logs the geometry or timing in question.
   2. Dispatch `ci.yml` on that branch (`workflow_dispatch`), and read the
-     log of the Firefox shard that ran the spec (any of the three, #1182).
+     log of the Firefox shard that ran the spec (any of the four, #1366).
   3. Write the fix on the measured numbers. Keep the logging only if a
      later reader needs it.
 
