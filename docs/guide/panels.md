@@ -35,7 +35,7 @@ The editor is made of **panels** side by side and one above the other, like a de
 - **Steps you have already done are skipped.** With a clip already on the timeline and selected, the Zoom walkthrough starts at **+ Effect ▾**.
 - **Going backwards brings a step back.** Close the Inspector halfway through and the bubble asks you to open it again. Press Undo after adding the zoom and it goes back to **+ Effect ▾**.
 - **The count.** "Step 3 of 9" counts the steps left in your project, so it goes down as steps are skipped.
-- **A panel you cannot see.** When a step's control is in one, the bubble first shows you how to see it: **View ▾** for a closed panel, the panel's tab for one stacked behind another. That is a step of its own while you need it, so the total goes up by one: close the Inspector at "Step 1 of 6" and "Open the Inspector" reads "Step 1 of 7", then back to "Step 1 of 6" once it is open.
+- **A panel you cannot see.** When a step's control is in one, or a clip is to be dropped on one, the bubble first shows you how to see it: **View ▾** for a closed panel, the panel's tab for one stacked behind another. That is a step of its own while you need it, so the total goes up by one: close the Inspector at "Step 1 of 6" and "Open the Inspector" reads "Step 1 of 7", then back to "Step 1 of 6" once it is open.
 - **A settings step**, such as a zoom's **scale** or a clip's **In**, waits for you to press **Next**: change the field first, or leave it as it is. A drag on the Timeline does too, so you can drag as often as you like.
 
 A walkthrough can start from an empty project too. Its first steps then add what the task needs:

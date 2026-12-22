@@ -1,6 +1,6 @@
 import { entryStartTime, splitTargetAt } from '../playback'
 import { audioTracksOf, entryOutputDuration, isStillEntry, remapsOf } from '../timeline'
-import { isStepDone } from './engine'
+import { isStepDone, panelTabTarget, VIEW_MENU_TARGET } from './engine'
 import type { Walkthrough, WalkthroughStep, WalkthroughTarget, WalkthroughWorld } from './engine'
 import {
   clipInLibrarySteps,
@@ -88,11 +88,26 @@ export const DRAG_EDGE_WALKTHROUGH: Walkthrough = {
     'Done: the clip ends where you let go, and any clips after it have closed up. Its left edge trims its start, and every other block\'s edges change how long it lasts. **Esc** while you hold an edge puts it back.',
 }
 
+const dropStep = dragStep(
+  'drop-clip',
+  'Drag the clip by its name onto the **Video** track of the **Timeline**. A yellow bar shows where it will go. Let go there, then press **Next**.',
+  (world) => {
+    const clip = world.library.find((each) => each.kind === 'video')
+    return clip === undefined ? null : { selector: '.library-panel .clip-name', text: clip.name }
+  },
+  'library',
+)
+
 /**
  * **Dropping clips from the Media library** (#1307, batch 7): the Clip
  * opening up to the clip in the library, since dropping it is what puts it
  * on the timeline here. It points at the clip's name, which is what the
  * user takes hold of.
+ *
+ * The drag needs two panels in view, and a step's `panel` names only the
+ * one its control is in, so the Timeline has a step of its own, done while
+ * it shows. The Timeline List shares its stack in the default layout, and
+ * the text walkthroughs leave that in front.
  */
 export const DROP_CLIP_WALKTHROUGH: Walkthrough = {
   id: 'drop-clip',
@@ -100,15 +115,13 @@ export const DROP_CLIP_WALKTHROUGH: Walkthrough = {
   guide: { section: 'graphical-timeline', anchor: 'dropping-clips-from-the-media-library' },
   steps: [
     ...clipInLibrarySteps,
-    dragStep(
-      'drop-clip',
-      'Drag the clip by its name onto the **Video** track of the **Timeline**. A yellow bar shows where it will go. Let go there, then press **Next**.',
-      (world) => {
-        const clip = world.library.find((each) => each.kind === 'video')
-        return clip === undefined ? null : { selector: '.library-panel .clip-name', text: clip.name }
-      },
-      'library',
-    ),
+    {
+      id: 'show-timeline',
+      text: 'The clip goes on the **Timeline**, so bring that into view: click its tab, or choose **View ▾** › **Timeline** if it is closed.',
+      target: (world) => (world.panelOpen('tracks') ? panelTabTarget('tracks') : VIEW_MENU_TARGET),
+      done: (world) => isStepDone(dropStep, world) || world.panelShowing('tracks'),
+    },
+    dropStep,
   ],
   finish:
     'Done: the clip joins the video where the bar stood. Dropped on **Overlays** it becomes an overlay instead, and a sound goes on the **Audio** track. **Undo** takes a drop back.',

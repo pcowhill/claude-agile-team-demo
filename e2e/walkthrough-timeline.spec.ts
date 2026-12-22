@@ -108,9 +108,15 @@ test.describe('timeline walkthroughs (#1307)', () => {
     await expectFinish(page, 'ends where you let go')
   })
 
-  test('Dropping clips: from a clip in the library, dropped on the Video track', async ({ page }, testInfo) => {
+  test('Dropping clips: the Timeline brought in front of the Timeline List, then a clip dropped on its Video track', async ({ page }, testInfo) => {
     await importClip(page)
+    const tab = (id: string) => page.locator(`.panel-tab-label[data-tab="${id}"]`)
+    await tab('timeline').click()
+    await expect(timeline(page)).toBeHidden()
     await startWalkthrough(page, 'graphical-timeline/dropping-clips-from-the-media-library', 'Dropping clips from the Media library')
+    await expectPointsAt(page, 'show-timeline', tab('tracks'))
+    await expect(bubble(page)).toContainText('Step 1 of 2')
+    await tab('tracks').click()
     const name = page.getByRole('region', { name: 'Media library' }).locator('.clip-name', { hasText: CLIP })
     await expectPointsAt(page, 'drop-clip', name)
     await page.screenshot({ path: testInfo.outputPath('walkthrough-drop-clip.png') })

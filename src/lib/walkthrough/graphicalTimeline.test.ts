@@ -49,6 +49,19 @@ describe('the Timeline page\'s mouse walkthroughs (#1307, batch 7)', () => {
     expect(shown(DROP_CLIP_WALKTHROUGH, project)).toEqual({ id: 'drop-clip', target: { selector: '.library-panel .clip-name', text: 'clip.webm' } })
   })
 
+  it('Dropping clips brings the Timeline into view first, behind the Timeline List or closed; once dropped, it stays done', () => {
+    const project = (open: boolean, acknowledged: string[] = []) =>
+      world({
+        library: [VIDEO],
+        panelOpen: (id) => open || id !== 'tracks',
+        panelShowing: (id) => id !== 'tracks',
+        acknowledged: new Set(acknowledged),
+      })
+    expect(shown(DROP_CLIP_WALKTHROUGH, project(true))).toEqual({ id: 'show-timeline', target: { selector: '.panel-tab-label[data-tab="tracks"]' } })
+    expect(shown(DROP_CLIP_WALKTHROUGH, project(false))).toEqual({ id: 'show-timeline', target: { selector: '.project-view-menu > .menu-trigger' } })
+    expect(shown(DROP_CLIP_WALKTHROUGH, project(true, ['drop-clip@']))).toBe('finish')
+  })
+
   it('Snapping: Snap on, the playhead into the clip, then the edge; an edge on the playhead keeps the playhead\'s step done', () => {
     const ON = '.track-timeline .tt-corner > button[aria-pressed="true"]'
     const at = (entries: TimelineEntry[], playhead: number, page = [ON], acknowledged: string[] = []) =>
