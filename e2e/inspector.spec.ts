@@ -123,8 +123,6 @@ async function expectInspectorFits(page: Page, label: string) {
     scrollWidth: element.scrollWidth,
     clientWidth: element.clientWidth,
   }))
-  // 1 px for a sub-pixel content edge, as `expectNoHorizontalScroll` allows.
-  expect(scrollWidth, `${label}: the Inspector scrolls sideways`).toBeLessThanOrEqual(clientWidth + 1)
   const outside = await section.evaluate((element) => {
     const box = element.getBoundingClientRect()
     return Array.from(
@@ -136,7 +134,10 @@ async function expectInspectorFits(page: Page, label: string) {
       .filter(({ rect }) => rect.width > 0 && (rect.left < box.left - 0.5 || rect.right > box.right + 0.5))
       .map(({ each, rect }) => `${each.getAttribute('aria-label') ?? each.className} ${rect.left}–${rect.right}`)
   })
+  // First, since it names what reaches past the edge.
   expect(outside, `${label}: outside the panel`).toEqual([])
+  // 1 px for a sub-pixel content edge, as `expectNoHorizontalScroll` allows.
+  expect(scrollWidth, `${label}: the Inspector scrolls sideways`).toBeLessThanOrEqual(clientWidth + 1)
 }
 
 /**
