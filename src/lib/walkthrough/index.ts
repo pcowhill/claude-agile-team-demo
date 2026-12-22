@@ -3,6 +3,7 @@ import { EDITING_VIDEO_WALKTHROUGHS } from './editingVideo'
 import type { Walkthrough } from './engine'
 import { EXPORT_WALKTHROUGHS } from './export'
 import { GRAPHICAL_TIMELINE_WALKTHROUGHS } from './graphicalTimeline'
+import { SHAPES_AND_ANNOTATIONS_WALKTHROUGHS } from './shapesAndAnnotations'
 import { TEXT_AND_SUBTITLES_WALKTHROUGHS } from './textAndSubtitles'
 import { TIMELINE_LIST_WALKTHROUGHS } from './timelineList'
 
@@ -12,6 +13,7 @@ export const WALKTHROUGHS: readonly Walkthrough[] = [
   ...GRAPHICAL_TIMELINE_WALKTHROUGHS,
   ...TIMELINE_LIST_WALKTHROUGHS,
   ...TEXT_AND_SUBTITLES_WALKTHROUGHS,
+  ...SHAPES_AND_ANNOTATIONS_WALKTHROUGHS,
   ...AUDIO_WALKTHROUGHS,
   ...EXPORT_WALKTHROUGHS,
 ]

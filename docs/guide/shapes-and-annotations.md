@@ -10,7 +10,7 @@ Rectangles, ellipses, arrows and numbered badges drawn on the picture: a red cir
 
 **Details.** The group shows for {{DEFAULT_SHAPE_GROUP_DURATION}} s from where the playhead stands, or from the end of the video if the playhead is past it. The ellipse has a red border at full opacity, about 6 px thick in a 1080p frame, and no fill. Adding the group is one undo step. Its row is named for what it holds — *Ellipse*, *Ellipse + Rectangle*, *3 ellipses* — and the name follows its shapes as you add and remove them, until you give the group a name of its own with **Rename…** (emptying the name goes back to this one). Take the group off the timeline with the row's **✕**, or **Remove** in its **⋯** menu; both ask first. The same menu holds **Duplicate**, which adds a copy starting where the group ends, and **Copy settings** / **Paste settings**, which carry a group's timing and fades onto another group without touching its shapes, and [Paste settings to all…](timeline.md#paste-settings-to-all), which carries them onto several groups at once. See [The ⋯ menu](timeline.md#the-menu).
 
-**Related.** [A group's timing and fades](#a-group-s-timing-and-fades) · [The header](timeline.md#the-header)
+**Related.** [A group's timing and fades](#a-group-s-timing-and-fades) · [The header](timeline.md#the-header) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## A group's timing and fades
 
@@ -20,7 +20,7 @@ Rectangles, ellipses, arrows and numbered badges drawn on the picture: a red cir
 
 **Details.** **Shows at** is the second of the video the group appears, and **Shows for** how many seconds it stays. Both are in the video's own time, not any clip's, so a group stays where you put it when you trim or reorder clips. [Cut out marked range](editing-video.md#cut-out-marked-range) is the exception: it moves a group after the range earlier with the picture, and shortens or removes one the range overlaps. Anything past the end of the video is cut off there. **Fade in** and **out** are in seconds and ramp the whole group's opacity linearly, exactly as a [text overlay's fades](text-and-subtitles.md#fade-in-and-fade-out) do: both start at zero, and together they never exceed the group's duration. **Entrance** is *Fade* for a new group, which is the fade-in; set it to *Draw on* to have the shapes [drawn on](#drawing-the-shapes-on) instead, and **Fade in** gives way to **over**, the draw-on time. Each committed change is one undo step.
 
-**Related.** [Drawing the shapes on](#drawing-the-shapes-on) · [Text: fade-in and fade-out](text-and-subtitles.md#fade-in-and-fade-out) · [Time on the timeline](concepts.md#time-on-the-timeline)
+**Related.** [Drawing the shapes on](#drawing-the-shapes-on) · [Text: fade-in and fade-out](text-and-subtitles.md#fade-in-and-fade-out) · [Time on the timeline](concepts.md#time-on-the-timeline) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Drawing the shapes on
 
@@ -38,7 +38,7 @@ Rectangles, ellipses, arrows and numbered badges drawn on the picture: a red cir
 
 A dashed or dotted border is drawn on dashed or dotted. Once the draw-on time is over, the shapes look exactly as they would with no entrance at all. *Draw on* takes the fade-in's place: a group either fades in or draws on, never both, and **Fade out** still works as before. Switching the entrance keeps its length, so a group with a 0.5 s fade-in draws on over 0.5 s, and switching back gives the fade-in back; a group with no fade-in draws on over {{DEFAULT_DRAW_ON}} s, or over its whole duration if that is shorter. The draw-on time fits inside the group the way a fade-in does: it never runs longer than the group, and the fade-out takes what is left. The entrance is part of the group's timing, so **Copy settings** / **Paste settings** carry it with the fades. Each change is one undo step. The preview, every export format, Save frame as PNG and the Animated GIF plugin all draw it the same way, so the frame you see while scrubbing is the frame in the file.
 
-**Related.** [A group's timing and fades](#a-group-s-timing-and-fades) · [Arrows and lines](#arrows-and-lines) · [How shapes render](#how-shapes-render)
+**Related.** [A group's timing and fades](#a-group-s-timing-and-fades) · [Arrows and lines](#arrows-and-lines) · [How shapes render](#how-shapes-render) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## The shapes in a group
 
@@ -53,7 +53,7 @@ A dashed or dotted border is drawn on dashed or dotted. Once the draw-on time is
 - **✕** beside a shape removes it. A group always holds at least one shape, so its only shape has no ✕; remove the group instead.
 - Shapes draw in list order: a later shape in the list covers an earlier one where they overlap.
 
-**Related.** [A shape's style](#a-shape-s-style) · [The output frame](concepts.md#the-output-frame)
+**Related.** [A shape's style](#a-shape-s-style) · [The output frame](concepts.md#the-output-frame) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## A shape's style
 
@@ -70,7 +70,7 @@ A dashed or dotted border is drawn on dashed or dotted. Once the draw-on time is
 - Thickness and corner radius are stored as a share of the frame's shorter side, so a shape looks the same at every output size. The pixels the field shows are worked out for the frame the preview is showing, so changing the [canvas preset](timeline.md#the-header) changes the number shown but not the shape's look.
 - A shape with no visible border and no visible fill draws nothing, and its block says *This shape is invisible*, so an empty-looking group is explained. A badge always draws its number, so it never says this.
 
-**Related.** [The shapes in a group](#the-shapes-in-a-group) · [Arrows and lines](#arrows-and-lines) · [Numbered badges](#numbered-badges) · [How shapes render](#how-shapes-render)
+**Related.** [The shapes in a group](#the-shapes-in-a-group) · [Arrows and lines](#arrows-and-lines) · [Numbered badges](#numbered-badges) · [How shapes render](#how-shapes-render) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Arrows and lines
 
@@ -87,7 +87,7 @@ A dashed or dotted border is drawn on dashed or dotted. Once the draw-on time is
 - **Head size** is **Small**, **Medium** or **Large**. A head is 3, 4.5 or 6 times the border's thickness long, and as wide across its base as it is long, so a thicker arrow has a bigger head. However thin the arrow, a head is never shorter than 2 % of the frame's shorter side, about 22 px in a 1080p frame, so a 1 px line still ends in a head you can see. On a short arrow the heads shrink to fit. A line has no head, so the field is hidden while Heads is None.
 - An arrow is drawn entirely in its **Border** colour, opacity and **Thickness**, head included. Its **Line** dashes or dots the shaft only, so a dashed arrow still ends in a solid head. It has no fill, so its block has no Fill field. With thickness 0 or opacity 0 % it draws nothing, and its block says *This arrow is invisible*.
 
-**Related.** [A shape's style](#a-shape-s-style) · [The shapes in a group](#the-shapes-in-a-group)
+**Related.** [A shape's style](#a-shape-s-style) · [The shapes in a group](#the-shapes-in-a-group) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Numbered badges
 
@@ -104,7 +104,7 @@ A dashed or dotted border is drawn on dashed or dotted. Once the draw-on time is
 - A badge added from **+ Add shape ▾** lands a step to the right of the group's last badge (in the middle of the frame for the first), so new badges do not pile up; at the frame's right edge the next one starts again at the left, a step lower.
 - In the [shape editor](#drawing-shapes-on-the-picture), the **Badge** tool places a badge where you click; drag before letting go to move it into place. Drag a placed badge to move it. It has no handles: **+** and **−** change its size, and the row's **Size** field sets it exactly.
 
-**Related.** [A shape's style](#a-shape-s-style) · [Drawing shapes on the picture](#drawing-shapes-on-the-picture)
+**Related.** [A shape's style](#a-shape-s-style) · [Drawing shapes on the picture](#drawing-shapes-on-the-picture) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Drawing shapes on the picture
 
@@ -195,4 +195,4 @@ The bar is drawn above the picture, the overlays and the [shapes](#how-shapes-re
 
 Adding the bar, each change to it and removing it are one undo step each. The bar is saved with the project and the autosave. An older version of the editor cannot open a project that has a bar, and says the project was saved by a newer version.
 
-**Related.** [Chapter markers](preview-and-playback.md#chapter-markers) · [The header](timeline.md#the-header) · [How shapes render](#how-shapes-render)
+**Related.** [Chapter markers](preview-and-playback.md#chapter-markers) · [The header](timeline.md#the-header) · [How shapes render](#how-shapes-render) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
