@@ -86,12 +86,14 @@ interface Decoded {
   offset: number
   /** The peak level 3-15 ms after the onset. */
   level: number
+  /** MEASUREMENT ONLY (#1334): when each 100 ms level step is first heard, in ms after the onset. */
+  arrivals: string[]
 }
 
 /** Decodes the file in the page and finds where the tone starts and stops on channel 0. */
 async function decode(page: Page, bytes: Buffer): Promise<Decoded> {
   return await page.evaluate(
-    async ({ base64, threshold }) => {
+    async ({ base64, threshold, bounds }) => {
       const data = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))
       const context = new AudioContext()
       try {
@@ -111,7 +113,38 @@ async function decode(page: Page, bytes: Buffer): Promise<Decoded> {
         for (let index = first + Math.round(0.003 * buffer.sampleRate); index < to; index++) {
           level = Math.max(level, Math.abs(samples[index]))
         }
+        // MEASUREMENT ONLY (#1334): the stepped tone rises through STEP_LEVELS
+        // every 100 ms; step k is first heard where a sample passes the
+        // midpoint between levels k-1 and k.
+        const arrivals = bounds.map((bound) => {
+          for (let index = first; index < samples.length; index++) {
+            if (Math.abs(samples[index]) > bound) return (((index - first) / buffer.sampleRate) * 1000).toFixed(1)
+          }
+          return 'none'
+        })
+        // And any silence inside the tone: a run below the threshold longer
+        // than 3 ms (a 440 Hz sine dips below it for well under 1 ms).
+        const gaps: string[] = []
+        let quietFrom = -1
+        for (let index = first; index <= last; index++) {
+          if (Math.abs(samples[index]) > threshold) {
+            if (quietFrom !== -1 && index - quietFrom > 0.003 * buffer.sampleRate) {
+              gaps.push(
+                `${(((quietFrom - first) / buffer.sampleRate) * 1000).toFixed(1)}+${(((index - quietFrom) / buffer.sampleRate) * 1000).toFixed(1)}`,
+              )
+            }
+            quietFrom = -1
+          } else if (quietFrom === -1) quietFrom = index
+        }
+        arrivals.push(`gaps=${gaps.join(';') || '-'}`)
+        // The loudest sample more than 2005 ms after the onset, past the tone's end.
+        let tail = 0
+        for (let index = first + Math.round(2.005 * buffer.sampleRate); index < samples.length; index++) {
+          tail = Math.max(tail, Math.abs(samples[index]))
+        }
+        arrivals.push(`tailpeak=${tail.toFixed(3)}`)
         return {
+          arrivals,
           duration: buffer.duration,
           sampleRate: buffer.sampleRate,
           onset: first / buffer.sampleRate,
@@ -122,8 +155,29 @@ async function decode(page: Page, bytes: Buffer): Promise<Decoded> {
         await context.close()
       }
     },
-    { base64: bytes.toString('base64'), threshold: ONSET_THRESHOLD },
+    { base64: bytes.toString('base64'), threshold: ONSET_THRESHOLD, bounds: STEP_BOUNDS },
   )
+}
+
+/** MEASUREMENT ONLY (#1334): 20 levels, 0.25 to 1 of full, one per 100 ms. */
+const STEP_LEVELS = Array.from({ length: 20 }, (_, step) => 0.25 + (0.75 * step) / 19)
+/**
+ * The midpoints between consecutive levels, after Volume, at the 0.97 of
+ * full that the decoded tone peaks at (the opening level reads 0.388 of
+ * 0.4): where steps 1-19 are heard.
+ */
+const STEP_BOUNDS = STEP_LEVELS.slice(1).map((level, step) => (0.97 * AMPLITUDE * (level + STEP_LEVELS[step])) / 2)
+
+/** MEASUREMENT ONLY (#1334): sineWav's tone, its amplitude rising a step every 100 ms. */
+function steppedTone(): Buffer {
+  const sampleRate = 8000
+  const wav = sineWav(TONE_SECONDS, sampleRate)
+  const stepFrames = Math.round(0.1 * sampleRate)
+  for (let index = 0; index < TONE_SECONDS * sampleRate; index++) {
+    const scale = STEP_LEVELS[Math.floor(index / stepFrames)]
+    wav.writeInt16LE(Math.round(wav.readInt16LE(44 + index * 2) * scale), 44 + index * 2)
+  }
+  return wav
 }
 
 /**
@@ -175,7 +229,7 @@ async function exportAgainstReference(page: Page, browserName: string, headTrim 
     {
       name: 'tone.wav',
       mimeType: 'audio/wav',
-      buffer: headTrim === 0 ? sineWav(TONE_SECONDS) : toneAfterQuietHead(headTrim),
+      buffer: headTrim === 0 ? steppedTone() : toneAfterQuietHead(headTrim),
     },
   ])
   await page.getByRole('button', { name: 'Add tone.wav to timeline' }).click()
@@ -203,7 +257,9 @@ async function exportAgainstReference(page: Page, browserName: string, headTrim 
     `[${browserName}] head trim ${headTrim} s. ${exported.sampleRate} Hz. Export: ` +
       `${exported.duration.toFixed(4)} s, tone ${exported.onset.toFixed(4)}–${exported.offset.toFixed(4)} s. ` +
       `Reference: ${reference.duration.toFixed(4)} s, tone ${reference.onset.toFixed(4)}–` +
-      `${reference.offset.toFixed(4)} s. Export lag ${(lag * 1000).toFixed(1)} ms, opening level ${exported.level.toFixed(3)}.`,
+      `${reference.offset.toFixed(4)} s. Export lag ${(lag * 1000).toFixed(1)} ms, opening level ${exported.level.toFixed(3)}. ` +
+      `PROBE1334 ${browserName} trim=${headTrim} lag=${(lag * 1000).toFixed(1)} ` +
+      `span=${((exported.offset - exported.onset) * 1000).toFixed(1)} up=${exported.arrivals.join(',')}`,
   )
   return { exported, lag }
 }
