@@ -460,8 +460,17 @@ export function walkthroughById(id: string): Walkthrough | undefined {
  * The bubble's "Step n of m" (#1301): the steps still to do, plus those
  * the user has already been shown in this run. A step found done before
  * it was ever shown is skipped and not counted, so the count goes down as
- * steps are skipped. Layout steps are not counted: they stand in for the
- * step they precede.
+ * steps are skipped. Each step is counted once, however often it is
+ * undone and done again, since the count is a filter over the
+ * walkthrough's own steps.
+ *
+ * A layout step on screen counts as a step of its own (#1312, the
+ * customer's note on #1310): it takes the number of the step it stands in
+ * front of, which moves up by one, and the total grows by one. Closing the
+ * Inspector at "Step 1 of 6" reads "Step 1 of 7" for "Open the Inspector".
+ * Only the layout step on screen is counted, so once the panel shows again
+ * it drops out of the total, back to "Step 1 of 6": a panel opened and
+ * closed again and again never makes the total grow beyond one.
  */
 export function stepCount(
   walkthrough: Walkthrough,
@@ -470,13 +479,12 @@ export function stepCount(
   shown: ReadonlySet<string>,
 ): { index: number; total: number } {
   const counted = walkthrough.steps.filter((step) => shown.has(step.id) || !isStepDone(step, world))
-  const total = counted.length
-  if (current.kind === 'finish') return { index: total, total }
-  const stepId = current.kind === 'step' ? current.step.id : undefined
-  const at =
-    stepId !== undefined
-      ? counted.findIndex((step) => step.id === stepId)
-      : // A layout step stands in front of the first step not done.
-        counted.findIndex((step) => !isStepDone(step, world))
-  return { index: at < 0 ? 1 : at + 1, total }
+  if (current.kind === 'finish') return { index: counted.length, total: counted.length }
+  if (current.kind === 'layout') {
+    // It stands in front of the first step not done.
+    const at = counted.findIndex((step) => !isStepDone(step, world))
+    return { index: at < 0 ? 1 : at + 1, total: counted.length + 1 }
+  }
+  const at = counted.findIndex((step) => step.id === current.step.id)
+  return { index: at < 0 ? 1 : at + 1, total: counted.length }
 }

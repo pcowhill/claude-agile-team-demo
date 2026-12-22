@@ -295,6 +295,30 @@ test.describe('guide walkthroughs (#1303)', () => {
     await expectStep(page, 'open-effect-menu')
   })
 
+  // The customer's sequence on #1310 (#1312): a clip with a zoom, the
+  // Inspector showing. Closing the Inspector puts "Open the Inspector" in
+  // front, and the total counts it while it is needed.
+  test('a layout step counts as a step while it shows: Step 1 of 6, Inspector closed 1 of 7, reopened 1 of 6 (#1312)', async ({
+    page,
+  }) => {
+    await page.setViewportSize({ width: 1280, height: 800 })
+    await page.goto('./')
+    await setUp(page)
+    await inspector(page).getByRole('button', { name: `+ Effect on ${POSITION}`, exact: true }).click()
+    await page.getByRole('menu', { name: `+ Effect on ${POSITION}` }).getByRole('menuitem', { name: 'Zoom', exact: true }).click()
+    await startZoomWalkthrough(page)
+
+    await expectStep(page, 'zoom-scale')
+    await expect(bubble(page)).toContainText('Step 1 of 6')
+    await page.locator('.panel-tab-close[aria-label*="Inspector"]').first().click()
+    await expectStep(page, 'open-panel:inspector')
+    await expect(bubble(page)).toContainText('Step 1 of 7')
+    await page.getByRole('button', { name: 'View', exact: true }).click()
+    await page.getByRole('menu', { name: 'View menu' }).getByRole('menuitemcheckbox', { name: 'Inspector', exact: true }).click()
+    await expectStep(page, 'zoom-scale')
+    await expect(bubble(page)).toContainText('Step 1 of 6')
+  })
+
   test('starting and ending a walkthrough edits nothing', async ({ page }) => {
     await page.setViewportSize({ width: 1280, height: 800 })
     await page.goto('./')

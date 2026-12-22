@@ -229,6 +229,53 @@ describe('Step n of m (#1301)', () => {
       total: 11,
     })
   })
+
+  // The customer's case on #1310 (#1312): a clip with a zoom, the
+  // Inspector showing, the walkthrough at its first step.
+  const zoomed = (inspectorOpen: boolean) =>
+    world({
+      ...selectedClip({ zooms: [zoom('z1', 'e1')] }),
+      panelOpen: (id) => id !== 'inspector' || inspectorOpen,
+      panelShowing: (id) => id !== 'inspector' || inspectorOpen,
+    })
+  const count = (at: WalkthroughWorld, shown: ReadonlySet<string>) =>
+    stepCount(ZOOM_WALKTHROUGH, at, currentStep(ZOOM_WALKTHROUGH, at), shown)
+
+  it('a layout step on screen is a step of its own: it takes its number, and the total grows by one while it shows', () => {
+    const open = zoomed(true)
+    expect(shownId(currentStep(ZOOM_WALKTHROUGH, open))).toBe('zoom-scale')
+    const shown = new Set(['zoom-scale'])
+    expect(count(open, shown)).toEqual({ index: 1, total: 6 })
+    // Inspector closed: "Open the Inspector" is step 1, of one more.
+    const closed = zoomed(false)
+    expect(shownId(currentStep(ZOOM_WALKTHROUGH, closed))).toBe('open-panel:inspector')
+    expect(count(closed, shown)).toEqual({ index: 1, total: 7 })
+    // Reopened: the layout step is no longer needed and drops out.
+    expect(count(open, shown)).toEqual({ index: 1, total: 6 })
+    // Further in, the layout step takes the number of the step it stands before.
+    const later = { ...closed, acknowledged: new Set(['zoom-scale@z1']) }
+    expect(shownId(currentStep(ZOOM_WALKTHROUGH, later))).toBe('open-panel:inspector')
+    expect(count(later, shown)).toEqual({ index: 2, total: 7 })
+    expect(count({ ...later, panelOpen: () => true, panelShowing: () => true }, new Set([...shown, 'zoom-centre']))).toEqual({
+      index: 2,
+      total: 6,
+    })
+  })
+
+  it('a step undone, done again and undone again is counted once', () => {
+    // From a set-up clip with its Effects group open: + Effect ▾ is first.
+    const before = world(selectedClip())
+    const shown = new Set(['open-effect-menu', 'choose-effect', 'zoom-scale'])
+    expect(count(before, shown)).toEqual({ index: 1, total: 8 })
+    // The zoom added (done), undone, added again, undone again: each state
+    // counts the same steps, and none of them twice.
+    const added = world(selectedClip({ zooms: [zoom('z1', 'e1')] }))
+    for (const at of [added, before, added, before]) {
+      const { total } = count(at, shown)
+      expect(total).toBe(8)
+    }
+    expect(count(added, shown)).toEqual({ index: 3, total: 8 })
+  })
 })
 
 /**
