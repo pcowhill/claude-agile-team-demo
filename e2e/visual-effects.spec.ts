@@ -2424,6 +2424,19 @@ test.describe("VHS's tracking band (#870)", () => {
       steps: matches.map(({ step, centre, nearest }) => `${step} at ${centre}: nearest ${nearest.toFixed(2)}`),
     }
     console.log(`[${testInfo.project.name}] vhs tracking band export: ${JSON.stringify(report)}`)
+    // Measurement only (#991), never to merge: banded frames in file order, as runs of [first time, last time, first row, last row].
+    const runs: { from: number; to: number; first: number; last: number; n: number }[] = []
+    let previousBanded = false
+    for (const frame of frames) {
+      const isBanded = frame.peak > TRACKING_WEBM_SEEN
+      if (isBanded) {
+        const run = runs[runs.length - 1]
+        if (previousBanded && Math.abs(frame.centre - run.last) < 8) Object.assign(run, { to: frame.time, last: frame.centre, n: run.n + 1 })
+        else runs.push({ from: frame.time, to: frame.time, first: frame.centre, last: frame.centre, n: 1 })
+      }
+      previousBanded = isBanded
+    }
+    console.log(`MEASURED ${testInfo.project.name} repeat ${testInfo.repeatEachIndex}: frame0 ${frames[0].time.toFixed(3)} peak ${frames[0].peak.toFixed(1)}; ${runs.map((r) => `${r.from.toFixed(3)}-${r.to.toFixed(3)} rows ${r.first.toFixed(0)}-${r.last.toFixed(0)} n${r.n}`).join(' | ')}`)
 
     // The band shows, and only where a burst puts it: every banded frame's
     // band lies on one of the two bursts' rolls, and some frames between

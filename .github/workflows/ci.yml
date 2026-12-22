@@ -316,7 +316,7 @@ jobs:
       # here, in one job (#586); with a job per browser the job's log is
       # already one browser's (#1047), and with shards one shard's.
       - name: Browser tests
-        run: npm run test:e2e -- --project=${{ matrix.project }} --shard=${{ matrix.shard }}/${{ matrix.shards }}
+        run: npx playwright test e2e/visual-effects.spec.ts -g "the export rolls the preview's band down its burst" --project=${{ matrix.project }} --retries=0 --repeat-each=15 --workers=2 --reporter=list
 
       - uses: actions/upload-artifact@v4
         if: failure()
