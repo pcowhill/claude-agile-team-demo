@@ -59,15 +59,26 @@ export interface FrameScheduler {
   dispose(): void
 }
 
+/** The message that ends the worker. */
+const WORKER_CLOSE = 'close'
+
 /**
  * The worker's whole program: arm one `setTimeout` per message (a negative
  * delay only disarms), and post back the message's sequence number when it
  * fires, so a late message from a replaced arm can be told apart.
+ * `WORKER_CLOSE` in place of an arm ends the worker.
+ *
+ * The page never calls `terminate()` on it. Firefox 153 crashes the whole
+ * tab when a worker is terminated within about 20 ms of being made, which an
+ * export of one frame did now and then. Measured on #1390, making and ending
+ * 200 workers in a row, 24 times over: `terminate()` after 5 ms crashed 13
+ * times, and a worker that closed itself never did.
  */
 const WORKER_SOURCE = `let t = null
 onmessage = (e) => {
   clearTimeout(t)
   t = null
+  if (e.data === '${WORKER_CLOSE}') return close()
   const [seq, delay] = e.data
   if (delay >= 0) t = setTimeout(() => postMessage(seq), delay)
 }`
@@ -131,7 +142,8 @@ export function createWorkerTimer(): FrameTimer {
     },
     dispose() {
       pending = null
-      worker.terminate()
+      // Not `terminate()`: see WORKER_SOURCE.
+      worker.postMessage(WORKER_CLOSE)
       URL.revokeObjectURL(url)
     },
   }

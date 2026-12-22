@@ -223,13 +223,65 @@ describe('createWorkerTimer (#1073)', () => {
     // A repeat of the same message runs nothing more.
     worker.onmessage?.({ data: 2 } as MessageEvent<number>)
     expect(second).toHaveBeenCalledTimes(1)
-    // Cancel tells the worker to disarm; dispose ends it.
+    // Cancel tells the worker to disarm; dispose asks it to close itself and
+    // never terminates it, which can crash the tab in Firefox (#1390).
     timer.arm(33, first)
     timer.cancel()
     expect(posted.at(-1)).toEqual([4, -1])
     worker.onmessage?.({ data: 3 } as MessageEvent<number>)
     expect(first).not.toHaveBeenCalled()
+    timer.arm(33, first)
     timer.dispose()
-    expect(worker.terminated).toBe(true)
+    expect(posted.at(-1)).toBe('close')
+    expect(worker.terminated).toBe(false)
+    // A message the worker posted before it closed runs nothing.
+    worker.onmessage?.({ data: 5 } as MessageEvent<number>)
+    expect(first).not.toHaveBeenCalled()
+  })
+
+  it("the worker's program fires an arm, and once told to close it disarms and closes (#1390)", async () => {
+    vi.useFakeTimers()
+    let blob: Blob | null = null
+    const toWorker: unknown[] = []
+    class FakeWorker {
+      onmessage = null
+      postMessage(message: unknown) {
+        toWorker.push(message)
+      }
+    }
+    vi.stubGlobal('Worker', FakeWorker)
+    vi.stubGlobal('URL', {
+      ...URL,
+      createObjectURL: (made: Blob) => {
+        blob = made
+        return 'blob:timer'
+      },
+      revokeObjectURL: vi.fn(),
+    })
+    const timer = createWorkerTimer()
+    // Runs the program the way a worker would, on its own globals.
+    const source = await blob!.text()
+    const postMessage = vi.fn()
+    const close = vi.fn()
+    const receive = new Function('postMessage', 'close', `let onmessage\n${source}\nreturn onmessage`)(
+      postMessage,
+      close,
+    ) as (event: { data: unknown }) => void
+    const deliver = () => {
+      for (const data of toWorker.splice(0)) receive({ data })
+    }
+
+    timer.arm(33, () => {})
+    deliver()
+    vi.advanceTimersByTime(33)
+    expect(postMessage.mock.calls).toEqual([[1]])
+    expect(close).not.toHaveBeenCalled()
+
+    timer.arm(33, () => {})
+    timer.dispose()
+    deliver()
+    expect(close).toHaveBeenCalledTimes(1)
+    vi.advanceTimersByTime(1000)
+    expect(postMessage).toHaveBeenCalledTimes(1)
   })
 })

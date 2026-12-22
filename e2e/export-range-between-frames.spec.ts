@@ -99,6 +99,9 @@ test('a range that starts between two frames is not a frame too long in any fram
       pngs: zipFiles(await exportRange(page, 'PNG image sequence (ZIP)', start, end)),
     })
   }
+  // Each export makes a worker for its timer, and asks it to close itself
+  // rather than terminating it (#1390). None is left running.
+  await expect.poll(() => page.workers().length, 'workers left running').toBe(0)
   console.log(`[${browserName}] ranges between frames: ${JSON.stringify(measured)}`)
   expect(measured).toEqual(RANGES.map(([, , ms, files]) => ({ gif: ms, webp: ms, apng: ms, pngs: files })))
 })
