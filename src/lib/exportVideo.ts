@@ -3037,7 +3037,10 @@ export function syncAudioTwin(replay: AudioTwinSource, twin: AudioTwinElement): 
   // the rest is a boost (#692), which the twin carries in the graph. So
   // are the filters of a cleaned-up sound (#1417).
   setMediaGain(twin, intendedGain(replay), intendedCleanUp(replay))
-  alignReplayClock(twin, !replay.paused && replay.playbackRate === 1, replay.currentTime)
+  const rate = replay.playbackRate
+  const element = twin as unknown as { playbackRate: number }
+  if (element.playbackRate !== rate) element.playbackRate = rate
+  alignReplayClock(twin, !replay.paused, replay.currentTime, AUDIO_DRIFT_EPSILON * rate)
 }
 
 /**
@@ -3327,6 +3330,10 @@ export async function exportTimeline(
       element.preload = 'auto'
       return { overlay, element }
     })
+
+  // Measuring only (#1434).
+  const speedSound = (globalThis as { speedSound?: string }).speedSound
+  if (speedSound !== undefined) options = { ...options, capturedRateHonoured: speedSound === 'direct' }
 
   // Where a captured element ignores its playback rate (#611), a timeline
   // with a speed segment keeps the base replays out of the audio graph, so
