@@ -214,6 +214,9 @@ export function loadSavedStyles(storage: SavedStylesStorage | null = defaultStor
     .sort((a, b) => a.name.localeCompare(b.name, undefined, { numeric: true }))
 }
 
+/** A typed name as it is stored: no spaces around it, and no longer than a name can be. */
+const storedName = (typed: string): string => typed.trim().slice(0, MAX_STYLE_NAME_LENGTH).trim()
+
 /** `exists`: the name is taken, and replacing it was not asked for. `refused`: the browser would not store it. */
 export type SaveStyleResult = 'saved' | 'exists' | 'refused'
 
@@ -230,7 +233,7 @@ export function saveStyle(
 ): SaveStyleResult {
   const chosen = copiedSettingsGroups(settings).filter(isStyleGroup)
   const style: SavedStyle = {
-    name: name.trim().slice(0, MAX_STYLE_NAME_LENGTH).trim(),
+    name: storedName(name),
     settings: filterSettings(settings, chosen),
   }
   const stored = storedList(storage)
@@ -239,16 +242,55 @@ export function saveStyle(
     return read !== undefined && sameName(read.name, style.name)
   }
   if (!replace && stored.some(isTaken)) return 'exists'
-  if (storage === null) return 'refused'
+  return store([...stored.filter((other) => !isTaken(other)), style], storage) ? 'saved' : 'refused'
+}
+
+/** Writes the whole list; false when the browser would not store it. */
+function store(list: readonly unknown[], storage: SavedStylesStorage | null): boolean {
+  if (storage === null) return false
   try {
-    storage.setItem(
-      SAVED_STYLES_KEY,
-      JSON.stringify([...stored.filter((other) => !isTaken(other)), style]),
-    )
-    return 'saved'
+    storage.setItem(SAVED_STYLES_KEY, JSON.stringify(list))
+    return true
   } catch {
-    return 'refused'
+    return false
   }
+}
+
+/** `gone`: another tab renamed or removed the style meanwhile, so there was nothing to change. */
+export type ChangeStyleResult = 'changed' | 'exists' | 'refused' | 'gone'
+
+/**
+ * Gives a style another name (#1427). Like `saveStyle` it reads what is
+ * stored first, and leaves what this build cannot read as it is. A name
+ * another style has is refused rather than replacing that style; its own
+ * name in other capitals is not another style's.
+ */
+export function renameStyle(
+  name: string,
+  to: string,
+  storage: SavedStylesStorage | null = defaultStorage(),
+): ChangeStyleResult {
+  const stored = storedList(storage)
+  const names = stored.map((each) => readStyle(each)?.name)
+  const at = names.indexOf(name)
+  if (at === -1) return 'gone'
+  const next = storedName(to)
+  if (names.some((other, index) => index !== at && other !== undefined && sameName(other, next))) {
+    return 'exists'
+  }
+  const renamed = stored.map((each, index) => (index === at ? { ...(each as SavedStyle), name: next } : each))
+  return store(renamed, storage) ? 'changed' : 'refused'
+}
+
+/** Takes a style away (#1427), leaving every other one, readable or not, as it is stored. */
+export function removeStyle(
+  name: string,
+  storage: SavedStylesStorage | null = defaultStorage(),
+): ChangeStyleResult {
+  const stored = storedList(storage)
+  const kept = stored.filter((each) => readStyle(each)?.name !== name)
+  if (kept.length === stored.length) return 'gone'
+  return store(kept, storage) ? 'changed' : 'refused'
 }
 
 /** A group's name as the checklists show it. */

@@ -66,8 +66,8 @@ import type { MenuItem } from './components/Menu'
 import { loadLibraryView, saveLibraryView } from './lib/libraryView'
 import type { LibraryView } from './lib/libraryView'
 import { loadSettings, saveSettings } from './lib/settings'
-import { loadSavedStyles, saveStyle } from './lib/savedStyles'
-import type { SavedStyle } from './lib/savedStyles'
+import { loadSavedStyles, removeStyle, renameStyle, saveStyle } from './lib/savedStyles'
+import type { ChangeStyleResult, SavedStyle } from './lib/savedStyles'
 import { levelsForClip } from './lib/audioPeaks'
 import type { ClipLevels } from './lib/audioLevels'
 import { levelElements, matchReport, planMatchLevels } from './lib/matchLevels'
@@ -324,6 +324,17 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
     },
     [layoutStorage],
   )
+  // Settings › Saved styles (#1427) changes the same list.
+  const changeStyles = useMemo(() => {
+    const andReload = (result: ChangeStyleResult) => {
+      setSavedStyles(loadSavedStyles(layoutStorage))
+      return result
+    }
+    return {
+      rename: (name: string, to: string) => andReload(renameStyle(name, to, layoutStorage)),
+      remove: (name: string) => andReload(removeStyle(name, layoutStorage)),
+    }
+  }, [layoutStorage])
   // dragenter/dragleave fire for every child element crossed; only the
   // outermost balance matters.
   const dragDepth = useRef(0)
@@ -1396,6 +1407,8 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
             autosave={autosaveStore}
             settings={settings}
             onSetSettings={handleSetSettings}
+            savedStyles={savedStyles}
+            changeStyles={changeStyles}
             exportRange={exportRange}
             onOpenGuide={openGuide}
             onOpenShortcutHelp={openShortcutHelp}

@@ -51,7 +51,7 @@ An action that changes nothing — committing the value a field already had, dro
 - **Settings**, which are per device and apply at once;
 - the export **marks** and **Loop**, which are session-only, and the export dialog's own fields;
 - sorting the library, and *Copy settings* — the copy itself changes nothing; the paste is the edit;
-- *Save style…*, which keeps the style in this browser; applying it is the edit;
+- *Save style…*, and renaming or removing a style in [Settings](settings.md#saved-styles): styles are kept in this browser, and applying one is the edit;
 - **library changes**: importing, renaming and removing clips are not undo steps. Removing a clip that had been placed, or that an earlier state in the history still used, **clears the history** — so Undo can never bring back an element whose media is gone. See [Removing a clip](media-library.md#removing-a-clip).
 
 Undo also never touches a saved file or the autosave: it acts on the timeline in front of you.

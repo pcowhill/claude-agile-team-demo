@@ -31,6 +31,7 @@ import type { PluginRuntime } from '../lib/plugins'
 import { pluginRuntime as appPluginRuntime } from '../plugins/runtime'
 import type { AppSettings, SessionRestoreMode } from '../lib/settings'
 import { DEFAULT_SETTINGS } from '../lib/settings'
+import type { SavedStyle } from '../lib/savedStyles'
 import { exportFormats, mediaRecorderSupports, supportedExportFormats } from '../lib/exportFormats'
 import { ConfirmDialog } from './ConfirmDialog'
 import { Menu } from './Menu'
@@ -38,6 +39,7 @@ import type { MenuItem } from './Menu'
 import { ExportControl } from './ExportControl'
 import { PluginManager } from './PluginManager'
 import { SettingsControl } from './SettingsControl'
+import type { ChangeStyles } from './SavedStylesSettings'
 import { OpenProjectDialog } from './OpenProjectDialog'
 import { SaveModeDialog } from './SaveModeDialog'
 import './ProjectControls.css'
@@ -92,6 +94,9 @@ interface ProjectControlsProps {
    */
   settings?: AppSettings
   onSetSettings?: (settings: AppSettings) => void
+  /** The saved styles, and what Settings › Saved styles does with them (#1427). Optional as a pair. */
+  savedStyles?: readonly SavedStyle[]
+  changeStyles?: ChangeStyles
   /**
    * The transport marks' current export range (#385), already validated by
    * the shared rule (`markedExportRange`); null when the marks offer none.
@@ -189,6 +194,8 @@ export function ProjectControls({
   autosaveDebounceMs,
   settings,
   onSetSettings,
+  savedStyles,
+  changeStyles,
   exportRange = null,
   isTypeSupported = mediaRecorderSupports,
   onOpenGuide,
@@ -941,6 +948,8 @@ export function ProjectControls({
         <SettingsControl
           settings={settings}
           onChange={onSetSettings}
+          savedStyles={savedStyles}
+          changeStyles={changeStyles}
           isTypeSupported={isTypeSupported}
           open={settingsOpen}
           onOpenChange={setSettingsOpen}

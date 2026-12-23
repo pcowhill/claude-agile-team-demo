@@ -1,6 +1,6 @@
 # Settings
 
-Preferences for the way you work, kept on this device: [opening Settings](#opening-settings), the [step sizes](#step-sizes-playhead-nudge-and-jump) for the arrow keys, [how long a new still shows](#new-still-or-slate-duration), [how time fields show a time](#time-fields), [what happens when a previous session is found](#when-a-previous-session-is-found), the [Visual editors](#visual-editors) switch, the [countdown before recording](#countdown-before-recording), the [screen recording quality](#screen-recording-quality), the [Match levels target](#match-levels-target), the [default export format](#default-export-format), and [where settings live](#where-settings-live). None of them is part of a project; the dividing line is in [What is saved where](concepts.md#what-is-saved-where).
+Preferences for the way you work, kept on this device: [opening Settings](#opening-settings), the [step sizes](#step-sizes-playhead-nudge-and-jump) for the arrow keys, [how long a new still shows](#new-still-or-slate-duration), [how time fields show a time](#time-fields), [what happens when a previous session is found](#when-a-previous-session-is-found), the [Visual editors](#visual-editors) switch, the [countdown before recording](#countdown-before-recording), the [screen recording quality](#screen-recording-quality), the [Match levels target](#match-levels-target), the [default export format](#default-export-format), your [saved styles](#saved-styles), and [where settings live](#where-settings-live). None of them is part of a project; the dividing line is in [What is saved where](concepts.md#what-is-saved-where).
 
 ## Opening Settings
 
@@ -8,7 +8,7 @@ Preferences for the way you work, kept on this device: [opening Settings](#openi
 
 **What it does.** Opens the *Settings* dialog; every change applies at once, with no reload and no Save.
 
-**Details.** Like every dialog, it never grows past the window: once the settings are taller, they scroll inside the dialog, and the heading and **Close** stay in view. The dialog says what it holds — *Preferences for this browser, remembered on this device. They are not part of a project, so they never travel with a saved file.* Each setting is a drop-down of known-good choices rather than a free field, so there is never an invalid value to correct. **Close** dismisses the dialog; nothing needs confirming.
+**Details.** Like every dialog, it never grows past the window: once the settings are taller, they scroll inside the dialog, and the heading and **Close** stay in view. The dialog says what it holds — *Preferences for this browser, remembered on this device. They are not part of a project, so they never travel with a saved file.* Each setting is a drop-down of known-good choices rather than a free field, so there is never an invalid value to correct. Below them is the list of your [saved styles](#saved-styles). **Close** dismisses the dialog; no setting needs confirming, and only removing a saved style asks first.
 
 **Related.** [Where settings live](#where-settings-live)
 
@@ -109,6 +109,21 @@ The setting covers **Screen** and the screen half of **Screen + camera**. The we
 **Details.** The list holds the formats this browser offers, plugin formats included while their plugin is enabled — {{DEFAULT_EXPORT_FORMAT}} unless changed. A remembered choice this browser cannot offer right now — a plugin format while the plugin is off, an MP4 preference on a browser without MP4 — stays in the list marked *not available in this browser*, and the export dialog opens on WebM instead until it is available again. **File ▾** › **Export ▸** › a format opens the dialog on that format regardless.
 
 **Related.** [Opening the export dialog](export.md#opening-the-export-dialog) · [Formats and what decides them](export.md#formats-and-what-decides-them)
+
+## Saved styles
+
+**Where to find it.** Settings › **Saved styles**, below the settings.
+
+**What it does.** Lists every style you saved with [Save style…](timeline.md#save-style-and-apply-style), by name, each with the groups of settings it holds, and lets you rename or remove it.
+
+**Details.**
+
+- **Rename** turns the name into a field. Press **Enter** or leave the field to keep the new name, or **Esc** to give it up. A name another style has is refused with a message, and the style keeps the name it had; capital letters make no difference. A name can have up to {{MAX_STYLE_NAME_LENGTH}} characters.
+- **Remove** asks first, because Undo does not bring a style back.
+- Both show under **Apply style** in a row's ⋯ menu at once, in every project. Neither changes a row the style was used on, since [a style is a copy](timeline.md#save-style-and-apply-style).
+- With no saved styles, the section says how to save one. If the browser will not store a change, a message says so and the style stays as it was.
+
+**Related.** [Save style… and Apply style](timeline.md#save-style-and-apply-style) · [What is saved where](concepts.md#what-is-saved-where)
 
 ## Where settings live
 

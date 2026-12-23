@@ -11,6 +11,8 @@ interface NameFieldProps {
    * can be cleared back to a derived one: a shape group's (#687).
    */
   allowEmpty?: boolean
+  /** The longest name that can be typed; no limit without it. */
+  maxLength?: number
 }
 
 /**
@@ -23,7 +25,7 @@ interface NameFieldProps {
  * through the reducer — unless `allowEmpty`, where emptying the field is
  * how a name is cleared.
  */
-export function NameField({ label, value, onCommit, onCancel, allowEmpty = false }: NameFieldProps) {
+export function NameField({ label, value, onCommit, onCancel, allowEmpty = false, maxLength }: NameFieldProps) {
   const [draft, setDraft] = useState(value)
   const settled = useRef(false)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -48,6 +50,7 @@ export function NameField({ label, value, onCommit, onCancel, allowEmpty = false
       className="clip-name-field"
       aria-label={label}
       value={draft}
+      maxLength={maxLength}
       onChange={(event) => setDraft(event.target.value)}
       onBlur={() => settle(true)}
       onKeyDown={(event) => {

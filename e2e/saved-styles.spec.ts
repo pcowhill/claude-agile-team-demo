@@ -3,12 +3,14 @@ import type { Page } from '@playwright/test'
 import { ADD_TEXT, chooseFromAddMenu } from './timelineMenu'
 import { chooseRowAction, openRowMenu } from './timelineRowMenu'
 import { showTimelineList } from './timelineListTab'
+import { chooseFromFileMenu } from './fileMenu'
 import { expectNoHorizontalScroll, expectWithin } from './layout'
 
 /**
  * Saved styles (#1426), in a real browser: a text's look saved from one
  * project and applied in another after a reload, and where the dialog and
- * the Apply style list land in the window.
+ * the Apply style list land in the window. And Settings › Saved styles
+ * (#1427), which renames and removes them.
  */
 
 const TEXT_1 = 'text overlay at position 1'
@@ -108,6 +110,29 @@ test('a style saved from a text gives a text of another project the same look, a
   await expect.poll(() => readText(page)).toEqual(before)
 })
 
+/** All of it, less the part of a pixel a scroll to its edge can leave: 0.9996 of the message at 360 px. */
+const WHOLE = { ratio: 0.98 }
+
+const LONGEST = 'A name as long as a name can be, sixty characters of it, wide'.slice(0, 60)
+
+/** Twenty-four styles, more than a list shows at once, in the page's own format; one has the longest name there can be. */
+async function storeManyStyles(page: Page): Promise<void> {
+  await page.evaluate((longest) => {
+    const style = {
+      'text-style': {
+        x: 0.5, y: 0.5, font: 'sans', size: 0.1, color: '#ffffff',
+        bold: false, italic: false, fadeIn: 0, fadeOut: 0,
+      },
+    }
+    const names = Array.from({ length: 23 }, (_, index) => `Style ${index + 1}`)
+    localStorage.setItem(
+      'browser-video-editor.saved-styles',
+      JSON.stringify([longest, ...names].map((name) => ({ name, settings: style }))),
+    )
+  }, LONGEST)
+  await page.reload()
+}
+
 for (const [width, height] of [
   [1280, 720],
   [360, 640],
@@ -117,22 +142,7 @@ for (const [width, height] of [
   }, testInfo) => {
     await page.setViewportSize({ width, height })
     await page.goto('./')
-    // Populated: more styles than the list shows at once, one of them with
-    // the longest name there can be. Stored in the page's own format.
-    await page.evaluate(() => {
-      const style = {
-        'text-style': {
-          x: 0.5, y: 0.5, font: 'sans', size: 0.1, color: '#ffffff',
-          bold: false, italic: false, fadeIn: 0, fadeOut: 0,
-        },
-      }
-      const names = Array.from({ length: 23 }, (_, index) => `Style ${index + 1}`)
-      localStorage.setItem(
-        'browser-video-editor.saved-styles',
-        JSON.stringify(['A name as long as a name can be, sixty characters of it, wide'.slice(0, 60), ...names].map((name) => ({ name, settings: style }))),
-      )
-    })
-    await page.reload()
+    await storeManyStyles(page)
     await showTimelineList(page)
     await chooseFromAddMenu(page, ADD_TEXT)
     const window = page.locator('html')
@@ -192,5 +202,94 @@ for (const [width, height] of [
     await replace.getByRole('button', { name: 'Replace' }).click()
     await expect(replace).toHaveCount(0)
     await expect((await openStyles(page)).getByRole('menuitem')).toHaveCount(24)
+  })
+
+  test(`Settings › Saved styles renames and removes, inside the dialog, at ${width}×${height} (#1427)`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height })
+    await page.goto('./')
+    await storeManyStyles(page)
+    await chooseFromFileMenu(page, 'Settings…')
+    const settings = page.getByRole('dialog', { name: 'Settings' })
+    const body = settings.locator('.dialog-body')
+    const section = settings.getByRole('region', { name: 'Saved styles' })
+    const rows = section.getByRole('listitem')
+    const what = `at ${width}×${height}`
+    await expect(rows).toHaveCount(24)
+
+    /** A row's name, groups and buttons, each inside the row, and apart from each other. */
+    const checkRow = async (name: string) => {
+      const row = rows.filter({ has: page.getByRole('button', { name: `Rename style ${name}`, exact: true }) })
+      await row.scrollIntoViewIfNeeded()
+      await expectWithin(row, body, { what: `${what}: the row of ${name}` })
+      const text = row.locator('.saved-style-text')
+      const actions = row.locator('.saved-style-actions')
+      for (const part of [
+        text.locator('> *').first(),
+        text.locator('.settings-hint'),
+        row.getByRole('button', { name: `Rename style ${name}` }),
+        row.getByRole('button', { name: `Remove style ${name}` }),
+      ]) {
+        await expectWithin(part, row, { what: `${what}: ${part}` })
+      }
+      const [words, buttons] = [(await text.boundingBox())!, (await actions.boundingBox())!]
+      expect(
+        words.x + words.width <= buttons.x + 1 || words.y + words.height <= buttons.y + 1,
+        `${what}: ${name}'s words ${JSON.stringify(words)} clear of its buttons ${JSON.stringify(buttons)}`,
+      ).toBe(true)
+      return row
+    }
+
+    await checkRow(LONGEST)
+    await checkRow('Style 2')
+    await page.screenshot({ path: testInfo.outputPath(`saved-styles-${width}.png`) })
+    // The list scrolls in the dialog's body, so Close never leaves.
+    await checkRow('Style 23')
+    await expect(settings.getByRole('button', { name: 'Close' })).toBeInViewport(WHOLE)
+    expect(await body.evaluate((node) => node.scrollWidth - node.clientWidth), `${what}: the body sideways`).toBe(0)
+    await expectNoHorizontalScroll(page, what)
+
+    // A name in use is refused where the user is looking, though this is the last row.
+    await section.getByRole('button', { name: 'Rename style Style 23' }).click()
+    const field = section.getByRole('textbox', { name: 'Name of style Style 23' })
+    await expect(field).toBeFocused()
+    await checkRow('Style 23')
+    await field.fill('style 2')
+    await field.press('Enter')
+    const message = section.getByRole('alert')
+    await expect(message).toHaveText('Another style is already named style 2, so this one keeps its name.')
+    await expect(message).toBeInViewport(WHOLE)
+    await expectWithin(message, body, { what: `${what}: the message` })
+    await page.screenshot({ path: testInfo.outputPath(`saved-styles-refused-${width}.png`) })
+
+    // A free one moves the style to its place, and the focus with it.
+    await page.keyboard.press('Enter')
+    await field.fill('A first')
+    await field.press('Enter')
+    const moved = section.getByRole('button', { name: 'Rename style A first' })
+    await expect(moved).toBeFocused()
+    await expect(moved).toBeInViewport(WHOLE)
+    await expect(rows.first()).toContainText('A first')
+
+    // Remove asks, over the dialog. Escape answers the question alone.
+    await section.getByRole('button', { name: 'Remove style A first' }).click()
+    const question = page.getByRole('dialog', { name: 'Remove the style A first?' })
+    await expect(question.getByRole('button', { name: 'Cancel' })).toBeFocused()
+    await expectWithin(question, page.locator('html'), { what: `${what}: the question` })
+    await page.screenshot({ path: testInfo.outputPath(`saved-styles-remove-${width}.png`) })
+    await page.keyboard.press('Escape')
+    await expect(question).toHaveCount(0)
+    await expect(section.getByRole('button', { name: 'Remove style A first' })).toBeFocused()
+    await page.keyboard.press('Enter')
+    await question.getByRole('button', { name: 'Remove' }).click()
+    await expect(rows).toHaveCount(23)
+    await expect(settings.getByRole('button', { name: 'Close' })).toBeFocused()
+
+    // The browser holds the change, not only this page.
+    await page.reload()
+    await chooseFromFileMenu(page, 'Settings…')
+    await expect(rows).toHaveCount(23)
+    await expect(section.getByRole('button', { name: 'Rename style A first' })).toHaveCount(0)
   })
 }

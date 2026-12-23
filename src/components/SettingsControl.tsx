@@ -18,6 +18,9 @@ import { TIME_FORMAT_CHOICES, timeFormatLabel } from '../lib/timeFormat'
 import type { TimeFormat } from '../lib/timeFormat'
 import { SCREEN_RECORDING_QUALITY_CHOICES, screenRecordingQualityLabel } from '../lib/recording'
 import type { ScreenRecordingQuality } from '../lib/recording'
+import type { SavedStyle } from '../lib/savedStyles'
+import { SavedStylesSettings } from './SavedStylesSettings'
+import type { ChangeStyles } from './SavedStylesSettings'
 import './dialog.css'
 import './SettingsControl.css'
 
@@ -35,6 +38,9 @@ interface SettingsControlProps {
    */
   open?: boolean
   onOpenChange?: (open: boolean) => void
+  /** The saved styles and what renames and removes them (#1427); without both there is no such section. */
+  savedStyles?: readonly SavedStyle[]
+  changeStyles?: ChangeStyles
 }
 
 interface SettingRowProps {
@@ -84,6 +90,8 @@ export function SettingsControl({
   isTypeSupported = mediaRecorderSupports,
   open: controlledOpen,
   onOpenChange,
+  savedStyles,
+  changeStyles,
 }: SettingsControlProps) {
   const [ownOpen, setOwnOpen] = useState(false)
   const controlled = controlledOpen !== undefined
@@ -96,6 +104,8 @@ export function SettingsControl({
     [controlled, onOpenChange],
   )
   const closeRef = useRef<HTMLButtonElement>(null)
+  /** The Remove question is up over this dialog (#1427), so focus and Escape are its own. */
+  const [asking, setAsking] = useState(false)
   const headingId = useId()
   // Which formats exist is a runtime property of the browser (#114) and of
   // which plugins are enabled (#197), so subscribe like the export picker
@@ -104,14 +114,18 @@ export function SettingsControl({
   const formats = supportedExportFormats(isTypeSupported)
 
   useEffect(() => {
-    if (!open) return
-    closeRef.current?.focus()
+    if (open) closeRef.current?.focus()
+  }, [open])
+
+  useEffect(() => {
+    if (!open || asking) return
     const handleKeyDown = (event: KeyboardEvent) => {
-      if (event.key === 'Escape') setOpen(false)
+      // A style's name field takes Escape for itself, to give the rename up.
+      if (event.key === 'Escape' && !event.defaultPrevented) setOpen(false)
     }
     document.addEventListener('keydown', handleKeyDown)
     return () => document.removeEventListener('keydown', handleKeyDown)
-  }, [open, setOpen])
+  }, [open, asking, setOpen])
 
   /**
    * The format choices, always including the stored one. A preference for a
@@ -170,7 +184,7 @@ export function SettingsControl({
         </button>
       )}
       {open && (
-        <div className="dialog-overlay" onClick={() => setOpen(false)}>
+        <div className="dialog-overlay" inert={asking} onClick={() => setOpen(false)}>
           <div
             role="dialog"
             aria-modal="true"
@@ -347,6 +361,14 @@ export function SettingsControl({
                   )}
                 </SettingRow>
               </div>
+              {savedStyles !== undefined && changeStyles !== undefined && (
+                <SavedStylesSettings
+                  styles={savedStyles}
+                  change={changeStyles}
+                  onAsking={setAsking}
+                  onRemoved={() => closeRef.current?.focus()}
+                />
+              )}
             </div>
             <div className="dialog-actions">
               <button type="button" ref={closeRef} onClick={() => setOpen(false)}>

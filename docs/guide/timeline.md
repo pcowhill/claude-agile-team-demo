@@ -139,9 +139,10 @@ A shape group's one group is **Timing and fades**: when it shows (*Shows at*), f
 - **What a style can hold.** **Color**, **Orientation**, **Crop**, **Background fill**, **Volume and mute**, **Clean up voice**, **Fades** and **Text style**. **Spotlight** and **Redact** are left out because their regions belong to one clip's picture, so applying a style never removes a redaction. A shape group and a slate have nothing a style can hold, so their menus have neither item.
 - **Applying.** The row takes every group of the style that it can hold, in one undo step. Each value is the one the style's row had, so a group that row never changed resets the row. A video's style can be applied to an audio track, which takes its sound only.
 - **A style is a copy.** Changing the row it came from, or saving a new style under its name, changes nothing it was used on. Saving under a name already in use asks first, then replaces that style. Capital letters make no difference to a name.
+- **Renaming and removing.** In **File ▾** › **Settings…** › [**Saved styles**](settings.md#saved-styles).
 - **Where styles are kept.** In this browser, for every project. They are not part of a project file, another computer does not have them, and clearing the site's data removes them. If the browser will not store a style, the dialog says so and stays open.
 
-**Related.** [Copy settings and Paste settings](#copy-settings-and-paste-settings) · [The default subtitle style](text-and-subtitles.md#the-default-subtitle-style) · [What is saved where](concepts.md#what-is-saved-where)
+**Related.** [Copy settings and Paste settings](#copy-settings-and-paste-settings) · [Settings: saved styles](settings.md#saved-styles) · [The default subtitle style](text-and-subtitles.md#the-default-subtitle-style) · [What is saved where](concepts.md#what-is-saved-where)
 
 ## Rename…
 

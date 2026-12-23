@@ -60,3 +60,63 @@
   font-size: 1rem;
   line-height: 1.2;
 }
+
+/* Saved styles (#1427): below the preferences, one row per style. */
+.saved-styles {
+  border-top: 1px solid #444;
+  padding-top: 0.75rem;
+  margin: 0 0 1rem;
+}
+
+.saved-styles h4 {
+  margin: 0 0 0.2rem;
+  font-size: 0.9rem;
+}
+
+.saved-styles ul {
+  list-style: none;
+  margin: 0.6rem 0 0;
+  padding: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 0.6rem;
+}
+
+/* The buttons stay together, and go under the name where there is no room
+   for a readable stretch of it beside them. */
+.saved-style-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 0.35rem 0.75rem;
+  font-size: 0.9rem;
+}
+
+.saved-style-text {
+  flex: 1 1 8rem;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+/* A name has no length it must break at: sixty letters can be one word. */
+.saved-style-name {
+  overflow-wrap: anywhere;
+}
+
+/* The field stands in a column here, where its `flex: 1` would be height. */
+.saved-style-text .clip-name-field {
+  flex: none;
+  min-width: 0;
+}
+
+.saved-style-actions {
+  display: flex;
+  gap: 0.5rem;
+}
+
+.dialog .saved-style-problem {
+  margin: 0.35rem 0 0;
+  font-size: 0.8rem;
+  color: #f0a0a0;
+}

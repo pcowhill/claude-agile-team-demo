@@ -6,6 +6,8 @@ import {
   MAX_STYLE_NAME_LENGTH,
   SAVED_STYLES_KEY,
   loadSavedStyles,
+  removeStyle,
+  renameStyle,
   saveStyle,
   styleGroupsOf,
   styleSettingsFor,
@@ -183,6 +185,56 @@ describe('saving and loading styles (#1426)', () => {
     expect(saveStyle(captions, false, full)).toBe('refused')
     expect(saveStyle(captions, false, null)).toBe('refused')
     expect(loadSavedStyles(null)).toEqual([])
+  })
+})
+
+describe('renaming and removing a style (#1427)', () => {
+  const titles = { ...captions, name: 'Titles' }
+  /** One this build cannot read, as a newer one may store. */
+  const newer = { name: 'From tomorrow', settings: { glow: { size: 3 } } }
+  const names = (storage: ReturnType<typeof memory>) => loadSavedStyles(storage).map(({ name }) => name)
+
+  it('renames one style and leaves the rest as they are stored, the unreadable ones too', () => {
+    const storage = memory([captions, newer, titles])
+    expect(renameStyle('My captions', '  Subtitles ', storage)).toBe('changed')
+    expect(storage.stored()).toEqual([{ ...captions, name: 'Subtitles' }, newer, titles])
+  })
+
+  it('refuses a name another style has, in any capitals, and changes nothing', () => {
+    const storage = memory([captions, titles])
+    expect(renameStyle('My captions', 'TITLES', storage)).toBe('exists')
+    expect(storage.stored()).toEqual([captions, titles])
+    // Its own name in other capitals is no other style's.
+    expect(renameStyle('My captions', 'My Captions', storage)).toBe('changed')
+    expect(names(storage)).toEqual(['My Captions', 'Titles'])
+  })
+
+  it('cuts a name to the length one can be, so it is still read back', () => {
+    const storage = memory([captions])
+    expect(renameStyle('My captions', 'x'.repeat(MAX_STYLE_NAME_LENGTH + 5), storage)).toBe('changed')
+    expect(names(storage)).toEqual(['x'.repeat(MAX_STYLE_NAME_LENGTH)])
+  })
+
+  it('removes one style and leaves the rest as they are stored', () => {
+    const storage = memory([captions, newer, titles])
+    expect(removeStyle('My captions', storage)).toBe('changed')
+    expect(storage.stored()).toEqual([newer, titles])
+  })
+
+  it('says when the style is gone, and when the browser refuses', () => {
+    const storage = memory([titles])
+    expect(renameStyle('My captions', 'Subtitles', storage)).toBe('gone')
+    expect(removeStyle('My captions', storage)).toBe('gone')
+    expect(storage.stored()).toEqual([titles])
+    const full = {
+      ...storage,
+      setItem: () => {
+        throw new Error('QuotaExceededError')
+      },
+    }
+    expect(renameStyle('Titles', 'Subtitles', full)).toBe('refused')
+    expect(removeStyle('Titles', full)).toBe('refused')
+    expect(renameStyle('Titles', 'Subtitles', null)).toBe('gone')
   })
 })
 

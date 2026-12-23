@@ -5,11 +5,12 @@ import App from '../App'
 import { SettingsControl } from './SettingsControl'
 import { probeMediaFile } from '../lib/probeMedia'
 import { DEFAULT_SETTINGS, SETTINGS_KEY, loadSettings } from '../lib/settings'
+import { SAVED_STYLES_KEY, loadSavedStyles } from '../lib/savedStyles'
 import { deserializeProject } from '../lib/projectFile'
 import type { SavePort } from '../lib/saveProject'
 import { chooseFromFileMenu } from '../test/fileMenu'
 import { chooseClipAction } from '../test/clipMenu'
-import { ADD_SLATE, chooseFromAddMenu } from '../test/timelineMenu'
+import { ADD_SLATE, ADD_TEXT, chooseFromAddMenu } from '../test/timelineMenu'
 import { LIST_LAYOUT_JSON, LIST_LAYOUT_KEY } from '../test/listLayout'
 
 vi.mock('../lib/probeMedia', () => ({
@@ -225,6 +226,108 @@ describe('settings take effect without a reload (#286)', () => {
     // …and the one that was already on the timeline keeps its own, which is
     // what "applies to newly added items only" has to mean.
     expect(durationField('c.png at position 1')).toHaveValue(5)
+  })
+})
+
+describe('Settings › Saved styles (#1427)', () => {
+  const style = (name: string) => ({
+    name,
+    settings: {
+      'text-style': { x: 0.5, y: 0.5, font: 'sans', size: 0.1, color: '#ffffff', bold: false, italic: false, fadeIn: 0, fadeOut: 0 },
+    },
+  })
+  const withStyles = (...names: string[]) => fakeStorage({ [SAVED_STYLES_KEY]: JSON.stringify(names.map(style)) })
+  const section = () => within(within(settingsDialog()).getByRole('region', { name: 'Saved styles' }))
+  const shown = () => section().queryAllByRole('listitem').map((item) => item.querySelector('.saved-style-name')?.textContent)
+  const renameTo = async (from: string, to: string) => {
+    await userEvent.click(section().getByRole('button', { name: `Rename style ${from}` }))
+    const field = section().getByRole('textbox', { name: `Name of style ${from}` })
+    expect(field).toHaveFocus()
+    await userEvent.clear(field)
+    await userEvent.type(field, `${to}{Enter}`)
+  }
+
+  it('says how to save one while there is none', async () => {
+    render(<App layoutStorage={fakeStorage()} />)
+    await openSettings()
+    expect(section().getByText('None yet. To save one, choose Save style… in the ⋯ menu of a timeline row.')).toBeVisible()
+    expect(section().queryByRole('list')).toBeNull()
+  })
+
+  it('lists each style with its groups; a rename and a removal show in a row’s Apply style at once', async () => {
+    const storage = withStyles('Alpha', 'Beta', 'Gamma')
+    render(<App layoutStorage={storage} />)
+    await chooseFromAddMenu(ADD_TEXT)
+    await openSettings()
+    expect(section().getAllByRole('listitem').map((item) => item.textContent)).toEqual(
+      ['Alpha', 'Beta', 'Gamma'].map((name) => `${name}Text styleRenameRemove`),
+    )
+
+    // It sorts to its new place, and the focus goes with it.
+    await renameTo('Alpha', 'Zeta')
+    expect(shown()).toEqual(['Beta', 'Gamma', 'Zeta'])
+    expect(section().getByRole('button', { name: 'Rename style Zeta' })).toHaveFocus()
+
+    // Removing asks first, and Cancel and Escape both keep it.
+    const question = () => screen.queryByRole('dialog', { name: 'Remove the style Beta?' })
+    const removeBeta = () => userEvent.click(section().getByRole('button', { name: 'Remove style Beta' }))
+    await removeBeta()
+    await userEvent.click(within(question()!).getByRole('button', { name: 'Cancel' }))
+    await removeBeta()
+    await userEvent.keyboard('{Escape}')
+    expect(question()).toBeNull()
+    expect(shown()).toEqual(['Beta', 'Gamma', 'Zeta'])
+    expect(section().getByRole('button', { name: 'Remove style Beta' })).toHaveFocus()
+    await removeBeta()
+    await userEvent.click(within(question()!).getByRole('button', { name: 'Remove' }))
+    expect(shown()).toEqual(['Gamma', 'Zeta'])
+    expect(within(settingsDialog()).getByRole('button', { name: 'Close' })).toHaveFocus()
+
+    await closeSettings()
+    await userEvent.click(screen.getByRole('button', { name: 'More actions for text overlay at position 1' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Apply style' }))
+    const styles = within(screen.getByRole('menu', { name: 'Apply style' }))
+    expect(styles.getAllByRole('menuitem').map((item) => item.textContent)).toEqual(['Gamma', 'Zeta'])
+    expect(loadSavedStyles(storage).map(({ name }) => name)).toEqual(['Gamma', 'Zeta'])
+  })
+
+  it('refuses a name in use with a message, which the next try clears', async () => {
+    render(<App layoutStorage={withStyles('Alpha', 'Beta')} />)
+    await openSettings()
+    await renameTo('Alpha', 'beta')
+    expect(section().getByRole('alert')).toHaveTextContent('Another style is already named beta, so this one keeps its name.')
+    expect(shown()).toEqual(['Alpha', 'Beta'])
+    expect(section().getByRole('button', { name: 'Rename style Alpha' })).toHaveFocus()
+    await renameTo('Alpha', 'Gamma')
+    expect(section().queryByRole('alert')).toBeNull()
+    expect(shown()).toEqual(['Beta', 'Gamma'])
+  })
+
+  it('Escape in the name gives up the rename and not the dialog', async () => {
+    render(<App layoutStorage={withStyles('Alpha')} />)
+    await openSettings()
+    await userEvent.click(section().getByRole('button', { name: 'Rename style Alpha' }))
+    await userEvent.keyboard('Beta{Escape}')
+    expect(shown()).toEqual(['Alpha'])
+    expect(section().getByRole('button', { name: 'Rename style Alpha' })).toHaveFocus()
+    await userEvent.keyboard('{Escape}')
+    expect(screen.queryByRole('dialog', { name: 'Settings' })).toBeNull()
+  })
+
+  it('a browser that will not store the change says so, and the style stays', async () => {
+    const storage = withStyles('Alpha')
+    storage.setItem = () => {
+      throw new Error('QuotaExceededError')
+    }
+    render(<App layoutStorage={storage} />)
+    await openSettings()
+    await renameTo('Alpha', 'Beta')
+    expect(section().getByRole('alert')).toHaveTextContent('This browser did not store the change.')
+    await userEvent.click(section().getByRole('button', { name: 'Remove style Alpha' }))
+    expect(section().queryByRole('alert')).toBeNull()
+    await userEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    expect(section().getByRole('alert')).toHaveTextContent('This browser did not store the change.')
+    expect(shown()).toEqual(['Alpha'])
   })
 })
 

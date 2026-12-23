@@ -40,7 +40,8 @@ import { showTimelineList } from './timelineListTab'
  *   on, Add ▾ again and the Title template gallery (#860), once per template
  * - with every plugin on, the media library header again and the Sound
  *   library dialog (#861)
- * - the Settings dialog, the Plugins dialog, and the Export project dialog
+ * - the Settings dialog, with a saved style whose name is being edited
+ *   (#1427), the Plugins dialog, and the Export project dialog
  *   on each of its formats
  * - the keyboard cheat sheet, for the shortcut combos, together with the
  *   shortcut hints the menus show
@@ -175,6 +176,11 @@ const SHAPE_RULES: { pattern: RegExp; replacement: string; why: string }[] = [
     pattern: /^Name of chapter marker at \d+:\d\d(?:\.\d+)?$/,
     replacement: 'Name of chapter marker',
     why: 'the naming field says which marker it names, by the time it sits at (#536)',
+  },
+  {
+    pattern: /^(Rename|Remove|Name of) style .+$/,
+    replacement: '$1 style',
+    why: "a saved style's buttons and its name field in Settings say which style they act on, by the user's own name for it (#1427)",
   },
   {
     pattern: / \(\d+ files?\)$/,
@@ -1027,6 +1033,12 @@ test('every control in the app has a Feature Index entry (#485)', async ({ page 
     const dialog = page.getByRole('dialog')
     await expect(dialog).toBeVisible()
     await record(`the ${item.replace('…', '')} dialog`, dialog)
+    if (item === 'Settings…') {
+      await dialog.getByRole('button', { name: 'Rename style Walk' }).click()
+      await expect(dialog.getByRole('textbox', { name: 'Name of style Walk' })).toBeFocused()
+      await record('the Settings dialog, a style being renamed', dialog)
+      await page.keyboard.press('Escape')
+    }
     // Every plugin on, so the formats and transitions they add exist below.
     if (item === 'Plugins…') {
       for (const plugin of [
