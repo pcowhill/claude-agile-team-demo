@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import {
   activeTextDraws,
+  drawTextLines,
   activeVideoOverlays,
   advanceRemapReplay,
   AUDIO_DRIFT_EPSILON,
@@ -1104,6 +1105,46 @@ describe('textDraw (#142)', () => {
   })
 })
 
+describe('drawTextLines (#1437)', () => {
+  /** A canvas that records each line's height and the baseline it was drawn on. */
+  const drawn = (box: Partial<TextMetrics>) => {
+    const calls: [line: string, y: number, baseline: string][] = []
+    const context = {
+      font: '',
+      fillStyle: '',
+      textAlign: '' as CanvasTextAlign,
+      textBaseline: '' as CanvasTextBaseline,
+      // As a browser does, from the baseline in force: another one gives another box.
+      measureText: () => (context.textBaseline === 'alphabetic' ? box : {}) as TextMetrics,
+      fillText: (line: string, _x: number, y: number) => calls.push([line, y, context.textBaseline]),
+    }
+    drawTextLines(context, {
+      lines: ['a', 'b'],
+      font: '400 40px Arial',
+      color: '#ffffff',
+      x: 100,
+      firstLineY: 156,
+      lineHeight: 48,
+      opacity: 1,
+    })
+    return calls
+  }
+
+  it("puts the baseline where a line box centred on the line does: half the ascent's lead over the descent below", () => {
+    expect(drawn({ fontBoundingBoxAscent: 36, fontBoundingBoxDescent: 8 })).toEqual([
+      ['a', 170, 'alphabetic'],
+      ['b', 218, 'alphabetic'],
+    ])
+  })
+
+  it("draws on the em square's middle where the canvas does not report the font's box", () => {
+    expect(drawn({})).toEqual([
+      ['a', 156, 'middle'],
+      ['b', 204, 'middle'],
+    ])
+  })
+})
+
 describe('activeTextDraws (#142)', () => {
   const overlay = (id: string, offset: number, duration: number): TextOverlay => ({
     id,
@@ -1931,6 +1972,7 @@ function fakeComposerContext(filterSupported = true) {
       ops.push(`fill(${fillStyleValue}, ${num(x)}, ${num(y)}, ${num(w)}, ${num(h)})`),
     clearRect: (x: number, y: number, w: number, h: number) =>
       ops.push(`clear(${num(x)}, ${num(y)}, ${num(w)}, ${num(h)})`),
+    measureText: () => ({ fontBoundingBoxAscent: 0, fontBoundingBoxDescent: 0 }),
     fillText: () => {},
     save: () => {
       saved.push(shadowState)

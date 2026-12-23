@@ -1,7 +1,7 @@
 import { useEffect, useId, useRef, useState } from 'react'
 import type { FormEvent } from 'react'
 import type { AddMenuDialogProps } from '../../lib/addMenu'
-import { textDraw } from '../../lib/exportVideo'
+import { drawTextLines, textDraw } from '../../lib/exportVideo'
 import { drawShapeGroups } from '../../lib/shapes'
 import type { ShapeGroup } from '../../lib/shapes'
 import { measureTextWidth } from '../../lib/textMeasure'
@@ -60,15 +60,8 @@ function TemplatePreview({
     context.fillRect(0, 0, width, height)
     const groups: ShapeGroup[] = elements.shapeGroups.map((group, index) => ({ ...group, id: `g${index}` }))
     drawShapeGroups(context, groups, time, width, height)
-    context.textAlign = 'center'
-    context.textBaseline = 'middle'
     elements.texts.forEach((spec, index) => {
-      const draw = textDraw({ ...spec, id: `t${index}` }, width, height, time)
-      context.font = draw.font
-      context.fillStyle = draw.color
-      draw.lines.forEach((line, lineIndex) => {
-        context.fillText(line, draw.x, draw.firstLineY + lineIndex * draw.lineHeight)
-      })
+      drawTextLines(context, textDraw({ ...spec, id: `t${index}` }, width, height, time))
     })
   }, [template, frameWidth, frameHeight, measure, templateContext, size.width, size.height])
   return (

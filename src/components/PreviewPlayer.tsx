@@ -154,6 +154,7 @@ import { ConfirmDialog } from './ConfirmDialog'
 import { SourcePreview } from './SourcePreview'
 import { TransportIcon } from './TransportIcon'
 import type { MainsHz } from '../lib/cleanUpVoice'
+import { cueInStep, keepInStep, leaveStep } from '../lib/keepInStep'
 import { boostOf, previewBoostRoute, previewOwnFileRoute, setMediaGain, wakePreviewAudio } from '../lib/mediaGain'
 import './PreviewPlayer.css'
 
@@ -2212,14 +2213,15 @@ export function PreviewPlayer({
         const drift = AUDIO_DRIFT_EPSILON * rate
         if (shouldPlay && running) {
           if (element.paused) {
-            element.currentTime = sourceTime
+            cueInStep(element, sourceTime)
             // play() rejects (AbortError) when interrupted by pause — an
             // expected outcome, matching the video elements.
             element.play().catch(() => {})
-          } else if (Math.abs(element.currentTime - sourceTime) > drift) {
-            element.currentTime = sourceTime
+          } else {
+            keepInStep(element, sourceTime, drift, rate)
           }
         } else {
+          leaveStep(element)
           if (!element.paused) element.pause()
           // Keep the paused element cued to the position (its in-point while
           // the position is before the window) so resuming starts aligned.
@@ -2283,14 +2285,15 @@ export function PreviewPlayer({
         const drift = playback.holding ? HOLD_SEEK_EPSILON : AUDIO_DRIFT_EPSILON * rate
         if (shouldPlay && running) {
           if (element.paused) {
-            element.currentTime = sourceTime
+            cueInStep(element, sourceTime)
             // play() rejects (AbortError) when interrupted by pause — an
             // expected outcome, matching the other media elements.
             element.play().catch(() => {})
-          } else if (Math.abs(element.currentTime - sourceTime) > drift) {
-            element.currentTime = sourceTime
+          } else {
+            keepInStep(element, sourceTime, drift, rate)
           }
         } else {
+          leaveStep(element)
           if (!element.paused) element.pause()
           // Keep the paused element cued to the position (its in-point while
           // the position is before the window) so resuming starts aligned —
@@ -2890,6 +2893,7 @@ export function PreviewPlayer({
               const expected = next.inPoint + inState.sourceTime
               if (engagedForRef.current !== index) {
                 setEngaged(index)
+                leaveStep(secondary)
                 cueElement(
                   secondary,
                   next.url,
@@ -2898,6 +2902,7 @@ export function PreviewPlayer({
                   inState.hold === null ? inState.rate : 1,
                 )
               } else if (inState.hold !== null) {
+                leaveStep(secondary)
                 if (!secondary.paused) secondary.pause()
                 if (Math.abs(secondary.currentTime - expected) > VIDEO_DRIFT_EPSILON) {
                   secondary.currentTime = expected
@@ -2906,10 +2911,10 @@ export function PreviewPlayer({
                 const inRate = playedRate(inState.rate)
                 if (secondary.playbackRate !== inRate) secondary.playbackRate = inRate
                 if (secondary.paused) {
-                  secondary.currentTime = expected
+                  cueInStep(secondary, expected)
                   secondary.play().catch(() => {})
-                } else if (Math.abs(secondary.currentTime - expected) > VIDEO_DRIFT_EPSILON) {
-                  secondary.currentTime = expected
+                } else {
+                  keepInStep(secondary, expected, VIDEO_DRIFT_EPSILON, inRate)
                 }
               }
               if (!still) {

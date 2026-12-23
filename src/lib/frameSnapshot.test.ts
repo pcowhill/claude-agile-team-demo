@@ -145,6 +145,7 @@ function fakeContext(filterSupported: boolean) {
     fillRect: (...args: number[]) => {
       fills.push({ style: fillStyleValue, args })
     },
+    measureText: () => ({ fontBoundingBoxAscent: 0, fontBoundingBoxDescent: 0 }),
     fillText: () => {},
     save: () => {},
     restore: () => {},
