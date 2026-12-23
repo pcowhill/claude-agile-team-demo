@@ -1245,11 +1245,14 @@
   margin-left: auto;
 }
 
-/* An arrow's end point (#684): "Tail x [ ] y [ ]" is one item, so a narrow
-   row wraps between the two ends, never inside one. */
+/* An arrow's end point (#684) or a badge's centre: "Tail x [ ] y [ ]" is one
+   item, so a narrow row wraps between the two ends, not inside one. Where a
+   whole line is too narrow for a point, as "Centre" is in the 222px
+   Inspector beside the docked guide, its y goes under it (#1413). */
 .shape-row-point {
   display: inline-flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: inherit;
   white-space: nowrap;
 }

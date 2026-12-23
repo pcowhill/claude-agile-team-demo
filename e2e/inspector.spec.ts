@@ -164,6 +164,11 @@ test.describe('the Inspector beside the docked guide, in the default layout (#13
       const clip = `${CLIP} at position 1`
       for (const effect of ['Zoom', 'Speed segment', 'Pause', 'Volume change']) await chooseEffect(page, clip, effect)
       for (const effect of ['Move', 'Volume change']) await chooseEffect(page, OVERLAY, effect)
+      // The kinds placed by points rather than a box (#1413), beside the ellipse a group starts with.
+      for (const kind of ['Badge', 'Arrow']) {
+        await page.getByRole('button', { name: `Add a shape to ${SHAPES}`, exact: true }).first().click()
+        await page.getByRole('menu', { name: `Add a shape to ${SHAPES}`, exact: true }).getByRole('menuitem', { name: kind, exact: true }).click()
+      }
       await page.getByRole('button', { name: 'Help', exact: true }).click()
       await page.getByRole('menuitem', { name: 'User Guide…' }).click()
       await expect(page.getByRole('complementary', { name: 'User Guide' })).toBeVisible()
@@ -203,6 +208,24 @@ test.describe('the Inspector beside the docked guide, in the default layout (#13
               .map((label) => label.textContent),
           )
         expect(broken.filter((label) => beside || label !== 'Volume change 1 at'), `${what}: labels on two lines`).toEqual([])
+        if (position === SHAPES) {
+          // A point's x and y (#1413): on one line where the panel has room.
+          // "Centre" just fills the 228 px line at 1440 in a wide system
+          // font (DejaVu Sans), so only there may it take two.
+          const points = await inspector(page)
+            .locator('.shape-row-point')
+            .evaluateAll((each) =>
+              each.map((point) => {
+                const [x, y] = Array.from(point.querySelectorAll('input'), (input) => input.getBoundingClientRect())
+                return { point: point.firstElementChild!.textContent, oneLine: y.top < x.bottom }
+              }),
+            )
+          expect(points.map(({ point }) => point), what).toEqual(['Centre', 'Tail', 'Tip'])
+          const broken = points.filter(({ oneLine }) => !oneLine).map(({ point }) => point)
+          if (beside) expect(broken.filter((point) => viewport.width > 1440 || point !== 'Centre'), `${what}: points on two lines`).toEqual([])
+          await inspector(page).locator('.shape-row-point').first().scrollIntoViewIfNeeded()
+          await page.screenshot({ path: testInfo.outputPath(`inspector-guide-${viewport.width}-shapes.png`) })
+        }
         if (position === clip || position === OVERLAY) {
           expect(sliders.length, `${what}: sliders measured`).toBeGreaterThanOrEqual(6)
           await page.screenshot({ path: testInfo.outputPath(`inspector-guide-${viewport.width}-${position === clip ? 'clip' : 'overlay'}.png`) })
