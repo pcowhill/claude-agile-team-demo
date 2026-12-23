@@ -131,42 +131,21 @@ const segment = async (page: Page, row: string, n: number, from: string, to: str
   await setField(page, `Speed segment ${n} start of ${row} in seconds`, from)
 }
 
-for (const mode of ['follow', 'direct']) {
-  for (const kind of ['entry', 'overlay', 'after silent']) {
-    test(`measure ${mode} ${kind}`, async ({ page, browserName }) => {
-      test.setTimeout(60_000)
-      await page.addInitScript((mode) => {
-        ;(window as { speedSound?: string }).speedSound = mode
-        delete (window as { showSaveFilePicker?: unknown }).showSaveFilePicker
-      }, mode)
-      await page.goto('./')
-      await page.getByRole('heading', { name: 'Browser Video Editor' }).click()
-      const clip = await steppedWebm(page)
-      const files = [{ name: 'steps.webm', mimeType: 'video/webm', buffer: clip }]
-      if (kind === 'after silent')
-        files.push({ name: 'silent.webm', mimeType: 'video/webm', buffer: await tonesWebm(page, [], 0, 1500) })
-      await page.getByTestId('clip-file-input').setInputFiles(files)
-      let row = 'steps.webm at position 1'
-      if (kind === 'overlay') {
-        await chooseFromAddMenu(page, ADD_SLATE)
-        await setField(page, 'Duration of Color slate at position 1 in seconds', '4')
-        await chooseClipAction(page, 'steps.webm', 'Add as overlay')
-        row = 'overlay steps.webm at position 1'
-      } else {
-        if (kind === 'after silent') {
-          await page.getByRole('button', { name: 'Add silent.webm to timeline' }).click()
-          await setField(page, 'Trim out point of silent.webm at position 1 in seconds', '1')
-          await segment(page, 'silent.webm at position 1', 1, '0', '1', '0.5')
-          row = 'steps.webm at position 2'
-        }
-        await page.getByRole('button', { name: 'Add steps.webm to timeline' }).click()
-      }
-      await segment(page, row, 1, '0', '1', '0.5')
-      await segment(page, row, 2, '2', '4', '2')
-      const total = await page.getByTestId('timeline-total').textContent()
-      const file = await exportFile(page)
-      console.log(`M|${browserName}|${mode}|${kind}|${total}|source ${shown(await runsOf(page, clip))}`)
-      console.log(`M|${browserName}|${mode}|${kind}|${total}|export ${shown(await runsOf(page, file))}`)
+for (const factor of ['0.1', '0.2', '0.25', '0.4', '3', '4', '5', '8', '16']) {
+  test(`measure factor ${factor}`, async ({ page, browserName }) => {
+    test.setTimeout(120_000)
+    await page.addInitScript(() => {
+      if (navigator.userAgent.includes('Firefox')) (window as { speedSound?: string }).speedSound = 'follow'
+      delete (window as { showSaveFilePicker?: unknown }).showSaveFilePicker
     })
-  }
+    await page.goto('./')
+    await page.getByRole('heading', { name: 'Browser Video Editor' }).click()
+    const clip = await steppedWebm(page)
+    await page.getByTestId('clip-file-input').setInputFiles([{ name: 'steps.webm', mimeType: 'video/webm', buffer: clip }])
+    await page.getByRole('button', { name: 'Add steps.webm to timeline' }).click()
+    await segment(page, 'steps.webm at position 1', 1, '1', '3', factor)
+    const total = await page.getByTestId('timeline-total').textContent()
+    const file = await exportFile(page)
+    console.log(`M|${browserName}|${factor}|${total}|export ${shown(await runsOf(page, file))}`)
+  })
 }
