@@ -4187,7 +4187,7 @@ export function PreviewPlayer({
                   // The entrance and the fades (#177, #1422), from the one
                   // function the export's canvas draws from. A text in its
                   // place keeps the stylesheet's centring transform.
-                  const { offsetY, scale, opacity } = textMotionAt(text, time)
+                  const { offsetY, scale, opacity, typed } = textMotionAt(text, time)
                   return (
                     <p
                       key={text.id}
@@ -4209,7 +4209,16 @@ export function PreviewPlayer({
                             }),
                       }}
                     >
-                      {text.content}
+                      {/* While it is typed (#1423), the letters to come are
+                          laid out unseen, so the typed ones stay put. */}
+                      {typed === undefined ? (
+                        text.content
+                      ) : (
+                        <>
+                          {typed}
+                          <span className="preview-text-untyped">{text.content.slice(typed.length)}</span>
+                        </>
+                      )}
                     </p>
                   )
                 },

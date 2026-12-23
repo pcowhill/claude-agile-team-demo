@@ -119,7 +119,7 @@ export const TEXT_FADE_WALKTHROUGH: Walkthrough = {
     ...textOverlaySteps,
     textSettingStep(
       'text-fade-in',
-      '**Entrance** is how the text arrives: **Fade in**, **Slide up** or **Pop**. Type how many seconds it takes in **over**, for example 0.5. With **Fade in**, 0 makes it appear at once. Then press **Next**.',
+      '**Entrance** is how the text arrives: **Fade in**, **Slide up**, **Pop** or **Typewriter**. Type how many seconds it takes in **over**, for example 0.5. With **Fade in**, 0 makes it appear at once. Then press **Next**.',
       (position) => [`Entrance of ${position}`, `Fade-in of ${position} in seconds`, `Entrance time of ${position} in seconds`],
     ),
     textSettingStep(

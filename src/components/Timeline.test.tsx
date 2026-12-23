@@ -1431,7 +1431,7 @@ describe('text overlays (#139)', () => {
     const undo = async () => await userEvent.click(screen.getByRole('button', { name: 'Undo last timeline edit' }))
     // A new text fades in, as every text did before the choice existed.
     expect(entrance()).toHaveValue('fade')
-    expect(within(entrance()).getAllByRole('option').map((option) => option.textContent)).toEqual(['Fade in', 'Slide up', 'Pop'])
+    expect(within(entrance()).getAllByRole('option').map((option) => option.textContent)).toEqual(['Fade in', 'Slide up', 'Pop', 'Typewriter'])
     expect(fadeIn()).toHaveValue(0)
     expect(time()).toBeNull()
 

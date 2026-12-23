@@ -255,6 +255,20 @@ describe('a text overlay\'s entrance (#1422)', () => {
     }
   })
 
+  it('Typewriter shows a share of the letters in full, in their place, then the whole text (#1423)', () => {
+    // Six letters, over 1 s to 4 s: half a second each, the first at once.
+    const typing = text({ offset: 1, duration: 4, content: 'abc\ndef', entrance: { kind: 'typewriter', duration: 3 } })
+    const still = { offsetY: 0, scale: 1, opacity: 1 }
+    expect(textMotionAt(typing, 1)).toEqual({ ...still, typed: 'a' })
+    expect(textMotionAt(typing, 2.25)).toEqual({ ...still, typed: 'abc' })
+    expect(textMotionAt(typing, 2.75)).toEqual({ ...still, typed: 'abc\nd' })
+    expect(textMotionAt(typing, 3.6)).toEqual(still)
+    expect(textMotionAt(typing, 4.5)).toEqual(still)
+    // Filling its window, it still ends on the whole text; and it fades out as any text does.
+    expect(textMotionAt({ ...typing, entrance: { kind: 'typewriter', duration: 4 } }, 4.99)).toEqual(still)
+    expect(textMotionAt({ ...typing, fadeOut: 1 }, 4.5)).toEqual({ ...still, opacity: 0.5 })
+  })
+
   it('leaves the fade-out as it was', () => {
     const leaving = { ...sliding, fadeOut: 1 }
     expect(textMotionAt(leaving, 4.5)).toEqual({ offsetY: 0, scale: 1, opacity: 0.5 })

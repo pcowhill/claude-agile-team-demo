@@ -248,7 +248,7 @@ for (const width of [1280, 360]) {
     const entrance = `Entrance of ${text(2)}`
     /** The menu, its time and the fade-out, each inside `box`, for each entrance. */
     const check = async (scope: ReturnType<Page['locator']>, what: string) => {
-      for (const choice of ['fade', 'slide-up', 'pop']) {
+      for (const choice of ['fade', 'slide-up', 'pop', 'typewriter']) {
         await scope.getByRole('combobox', { name: entrance }).selectOption(choice)
         const time = choice === 'fade' ? `Fade-in of ${text(2)} in seconds` : `Entrance time of ${text(2)} in seconds`
         for (const control of [

@@ -19,6 +19,8 @@
  * 360p preview stage and a 4K export canvas (#142 is the export half).
  */
 
+import { typedText } from './typewriter'
+
 /** One font choice: an id stored in state/files, a UI label, and a CSS
  * stack. The core fonts are stacks of widely-available system fonts, so the
  * preview's DOM rendering and the canvas export (#142) resolve the same
@@ -280,8 +282,8 @@ export interface TextOverlaySpec {
   styleOverrides?: SubtitleStyleField[]
 }
 
-/** The entrances a text overlay can make (#1422), in the menu's order. */
-export const TEXT_ENTRANCES = ['fade', 'slide-up', 'pop'] as const
+/** The entrances a text overlay can make (#1422, #1423), in the menu's order. */
+export const TEXT_ENTRANCES = ['fade', 'slide-up', 'pop', 'typewriter'] as const
 export type TextEntranceChoice = (typeof TEXT_ENTRANCES)[number]
 /** Every entrance but *Fade in*, which is stored as `fadeIn`. */
 export type TextEntranceKind = Exclude<TextEntranceChoice, 'fade'>
@@ -296,6 +298,7 @@ export const TEXT_ENTRANCE_LABELS: Record<TextEntranceChoice, string> = {
   fade: 'Fade in',
   'slide-up': 'Slide up',
   pop: 'Pop',
+  typewriter: 'Typewriter',
 }
 
 /** Seconds an entrance takes when the text had no fade-in to keep. */
@@ -507,6 +510,12 @@ export interface TextMotion {
   /** Its size as a multiple of its own, about its centre. */
   scale: number
   opacity: number
+  /**
+   * The beginning of its content that shows, while *Typewriter* types it
+   * (#1423). The rest is not drawn, but keeps its room. Absent once the
+   * whole text shows.
+   */
+  typed?: string
 }
 
 /**
@@ -515,12 +524,13 @@ export interface TextMotion {
  * 0→1 over the first `fadeIn` seconds and 1→0 over the last `fadeOut`
  * seconds, taking the minimum where ramps meet, exactly the audio-track
  * envelope shape (`audioTrackGainAt`, #104). An entrance's own opacity
- * stands where the fade-in's ramp would. Once the entrance is over the
- * offset is exactly 0 and the scale exactly 1.
+ * stands where the fade-in's ramp would, except that *Typewriter* has none:
+ * a typed letter is there in full. Once the entrance is over the offset is
+ * exactly 0 and the scale exactly 1.
  *
  * The single source of truth for both renderers: the preview sets it as the
- * element's CSS transform and opacity, and the export draws the canvas text
- * from it (#66 pattern), so an entrance cannot render differently in the two.
+ * element's CSS transform and opacity and hides what is not typed yet, and
+ * the export draws the canvas text from it (#66 pattern), so an entrance cannot render differently in the two.
  */
 export function textMotionAt(text: TextOverlay, sequenceTime: number): TextMotion {
   if (!textActiveAt(text, sequenceTime)) return { offsetY: 0, scale: 1, opacity: 0 }
@@ -531,7 +541,9 @@ export function textMotionAt(text: TextOverlay, sequenceTime: number): TextMotio
   const fadeOut = text.fadeOut ?? 0
   const outRamp = fadeOut > 0 ? Math.min((text.duration - into) / fadeOut, 1) : 1
   const popping = entrance?.kind === 'pop'
-  const inRamp = popping ? Math.min(progress / POP_FADE, 1) : progress
+  const typing = entrance?.kind === 'typewriter' && progress < 1
+  const typed = typing ? typedText(text.content, progress) : text.content
+  const inRamp = typing ? 1 : popping ? Math.min(progress / POP_FADE, 1) : progress
   return {
     offsetY:
       entrance?.kind === 'slide-up' && progress < 1
@@ -539,6 +551,7 @@ export function textMotionAt(text: TextOverlay, sequenceTime: number): TextMotio
         : 0,
     scale: popping && progress < 1 ? POP_START_SCALE + (1 - POP_START_SCALE) * easeOutBack(progress) : 1,
     opacity: Math.min(inRamp, outRamp),
+    ...(typed === text.content ? {} : { typed }),
   }
 }
 

@@ -27,6 +27,7 @@ import {
   videoOverlaysOf,
 } from './timeline'
 import { TEXT_LINE_HEIGHT, loadTextFonts, textActiveAt, textFontStack, textMotionAt } from './textOverlay'
+import { typedPieces } from './typewriter'
 import type { FontRegistry } from './textOverlay'
 import { drawShapeGroups, shorterSidePixels } from './shapes'
 import { outputTimeAtSource, rateAtSourceTime, remapPlaybackAt } from './remap'
@@ -583,6 +584,11 @@ export interface TextDraw {
   lineHeight: number
   /** Fade envelope value at the draw's instant (#177) — the globalAlpha. */
   opacity: number
+  /**
+   * The beginning of each line that shows while the text is typed (#1423);
+   * a line not reached yet has none. Absent when every line is whole.
+   */
+  typedLines?: readonly string[]
 }
 
 /**
@@ -616,7 +622,7 @@ export function textDraw(
   frameHeight: number,
   sequenceTime: number,
 ): TextDraw {
-  const { offsetY, scale, opacity } = textMotionAt(text, sequenceTime)
+  const { offsetY, scale, opacity, typed } = textMotionAt(text, sequenceTime)
   const size = text.size * scale
   const lineHeight = size * frameHeight * TEXT_LINE_HEIGHT
   const lines = text.content.split('\n')
@@ -630,6 +636,7 @@ export function textDraw(
     firstLineY: (text.y + offsetY) * frameHeight - ((lines.length - 1) * lineHeight) / 2,
     lineHeight,
     opacity,
+    ...(typed === undefined ? {} : { typedLines: typed.split('\n') }),
   }
 }
 
@@ -641,6 +648,9 @@ export function textDraw(
  * middle of the em square instead, and drew the letters up to 8 % of the
  * type size above where the preview shows them. A browser whose canvas does
  * not report the font's box falls back to that.
+ *
+ * A line part-way through being typed (#1423) is drawn from where the whole
+ * line starts, so its letters do not move as more of them come.
  */
 export function drawTextLines(
   context: Pick<
@@ -651,7 +661,6 @@ export function drawTextLines(
 ): void {
   context.font = text.font
   context.fillStyle = text.color
-  context.textAlign = 'center'
   // Before measuring: the font's box is measured from the current baseline.
   context.textBaseline = 'alphabetic'
   const { fontBoundingBoxAscent, fontBoundingBoxDescent } = context.measureText('x')
@@ -660,8 +669,19 @@ export function drawTextLines(
     context.textBaseline = 'middle'
     baseline = 0
   }
+  const widthOf = (part: string) => context.measureText(part).width
   text.lines.forEach((line, lineIndex) => {
-    context.fillText(line, text.x, text.firstLineY + lineIndex * text.lineHeight + baseline)
+    const y = text.firstLineY + lineIndex * text.lineHeight + baseline
+    const typed = text.typedLines === undefined ? line : (text.typedLines[lineIndex] ?? '')
+    if (typed === line) {
+      context.textAlign = 'center'
+      context.fillText(line, text.x, y)
+      return
+    }
+    if (typed === '') return
+    context.textAlign = 'left'
+    const lineLeft = text.x - widthOf(line) / 2
+    for (const piece of typedPieces(line, typed, widthOf)) context.fillText(piece.text, lineLeft + piece.left, y)
   })
 }
 

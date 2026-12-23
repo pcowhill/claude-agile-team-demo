@@ -1071,6 +1071,9 @@ describe('textDraw (#142)', () => {
     expect(scale).toBeLessThan(0.65)
     expect(popping.firstLineY + popping.lineHeight / 2).toBeCloseTo(180, 10)
     expect(Number(/([\d.]+)px/.exec(popping.font)![1])).toBeCloseTo(36 * scale, 6)
+    // Typed: the lines as far as they go, each keeping its place in `lines` (#1423).
+    const typing = textDraw({ ...two, entrance: { kind: 'typewriter', duration: 2 } }, 640, 360, 2.5)
+    expect(typing).toEqual({ ...still, typedLines: ['a'] })
     // Once it is over, the draw is the plain text's.
     expect(textDraw({ ...two, entrance: { kind: 'pop', duration: 2 } }, 640, 360, 4)).toEqual(still)
   })
@@ -1102,6 +1105,28 @@ describe('textDraw (#142)', () => {
     expect(textDraw(fading, 640, 360, 3).opacity).toBeCloseTo(0.5, 10)
     expect(textDraw(fading, 640, 360, 4.5).opacity).toBe(1)
     expect(textDraw(overlay, 640, 360, 3).opacity).toBe(1)
+  })
+})
+
+describe('drawTextLines, while the text is typed (#1423)', () => {
+  it('draws the whole lines as ever, the one being typed from where it starts, and none after it', () => {
+    const calls: unknown[][] = []
+    const context = {
+      font: '',
+      fillStyle: '',
+      textAlign: '' as CanvasTextAlign,
+      textBaseline: '' as CanvasTextBaseline,
+      measureText: (part: string) =>
+        ({ width: part.length * 10, fontBoundingBoxAscent: 0, fontBoundingBoxDescent: 0 }) as TextMetrics,
+      fillText: (part: string, x: number, y: number) => calls.push([part, x, y, context.textAlign]),
+    }
+    const text = { lines: ['ab', 'cdef', 'gh'], font: '', color: '#ffffff', x: 100, firstLineY: 50, lineHeight: 40, opacity: 1 }
+    drawTextLines(context, { ...text, typedLines: ['ab', 'cd'] })
+    // "cdef" is 40 wide, so centred on 100 it starts at 80.
+    expect(calls).toEqual([
+      ['ab', 100, 50, 'center'],
+      ['cd', 80, 90, 'left'],
+    ])
   })
 })
 

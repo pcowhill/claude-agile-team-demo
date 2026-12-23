@@ -124,8 +124,8 @@ import { isValidProgressBar, normalizeProgressBar } from './progressBar'
  *       "texts": [{ id, content, offset, duration, x, y, font, size,
  *                   color, bold, italic,
  *                   fadeIn?, fadeOut?,                          // (#139, #177)
- *                   entrance?: { kind: "slide-up" | "pop",
- *                                duration },                    // (#1422)
+ *                   entrance?: { kind: "slide-up" | "pop" | "typewriter",
+ *                                duration },                    // (#1422; typewriter: #1423)
  *                   subtitle?,                                  // (#249)
  *                   styleOverrides? }],                         // (#250)
  *       "subtitleStyle": { x, y, font, size, color, bold, italic }, // (#250)
@@ -335,7 +335,7 @@ import { isValidProgressBar, normalizeProgressBar } from './progressBar'
  */
 export const PROJECT_FORMAT = 'browser-video-editor-project'
 /** The newest schema version this build understands. */
-export const PROJECT_SCHEMA_VERSION = 43
+export const PROJECT_SCHEMA_VERSION = 44
 /** The version written for references-only files, openable by older builds. */
 export const REFERENCES_SCHEMA_VERSION = 1
 /** The version written when embedding media and the library has no images. */
@@ -530,6 +530,13 @@ export const CLEAN_UP_SCHEMA_VERSION = 42
  * version and its bytes.
  */
 export const TEXT_ENTRANCE_SCHEMA_VERSION = 43
+/**
+ * The version a *Typewriter* entrance forces (#1423). Version 43 knows
+ * entrances but not this one, and would call the file damaged, so a file
+ * holding one refuses it by version instead; the other entrances keep
+ * version 43 and their bytes.
+ */
+export const TYPEWRITER_SCHEMA_VERSION = 44
 
 /**
  * A library clip as stored in a project file: metadata for re-linking, not
@@ -1048,9 +1055,13 @@ export async function serializeProject(
     videoOverlaysOf(timeline).some(cleanedUp)
   // A text overlay's entrance (#1422), above that.
   const hasTextEntrance = textsOf(timeline).some((text) => text.entrance !== undefined)
+  // A Typewriter entrance (#1423), above that.
+  const hasTypewriter = textsOf(timeline).some((text) => text.entrance?.kind === 'typewriter')
   const document = {
     format: PROJECT_FORMAT,
-    schemaVersion: hasTextEntrance
+    schemaVersion: hasTypewriter
+      ? TYPEWRITER_SCHEMA_VERSION
+      : hasTextEntrance
       ? TEXT_ENTRANCE_SCHEMA_VERSION
       : hasCleanUp
       ? CLEAN_UP_SCHEMA_VERSION

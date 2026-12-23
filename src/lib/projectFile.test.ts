@@ -47,6 +47,7 @@ import fixtureV40SequenceFadeSoundReferencesBase64 from './fixtures/project-v40-
 import fixtureV41ProgressBarReferencesBase64 from './fixtures/project-v41-progress-bar-references.bvep.base64?raw'
 import fixtureV42CleanUpReferencesBase64 from './fixtures/project-v42-clean-up-references.bvep.base64?raw'
 import fixtureV43TextEntranceReferencesBase64 from './fixtures/project-v43-text-entrance-references.bvep.base64?raw'
+import fixtureV44TypewriterReferencesBase64 from './fixtures/project-v44-typewriter-references.bvep.base64?raw'
 import type { MediaLibraryState } from './mediaLibrary'
 import { normalizedTimelineState, timelineReducer } from './timeline'
 import type { TimelineState } from './timeline'
@@ -55,6 +56,7 @@ import type { TextOverlay } from './textOverlay'
 import {
   CLEAN_UP_SCHEMA_VERSION,
   TEXT_ENTRANCE_SCHEMA_VERSION,
+  TYPEWRITER_SCHEMA_VERSION,
   AUDIO_FADES_SCHEMA_VERSION,
   DUCKING_SCHEMA_VERSION,
   SUBTITLE_SCHEMA_VERSION,
@@ -1202,8 +1204,8 @@ describe('project file versioning', () => {
     // sequence's fade in from black and fade out to black (#1232); version
     // 40 an end fade's With sound (#1234); version 41 the progress bar
     // (#1292); version 42 a cleaned-up sound (#1417); version 43 a
-    // text overlay's entrance (#1422).
-    expect(PROJECT_SCHEMA_VERSION).toBe(43)
+    // text overlay's entrance (#1422); version 44 the Typewriter one (#1423).
+    expect(PROJECT_SCHEMA_VERSION).toBe(44)
     expect(REFERENCES_SCHEMA_VERSION).toBe(1)
     expect(EMBEDDED_SCHEMA_VERSION).toBe(2)
     expect(IMAGES_SCHEMA_VERSION).toBe(3)
@@ -6410,6 +6412,29 @@ describe("a text overlay's entrance in project files (#1422, schema version 43)"
 
   it('deserializes the committed v43 text entrance fixture', async () => {
     const bytes = Uint8Array.from(atob(fixtureV43TextEntranceReferencesBase64.trim()), (char) => char.charCodeAt(0))
+    const result = await deserializeProject(bytes)
+    expect(result.ok && result.project.timeline.texts).toEqual(texts)
+  })
+})
+
+describe('a Typewriter entrance in project files (#1423, schema version 44)', () => {
+  const texts = [
+    {
+      id: 't1', content: 'Typed\nout', offset: 1, duration: 3, x: 0.5, y: 0.5, font: 'sans', size: 0.08, color: '#ffffff',
+      bold: false, italic: false, fadeOut: 0.5, entrance: { kind: 'typewriter' as const, duration: 1.5 },
+    },
+  ]
+
+  it('writes version 44, which a build that does not know it refuses, and round-trips it', async () => {
+    const bytes = await serializeProject(library, { ...timeline, texts })
+    expect((await gunzipJson(bytes)).schemaVersion).toBe(TYPEWRITER_SCHEMA_VERSION)
+    expect(TYPEWRITER_SCHEMA_VERSION).toBeGreaterThan(TEXT_ENTRANCE_SCHEMA_VERSION)
+    const result = await deserializeProject(bytes)
+    expect(result.ok && result.project.timeline.texts).toEqual(texts)
+  })
+
+  it('deserializes the committed v44 typewriter fixture', async () => {
+    const bytes = Uint8Array.from(atob(fixtureV44TypewriterReferencesBase64.trim()), (char) => char.charCodeAt(0))
     const result = await deserializeProject(bytes)
     expect(result.ok && result.project.timeline.texts).toEqual(texts)
   })

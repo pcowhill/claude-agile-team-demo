@@ -253,6 +253,11 @@
   pointer-events: none;
 }
 
+/* The letters a Typewriter entrance (#1423) has not reached. */
+.preview-text-untyped {
+  visibility: hidden;
+}
+
 /* Full screen (#958): the stage alone fills the screen. The browser's own
    fullscreen rules already size it to the viewport; these keep the flex
    sizing out of that size's way and make the bars around a letterboxed
