@@ -59,6 +59,20 @@ describe('normalizeCrop', () => {
     expect(top).toBe(0.2)
     expect(bottom).toBe(0)
   })
+
+  it('leaves a crop it has already scaled back exactly as it is (#1426)', () => {
+    // A saved style is skipped when reading it changes it, and a project
+    // file is normalized each time it is opened.
+    const changed: string[] = []
+    for (let left = 0; left < 100; left++) {
+      for (let right = 0; right < 100; right++) {
+        const once = normalizeCrop({ left: left / 100, right: right / 100 })
+        const twice = once && normalizeCrop(once)
+        if (JSON.stringify(twice) !== JSON.stringify(once)) changed.push(`${left}/${right}`)
+      }
+    }
+    expect(changed).toEqual([])
+  })
 })
 
 describe('cropsEqual', () => {

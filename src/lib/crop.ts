@@ -72,7 +72,10 @@ export function normalizeCrop(crop: Crop): Crop | undefined {
   const edge = (value: number | undefined) => clamp(value ?? 0, 0, 1)
   const axis = (a: number, b: number): [number, number] => {
     const kept = 1 - a - b
-    if (kept >= MIN_KEPT_FRACTION || a + b === 0) return [a, b]
+    // A pair already scaled back keeps the floor only to within rounding.
+    // Scaling it again would move it by that much, and a saved style whose
+    // reading differs from what is stored is skipped (#1426).
+    if (kept >= MIN_KEPT_FRACTION - 1e-9 || a + b === 0) return [a, b]
     // Scale both edges back so exactly MIN_KEPT_FRACTION survives; the
     // edges keep their ratio, so the kept region stays where it was aimed.
     const scale = (1 - MIN_KEPT_FRACTION) / (a + b)

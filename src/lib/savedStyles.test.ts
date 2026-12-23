@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { normalizeCrop } from './crop'
 import { copyElementSettings } from './settingsClipboard'
 import type { CopiedSettings, SettingsElement, SettingsElementKind } from './settingsClipboard'
 import {
@@ -76,6 +77,12 @@ const track = {
   volume: 0.4,
 } as unknown as AudioTrack
 
+/** Its two sides asked for more than a crop may take, as a typed 1 and 95 % do. */
+const croppedTooFar = {
+  ...clip,
+  crop: normalizeCrop({ left: 0.01, right: 0.95 }),
+} as unknown as TimelineEntry
+
 const slate = { ...clip, id: 's1', kind: 'slate', color: '#000000' } as unknown as TimelineEntry
 
 const copied = (kind: SettingsElementKind, element: SettingsElement): CopiedSettings =>
@@ -112,6 +119,7 @@ describe('saving and loading styles (#1426)', () => {
   it.each([
     ['a clip with every setting', 'entry', clip],
     ['a clip with none', 'entry', { ...slate, kind: 'video' } as unknown as TimelineEntry],
+    ['a clip cropped past the limit, so scaled back', 'entry', croppedTooFar],
     ['an audio track, which has no mute', 'audio-track', track],
     ['a text', 'text', text],
   ] as const)('gives back what was saved from %s', (_what, kind, element) => {
