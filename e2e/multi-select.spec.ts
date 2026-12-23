@@ -381,7 +381,7 @@ test.describe("the Inspector's shared settings (#1145, step 5a)", () => {
     const several = inspector(page).locator('.inspector-element')
     const fields: [Locator, string][] = [
       [volume, 'the Mixed Volume box'],
-      [several.locator('.timeline-mute'), 'Mute'],
+      [several.locator('.timeline-mute').filter({ hasText: 'Mute' }), 'Mute'],
       ...['in', 'out'].map((end): [Locator, string] => [
         several.getByRole('spinbutton', { name: `Audio fade-${end} of the 2 selected elements in seconds` }).locator('..'),
         `the fade-${end} box`,

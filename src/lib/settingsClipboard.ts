@@ -55,7 +55,7 @@ export const SETTINGS_GROUPS = [
 export type SettingsGroup = (typeof SETTINGS_GROUPS)[number]['id']
 
 /**
- * A row's level and its fades are two groups (#1060), so the fades can be pasted without
+ * A row's level and its fades are groups of their own (#1060), so the fades can be pasted without
  * overwriting a clip's own level: the customer's "a fade in and fade out
  * on all clips" (#1057) through Paste settings to all… (#1058) would
  * otherwise reset every clip's volume to the source's. Every row that
