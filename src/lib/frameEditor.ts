@@ -1781,8 +1781,8 @@ export const TEXT_HANDLES: readonly RectHandle[] = ['se']
  * over — the overlay editor's rule — clamped into the sequence, because a
  * text window may run past the end (`textOverlay.ts`'s allowed tail) and
  * there is no frame out there. An entrance still running at the midpoint
- * (#1422) has the text off its place or its size, so the still waits for
- * its end, where the box the editor draws is on the text; the last moment
+ * (#1422) has the text off its place or its size, or only partly typed
+ * (#1423), so the still waits for its end, where the box the editor draws is on the text; the last moment
  * of the window when the entrance fills it all.
  */
 export function textEditorSequenceTime(
