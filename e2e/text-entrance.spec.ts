@@ -106,9 +106,10 @@ async function readFrame(page: Page, png: Buffer): Promise<Reading> {
 /**
  * Where a title's block stands: its centre, in fractions of the frame's
  * height. The middle of capital letters is not the middle of their line, by
- * a share of the type size that the export and the Preview do not agree on
- * (#1437, a still text's bug). The placed title, whose centre is 0.5, says
- * what the share is in each picture, so it is taken out at every size.
+ * a share of the type size that differs from font to font. The placed title,
+ * whose centre is 0.5, says what the share is, so it is taken out at every
+ * size. That a still text stands at one height in both pictures is
+ * text-height.spec.ts's to measure (#1437).
  */
 const centreOf = (title: Title, placed: Title) => title.middle - ((placed.middle - 0.5) * title.height) / placed.height
 

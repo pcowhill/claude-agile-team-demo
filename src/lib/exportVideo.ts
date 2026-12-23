@@ -577,7 +577,7 @@ export interface TextDraw {
   color: string
   /** Canvas x of every line's centre, px (lines centre horizontally). */
   x: number
-  /** Canvas y of the first line's centre, px (textBaseline 'middle'). */
+  /** Canvas y of the first line's centre, px: the middle of its line box, not of its letters. */
   firstLineY: number
   /** Distance between adjacent line centres, px. */
   lineHeight: number
@@ -631,6 +631,38 @@ export function textDraw(
     lineHeight,
     opacity,
   }
+}
+
+/**
+ * Draws one overlay's lines as the preview's line boxes hold them (#1437).
+ * A browser centres the font's ascent and descent in a line's height, so
+ * the baseline stands half their difference below the line's centre. How
+ * far that is differs from font to font: `textBaseline = 'middle'` is the
+ * middle of the em square instead, and drew the letters up to 9 % of the
+ * type size above where the preview shows them. A browser whose canvas does
+ * not report the font's box falls back to that.
+ */
+export function drawTextLines(
+  context: Pick<
+    CanvasRenderingContext2D,
+    'font' | 'fillStyle' | 'textAlign' | 'textBaseline' | 'measureText' | 'fillText'
+  >,
+  text: TextDraw,
+): void {
+  context.font = text.font
+  context.fillStyle = text.color
+  context.textAlign = 'center'
+  // Before measuring: the font's box is measured from the current baseline.
+  context.textBaseline = 'alphabetic'
+  const { fontBoundingBoxAscent, fontBoundingBoxDescent } = context.measureText('x')
+  let baseline = (fontBoundingBoxAscent - fontBoundingBoxDescent) / 2
+  if (!Number.isFinite(baseline)) {
+    context.textBaseline = 'middle'
+    baseline = 0
+  }
+  text.lines.forEach((line, lineIndex) => {
+    context.fillText(line, text.x, text.firstLineY + lineIndex * text.lineHeight + baseline)
+  })
 }
 
 /**
@@ -2303,17 +2335,11 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
     // clip, so it is deliberately outside every transform above.
     const texts = activeTextDraws(timeline, sequenceTime, width, height)
     if (texts.length > 0) {
-      context.textAlign = 'center'
-      context.textBaseline = 'middle'
       for (const text of texts) {
-        context.font = text.font
-        context.fillStyle = text.color
         // The entrance and the fades (#177, #1422): the same textMotionAt
         // opacity the preview sets in CSS, applied as the draw's alpha.
         context.globalAlpha = text.opacity
-        text.lines.forEach((line, lineIndex) => {
-          context.fillText(line, text.x, text.firstLineY + lineIndex * text.lineHeight)
-        })
+        drawTextLines(context, text)
       }
       context.globalAlpha = 1
     }
