@@ -129,12 +129,14 @@ export const tapLevels = (page: Page, tones: readonly number[]): Promise<number[
 
 /**
  * The rate an element's own clock runs at while it plays, in source seconds
- * per second: the fastest stretch of 0.4 s in the next `ms` in which it was
- * not re-seeked. The preview re-seeks a track or an overlay that drifts, so
- * an element at the wrong rate still keeps up, and its clock has to be read
- * between the seeks. The fastest stretch, because Firefox's audio output can
- * stand still for a moment in CI (#1247), which slows a clock and never
- * speeds one up. 0 when there was no such stretch.
+ * per second: the fastest whole second in the next `ms` in which it was not
+ * re-seeked. The preview re-seeks a track or an overlay that drifts 0.25 s
+ * away, so an element at the wrong rate still keeps up, and its clock has to
+ * be read between the seeks. The fastest second, because Firefox's audio
+ * output can stand still for a moment in CI (#1247), which slows a clock and
+ * never speeds one up. A whole second, because `currentTime` moves in steps:
+ * over 0.4 s, Firefox's read 0.60 to 0.65 for 0.5 (#1428). 0 when there was
+ * no such second, as when the element is re-seeked all the way.
  */
 export async function ownRate(element: Locator, ms = 2000): Promise<number> {
   await expect.poll(() => element.evaluate((media: HTMLMediaElement) => media.paused)).toBe(false)
@@ -152,7 +154,7 @@ export async function ownRate(element: Locator, ms = 2000): Promise<number> {
           media.removeEventListener('seeking', onSeeking)
           let fastest = 0
           for (const from of samples) {
-            const to = samples.find((sample) => sample.at - from.at >= 0.4)
+            const to = samples.find((sample) => sample.at - from.at >= 1)
             if (to === undefined || to.seeks !== from.seeks || from.paused || to.paused) continue
             fastest = Math.max(fastest, (to.time - from.time) / (to.at - from.at))
           }

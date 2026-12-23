@@ -515,6 +515,7 @@ async function clipAndOverlay(page: Page) {
 
 test("the preview plays a video overlay's volume change at its level, on its ramp, away from it, and on its source seconds behind a speed segment (#1027)", async ({
   page,
+  browserName,
 }) => {
   test.setTimeout(60_000)
   await clipAndOverlay(page)
@@ -578,13 +579,14 @@ test("the preview plays a video overlay's volume change at its level, on its ram
   )
 
   // Above 1: Volume 1 × Level 2 is a gain of 2. The element holds 1 and,
-  // its boost the rest (#692), in Firefox too for an overlay (#1428).
+  // where the preview routes it, its boost the rest (#692). This clip has no
+  // sound, so Firefox does not (#1428).
   await setField(overlayChangeField(page, 1, 'level'), '2')
   await seek.fill('2.5')
   await page.getByRole('button', { name: 'Play preview' }).click()
   await expect.poll(() => element.evaluate((video: HTMLVideoElement) => video.paused)).toBe(false)
   await expect.poll(() => element.evaluate((video: HTMLVideoElement) => video.volume)).toBe(1)
-  await expect(element).toHaveAttribute('data-boost', '2')
+  if (browserName !== 'firefox') await expect(element).toHaveAttribute('data-boost', '2')
   await page.getByRole('button', { name: 'Pause preview' }).click()
 })
 

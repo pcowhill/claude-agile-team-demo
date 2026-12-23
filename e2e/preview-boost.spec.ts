@@ -96,7 +96,11 @@ for (const [what, add, testId, row] of KINDS) {
   })
 }
 
-/** Within a quarter of the rate asked. At 1× a routed element would read twice the 0.5, or half the 2. */
+/**
+ * Within a quarter of the rate asked. A routed element that ignored its rate
+ * would play at 1×, twice the 0.5 or half the 2, or be re-seeked all the way
+ * and read 0.
+ */
 const expectRate = (rate: number, asked: number, what: string) => {
   expect(rate, what).toBeGreaterThan(asked * 0.75)
   expect(rate, what).toBeLessThan(asked * 1.25)
@@ -148,7 +152,7 @@ test('a silent clip after a raised one plays its 0.5× segment and a 2× Review 
   await page.getByRole('heading', { name: 'Browser Video Editor' }).click()
   await page.getByTestId('clip-file-input').setInputFiles([
     { name: 'tone.webm', mimeType: 'video/webm', buffer: await tonesWebm(page, [TONE], AMPLITUDE, 1200) },
-    { name: 'silent.webm', mimeType: 'video/webm', buffer: await tonesWebm(page, [], 0, 7000) },
+    { name: 'silent.webm', mimeType: 'video/webm', buffer: await tonesWebm(page, [], 0, 8000) },
   ])
   await page.getByRole('button', { name: 'Add tone.webm to timeline' }).click()
   await page.getByRole('button', { name: 'Add silent.webm to timeline' }).click()
@@ -170,7 +174,7 @@ test('a silent clip after a raised one plays its 0.5× segment and a 2× Review 
   await seek(page, '5.5')
   await reviewSpeed(page, '2')
   await play(page)
-  const atTwo = await ownRate(video, 1500)
+  const atTwo = await ownRate(video)
   await pause(page)
   console.log(`[${browserName}] silent after a raised clip, asked 0.5 and 2: ${atHalf.toFixed(2)}, ${atTwo.toFixed(2)}`)
   expectRate(atHalf, 0.5, 'the silent clip in its 0.5× segment')
