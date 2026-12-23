@@ -3331,3 +3331,17 @@ const gzip = (bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> 
 
 const gunzip = (bytes: Uint8Array<ArrayBuffer>): Promise<Uint8Array<ArrayBuffer>> =>
   throughStream(bytes, new DecompressionStream('gzip'))
+
+/** The value readers saved styles (#1426) share, so a style is checked as a project file is. */
+export {
+  asBackgroundFill,
+  asBoolean,
+  asColorAdjustments,
+  asCrop,
+  asFraction,
+  asNonNegative,
+  asOrientation,
+  asRecord,
+  asString,
+  asVolume,
+}

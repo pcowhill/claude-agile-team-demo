@@ -291,4 +291,18 @@ test.describe('Tall dialogs fit the window (#948)', () => {
     await expect.poll(() => page.evaluate(() => window.innerHeight)).toBe(240)
     await expectCapped(paste, 'Paste settings')
   })
+
+  test('Save style… caps at a short window too, with its six groups (#1426)', async ({ page }) => {
+    await page.goto('./')
+    const clip = 'trim-clip.webm'
+    const buffer = await readFile(join('e2e', 'fixtures', clip))
+    await page.getByTestId('clip-file-input').setInputFiles([{ name: clip, mimeType: 'video/webm', buffer }])
+    await page.getByRole('button', { name: `Add ${clip} to timeline` }).click()
+    await chooseRowAction(page, `${clip} at position 1`, 'Save style…')
+    const dialog = page.getByRole('dialog', { name: `Save the style of ${clip} at position 1` })
+    await expect(dialog.getByRole('checkbox')).toHaveCount(6)
+    await page.setViewportSize({ width: 1280, height: 240 })
+    await expect.poll(() => page.evaluate(() => window.innerHeight)).toBe(240)
+    await expectCapped(dialog, 'Save style')
+  })
 })

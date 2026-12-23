@@ -107,6 +107,7 @@ A project file holds the project, not your preferences or your session. It never
 - the [**Settings**](settings.md) (step sizes, still duration, the restore choice, the export dialog's preselected format, the [Visual editors](visual-editors.md#turning-the-editors-on-and-off) switch) — these are per device, and a browser with none uses the defaults;
 - **view choices** — the library's [List or Thumbnail layout](media-library.md#list-and-thumbnail-views), the [panels' sizes](panels.md#resizing-a-panel), which rows are collapsed and which sections folded;
 - the [**export marks**](preview-and-playback.md#export-marks) and [Loop](preview-and-playback.md#loop), and settings copied with [*Copy settings*](timeline.md#copy-settings-and-paste-settings);
+- your [**saved styles**](timeline.md#save-style-and-apply-style), which are kept in this browser — a row a style was applied to keeps its look in the file;
 - the [**undo history**](undo-redo.md#undo-history-and-project-files) — a reopened project starts with nothing to undo;
 - [**which plugins are enabled**](plugins.md#enabled-plugins-and-this-browser) — the file records which plugins it *needs*, and enabling is per browser.
 

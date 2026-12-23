@@ -65,6 +65,8 @@ import type { MenuItem } from './components/Menu'
 import { loadLibraryView, saveLibraryView } from './lib/libraryView'
 import type { LibraryView } from './lib/libraryView'
 import { loadSettings, saveSettings } from './lib/settings'
+import { loadSavedStyles, saveStyle } from './lib/savedStyles'
+import type { SavedStyle } from './lib/savedStyles'
 import { levelsForClip } from './lib/audioPeaks'
 import type { ClipLevels } from './lib/audioLevels'
 import { levelElements, matchReport, planMatchLevels } from './lib/matchLevels'
@@ -306,6 +308,18 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
     (next: AppSettings) => {
       setSettings(next)
       saveSettings(next, layoutStorage)
+    },
+    [layoutStorage],
+  )
+
+  // Saved styles (#1426), per browser like the settings. Storing one reads
+  // back what the browser then holds, another tab's included.
+  const [savedStyles, setSavedStyles] = useState(() => loadSavedStyles(layoutStorage))
+  const storeStyle = useCallback(
+    (style: SavedStyle, replace: boolean) => {
+      const result = saveStyle(style, replace, layoutStorage)
+      setSavedStyles(loadSavedStyles(layoutStorage))
+      return result
     },
     [layoutStorage],
   )
@@ -1017,6 +1031,8 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
               dispatchTimeline({ type: 'settings-pasted-to-many', targets, settings })
             }
             onPasteSettingsToEach={(targets) => dispatchTimeline({ type: 'settings-pasted-to-each', targets })}
+            savedStyles={savedStyles}
+            onSaveStyle={storeStyle}
             onRemoveEntry={(id) => dispatchTimeline({ type: 'entry-removed', id })}
             onTrimEntry={(id, inPoint, outPoint) =>
               dispatchTimeline({ type: 'entry-trimmed', id, inPoint, outPoint })

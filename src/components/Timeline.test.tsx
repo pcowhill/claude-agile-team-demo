@@ -1,4 +1,4 @@
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import App from '../App'
@@ -49,6 +49,8 @@ import {
   openRowMenu,
   rowMenuItems,
   rowMenuTrigger,
+  APPLY_STYLE,
+  SAVE_STYLE,
 } from '../test/timelineRowMenu'
 import {
   ADD_GAP,
@@ -3627,6 +3629,7 @@ describe("a timeline row's ⋯ menu and + Effect ▾ (#419)", () => {
       MOVE_DOWN,
       DUPLICATE,
       COPY_SETTINGS,
+      SAVE_STYLE,
       RENAME,
       PROPERTIES,
       REMOVE,
@@ -3641,6 +3644,7 @@ describe("a timeline row's ⋯ menu and + Effect ▾ (#419)", () => {
       REPEAT_TO_END,
       DUPLICATE,
       COPY_SETTINGS,
+      SAVE_STYLE,
       RENAME,
       PROPERTIES,
       REMOVE,
@@ -3649,6 +3653,7 @@ describe("a timeline row's ⋯ menu and + Effect ▾ (#419)", () => {
     expect(await rowMenuItems('overlay a.mp4 at position 1')).toEqual([
       DUPLICATE,
       COPY_SETTINGS,
+      SAVE_STYLE,
       RENAME,
       PROPERTIES,
       REMOVE,
@@ -3658,6 +3663,7 @@ describe("a timeline row's ⋯ menu and + Effect ▾ (#419)", () => {
     expect(await rowMenuItems('text overlay at position 1')).toEqual([
       DUPLICATE,
       COPY_SETTINGS,
+      SAVE_STYLE,
       PROPERTIES,
       REMOVE,
     ])
@@ -3675,7 +3681,7 @@ describe("a timeline row's ⋯ menu and + Effect ▾ (#419)", () => {
 
     // Copying puts Paste on every row that can hold it, between Copy and
     // Rename — the order the two buttons sat in — and Paste settings to
-    // all… (#1058) right after it.
+    // all… (#1058) right after it, then Save style… (#1426).
     await chooseRowAction('a.mp4 at position 1', COPY_SETTINGS)
     expect(await rowMenuItems('a.mp4 at position 1')).toEqual([
       MOVE_UP,
@@ -3684,6 +3690,7 @@ describe("a timeline row's ⋯ menu and + Effect ▾ (#419)", () => {
       COPY_SETTINGS,
       PASTE_SETTINGS,
       PASTE_SETTINGS_TO_ALL,
+      SAVE_STYLE,
       RENAME,
       PROPERTIES,
       REMOVE,
@@ -5433,6 +5440,58 @@ describe('Repeat to end of video in an audio track’s ⋯ (#1079)', () => {
     expect(item).toBeDisabled()
     await userEvent.click(item!)
     expect(screen.queryByRole('spinbutton', { name: /audio track m\.mp3 at position 2/ })).toBeNull()
+  })
+})
+
+describe('Save style… and Apply style (#1426)', () => {
+  afterEach(() => localStorage.clear())
+
+  it('offers a saved style to the rows that share a group with it, and applies it as one undo step', async () => {
+    render(<App />)
+    await importClip('a.mp4', 10)
+    await importClip('b.mp4', 20)
+    await importAudioClip('m.mp3', 8)
+    await userEvent.click(screen.getByRole('button', { name: 'Add a.mp4 to timeline' }))
+    await userEvent.click(screen.getByRole('button', { name: 'Add b.mp4 to timeline' }))
+    await chooseFromAddMenu(ADD_SLATE)
+    await userEvent.click(screen.getByRole('button', { name: 'Add m.mp3 to timeline' }))
+    const volume = (position: string) =>
+      screen.getByRole('spinbutton', { name: `Volume of ${position} (0 to 4)` })
+    await userEvent.clear(volume('a.mp4 at position 1'))
+    await userEvent.type(volume('a.mp4 at position 1'), '0.5{Enter}')
+
+    // A slate has no look to keep.
+    expect(await queryRowAction('Color slate at position 3', SAVE_STYLE)).toBeNull()
+    await closeRowMenu('Color slate at position 3')
+
+    await chooseRowAction('a.mp4 at position 1', SAVE_STYLE)
+    const dialog = screen.getByRole('dialog', { name: 'Save the style of a.mp4 at position 1' })
+    // Not Spotlight or Redact: a style would clear them wherever it is used.
+    expect(within(dialog).getAllByRole('checkbox').map((box) => box.closest('label')?.textContent)).toEqual([
+      'Color',
+      'Orientation',
+      'Crop',
+      'Background fill',
+      'Volume and mute',
+      'Fades',
+    ])
+    await userEvent.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Quiet{Enter}')
+    expect(screen.queryByRole('dialog')).toBeNull()
+
+    expect(await queryRowAction('Color slate at position 3', APPLY_STYLE)).toBeNull()
+    await closeRowMenu('Color slate at position 3')
+    for (const [position, name] of [
+      ['b.mp4 at position 2', 'b'],
+      ['audio track m.mp3 at position 1', 'm'],
+    ]) {
+      expect(volume(position), name).toHaveValue(1)
+      const menu = await openRowMenu(position)
+      await userEvent.click(within(menu).getByRole('menuitem', { name: APPLY_STYLE }))
+      await userEvent.click(screen.getByRole('menuitem', { name: 'Quiet' }))
+      expect(volume(position), name).toHaveValue(0.5)
+      await userEvent.click(screen.getByRole('button', { name: 'Undo last timeline edit' }))
+      expect(volume(position), name).toHaveValue(1)
+    }
   })
 })
 

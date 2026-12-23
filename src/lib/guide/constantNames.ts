@@ -101,6 +101,8 @@ export const GUIDE_CONSTANT_NAMES = [
   'REDACTION_MIN_REGION_PERCENT',
   /** A rounded shape mask's corner radius: its ceiling and its starting value, in percent (#266). */
   'MAX_ROUNDED_RADIUS_PERCENT',
+  /** The longest name a saved style can have, in characters (#1426). */
+  'MAX_STYLE_NAME_LENGTH',
   'DEFAULT_ROUNDED_RADIUS_PERCENT',
   /** Seconds of quiet after the last change before autosave writes (#194). */
   'AUTOSAVE_DEBOUNCE_SECONDS',

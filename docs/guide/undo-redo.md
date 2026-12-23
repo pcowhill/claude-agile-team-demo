@@ -26,7 +26,7 @@ Every edit to the timeline can be taken back, and taken back again. This page co
 - a transition set, changed or removed; a zoom, speed segment or pause added, changed or removed;
 - a colour, orientation, crop, background-fill or shape-mask change; a volume, mute, fade or duck change; a shape group's entrance; any text property;
 - the [project title](projects.md#the-project-title); the canvas preset; the default subtitle style; a chapter marker added, renamed, moved or removed;
-- Split at playhead, Split…, Cut…, Cut out marked range, Freeze frame, Duplicate, Paste settings and Paste settings to all…, each as one step;
+- Split at playhead, Split…, Cut…, Cut out marked range, Freeze frame, Duplicate, Paste settings, Paste settings to all… and Apply style, each as one step;
 - adding several selected clips from the library at once, and the Screen + camera take landing as a screen entry plus a camera overlay — one step each;
 - importing an `.srt` file, however many cues it holds — one step;
 - [Match levels](audio.md#match-levels), however many Volumes it sets — one step;
@@ -51,6 +51,7 @@ An action that changes nothing — committing the value a field already had, dro
 - **Settings**, which are per device and apply at once;
 - the export **marks** and **Loop**, which are session-only, and the export dialog's own fields;
 - sorting the library, and *Copy settings* — the copy itself changes nothing; the paste is the edit;
+- *Save style…*, which keeps the style in this browser; applying it is the edit;
 - **library changes**: importing, renaming and removing clips are not undo steps. Removing a clip that had been placed, or that an earlier state in the history still used, **clears the history** — so Undo can never bring back an element whose media is gone. See [Removing a clip](media-library.md#removing-a-clip).
 
 Undo also never touches a saved file or the autosave: it acts on the timeline in front of you.

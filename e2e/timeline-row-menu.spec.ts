@@ -216,6 +216,7 @@ test("every row's ⋯ repeats its ↑ ↓ ✕, and the longer menus stay usable 
         'Repeat to end of video',
         'Duplicate',
         'Copy settings',
+        'Save style…',
         'Rename…',
         'Properties',
         'Remove',
@@ -224,12 +225,12 @@ test("every row's ⋯ repeats its ↑ ↓ ✕, and the longer menus stay usable 
     {
       position: 'overlay logo.png at position 1',
       lane: 'Overlay layers',
-      items: ['Duplicate', 'Copy settings', 'Rename…', 'Properties', 'Remove'],
+      items: ['Duplicate', 'Copy settings', 'Save style…', 'Rename…', 'Properties', 'Remove'],
     },
     {
       position: 'text overlay at position 1',
       lane: 'Text overlays',
-      items: ['Duplicate', 'Copy settings', 'Properties', 'Remove'],
+      items: ['Duplicate', 'Copy settings', 'Save style…', 'Properties', 'Remove'],
     },
   ]
 

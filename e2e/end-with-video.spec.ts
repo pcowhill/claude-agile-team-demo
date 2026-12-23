@@ -106,6 +106,7 @@ for (const [width, height] of [
       'Repeat to end of video',
       'Duplicate',
       'Copy settings',
+      'Save style…',
       'Rename…',
       'Properties',
       'Remove',

@@ -1,4 +1,4 @@
-import { Fragment, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
+import { Fragment, useCallback, useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties, KeyboardEvent, MouseEvent, ReactNode } from 'react'
 import { anchorOf, rangeSelection, toggledSelection } from '../lib/selection'
 import type { Selection, Selections } from '../lib/selection'
@@ -176,6 +176,8 @@ import {
   filterSettings,
   heldSettingsGroups,
 } from '../lib/settingsClipboard'
+import { settingsGroupLabel, styleGroupsOf, styleSettingsFor, stylesFor } from '../lib/savedStyles'
+import type { SaveStyleResult, SavedStyle } from '../lib/savedStyles'
 import type {
   CopiedSettings,
   SettingsElement,
@@ -211,6 +213,7 @@ import { formatDuration } from '../lib/mediaLibrary'
 import { AudioWaveform } from './AudioWaveform'
 import { ClipThumbnail } from './ClipThumbnail'
 import { ConfirmDialog } from './ConfirmDialog'
+import { SaveStyleDialog } from './SaveStyleDialog'
 // The visual editors are lazy chunks (#537): see visualEditors.tsx.
 import {
   CropEditor,
@@ -373,6 +376,13 @@ interface TimelineProps {
   onPasteSettingsToEach?: (
     targets: { kind: SettingsElementKind; id: string; settings: CopiedSettings }[],
   ) => void
+  /**
+   * Saved styles (#1426): the ones this browser holds, and storing one. The
+   * ⋯ menus offer Save style… only with `onSaveStyle`, and Apply style on a
+   * row that shares a group with some style. Applying is `onPasteSettings`.
+   */
+  savedStyles?: readonly SavedStyle[]
+  onSaveStyle?: (style: SavedStyle, replace: boolean) => SaveStyleResult
   onRemoveEntry: (id: string) => void
   onTrimEntry: (id: string, inPoint: number, outPoint: number) => void
   /**
@@ -3323,6 +3333,8 @@ export function Timeline({
   onPasteSettings,
   onPasteSettingsToMany,
   onPasteSettingsToEach,
+  savedStyles = [],
+  onSaveStyle,
   onRemoveEntry,
   onTrimEntry,
   onSplitEntry,
@@ -4241,6 +4253,14 @@ export function Timeline({
     name: string
     groups: SettingsGroup[]
   } | null>(null)
+  // Save style… (#1426): the row whose settings the dialog is about to name.
+  // They are taken when the menu item is chosen, as Copy settings takes them.
+  const [savingStyle, setSavingStyle] = useState<{
+    name: string
+    groups: SettingsGroup[]
+    settings: CopiedSettings
+  } | null>(null)
+  const closeSaveStyle = useCallback(() => setSavingStyle(null), [])
   /**
    * A row's ⋯ menu (#419, from the approved redesign #401 / feedback #395).
    * Each item is present exactly where its button was: Duplicate only where
@@ -4339,6 +4359,33 @@ export function Timeline({
           })
         }
       }
+    }
+    // Saved styles (#1426), after the clipboard they are the lasting form of.
+    const styleGroups = styleGroupsOf(kind, element)
+    if (onSaveStyle !== undefined && styleGroups.length > 0) {
+      copies.push({
+        kind: 'action',
+        label: 'Save style…',
+        title: 'Keep these settings under a name, to use in any project',
+        onSelect: () => {
+          const settings = copyElementSettings(kind, element)
+          if (settings !== undefined) setSavingStyle({ name: position, groups: styleGroups, settings })
+        },
+      })
+    }
+    const styles = stylesFor(savedStyles, kind, element)
+    if (onPasteSettings !== undefined && styles.length > 0) {
+      copies.push({
+        kind: 'submenu',
+        label: 'Apply style',
+        scrolls: true,
+        items: styles.map((style) => ({
+          kind: 'action',
+          label: style.name,
+          title: `${style.name}: ${copiedSettingsGroups(styleSettingsFor(style, kind, element)).map(settingsGroupLabel).join(', ')}`,
+          onSelect: () => onPasteSettings(kind, element.id, styleSettingsFor(style, kind, element)),
+        })),
+      })
     }
     const identity: MenuItem[] =
       renamable && onRenameElement !== undefined
@@ -7532,6 +7579,16 @@ export function Timeline({
             )
             setPendingPaste(null)
           }}
+        />
+      )}
+      {savingStyle && onSaveStyle !== undefined && (
+        <SaveStyleDialog
+          name={savingStyle.name}
+          groups={savingStyle.groups}
+          onSave={(name, chosen, replace) =>
+            onSaveStyle({ name, settings: filterSettings(savingStyle.settings, chosen) }, replace)
+          }
+          onClose={closeSaveStyle}
         />
       )}
       {pastingToAll && copiedSettings && (

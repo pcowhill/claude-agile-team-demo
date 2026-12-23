@@ -64,6 +64,45 @@
   margin-right: 0.15rem;
 }
 
+/* With no room on either side (#1426): under its item, slid along by an
+   inline `left`, or over the item with `.menu-panel-up`. */
+.menu-panel-submenu.menu-panel-below {
+  top: 100%;
+  left: 0;
+  margin-left: 0;
+}
+
+/* Beside its item and growing upward, a submenu ends level with the item,
+   so the pointer reaches it sideways. Ending above it, the way there led
+   over the item above, which closes the submenu. */
+.menu-panel-submenu.menu-panel-up {
+  top: auto;
+  bottom: -0.25rem;
+  margin-bottom: 0;
+}
+
+.menu-panel-submenu.menu-panel-below.menu-panel-up {
+  bottom: 100%;
+}
+
+/* A list of the user's own (#1426). Under half the window's height, so it
+   always has room above its item or below it. */
+.menu-panel-scrolls {
+  max-width: min(18rem, calc(100vw - 1rem));
+  max-height: min(20rem, 45vh);
+  max-height: min(20rem, 45dvh);
+  overflow-y: auto;
+}
+
+.menu-panel-scrolls .menu-item {
+  flex-shrink: 0;
+}
+
+.menu-panel-scrolls .menu-item-label {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 /* Items are ordinary buttons laid out as a row: label, then the shortcut
    hint or submenu arrow pushed to the right. Nowrap keeps a label from
    breaking mid-phrase, the same rule as the cheat sheet's combos (#287). */

@@ -92,6 +92,7 @@ for (const [width, height] of [
       REPEAT,
       'Duplicate',
       'Copy settings',
+      'Save style…',
       'Rename…',
       'Properties',
       'Remove',

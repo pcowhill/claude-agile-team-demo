@@ -1,6 +1,6 @@
 # Timeline List
 
-The arrangement: what plays, when, and how. This page is the map of the panel — its [five sections](#the-five-sections), the [header controls](#the-header), the [anatomy of a row](#a-row), [selecting an element](#selecting-an-element), the [⋯ menu](#the-menu) with [Duplicate](#duplicate), [Copy settings and Paste settings](#copy-settings-and-paste-settings), [Paste settings to all…](#paste-settings-to-all) and [Rename…](#rename), the [Picture ▸](#picture) group, the [+ Effect ▾](#effect) menu, [gaps](#gaps) in the sequence, and [collapsing and folding](#collapsing-rows-and-folding-sections). What the controls inside a row do to the picture is on [Editing video](editing-video.md); dragging instead of typing is on [Visual editors](visual-editors.md). The words — element, entry, track, overlay — are defined in [Concepts](concepts.md#the-five-sections-of-the-timeline).
+The arrangement: what plays, when, and how. This page is the map of the panel — its [five sections](#the-five-sections), the [header controls](#the-header), the [anatomy of a row](#a-row), [selecting an element](#selecting-an-element), the [⋯ menu](#the-menu) with [Duplicate](#duplicate), [Copy settings and Paste settings](#copy-settings-and-paste-settings), [Paste settings to all…](#paste-settings-to-all), [saved styles](#save-style-and-apply-style) and [Rename…](#rename), the [Picture ▸](#picture) group, the [+ Effect ▾](#effect) menu, [gaps](#gaps) in the sequence, and [collapsing and folding](#collapsing-rows-and-folding-sections). What the controls inside a row do to the picture is on [Editing video](editing-video.md); dragging instead of typing is on [Visual editors](visual-editors.md). The words — element, entry, track, overlay — are defined in [Concepts](concepts.md#the-five-sections-of-the-timeline).
 
 ## The five sections
 
@@ -78,6 +78,7 @@ The **thumbnail** on a video entry or video overlay is the first frame of its tr
 - **Fit photos to this track** (audio tracks) gives every photo in the sequence the same length, so the video ends where the track ends ([Fit photos to this track](audio.md#fit-photos-to-this-track)). It is greyed when there is nothing to fit.
 - **Repeat to end of video** (audio tracks) plays a track shorter than the video again, back to back, until the video ends ([Repeat to end of video](audio.md#repeat-to-end-of-video)). It is greyed when there is nothing to fill.
 - **Duplicate**, **Copy settings**, **Paste settings** and **Paste settings to all…** (the two pastes are shown while something is copied). Copy and the pastes appear only on rows that hold a group the clipboard can carry.
+- **Save style…** and **Apply style** keep a row's look under a name and use it again, in any project ([Save style… and Apply style](#save-style-and-apply-style)). Apply style is shown once a saved style suits the row.
 - **Rename…** on sequence entries, slates, audio tracks, overlays and shape groups.
 - **Properties** on every row selects the element and opens the [Inspector](inspector.md#opening-the-inspector) on it, or brings the Inspector's tab to the front.
 - **Remove** on every row: it asks the same confirmation as the row's **✕**, and removes the element the same way.
@@ -106,9 +107,9 @@ A move or a removal from the menu is one undo step, as it is from the button.
 
 A row's sound is two groups. **Volume and mute** carries the volume, and the mute where the source has one: an audio track has no mute, so pasting from a track leaves the target's mute as it is. **Fades** carries the sound's fade-in and fade-out. Uncheck **Volume and mute** to give a clip the source's fades and keep its own level, or uncheck **Fades** for the reverse. Every row with sound — a video entry, a video overlay, an audio track — holds both, and a photo holds neither. A pasted fade still fits the target's own length: on a short clip the fade-out shortens first.
 
-A shape group's one group is **Timing and fades**: when it shows (*Shows at*), for how long (*Shows for*), its *Entrance* (*Fade* or *Draw on*), and its *Fade in* or draw-on time and *out*, so one annotation can be matched to another's moment. Its shapes are never carried. This is the one paste that moves a row: a shape group has nothing else to carry. No other kind of row holds this group, and a shape group holds no other, so a paste between a shape group and any other row says that nothing applies. The copied settings live only in this session: they are never saved with the project, and a reload starts with nothing copied.
+A shape group's one group is **Timing and fades**: when it shows (*Shows at*), for how long (*Shows for*), its *Entrance* (*Fade* or *Draw on*), and its *Fade in* or draw-on time and *out*, so one annotation can be matched to another's moment. Its shapes are never carried. This is the one paste that moves a row: a shape group has nothing else to carry. No other kind of row holds this group, and a shape group holds no other, so a paste between a shape group and any other row says that nothing applies. The copied settings live only in this session: they are never saved with the project, and a reload starts with nothing copied. To keep a row's look for later, [save it as a style](#save-style-and-apply-style).
 
-**Related.** [Duplicate](#duplicate) · [Paste settings to all…](#paste-settings-to-all) · [What is saved where](concepts.md#what-is-saved-where) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
+**Related.** [Duplicate](#duplicate) · [Paste settings to all…](#paste-settings-to-all) · [Save style… and Apply style](#save-style-and-apply-style) · [What is saved where](concepts.md#what-is-saved-where) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Paste settings to all…
 
@@ -125,6 +126,22 @@ A shape group's one group is **Timing and fades**: when it shows (*Shows at*), f
 - **Undo.** The whole paste is one undo step. A paste that changes nothing adds no step.
 
 **Related.** [Copy settings and Paste settings](#copy-settings-and-paste-settings) · [The five sections](#the-five-sections) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
+
+## Save style… and Apply style
+
+**Where to find it.** A row's **⋯** › **Save style…**, then any row's **⋯** › **Apply style** and the style's name. Apply style shows once a saved style shares a group of settings with the row.
+
+**What it does.** Keeps a row's look under a name, so you can give another row the same look later, in this project or any other. *My captions* could hold your font, size, colour and position, and *Webcam* the colour correction and crop your camera always needs.
+
+**Details.**
+
+- **Saving.** Type a name of up to {{MAX_STYLE_NAME_LENGTH}} characters and press **Enter** or **Save**. The dialog lists the row's groups of settings, as [Paste settings](#copy-settings-and-paste-settings) does, with all of them checked. Uncheck a group to leave it out.
+- **What a style can hold.** **Color**, **Orientation**, **Crop**, **Background fill**, **Volume and mute**, **Fades** and **Text style**. **Spotlight** and **Redact** are left out because their regions belong to one clip's picture, so applying a style never removes a redaction. A shape group and a slate have nothing a style can hold, so their menus have neither item.
+- **Applying.** The row takes every group of the style that it can hold, in one undo step. Each value is the one the style's row had, so a group that row never changed resets the row. A video's style can be applied to an audio track, which takes its sound only.
+- **A style is a copy.** Changing the row it came from, or saving a new style under its name, changes nothing it was used on. Saving under a name already in use asks first, then replaces that style. Capital letters make no difference to a name.
+- **Where styles are kept.** In this browser, for every project. They are not part of a project file, another computer does not have them, and clearing the site's data removes them. If the browser will not store a style, the dialog says so and stays open.
+
+**Related.** [Copy settings and Paste settings](#copy-settings-and-paste-settings) · [The default subtitle style](text-and-subtitles.md#the-default-subtitle-style) · [What is saved where](concepts.md#what-is-saved-where)
 
 ## Rename…
 

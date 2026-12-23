@@ -1,0 +1,196 @@
+import { expect, test } from '@playwright/test'
+import type { Page } from '@playwright/test'
+import { ADD_TEXT, chooseFromAddMenu } from './timelineMenu'
+import { chooseRowAction, openRowMenu } from './timelineRowMenu'
+import { showTimelineList } from './timelineListTab'
+import { expectNoHorizontalScroll, expectWithin } from './layout'
+
+/**
+ * Saved styles (#1426), in a real browser: a text's look saved from one
+ * project and applied in another after a reload, and where the dialog and
+ * the Apply style list land in the window.
+ */
+
+const TEXT_1 = 'text overlay at position 1'
+
+/** A text row's look and its place in time, read in one go. */
+const readText = (page: Page) =>
+  page.getByRole('list', { name: 'Text overlays' }).evaluate((list, row) => {
+    const control = (name: string) => {
+      const found = [...list.querySelectorAll<HTMLInputElement>('input, select')].find((element) =>
+        element.getAttribute('aria-label')?.startsWith(name),
+      )
+      if (found === undefined) throw new Error(`no control named ${name}`)
+      return found.type === 'checkbox' ? found.checked : found.value
+    }
+    return {
+      style: {
+        x: control(`Centre X of ${row}`),
+        y: control(`Centre Y of ${row}`),
+        fadeIn: control(`Fade-in of ${row}`),
+        fadeOut: control(`Fade-out of ${row}`),
+        font: control(`Font of ${row}`),
+        size: control(`Size of ${row}`),
+        color: control(`Color of ${row}`),
+        bold: control(`Bold ${row}`),
+        italic: control(`Italic ${row}`),
+      },
+      time: [control(`Start time of ${row}`), control(`Duration of ${row}`)],
+    }
+  }, TEXT_1)
+
+const set = async (page: Page, name: string, value: string) => {
+  const field = page.getByRole('spinbutton', { name: `${name} of ${TEXT_1}` })
+  await field.fill(value)
+  await field.blur()
+  await expect(field).toHaveValue(value)
+}
+
+const saveDialog = (page: Page) => page.getByRole('dialog', { name: `Save the style of ${TEXT_1}` })
+
+async function saveStyleAs(page: Page, name: string): Promise<void> {
+  await chooseRowAction(page, TEXT_1, 'Save style…')
+  await saveDialog(page).getByRole('textbox', { name: 'Name' }).fill(name)
+  await saveDialog(page).getByRole('button', { name: 'Save', exact: true }).click()
+}
+
+/** The row's ⋯ › Apply style, open. */
+async function openStyles(page: Page) {
+  const menu = await openRowMenu(page, TEXT_1)
+  await menu.getByRole('menuitem', { name: 'Apply style', exact: true }).click()
+  const styles = page.getByRole('menu', { name: 'Apply style' })
+  await expect(styles).toBeVisible()
+  return styles
+}
+
+test('a style saved from a text gives a text of another project the same look, after a reload (#1426)', async ({
+  page,
+}) => {
+  await page.goto('./')
+  await showTimelineList(page)
+  await chooseFromAddMenu(page, ADD_TEXT)
+  // Nothing is saved yet, so there is nothing to apply.
+  const menu = await openRowMenu(page, TEXT_1)
+  await expect(menu.getByRole('menuitem', { name: 'Save style…' })).toBeVisible()
+  await expect(menu.getByRole('menuitem', { name: 'Apply style' })).toHaveCount(0)
+  await page.keyboard.press('Escape')
+
+  await set(page, 'Centre X', '0.3')
+  await set(page, 'Centre Y', '0.85')
+  await set(page, 'Fade-in', '0.4')
+  await set(page, 'Fade-out', '0.6')
+  await set(page, 'Size', '0.12')
+  await set(page, 'Start time', '1')
+  await page.getByRole('combobox', { name: `Font of ${TEXT_1}` }).selectOption('serif')
+  await page.getByLabel(`Color of ${TEXT_1}`).fill('#ffcc00')
+  await page.getByRole('checkbox', { name: `Bold ${TEXT_1}` }).check()
+  const source = await readText(page)
+
+  await saveStyleAs(page, 'My captions')
+  await expect(saveDialog(page)).toHaveCount(0)
+
+  // Another project, on a page that starts from what the browser stored.
+  await page.reload()
+  await showTimelineList(page)
+  await expect(page.getByRole('list', { name: 'Text overlays' })).toHaveCount(0)
+  await chooseFromAddMenu(page, ADD_TEXT)
+  const before = await readText(page)
+  expect(before.style).not.toEqual(source.style)
+
+  const styles = await openStyles(page)
+  await expect(styles.getByRole('menuitem')).toHaveText(['My captions'])
+  await styles.getByRole('menuitem', { name: 'My captions' }).click()
+  await expect(styles).toHaveCount(0)
+  await expect.poll(() => readText(page)).toEqual({ style: source.style, time: before.time })
+
+  // One undo step.
+  await page.getByRole('button', { name: 'Undo last timeline edit' }).click()
+  await expect.poll(() => readText(page)).toEqual(before)
+})
+
+for (const [width, height] of [
+  [1280, 720],
+  [360, 640],
+] as const) {
+  test(`Save style… and the Apply style list lie inside the window at ${width}×${height} (#1426)`, async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width, height })
+    await page.goto('./')
+    // Populated: more styles than the list shows at once, one of them with
+    // the longest name there can be. Stored in the page's own format.
+    await page.evaluate(() => {
+      const style = {
+        'text-style': {
+          x: 0.5, y: 0.5, font: 'sans', size: 0.1, color: '#ffffff',
+          bold: false, italic: false, fadeIn: 0, fadeOut: 0,
+        },
+      }
+      const names = Array.from({ length: 23 }, (_, index) => `Style ${index + 1}`)
+      localStorage.setItem(
+        'browser-video-editor.saved-styles',
+        JSON.stringify(['A name as long as a name can be, sixty characters of it, wide'.slice(0, 60), ...names].map((name) => ({ name, settings: style }))),
+      )
+    })
+    await page.reload()
+    await showTimelineList(page)
+    await chooseFromAddMenu(page, ADD_TEXT)
+    const window = page.locator('html')
+    const what = `at ${width}×${height}`
+
+    const styles = await openStyles(page)
+    await expect(styles.getByRole('menuitem')).toHaveCount(24)
+    const box = (await styles.boundingBox())!
+    expect(box.x, `${what}: the list's left ${JSON.stringify(box)}`).toBeGreaterThanOrEqual(0)
+    expect(box.y, `${what}: the list's top ${JSON.stringify(box)}`).toBeGreaterThanOrEqual(0)
+    expect(box.x + box.width, `${what}: the list's right ${JSON.stringify(box)}`).toBeLessThanOrEqual(width)
+    expect(box.y + box.height, `${what}: the list's bottom ${JSON.stringify(box)}`).toBeLessThanOrEqual(height)
+    await expectNoHorizontalScroll(page, what)
+    // Wide enough to read, and it does not cover the item that opened it.
+    expect(box.width, `${what}: the list's width`).toBeGreaterThan(140)
+    const item = (await page.getByRole('menuitem', { name: 'Apply style', exact: true }).boundingBox())!
+    const apart =
+      box.x >= item.x + item.width || box.x + box.width <= item.x || box.y >= item.y + item.height - 1 || box.y + box.height <= item.y + 1
+    expect(apart, `${what}: the list ${JSON.stringify(box)} beside its item ${JSON.stringify(item)}`).toBe(true)
+    // The pointer goes from the item to the list without crossing another
+    // item, which would close it: straight sideways, or straight up or down.
+    const level = item.y + item.height / 2
+    const across = item.x + item.width / 2
+    const beside = box.y < level && level < box.y + box.height
+    await page.mouse.move(across, level)
+    await page.mouse.move(beside ? box.x + box.width / 2 : across, beside ? level : box.y + box.height / 2, { steps: 12 })
+    await expect(styles.locator('.menu-item:hover')).toHaveCount(1)
+    await page.screenshot({ path: testInfo.outputPath(`apply-style-${width}.png`) })
+    // It scrolls to its last style, from the keyboard too.
+    await page.keyboard.press('End')
+    const last = styles.getByRole('menuitem', { name: 'Style 23' })
+    await expect(last).toBeFocused()
+    await expect(last).toBeInViewport({ ratio: 1 })
+    await page.keyboard.press('Escape')
+
+    await chooseRowAction(page, TEXT_1, 'Save style…')
+    const dialog = saveDialog(page)
+    await expect(dialog.getByRole('textbox', { name: 'Name' })).toBeFocused()
+    await expectWithin(dialog, window, { what: `${what}: the dialog` })
+    for (const control of [
+      dialog.getByRole('textbox', { name: 'Name' }),
+      dialog.getByRole('checkbox', { name: 'Text style' }),
+      dialog.getByRole('button', { name: 'Save', exact: true }),
+    ]) {
+      await expectWithin(control, dialog, { what: `${what}: ${control}` })
+    }
+    await page.screenshot({ path: testInfo.outputPath(`save-style-${width}.png`) })
+
+    // A name in use asks first; Cancel goes back to it.
+    await dialog.getByRole('textbox', { name: 'Name' }).fill('style 2')
+    await page.keyboard.press('Enter')
+    const replace = page.getByRole('dialog', { name: 'Replace the style style 2?' })
+    await expectWithin(replace, window, { what: `${what}: the question` })
+    await page.keyboard.press('Escape')
+    await expect(dialog.getByRole('textbox', { name: 'Name' })).toHaveValue('style 2')
+    await dialog.getByRole('button', { name: 'Save', exact: true }).click()
+    await replace.getByRole('button', { name: 'Replace' }).click()
+    await expect(replace).toHaveCount(0)
+    await expect((await openStyles(page)).getByRole('menuitem')).toHaveCount(24)
+  })
+}

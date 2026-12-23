@@ -34,6 +34,10 @@ export const COPY_SETTINGS = 'Copy settings'
 export const PASTE_SETTINGS = 'Paste settings'
 /** While something is copied, after Paste settings (#1058). */
 export const PASTE_SETTINGS_TO_ALL = 'Paste settings to all…'
+/** After the pastes (#1426), on a row with a look to keep. */
+export const SAVE_STYLE = 'Save style…'
+/** After Save style…, once a saved style shares a group with the row (#1426). */
+export const APPLY_STYLE = 'Apply style'
 export const RENAME = 'Rename…'
 /** Opens the Inspector on the row's element (#1140), after Rename…; a sequence entry's only, for now. */
 export const PROPERTIES = 'Properties'

@@ -21,6 +21,13 @@ export interface Placement {
    * that needed no slide reads exactly as it did before.
    */
   shift?: number
+  /**
+   * Open a submenu under its item instead of beside it (#1426), `shift`
+   * then being where its left edge goes from the item's (zero or
+   * negative) — or over the item, with `up`. Present only on a submenu
+   * that fits on neither side of its item.
+   */
+  below?: true
 }
 
 /** A box, as `getBoundingClientRect` reports one — the part this needs. */
@@ -89,12 +96,19 @@ export function placementFor(
   // by 18px on its natural side and by 98px flipped, while fitting the
   // window with 90px to spare. Slide it left just far enough that its right
   // edge meets the bound — and never past the left bound, so a panel wider
-  // than the bounds keeps its start (its labels' beginnings) in view. Root
-  // panels only: a submenu slid under its parent would cover the item that
-  // opened it, and no submenu is wide enough to need this.
+  // than the bounds keeps its start (its labels' beginnings) in view. A
+  // submenu slid like this would cover the item that opened it, so it drops
+  // under the item instead (#1426): a saved style's name is as wide as the
+  // user made it, and a row's ⋯ in a 360px window has too little room on
+  // both sides.
   if (!submenu && anchor !== undefined && overflowsRight && !end) {
     const left = Math.max(bounds.left, bounds.right - panel.width)
     if (left < panel.left) return { end, up, shift: left - panel.left }
+  }
+  if (submenu && anchor !== undefined && overflowsRight && !end) {
+    const left = Math.max(bounds.left, Math.min(anchor.left, bounds.right - panel.width))
+    const over = anchor.bottom + panel.height > bounds.bottom && anchor.top - panel.height >= bounds.top
+    return { end, up: over, shift: left - anchor.left, below: true }
   }
   return { end, up }
 }

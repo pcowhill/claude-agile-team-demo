@@ -9,7 +9,7 @@ import { chooseFromFileMenu } from './fileMenu'
 import { chooseFromFrameMenu } from './frameMenu'
 import { openPicture } from './pictureDisclosure'
 import { ADD_PROGRESS_BAR, ADD_SHAPES, ADD_SLATE, ADD_TEXT, openAddMenu, subtitleStyleToggle } from './timelineMenu'
-import { chooseEffect, openEffectMenu, openRowMenu } from './timelineRowMenu'
+import { chooseEffect, chooseRowAction, openEffectMenu, openRowMenu } from './timelineRowMenu'
 import { sineWav } from './sineWav'
 import { showTimelineList } from './timelineListTab'
 
@@ -47,6 +47,7 @@ import { showTimelineList } from './timelineListTab'
  * - the five visual editors (#507): Crop, Zoom, Overlay, Text and
  *   Redaction, each from the Adjust visually… button on the row it edits,
  *   and the shape editor (#685) from a shape group's Draw shapes… button
+ * - the Save style dialog (#1426), and a row's ⋯ once a style is saved
  * - the Trim window (#707), from a video entry's Trim… button
  * - the Cut window (#827), from the same entry's Cut… button
  * - the recording dialog, in all three of its states (#514) — counting
@@ -986,6 +987,20 @@ test('every control in the app has a Feature Index entry (#485)', async ({ page 
     }
   }
   await record('the timeline with every row open', timeline)
+
+  // Save style… (#1426) and, once a style is saved, Apply style. The list
+  // Apply style opens holds the user's own names, so it is not collected.
+  const styled = positions.find((position) => position.startsWith('text overlay'))!
+  await chooseRowAction(page, styled, 'Save style…')
+  const saveStyle = page.getByRole('dialog', { name: `Save the style of ${styled}` })
+  await record('the Save style dialog', saveStyle)
+  await saveStyle.getByRole('textbox', { name: 'Name' }).fill('Walk')
+  await saveStyle.getByRole('button', { name: 'Save', exact: true }).click()
+  await expect(saveStyle).toHaveCount(0)
+  const styledMenu = await openRowMenu(page, styled)
+  await record("a row's ⋯ with a style saved", styledMenu)
+  await page.keyboard.press('Escape')
+  await expect(styledMenu).toHaveCount(0)
 
   const subtitle = subtitleStyleToggle(page)
   await expect(subtitle).toBeVisible()

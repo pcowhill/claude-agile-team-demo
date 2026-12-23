@@ -149,3 +149,23 @@ fieldset.paste-settings-groups {
 .paste-settings-rows label:has(input:disabled) {
   opacity: 0.45;
 }
+
+/* Save style… (#1426): the name above the paste checklist's groups. */
+.save-style-name {
+  display: flex;
+  align-items: center;
+  gap: 0.5rem;
+  margin: 0 0 1rem;
+  /* Room for the field's focus ring inside the scrolling body. */
+  padding: 0.2rem;
+  font-size: 0.9rem;
+}
+
+.save-style-name input {
+  flex: 1 1 auto;
+  min-width: 0;
+}
+
+.dialog .save-style-refused {
+  color: #f0a0a0;
+}

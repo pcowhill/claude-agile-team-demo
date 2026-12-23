@@ -82,6 +82,12 @@ export interface MenuSubmenu {
   kind: 'submenu'
   label: string
   items: readonly MenuItem[]
+  /**
+   * For a list the user makes, of any length and with names of their own
+   * (#1426): the panel is capped in height and scrolls, and a long label
+   * ends in an ellipsis. Its items hold no submenu, which it would clip.
+   */
+  scrolls?: boolean
   disabled?: boolean
   testId?: string
 }
@@ -182,6 +188,8 @@ interface MenuPanelProps {
   onCloseSubmenu?: () => void
   initialFocus: 'first' | 'last'
   submenu?: boolean
+  /** A submenu whose items are capped in height (`MenuSubmenu.scrolls`). */
+  scrolls?: boolean
 }
 
 function MenuPanel({
@@ -192,6 +200,7 @@ function MenuPanel({
   onCloseSubmenu,
   initialFocus,
   submenu = false,
+  scrolls = false,
 }: MenuPanelProps) {
   const ref = useRef<HTMLDivElement>(null)
   const [placement, setPlacement] = useState<Placement>({ end: false, up: false })
@@ -396,6 +405,8 @@ function MenuPanel({
     submenu ? 'menu-panel-submenu' : '',
     placement.end ? 'menu-panel-end' : '',
     placement.up ? 'menu-panel-up' : '',
+    placement.below ? 'menu-panel-below' : '',
+    scrolls ? 'menu-panel-scrolls' : '',
   ]
     .filter(Boolean)
     .join(' ')
@@ -576,6 +587,7 @@ function MenuPanel({
                     label={item.label}
                     items={item.items}
                     submenu
+                    scrolls={item.scrolls}
                     initialFocus={submenuFocus}
                     onCloseAll={onCloseAll}
                     onCloseSubmenu={() => {

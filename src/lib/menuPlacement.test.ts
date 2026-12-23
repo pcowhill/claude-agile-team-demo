@@ -154,12 +154,31 @@ describe('placementFor (#430)', () => {
       expect(placementFor(panel, anchor, narrow, true).end).toBe(false)
     })
 
-    it('never slides, even where a root panel would (#831)', () => {
+    it('drops under its item, slid into view, when neither side has the room (#1426)', () => {
       const anchor = box(60, 40, 100, 24)
-      const panel = box(160, 40, 300, 100)
+      const panel = box(160, 40, 280, 100)
       const narrow = { left: 0, top: 0, right: 300, bottom: 800 }
-      expect(placementFor(panel, anchor, narrow, true)).toEqual({ end: false, up: false })
-      expect('shift' in placementFor(panel, anchor, narrow, true)).toBe(false)
+      // Left edge 60 would end at 340, so it goes to 20: 40 left of the item.
+      expect(placementFor(panel, anchor, narrow, true)).toEqual({
+        end: false,
+        up: false,
+        below: true,
+        shift: -40,
+      })
+      // One that fits from the item's own left edge is not slid at all.
+      expect(placementFor(box(160, 40, 220, 100), anchor, narrow, true).shift).toBe(0)
+      // One wider than the bounds keeps its start in view.
+      expect(placementFor(box(160, 40, 400, 100), anchor, narrow, true).shift).toBe(-60)
+    })
+
+    it('opens over its item instead when only the space above has the room (#1426)', () => {
+      const anchor = box(60, 400, 100, 24)
+      const panel = box(160, 400, 280, 200)
+      const short = { left: 0, top: 0, right: 300, bottom: 610 }
+      // Beside the item it ended at 600, inside the 610; under it, at 624.
+      expect(placementFor(panel, anchor, short, true)).toMatchObject({ up: true, below: true })
+      // With no room above either, it stays under.
+      expect(placementFor(panel, box(60, 100, 100, 24), { ...short, bottom: 310 }, true).up).toBe(false)
     })
 
     it('decides the same panel differently depending on which kind it is', () => {
