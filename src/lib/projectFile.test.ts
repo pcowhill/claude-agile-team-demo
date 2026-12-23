@@ -48,6 +48,7 @@ import fixtureV41ProgressBarReferencesBase64 from './fixtures/project-v41-progre
 import fixtureV42CleanUpReferencesBase64 from './fixtures/project-v42-clean-up-references.bvep.base64?raw'
 import fixtureV43TextEntranceReferencesBase64 from './fixtures/project-v43-text-entrance-references.bvep.base64?raw'
 import fixtureV44TypewriterReferencesBase64 from './fixtures/project-v44-typewriter-references.bvep.base64?raw'
+import fixtureV45TextExitReferencesBase64 from './fixtures/project-v45-text-exit-references.bvep.base64?raw'
 import type { MediaLibraryState } from './mediaLibrary'
 import { normalizedTimelineState, timelineReducer } from './timeline'
 import type { TimelineState } from './timeline'
@@ -56,6 +57,7 @@ import type { TextOverlay } from './textOverlay'
 import {
   CLEAN_UP_SCHEMA_VERSION,
   TEXT_ENTRANCE_SCHEMA_VERSION,
+  TEXT_EXIT_SCHEMA_VERSION,
   TYPEWRITER_SCHEMA_VERSION,
   AUDIO_FADES_SCHEMA_VERSION,
   DUCKING_SCHEMA_VERSION,
@@ -1204,8 +1206,9 @@ describe('project file versioning', () => {
     // sequence's fade in from black and fade out to black (#1232); version
     // 40 an end fade's With sound (#1234); version 41 the progress bar
     // (#1292); version 42 a cleaned-up sound (#1417); version 43 a
-    // text overlay's entrance (#1422); version 44 the Typewriter one (#1423).
-    expect(PROJECT_SCHEMA_VERSION).toBe(44)
+    // text overlay's entrance (#1422); version 44 the Typewriter one (#1423);
+    // version 45 a text overlay's exit (#1424).
+    expect(PROJECT_SCHEMA_VERSION).toBe(45)
     expect(REFERENCES_SCHEMA_VERSION).toBe(1)
     expect(EMBEDDED_SCHEMA_VERSION).toBe(2)
     expect(IMAGES_SCHEMA_VERSION).toBe(3)
@@ -6435,6 +6438,50 @@ describe('a Typewriter entrance in project files (#1423, schema version 44)', ()
 
   it('deserializes the committed v44 typewriter fixture', async () => {
     const bytes = Uint8Array.from(atob(fixtureV44TypewriterReferencesBase64.trim()), (char) => char.charCodeAt(0))
+    const result = await deserializeProject(bytes)
+    expect(result.ok && result.project.timeline.texts).toEqual(texts)
+  })
+})
+
+describe("a text overlay's exit in project files (#1424, schema version 45)", () => {
+  const base = {
+    content: 'Title', offset: 1, duration: 3, x: 0.5, y: 0.5, font: 'sans', size: 0.08, color: '#ffffff', bold: false, italic: false,
+  }
+  const texts = [
+    { ...base, id: 't1', exit: { kind: 'slide-down' as const, duration: 0.5 } },
+    { ...base, id: 't2', fadeIn: 0.5, exit: { kind: 'pop' as const, duration: 0.75 } },
+    { ...base, id: 't3', entrance: { kind: 'typewriter' as const, duration: 1 }, exit: { kind: 'typewriter' as const, duration: 1.5 } },
+    { ...base, id: 't4', fadeOut: 0.5 },
+  ]
+
+  it('writes version 45 when a text has one, and round-trips it', async () => {
+    const bytes = await serializeProject(library, { ...timeline, texts })
+    expect((await gunzipJson(bytes)).schemaVersion).toBe(TEXT_EXIT_SCHEMA_VERSION)
+    expect(TEXT_EXIT_SCHEMA_VERSION).toBeGreaterThan(TYPEWRITER_SCHEMA_VERSION)
+    const result = await deserializeProject(bytes)
+    expect(result.ok && result.project.timeline.texts).toEqual(texts)
+  })
+
+  it('a text that only fades keeps its version and its bytes', async () => {
+    const document = await gunzipJson(await serializeProject(library, { ...timeline, texts: [texts[3]] }))
+    expect(document.schemaVersion).toBeLessThan(TEXT_ENTRANCE_SCHEMA_VERSION)
+    expect(JSON.stringify(document)).not.toContain('exit')
+  })
+
+  it('refuses an exit it does not know, a time that is not one, and one beside a fade-out, by path', async () => {
+    const refused = async (change: object, message: string) => {
+      const document = await gunzipJson(await serializeProject(library, { ...timeline, texts: [texts[0]] }))
+      const stored = (document.timeline as { texts: Record<string, unknown>[] }).texts[0]
+      Object.assign(stored, change)
+      await expectRefusal(await gzipJson(document), message)
+    }
+    await refused({ exit: { kind: 'slide-up', duration: 1 } }, 'timeline.texts[0].exit.kind is not a text exit')
+    await refused({ exit: { kind: 'pop', duration: 0 } }, 'timeline.texts[0].exit.duration must be greater than 0')
+    await refused({ fadeOut: 1 }, 'timeline.texts[0] has both fadeOut and exit')
+  })
+
+  it('deserializes the committed v45 text exit fixture', async () => {
+    const bytes = Uint8Array.from(atob(fixtureV45TextExitReferencesBase64.trim()), (char) => char.charCodeAt(0))
     const result = await deserializeProject(bytes)
     expect(result.ok && result.project.timeline.texts).toEqual(texts)
   })

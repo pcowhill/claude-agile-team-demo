@@ -1782,15 +1782,17 @@ export const TEXT_HANDLES: readonly RectHandle[] = ['se']
  * text window may run past the end (`textOverlay.ts`'s allowed tail) and
  * there is no frame out there. An entrance still running at the midpoint
  * (#1422) has the text off its place or its size, or only partly typed
- * (#1423), so the still waits for its end, where the box the editor draws is on the text; the last moment
- * of the window when the entrance fills it all.
+ * (#1423), so the still waits for its end, where the box the editor draws
+ * is on the text; the last moment of the window when the entrance fills it
+ * all. An exit already running there (#1424) puts the still at its start.
  */
 export function textEditorSequenceTime(
   state: TimelineState,
-  text: Pick<TextOverlay, 'offset' | 'duration' | 'entrance'>,
+  text: Pick<TextOverlay, 'offset' | 'duration' | 'entrance' | 'exit'>,
 ): number {
   const settled = Math.min(text.entrance?.duration ?? 0, text.duration - Math.min(0.001, text.duration / 2))
-  return clamp(text.offset + Math.max(text.duration / 2, settled), 0, Math.max(0, totalDuration(state)))
+  const middle = Math.min(text.duration / 2, text.duration - (text.exit?.duration ?? 0))
+  return clamp(text.offset + Math.max(middle, settled), 0, Math.max(0, totalDuration(state)))
 }
 
 /**
@@ -1816,6 +1818,7 @@ export function textFrameKey(text: TextOverlay): string {
     text.fadeIn ?? 0,
     text.fadeOut ?? 0,
     text.entrance === undefined ? '' : `${text.entrance.kind} ${text.entrance.duration}`,
+    text.exit === undefined ? '' : `${text.exit.kind} ${text.exit.duration}`,
     text.content,
   ].join('#')
 }

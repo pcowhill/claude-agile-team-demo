@@ -50,12 +50,13 @@ import {
   MIN_BADGE_SIZE,
   MIN_SHAPE_SIZE,
 } from './shapes'
-import type { SubtitleStyle, SubtitleStyleField, TextEntrance, TextOverlay } from './textOverlay'
+import type { SubtitleStyle, SubtitleStyleField, TextEntrance, TextExit, TextOverlay } from './textOverlay'
 import type { OverlayRemap, OverlayZoom, VideoOverlay } from './videoOverlay'
 import { forbiddenImageOverlayField } from './videoOverlay'
 import type { OverlayMove } from './overlayMove'
 import {
   isTextEntranceKind,
+  isTextExitKind,
   isValidTextColor,
   MAX_TEXT_SIZE,
   MIN_TEXT_SIZE,
@@ -126,6 +127,8 @@ import { isValidProgressBar, normalizeProgressBar } from './progressBar'
  *                   fadeIn?, fadeOut?,                          // (#139, #177)
  *                   entrance?: { kind: "slide-up" | "pop" | "typewriter",
  *                                duration },                    // (#1422; typewriter: #1423)
+ *                   exit?: { kind: "slide-down" | "pop" | "typewriter",
+ *                            duration },                        // (#1424)
  *                   subtitle?,                                  // (#249)
  *                   styleOverrides? }],                         // (#250)
  *       "subtitleStyle": { x, y, font, size, color, bold, italic }, // (#250)
@@ -335,7 +338,7 @@ import { isValidProgressBar, normalizeProgressBar } from './progressBar'
  */
 export const PROJECT_FORMAT = 'browser-video-editor-project'
 /** The newest schema version this build understands. */
-export const PROJECT_SCHEMA_VERSION = 44
+export const PROJECT_SCHEMA_VERSION = 45
 /** The version written for references-only files, openable by older builds. */
 export const REFERENCES_SCHEMA_VERSION = 1
 /** The version written when embedding media and the library has no images. */
@@ -537,6 +540,13 @@ export const TEXT_ENTRANCE_SCHEMA_VERSION = 43
  * version 43 and their bytes.
  */
 export const TYPEWRITER_SCHEMA_VERSION = 44
+/**
+ * The version a text overlay's exit forces (#1424). Version 44 would ignore
+ * the key and cut the text off at the end of its window, so a file holding
+ * one refuses it by version; a text that fades out, or does neither, keeps
+ * its version and its bytes.
+ */
+export const TEXT_EXIT_SCHEMA_VERSION = 45
 
 /**
  * A library clip as stored in a project file: metadata for re-linking, not
@@ -1057,9 +1067,13 @@ export async function serializeProject(
   const hasTextEntrance = textsOf(timeline).some((text) => text.entrance !== undefined)
   // A Typewriter entrance (#1423), above that.
   const hasTypewriter = textsOf(timeline).some((text) => text.entrance?.kind === 'typewriter')
+  // A text overlay's exit (#1424), above that.
+  const hasTextExit = textsOf(timeline).some((text) => text.exit !== undefined)
   const document = {
     format: PROJECT_FORMAT,
-    schemaVersion: hasTypewriter
+    schemaVersion: hasTextExit
+      ? TEXT_EXIT_SCHEMA_VERSION
+      : hasTypewriter
       ? TYPEWRITER_SCHEMA_VERSION
       : hasTextEntrance
       ? TEXT_ENTRANCE_SCHEMA_VERSION
@@ -1310,7 +1324,7 @@ export async function serializeProject(
         ? {}
         : {
             texts: textsOf(timeline).map(
-              ({ id, content, offset, duration, x, y, font, size, color, bold, italic, fadeIn, fadeOut, entrance, subtitle, styleOverrides }) => ({
+              ({ id, content, offset, duration, x, y, font, size, color, bold, italic, fadeIn, fadeOut, entrance, exit, subtitle, styleOverrides }) => ({
                 id,
                 content,
                 offset,
@@ -1330,6 +1344,8 @@ export async function serializeProject(
                 ...(entrance === undefined
                   ? {}
                   : { entrance: { kind: entrance.kind, duration: entrance.duration } }),
+                // The exit (#1424), written only when it is not Fade out.
+                ...(exit === undefined ? {} : { exit: { kind: exit.kind, duration: exit.duration } }),
                 // The subtitle-import marker (#249) is written only when
                 // set, so subtitle-free projects stay byte-identical (and
                 // keep their lower schema version).
@@ -1673,6 +1689,14 @@ const asPositiveInteger = (value: unknown, path: string): number => {
 export const asTextEntrance = (value: unknown, path: string): TextEntrance => {
   const raw = asRecord(value, path)
   if (!isTextEntranceKind(raw.kind)) throw new Error(`${path}.kind is not a text entrance`)
+  const duration = asFinite(raw.duration, `${path}.duration`)
+  if (duration <= 0) throw new Error(`${path}.duration must be greater than 0`)
+  return { kind: raw.kind, duration }
+}
+/** A text overlay's exit (#1424): one of the kinds, over a positive time. */
+export const asTextExit = (value: unknown, path: string): TextExit => {
+  const raw = asRecord(value, path)
+  if (!isTextExitKind(raw.kind)) throw new Error(`${path}.kind is not a text exit`)
   const duration = asFinite(raw.duration, `${path}.duration`)
   if (duration <= 0) throw new Error(`${path}.duration must be greater than 0`)
   return { kind: raw.kind, duration }
@@ -2792,6 +2816,13 @@ function validateProject(document: Record<string, unknown>): Project {
         throw new Error(`${path} has both fadeIn and entrance; a text has one entrance`)
       }
       text.entrance = asTextEntrance(raw.entrance, `${path}.entrance`)
+    }
+    // The exit (#1424), in the fade-out's place by the same rule.
+    if (raw.exit !== undefined) {
+      if ((text.fadeOut ?? 0) > 0) {
+        throw new Error(`${path} has both fadeOut and exit; a text has one exit`)
+      }
+      text.exit = asTextExit(raw.exit, `${path}.exit`)
     }
     // The subtitle-import marker (#249, schema version 11): absent means a
     // hand-made overlay. Only `true` is stored, so a foreign writer's

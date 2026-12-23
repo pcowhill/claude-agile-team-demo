@@ -10,7 +10,7 @@ type Page = import('@playwright/test').Page
 /**
  * A text overlay's entrance (#1422): *Slide up* and *Pop*, in the exported
  * file and in the Preview, measured from the picture alone and at the same
- * moments.
+ * moments. And its exit (#1424): the same, played backwards.
  *
  * The fixture is a 5 s black slate with two white titles, "HH" at the left
  * sliding up and "HH" at the right popping, both entering over 3 s from
@@ -24,6 +24,9 @@ type Page = import('@playwright/test').Page
 const SECONDS = 5
 const STARTS = 0.5
 const ENTRANCE = 3
+/** For the exit's test: how long the titles show, and how long each way takes, a quarter of a second in place between. */
+const SHOWN = 4.25
+const EXIT = 2
 /** A quarter of the frame's height, so a step in the picture is many pixels. */
 const SIZE = 0.25
 const BAR_FRACTION = 0.03
@@ -119,17 +122,78 @@ async function setField(page: Page, name: string, value: string) {
   await field.blur()
 }
 
-async function addTitle(page: Page, index: number, x: number, entrance: string) {
+/** A black slate for `SECONDS`, for the titles and the clock to be read against. */
+async function addBackground(page: Page) {
+  // Tall, so the Preview's frame is near the export's 360 lines.
+  await page.setViewportSize({ width: 1600, height: 1100 })
+  await page.goto('./')
+  await chooseFromAddMenu(page, ADD_SLATE)
+  await setField(page, 'Duration of Color slate at position 1 in seconds', String(SECONDS))
+  await page.getByLabel('Color of Color slate at position 1').fill('#000000')
+}
+
+/** The clock: a white progress bar along the bottom of a black frame. */
+async function addClock(page: Page) {
+  await chooseFromAddMenu(page, ADD_PROGRESS_BAR)
+  await setField(page, 'Progress bar thickness (percent of frame height)', String(BAR_FRACTION * 100))
+  await page.getByLabel('Progress bar colour').fill('#ffffff')
+  await page.getByLabel('Progress bar track colour').fill('#000000')
+}
+
+async function exportVideo(page: Page): Promise<Buffer> {
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Export Project…' }).click()
+  await page.getByRole('button', { name: 'Export', exact: true }).click()
+  const exported = await readFile((await (await downloadPromise).path())!)
+  await page.keyboard.press('Escape')
+  return exported
+}
+
+/** The export's frame near `seconds`; the reading says which moment it holds. */
+async function readExport(page: Page, exported: Buffer, seconds: number, moment: string): Promise<Reading> {
+  const frame = await presentedExportedFrame(page, exported, { fromEndSeconds: SECONDS - seconds })
+  await test.info().attach(`export, ${moment}`, { body: frame.png, contentType: 'image/png' })
+  const reading = await readFrame(page, frame.png)
+  // The frame is one near the moment asked for, or the names mean nothing.
+  expect(Math.abs(reading.time - seconds), `the export's frame for ${moment}`).toBeLessThan(0.3)
+  return reading
+}
+
+/** The Preview, taken to `seconds`. */
+async function readPreview(page: Page, seconds: number, moment: string): Promise<Reading> {
+  // As the slider writes it: "0.90" is refused where "0.9" is taken.
+  await page.getByRole('slider', { name: 'Seek within sequence' }).fill(String(Number(seconds.toFixed(2))))
+  let preview: Reading | undefined
+  let png: Buffer | undefined
+  await expect
+    .poll(
+      async () => {
+        png = await page.getByTestId('preview-frame').screenshot()
+        preview = await readFrame(page, png)
+        return Math.abs(preview.time - seconds)
+      },
+      { message: `the Preview at ${seconds} s, ${moment}` },
+    )
+    .toBeLessThan(0.02)
+  await test.info().attach(`preview, ${moment}`, { body: png!, contentType: 'image/png' })
+  return preview!
+}
+
+async function addTitle(page: Page, index: number, x: number, entrance: string, exit?: string) {
   await chooseFromAddMenu(page, ADD_TEXT)
   await page.getByRole('textbox', { name: `Content of ${text(index)}` }).fill('HH')
   await page.getByRole('textbox', { name: `Content of ${text(index)}` }).blur()
   await setField(page, `Start time of ${text(index)} in seconds`, String(STARTS))
-  await setField(page, `Duration of ${text(index)} in seconds`, '10')
+  // One that leaves is gone a quarter of a second before the slate ends.
+  await setField(page, `Duration of ${text(index)} in seconds`, exit === undefined ? '10' : String(SHOWN))
   await setField(page, `Centre X of ${text(index)} (0 to 1)`, String(x))
   await setField(page, `Size of ${text(index)} (fraction of frame height)`, String(SIZE))
   await page.getByRole('checkbox', { name: `Bold ${text(index)}` }).check()
   await page.getByRole('combobox', { name: `Entrance of ${text(index)}` }).selectOption(entrance)
-  await setField(page, `Entrance time of ${text(index)} in seconds`, String(ENTRANCE))
+  await setField(page, `Entrance time of ${text(index)} in seconds`, String(exit === undefined ? ENTRANCE : EXIT))
+  if (exit === undefined) return
+  await page.getByRole('combobox', { name: `Exit of ${text(index)}` }).selectOption(exit)
+  await setField(page, `Exit time of ${text(index)} in seconds`, String(EXIT))
 }
 
 test('Slide up rises into place as it fades in, and Pop grows past its size and back, alike in the export and the Preview (#1422)', async ({
@@ -137,24 +201,11 @@ test('Slide up rises into place as it fades in, and Pop grows past its size and 
   browserName,
 }) => {
   test.setTimeout(120_000)
-  // Tall, so the Preview's frame is near the export's 360 lines.
-  await page.setViewportSize({ width: 1600, height: 1100 })
-  await page.goto('./')
-  await chooseFromAddMenu(page, ADD_SLATE)
-  await setField(page, 'Duration of Color slate at position 1 in seconds', String(SECONDS))
-  await page.getByLabel('Color of Color slate at position 1').fill('#000000')
+  await addBackground(page)
   await addTitle(page, 1, 0.25, 'slide-up')
   await addTitle(page, 2, 0.75, 'pop')
-  await chooseFromAddMenu(page, ADD_PROGRESS_BAR)
-  await setField(page, 'Progress bar thickness (percent of frame height)', String(BAR_FRACTION * 100))
-  await page.getByLabel('Progress bar colour').fill('#ffffff')
-  await page.getByLabel('Progress bar track colour').fill('#000000')
-
-  const downloadPromise = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'Export Project…' }).click()
-  await page.getByRole('button', { name: 'Export', exact: true }).click()
-  const exported = await readFile((await (await downloadPromise).path())!)
-  await page.keyboard.press('Escape')
+  await addClock(page)
+  const exported = await exportVideo(page)
 
   const at = (progress: number) => STARTS + progress * ENTRANCE
   const moments = {
@@ -168,31 +219,8 @@ test('Slide up rises into place as it fades in, and Pop grows past its size and 
   }
   const readings: Record<string, { export: Reading; preview: Reading }> = {}
   for (const [moment, seconds] of Object.entries(moments)) {
-    const frame = await presentedExportedFrame(page, exported, { fromEndSeconds: SECONDS - seconds })
-    await test.info().attach(`export, ${moment}`, { body: frame.png, contentType: 'image/png' })
-    const fromExport = await readFrame(page, frame.png)
-    // The frame is one near the moment asked for, or the names mean nothing.
-    expect(Math.abs(fromExport.time - seconds), `the export's frame for ${moment}`).toBeLessThan(0.3)
-
-    const seek = page.getByRole('slider', { name: 'Seek within sequence' })
-    // As the slider writes it: "0.90" is refused where "0.9" is taken.
-    await seek.fill(String(Number(fromExport.time.toFixed(2))))
-    let preview: Reading | undefined
-    await expect
-      .poll(
-        async () => {
-          const png = await page.getByTestId('preview-frame').screenshot()
-          preview = await readFrame(page, png)
-          return Math.abs(preview.time - fromExport.time)
-        },
-        { message: `the Preview at the export's moment, ${moment}` },
-      )
-      .toBeLessThan(0.02)
-    await test.info().attach(`preview, ${moment}`, {
-      body: await page.getByTestId('preview-frame').screenshot(),
-      contentType: 'image/png',
-    })
-    readings[moment] = { export: fromExport, preview: preview! }
+    const fromExport = await readExport(page, exported, seconds, moment)
+    readings[moment] = { export: fromExport, preview: await readPreview(page, fromExport.time, moment) }
   }
   console.log(`[${browserName}] text entrance: ${JSON.stringify(readings)}`)
 
@@ -232,8 +260,61 @@ test('Slide up rises into place as it fades in, and Pop grows past its size and 
   }
 })
 
+test('Slide down and Pop leave as Slide up and Pop arrive, played backwards, in the export and the Preview (#1424)', async ({
+  page,
+  browserName,
+}) => {
+  test.setTimeout(120_000)
+  await addBackground(page)
+  await addTitle(page, 1, 0.25, 'slide-up', 'slide-down')
+  await addTitle(page, 2, 0.75, 'pop', 'pop')
+  await addClock(page)
+  const exported = await exportVideo(page)
+
+  const ends = STARTS + SHOWN
+  const placed = await readPreview(page, STARTS + SHOWN / 2, 'in place')
+  /**
+   * How much of the exit is left to run: a fifth, where Slide down is nearly
+   * gone and Pop is well under its size, and three fifths, the top of Pop's
+   * swell.
+   */
+  const readings = []
+  for (const part of [0.2, 0.6]) {
+    const moment = `${part} of the exit left`
+    const leaving = await readExport(page, exported, ends - part * EXIT, moment)
+    const left = ends - leaving.time
+    readings.push({
+      moment,
+      left,
+      leaving,
+      previewLeaving: await readPreview(page, leaving.time, `${moment}, leaving`),
+      // The entrance, as long after its start as that frame is before the end.
+      arriving: await readPreview(page, STARTS + left, `${moment}, arriving`),
+    })
+  }
+  console.log(`[${browserName}] text exit: ${JSON.stringify({ placed, readings })}`)
+
+  for (const { moment, left, leaving, previewLeaving, arriving } of readings) {
+    // The exit is under way: lower and see-through, and the other off its size.
+    expect(left, `${moment}: during the exit`).toBeLessThan(EXIT)
+    expect(centreOf(leaving.left!, placed.left!) - 0.5, `${moment}: Slide down is below its place`).toBeGreaterThan(0.02)
+    expect(leaving.left!.opacity, `${moment}: Slide down is see-through`).toBeLessThan(0.75)
+    expect(Math.abs(leaving.right!.height / placed.right!.height - 1), `${moment}: Pop is off its size`).toBeGreaterThan(0.02)
+    for (const side of ['left', 'right'] as const) {
+      const entrance = arriving[side]!
+      for (const [where, { [side]: read }] of [['export', leaving], ['Preview', previewLeaving]] as const) {
+        const what = `${moment}, ${side}, ${where}`
+        const apart = centreOf(read!, placed[side]!) - centreOf(entrance, placed[side]!)
+        expect(Math.abs(apart), `${what}: the entrance's place`).toBeLessThan(PLACE_TOLERANCE)
+        expect(Math.abs(read!.height - entrance.height), `${what}: the entrance's size`).toBeLessThan(PLACE_TOLERANCE)
+        expect(Math.abs(read!.opacity - entrance.opacity), `${what}: the entrance's opacity`).toBeLessThan(OPACITY_TOLERANCE)
+      }
+    }
+  }
+})
+
 for (const width of [1280, 360]) {
-  test(`the Entrance menu and its time stay inside the row and the Inspector at ${width}px (#1422)`, async ({
+  test(`the Entrance and Exit menus and their times stay inside the row and the Inspector at ${width}px (#1422, #1424)`, async ({
     page,
   }, testInfo) => {
     await page.setViewportSize({ width, height: 900 })
@@ -246,27 +327,30 @@ for (const width of [1280, 360]) {
     await chooseFromAddMenu(page, ADD_TEXT)
     const row = page.getByRole('list', { name: 'Text overlays' }).locator('> li').nth(1)
     const entrance = `Entrance of ${text(2)}`
-    /** The menu, its time and the fade-out, each inside `box`, for each entrance. */
+    /** Both menus and their times, each inside `box`, for each entrance with its exit. */
     const check = async (scope: ReturnType<Page['locator']>, what: string) => {
-      for (const choice of ['fade', 'slide-up', 'pop', 'typewriter']) {
-        await scope.getByRole('combobox', { name: entrance }).selectOption(choice)
-        const time = choice === 'fade' ? `Fade-in of ${text(2)} in seconds` : `Entrance time of ${text(2)} in seconds`
-        for (const control of [
-          scope.getByRole('combobox', { name: entrance }),
-          scope.getByRole('spinbutton', { name: time }),
-          scope.getByRole('spinbutton', { name: `Fade-out of ${text(2)} in seconds` }),
+      for (const [arrives, leaves] of [['fade', 'fade'], ['slide-up', 'slide-down'], ['pop', 'pop'], ['typewriter', 'typewriter']]) {
+        for (const [menuName, choice, timeName] of [
+          [entrance, arrives, arrives === 'fade' ? 'Fade-in' : 'Entrance time'],
+          [`Exit of ${text(2)}`, leaves, leaves === 'fade' ? 'Fade-out' : 'Exit time'],
         ]) {
-          await expectWithin(control, scope, { axis: 'x', what: `${what}, ${choice}, at ${width}px` })
+          const menu = scope.getByRole('combobox', { name: menuName })
+          const time = scope.getByRole('spinbutton', { name: `${timeName} of ${text(2)} in seconds` })
+          await menu.selectOption(choice)
+          await expect(time).toBeVisible()
+          for (const control of [menu, time]) {
+            await expectWithin(control, scope, { axis: 'x', what: `${what}, ${menuName}, ${choice}, at ${width}px` })
+          }
+          // The menu and its time are one item, so a narrow row never starts a
+          // line with "over", away from what it says the length of.
+          const [menuBox, timeBox] = await Promise.all([menu.boundingBox(), time.boundingBox()])
+          const middle = ({ y, height }: { y: number; height: number }) => y + height / 2
+          expect(
+            Math.abs(middle(menuBox!) - middle(timeBox!)),
+            `${what}, ${menuName}, ${choice}: the time beside the menu`,
+          ).toBeLessThanOrEqual(3)
         }
-        // The menu and its time are one item, so a narrow row never starts a
-        // line with "over", away from what it says the length of.
-        const [menu, box] = await Promise.all([
-          scope.getByRole('combobox', { name: entrance }).boundingBox(),
-          scope.getByRole('spinbutton', { name: time }).boundingBox(),
-        ])
-        const middle = ({ y, height }: { y: number; height: number }) => y + height / 2
-        expect(Math.abs(middle(menu!) - middle(box!)), `${what}, ${choice}: the time beside the menu`).toBeLessThanOrEqual(3)
-        await expectNoHorizontalScroll(page, `${what}, ${choice}`)
+        await expectNoHorizontalScroll(page, `${what}, ${arrives} and ${leaves}`)
       }
     }
     await check(row, 'the text row')

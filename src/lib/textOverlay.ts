@@ -262,6 +262,14 @@ export interface TextOverlaySpec {
    */
   entrance?: TextEntrance
   /**
+   * How the text leaves, when it does more than fade out (#1424): an
+   * entrance played backwards over the end of its window. Absent is the
+   * *Fade out* exit, which every text saved before it reads as. It takes
+   * `fadeOut`'s place as `entrance` takes `fadeIn`'s: a text never holds
+   * this and a fade-out above 0 together.
+   */
+  exit?: TextExit
+  /**
    * Subtitle-import provenance (#249): `true` on overlays created by the
    * SRT import, absent on hand-made ones — the persisted marker the default
    * subtitle style (#250) targets. Absent-as-default like every
@@ -301,8 +309,35 @@ export const TEXT_ENTRANCE_LABELS: Record<TextEntranceChoice, string> = {
   typewriter: 'Typewriter',
 }
 
-/** Seconds an entrance takes when the text had no fade-in to keep. */
+/** Seconds an entrance or an exit takes when the text had no fade to keep. */
 export const DEFAULT_TEXT_ENTRANCE = 0.5
+
+/** The exits a text overlay can make (#1424), in the menu's order: each entrance, played backwards. */
+export const TEXT_EXITS = ['fade', 'slide-down', 'pop', 'typewriter'] as const
+export type TextExitChoice = (typeof TEXT_EXITS)[number]
+/** Every exit but *Fade out*, which is stored as `fadeOut`. */
+export type TextExitKind = Exclude<TextExitChoice, 'fade'>
+
+/** A stored exit: which one, and its length in seconds. > 0. */
+export interface TextExit {
+  kind: TextExitKind
+  duration: number
+}
+
+export const TEXT_EXIT_LABELS: Record<TextExitChoice, string> = {
+  fade: 'Fade out',
+  'slide-down': 'Slide down',
+  pop: 'Pop',
+  typewriter: 'Typewriter',
+}
+
+/** The entrance each exit plays backwards. */
+const ENTRANCE_OF_EXIT: Record<TextExitChoice, TextEntranceChoice> = {
+  fade: 'fade',
+  'slide-down': 'slide-up',
+  pop: 'pop',
+  typewriter: 'typewriter',
+}
 
 /** Whether a value names an entrance that is stored as one. */
 export function isTextEntranceKind(value: unknown): value is TextEntranceKind {
@@ -333,6 +368,30 @@ export function withTextEntrance<T extends { fadeIn?: number; entrance?: TextEnt
   const kept = entrance?.duration ?? text.fadeIn ?? 0
   const duration = kept > 0 ? kept : Math.min(DEFAULT_TEXT_ENTRANCE, window)
   return { ...rest, fadeIn: 0, entrance: { kind: choice, duration } } as T
+}
+
+/** Whether a value names an exit that is stored as one. */
+export function isTextExitKind(value: unknown): value is TextExitKind {
+  return value !== 'fade' && (TEXT_EXITS as readonly unknown[]).includes(value)
+}
+
+/** What the Exit menu shows for a text, or for its copied style. */
+export function textExitChoice(text: Pick<TextOverlaySpec, 'exit'>): TextExitChoice {
+  return text.exit?.kind ?? 'fade'
+}
+
+/** The text, or its copied style, with its exit switched (#1424), by the rule `withTextEntrance` follows. */
+export function withTextExit<T extends { fadeOut?: number; exit?: TextExit }>(
+  text: T,
+  choice: TextExitChoice,
+  window = Infinity,
+): T {
+  if (textExitChoice(text) === choice) return text
+  const { exit, ...rest } = text
+  if (choice === 'fade') return { ...rest, fadeOut: exit?.duration ?? 0 } as T
+  const kept = exit?.duration ?? text.fadeOut ?? 0
+  const duration = kept > 0 ? kept : Math.min(DEFAULT_TEXT_ENTRANCE, window)
+  return { ...rest, fadeOut: 0, exit: { kind: choice, duration } } as T
 }
 
 /** A text overlay in the timeline state. The id is the edit handle. */
@@ -400,6 +459,12 @@ export function isValidTextOverlaySpec(spec: TextOverlaySpec): boolean {
         Number.isFinite(spec.entrance.duration) &&
         spec.entrance.duration > 0 &&
         !((spec.fadeIn ?? 0) > 0))) &&
+    // An exit (#1424), the same in the fade-out's place.
+    (spec.exit === undefined ||
+      (isTextExitKind(spec.exit.kind) &&
+        Number.isFinite(spec.exit.duration) &&
+        spec.exit.duration > 0 &&
+        !((spec.fadeOut ?? 0) > 0))) &&
     (spec.subtitle === undefined || typeof spec.subtitle === 'boolean') &&
     // Style overrides (#250) only mean anything on a subtitle overlay, and
     // must name known style fields with no repeats.
@@ -419,7 +484,9 @@ const clamp = (value: number, min: number, max: number) => Math.min(Math.max(val
  * centre within the frame, size within its bounds, and fades (#177)
  * non-negative with the pair never exceeding the duration — `fadeIn` keeps
  * its value first and `fadeOut` absorbs the shortfall, the audio-track fade
- * rule (#104). An entrance (#1422) takes the fade-in's place in that rule.
+ * rule (#104). An entrance (#1422) takes the fade-in's place in that rule,
+ * and an exit (#1424) the fade-out's; an exit left no time at all is gone,
+ * since a stored one lasts longer than 0.
  * Returns the same object when nothing changes, so no-op edits
  * are cheap to detect.
  */
@@ -430,7 +497,9 @@ export function clampTextOverlay(text: TextOverlay): TextOverlay {
   const size = clamp(text.size, MIN_TEXT_SIZE, MAX_TEXT_SIZE)
   const fadeIn = clamp(text.fadeIn ?? 0, 0, text.duration)
   const entering = Math.min(text.entrance?.duration ?? 0, text.duration)
-  const fadeOut = clamp(text.fadeOut ?? 0, 0, text.duration - Math.max(fadeIn, entering))
+  const left = text.duration - Math.max(fadeIn, entering)
+  const fadeOut = clamp(text.fadeOut ?? 0, 0, left)
+  const leaving = Math.min(text.exit?.duration ?? 0, left)
   if (
     offset === text.offset &&
     x === text.x &&
@@ -438,12 +507,14 @@ export function clampTextOverlay(text: TextOverlay): TextOverlay {
     size === text.size &&
     fadeIn === (text.fadeIn ?? 0) &&
     fadeOut === (text.fadeOut ?? 0) &&
-    entering === (text.entrance?.duration ?? 0)
+    entering === (text.entrance?.duration ?? 0) &&
+    leaving === (text.exit?.duration ?? 0)
   ) {
     return text
   }
+  const { exit, ...rest } = text
   return {
-    ...text,
+    ...rest,
     offset,
     x,
     y,
@@ -451,6 +522,7 @@ export function clampTextOverlay(text: TextOverlay): TextOverlay {
     fadeIn,
     fadeOut,
     ...(text.entrance === undefined ? {} : { entrance: { kind: text.entrance.kind, duration: entering } }),
+    ...(exit === undefined || leaving <= 0 ? {} : { exit: { kind: exit.kind, duration: leaving } }),
   }
 }
 
@@ -471,6 +543,8 @@ export function textOverlaysEqual(a: TextOverlay, b: TextOverlay): boolean {
     (a.fadeOut ?? 0) === (b.fadeOut ?? 0) &&
     a.entrance?.kind === b.entrance?.kind &&
     a.entrance?.duration === b.entrance?.duration &&
+    a.exit?.kind === b.exit?.kind &&
+    a.exit?.duration === b.exit?.duration &&
     (a.subtitle ?? false) === (b.subtitle ?? false) &&
     // Overrides are stored normalized (canonical order, no repeats — see
     // normalizeStyleOverrides), so positional comparison is equality.
@@ -512,46 +586,70 @@ export interface TextMotion {
   opacity: number
   /**
    * The beginning of its content that shows, while *Typewriter* types it
-   * (#1423). The rest is not drawn, but keeps its room. Absent once the
-   * whole text shows.
+   * (#1423) or takes it away again (#1424). The rest is not drawn, but keeps
+   * its room. Absent while the whole text shows.
    */
   typed?: string
 }
 
 /**
+ * The text `elapsed` seconds into an entrance: linear 0→1 for a fade-in
+ * (#177); lower and rising for *Slide up*, small and growing for *Pop*
+ * (#1422), each with an opacity of its own; and its first letters, in full,
+ * for *Typewriter* (#1423). Once it is over the offset is exactly 0 and the
+ * scale and the opacity exactly 1.
+ */
+function entranceMotion(text: TextOverlay, entrance: TextEntranceChoice, duration: number, elapsed: number): TextMotion {
+  const progress = duration > 0 ? Math.min(elapsed / duration, 1) : 1
+  if (progress === 1) return { offsetY: 0, scale: 1, opacity: 1 }
+  switch (entrance) {
+    case 'fade':
+      return { offsetY: 0, scale: 1, opacity: progress }
+    case 'slide-up':
+      return { offsetY: SLIDE_UP_DISTANCE * text.size * (1 - easeOut(progress)), scale: 1, opacity: progress }
+    case 'pop':
+      return {
+        offsetY: 0,
+        scale: POP_START_SCALE + (1 - POP_START_SCALE) * easeOutBack(progress),
+        opacity: Math.min(progress / POP_FADE, 1),
+      }
+    case 'typewriter': {
+      const typed = typedText(text.content, progress)
+      return { offsetY: 0, scale: 1, opacity: 1, ...(typed === text.content ? {} : { typed }) }
+    }
+  }
+}
+
+/**
  * The text's place, size and opacity at a sequence time: opacity 0 outside
- * the window, otherwise the entrance (#1422) and the fades (#177) — linear
- * 0→1 over the first `fadeIn` seconds and 1→0 over the last `fadeOut`
- * seconds, taking the minimum where ramps meet, exactly the audio-track
- * envelope shape (`audioTrackGainAt`, #104). An entrance's own opacity
- * stands where the fade-in's ramp would, except that *Typewriter* has none:
- * a typed letter is there in full. Once the entrance is over the offset is
- * exactly 0 and the scale exactly 1.
+ * the window, otherwise its entrance, or the fade-in that stands for one,
+ * and its exit (#1424). An exit is the same entrance read from the window's
+ * end: the picture some time before the end is the one the entrance shows
+ * that time after its start. The two never overlap (`clampTextOverlay`), so
+ * at most one of them moves the text; where fades meet, the lower opacity
+ * counts, the audio-track envelope shape (`audioTrackGainAt`, #104).
  *
  * The single source of truth for both renderers: the preview sets it as the
- * element's CSS transform and opacity and hides what is not typed yet, and
- * the export draws the canvas text from it (#66 pattern), so an entrance cannot render differently in the two.
+ * element's CSS transform and opacity and hides what is not typed, and the
+ * export draws the canvas text from it (#66 pattern), so neither an entrance
+ * nor an exit can render differently in the two.
  */
 export function textMotionAt(text: TextOverlay, sequenceTime: number): TextMotion {
   if (!textActiveAt(text, sequenceTime)) return { offsetY: 0, scale: 1, opacity: 0 }
   const into = sequenceTime - text.offset
-  const { entrance } = text
-  const entering = entrance?.duration ?? text.fadeIn ?? 0
-  const progress = entering > 0 ? Math.min(into / entering, 1) : 1
-  const fadeOut = text.fadeOut ?? 0
-  const outRamp = fadeOut > 0 ? Math.min((text.duration - into) / fadeOut, 1) : 1
-  const popping = entrance?.kind === 'pop'
-  const typing = entrance?.kind === 'typewriter' && progress < 1
-  const typed = typing ? typedText(text.content, progress) : text.content
-  const inRamp = typing ? 1 : popping ? Math.min(progress / POP_FADE, 1) : progress
+  const arriving = entranceMotion(text, textEntranceChoice(text), text.entrance?.duration ?? text.fadeIn ?? 0, into)
+  const leaving = entranceMotion(
+    text,
+    ENTRANCE_OF_EXIT[textExitChoice(text)],
+    text.exit?.duration ?? text.fadeOut ?? 0,
+    text.duration - into,
+  )
+  const typed = arriving.typed ?? leaving.typed
   return {
-    offsetY:
-      entrance?.kind === 'slide-up' && progress < 1
-        ? SLIDE_UP_DISTANCE * text.size * (1 - easeOut(progress))
-        : 0,
-    scale: popping && progress < 1 ? POP_START_SCALE + (1 - POP_START_SCALE) * easeOutBack(progress) : 1,
-    opacity: Math.min(inRamp, outRamp),
-    ...(typed === text.content ? {} : { typed }),
+    offsetY: arriving.offsetY + leaving.offsetY,
+    scale: arriving.scale * leaving.scale,
+    opacity: Math.min(arriving.opacity, leaving.opacity),
+    ...(typed === undefined ? {} : { typed }),
   }
 }
 
@@ -563,8 +661,8 @@ export function textMotionAt(text: TextOverlay, sequenceTime: number): TextMotio
  * fields of every `subtitle: true` overlay (see `applySubtitleStyle`), so
  * the preview and export render restyled subtitles through the existing
  * text draw path with zero new rendering code. Timing (`offset`/`duration`)
- * and `content` come from the cue, never from the style; fades are not
- * part of the subtitle look either.
+ * and `content` come from the cue, never from the style; fades, an
+ * entrance and an exit are not part of the subtitle look either.
  */
 
 /** The style fields the default subtitle style governs, in canonical

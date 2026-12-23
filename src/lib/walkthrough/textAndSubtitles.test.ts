@@ -81,7 +81,7 @@ describe('text walkthroughs (#1307, batch 3)', () => {
     expect(shownId(currentStep(TEXT_PROPERTIES_WALKTHROUGH, project(['t1'], [], all)))).toBe('finish')
   })
 
-  it('Fade-in and fade-out: a text overlay, then its Entrance, then Fade out; removing the overlay goes back', () => {
+  it('Fade-in and fade-out: a text overlay, then its Entrance, then its Exit; removing the overlay goes back', () => {
     const at = (texts: readonly string[], acknowledged: readonly string[] = []) =>
       currentStep(TEXT_FADE_WALKTHROUGH, project(texts, [], acknowledged))
     expect(shownId(at([]))).toBe('open-add-menu')
@@ -98,7 +98,12 @@ describe('text walkthroughs (#1307, batch 3)', () => {
     const fadeOut = at(['t1'], ['text-fade-in@t1'])
     expect(shownId(fadeOut)).toBe('text-fade-out')
     if (fadeOut.kind !== 'step') throw new Error('expected a step')
-    expect(fadeOut.step.target(project(['t1']))?.selector).toBe(`${LIST} [aria-label="Fade-out of text overlay at position 1 in seconds"]`)
+    const out = fadeOut.step.target(project(['t1'], [`${LIST} [aria-label="Exit of text overlay at position 1"]`]))
+    expect([out, ...(out?.also ?? [])].map((each) => each?.selector)).toEqual([
+      `${LIST} [aria-label="Exit of text overlay at position 1"]`,
+      `${LIST} [aria-label="Fade-out of text overlay at position 1 in seconds"]`,
+      `${LIST} [aria-label="Exit time of text overlay at position 1 in seconds"]`,
+    ])
     expect(shownId(at(['t1'], ['text-fade-in@t1', 'text-fade-out@t1']))).toBe('finish')
     expect(shownId(at([], ['text-fade-in@t1', 'text-fade-out@t1']))).toBe('open-add-menu')
   })

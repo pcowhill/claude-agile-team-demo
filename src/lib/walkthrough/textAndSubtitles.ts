@@ -64,7 +64,7 @@ export const TEXT_OVERLAY_WALKTHROUGH: Walkthrough = {
  * **The properties** (#1307, batch 3): a text overlay, then its
  * properties in the order its row shows them, each a settings step with
  * **Next**: the words, when it shows, where, the font, the size, and the
- * colour with Bold and Italic. The entrance and the fades have a
+ * colour with Bold and Italic. The entrance and the exit have a
  * walkthrough of their own.
  */
 export const TEXT_PROPERTIES_WALKTHROUGH: Walkthrough = {
@@ -102,14 +102,14 @@ export const TEXT_PROPERTIES_WALKTHROUGH: Walkthrough = {
     ),
   ],
   finish:
-    'Done: that is every property of a text overlay but its entrance and fades. Each change you made is one step for **Undo**. The **Inspector** shows the same properties for a selected text overlay.',
+    'Done: that is every property of a text overlay but its entrance and exit. Each change you made is one step for **Undo**. The **Inspector** shows the same properties for a selected text overlay.',
 }
 
 /**
  * **Fade-in and fade-out** (#1307, batch 3): a text overlay, then its
- * **Entrance** with its time and **Fade out**, each a settings step with
- * **Next**. The time's field is named for the entrance (#1422), so the first
- * step takes whichever of the two the row shows.
+ * **Entrance** and its **Exit**, each a settings step with **Next**. The
+ * time's field is named for the entrance (#1422) or the exit (#1424), so a
+ * step takes whichever the row shows.
  */
 export const TEXT_FADE_WALKTHROUGH: Walkthrough = {
   id: 'text-fade',
@@ -124,8 +124,8 @@ export const TEXT_FADE_WALKTHROUGH: Walkthrough = {
     ),
     textSettingStep(
       'text-fade-out',
-      'And in **Fade out**, how many seconds it takes to disappear at the end of its window. Then press **Next**.',
-      (position) => `Fade-out of ${position} in seconds`,
+      '**Exit** is how it leaves, the same four played backwards. Type how many seconds it takes in **over** beside it. With **Fade out**, 0 makes it disappear at once. Then press **Next**.',
+      (position) => [`Exit of ${position}`, `Fade-out of ${position} in seconds`, `Exit time of ${position} in seconds`],
     ),
   ],
   finish:

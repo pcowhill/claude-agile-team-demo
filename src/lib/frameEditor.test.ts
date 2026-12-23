@@ -1335,6 +1335,22 @@ describe('the text editor still (#424)', () => {
     expect(at(3)).toBeCloseTo(3.999, 10)
   })
 
+  it('draws the last moment before an exit already running at the middle (#1424)', () => {
+    const at = (duration: number, entrance?: number) =>
+      textEditorSequenceTime(state, {
+        offset: 1,
+        duration: 3,
+        exit: { kind: 'pop', duration },
+        ...(entrance === undefined ? {} : { entrance: { kind: 'pop' as const, duration: entrance } }),
+      })
+    expect(at(1)).toBe(2.5)
+    expect(at(2)).toBe(2)
+    expect(at(3)).toBe(1)
+    // Between the two, however little room they leave.
+    expect(at(1, 2)).toBe(3)
+    expect(at(2, 1)).toBe(2)
+  })
+
   it('keys the still on everything the draw reads, since the text is drawn rather than bypassed', () => {
     const base = textFrameKey(title)
     expect(textFrameKey({ ...title, x: 0.3 })).not.toBe(base)
@@ -1345,6 +1361,7 @@ describe('the text editor still (#424)', () => {
     expect(textFrameKey({ ...title, bold: true })).not.toBe(base)
     expect(textFrameKey({ ...title, offset: 2 })).not.toBe(base)
     expect(textFrameKey({ ...title, entrance: { kind: 'pop', duration: 1 } })).not.toBe(base)
+    expect(textFrameKey({ ...title, exit: { kind: 'pop', duration: 1 } })).not.toBe(base)
     // Provenance and overrides change nothing about the picture.
     expect(textFrameKey({ ...title, subtitle: true, styleOverrides: ['x'] })).toBe(base)
     expect(textFrameKey({ ...title, id: 't2' })).not.toBe(base)

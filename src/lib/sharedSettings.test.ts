@@ -28,7 +28,7 @@ import type { VideoOverlay } from './videoOverlay'
 import type { RedactionRegion } from './redaction'
 import type { SpotlightRegion } from './spotlight'
 import type { TextOverlay } from './textOverlay'
-import { DEFAULT_TEXT, textEntranceChoice, withTextEntrance } from './textOverlay'
+import { DEFAULT_TEXT, textEntranceChoice, textExitChoice, withTextEntrance, withTextExit } from './textOverlay'
 import { defaultShapeGroup, withShapeEntrance } from './shapes'
 import type { ShapeGroup } from './shapes'
 import { copyElementSettings } from './settingsClipboard'
@@ -218,6 +218,25 @@ describe('several texts and several shape groups (#1145, step 5b)', () => {
       { kind: 'slide-up', duration: 0.4 },
     ])
     expect(sharedReading((next.texts ?? []).map(textOf), 'text-style', textEntranceChoice)).toEqual({ state: 'same', value: 'slide-up' })
+  })
+
+  it("switches every text's exit, each keeping its own length and its entrance (#1424)", () => {
+    const quick = text({ fadeOut: 0.3 })
+    const popping = text({ id: 'x2', duration: 1, entrance: { kind: 'pop', duration: 0.8 } })
+    const all = [quick, popping]
+    expect(sharedReading(all.map(textOf), 'text-style', textExitChoice)).toEqual({ state: 'same', value: 'fade' })
+    const next = timelineReducer(
+      { entries: [], transitions: [], texts: all },
+      {
+        type: 'settings-pasted-to-each',
+        targets: settingsForEach(all.map(textOf), 'text-style', (own) => withTextExit(own, 'slide-down')),
+      },
+    )
+    expect(next.texts?.map((overlay) => overlay.exit?.kind)).toEqual(['slide-down', 'slide-down'])
+    expect(next.texts?.[0].exit?.duration).toBe(0.3)
+    // Half a second, fitted to what its entrance leaves.
+    expect(next.texts?.[1].exit?.duration).toBeCloseTo(0.2, 10)
+    expect(next.texts?.[1].entrance).toEqual({ kind: 'pop', duration: 0.8 })
   })
 
   it('clamps a text fade to each text\'s own window', () => {

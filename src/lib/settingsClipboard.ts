@@ -5,7 +5,7 @@ import type { MainsHz } from './cleanUpVoice'
 import type { RedactionRegion } from './redaction'
 import type { SpotlightRegion } from './spotlight'
 import type { BackgroundFill } from './backgroundFill'
-import type { TextEntrance, TextFontId } from './textOverlay'
+import type { TextEntrance, TextExit, TextFontId } from './textOverlay'
 import type { ShapeGroup } from './shapes'
 import type { AudioTrack, TimelineEntry, TextOverlay } from './timeline'
 import { isSlateEntry, isStillEntry } from './timeline'
@@ -107,6 +107,8 @@ export interface TextStyleSettings {
   fadeOut: number
   /** The entrance (#1422), when it is not *Fade in*; `fadeIn` is then 0. */
   entrance?: TextEntrance
+  /** The exit (#1424), when it is not *Fade out*; `fadeOut` is then 0. */
+  exit?: TextExit
 }
 
 /**
@@ -293,6 +295,7 @@ export function copyElementSettings(
           fadeIn: text.fadeIn ?? 0,
           fadeOut: text.fadeOut ?? 0,
           ...(text.entrance === undefined ? {} : { entrance: { ...text.entrance } }),
+          ...(text.exit === undefined ? {} : { exit: { ...text.exit } }),
         },
       }
     }

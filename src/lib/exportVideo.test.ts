@@ -1075,6 +1075,9 @@ describe('textDraw (#142)', () => {
     // Typed: the lines as far as they go, each keeping its place in `lines` (#1423).
     const typing = textDraw({ ...two, entrance: { kind: 'typewriter', duration: 2 } }, 640, 360, 2.5)
     expect(typing).toEqual({ ...still, typedLines: ['a'] })
+    // An exit is drawn from the same function (#1424), here half a second from the end.
+    const leaving = textDraw({ ...two, exit: { kind: 'typewriter', duration: 2 } }, 640, 360, two.offset + two.duration - 0.5)
+    expect(leaving).toEqual({ ...still, typedLines: ['a'] })
     // Once it is over, the draw is the plain text's.
     expect(textDraw({ ...two, entrance: { kind: 'pop', duration: 2 } }, 640, 360, 4)).toEqual(still)
   })

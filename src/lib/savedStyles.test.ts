@@ -217,6 +217,11 @@ describe('a stored style this build cannot read (#1426)', () => {
     expect(loadSavedStyles(memory([on, off]))).toEqual([on, off])
   })
 
+  it('a style holding an exit is read back whole (#1424)', () => {
+    const leaving = { name: 'Off', settings: { 'text-style': { ...style, fadeOut: 0, exit: { kind: 'slide-down' as const, duration: 0.5 } } } }
+    expect(loadSavedStyles(memory([leaving]))).toEqual([leaving])
+  })
+
   it('a style holding an entrance is read back whole (#1422)', () => {
     const popping = { name: 'Pop', settings: { 'text-style': { ...style, entrance: { kind: 'pop' as const, duration: 0.5 } } } }
     expect(loadSavedStyles(memory([popping]))).toEqual([popping])

@@ -3719,8 +3719,8 @@ function reduceTimelineCollections(
           // placement.
           // The entrance travels with them (#1422), as a shape group's does:
           // a copied slide replaces the target's fade-in, and a copied fade
-          // replaces its slide.
-          const { entrance: _entrance, ...rest } = existing
+          // replaces its slide. So does the exit (#1424).
+          const { entrance: _entrance, exit: _exit, ...rest } = existing
           let candidate: TextOverlay = {
             ...rest,
             x: style.x,
@@ -3733,6 +3733,7 @@ function reduceTimelineCollections(
             fadeIn: style.fadeIn,
             fadeOut: style.fadeOut,
             ...(style.entrance === undefined ? {} : { entrance: { ...style.entrance } }),
+            ...(style.exit === undefined ? {} : { exit: { ...style.exit } }),
           }
           if (!isValidTextOverlaySpec(candidate)) return state
           if (existing.subtitle === true) {

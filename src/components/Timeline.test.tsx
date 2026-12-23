@@ -1460,13 +1460,63 @@ describe('text overlays (#139)', () => {
     expect(fadeIn()).toHaveValue(0)
   })
 
-  it('Duplicate keeps the entrance (#1422)', async () => {
+  it("Exit swaps the fade-out for the exit's time, beside an entrance; each change is one undo step (#1424)", async () => {
+    render(<App />)
+    await chooseFromAddMenu(ADD_TEXT)
+    const position = 'text overlay at position 1'
+    const exit = () => screen.getByRole('combobox', { name: `Exit of ${position}` })
+    const fadeOut = () => screen.queryByRole('spinbutton', { name: `Fade-out of ${position} in seconds` })
+    const time = () => screen.queryByRole('spinbutton', { name: `Exit time of ${position} in seconds` })
+    const entrance = () => screen.getByRole('combobox', { name: `Entrance of ${position}` })
+    const entranceTime = () => screen.getByRole('spinbutton', { name: `Entrance time of ${position} in seconds` })
+    const type = async (field: HTMLElement, value: string) => {
+      await userEvent.clear(field)
+      await userEvent.type(field, value)
+      await userEvent.tab()
+    }
+    const undo = async () => await userEvent.click(screen.getByRole('button', { name: 'Undo last timeline edit' }))
+    expect(exit()).toHaveValue('fade')
+    expect(within(exit()).getAllByRole('option').map((option) => option.textContent)).toEqual(['Fade out', 'Slide down', 'Pop', 'Typewriter'])
+    expect(fadeOut()).toHaveValue(0)
+
+    await userEvent.selectOptions(exit(), 'slide-down')
+    expect(fadeOut()).toBeNull()
+    expect(time()).toHaveValue(0.5)
+    await type(time()!, '1.5')
+    await userEvent.selectOptions(entrance(), 'pop')
+    // Both hold, and the exit has what the entrance leaves of the 3 s.
+    await type(entranceTime(), '2')
+    expect(entranceTime()).toHaveValue(2)
+    expect([exit(), time()].map((each) => (each as HTMLInputElement).value)).toEqual(['slide-down', '1'])
+    // The whole window leaves none, so there is no exit to choose either.
+    await type(entranceTime(), '3')
+    expect(exit()).toHaveValue('fade')
+    await userEvent.selectOptions(exit(), 'pop')
+    expect(exit()).toHaveValue('fade')
+
+    // Choosing it did nothing, so the first undo takes back the 3.
+    await undo()
+    expect([entranceTime(), time()].map((each) => (each as HTMLInputElement).value)).toEqual(['2', '1'])
+    await undo()
+    expect(time()).toHaveValue(1.5)
+    await undo()
+    expect(entrance()).toHaveValue('fade')
+    await undo()
+    expect(time()).toHaveValue(0.5)
+    await undo()
+    expect(exit()).toHaveValue('fade')
+    expect(fadeOut()).toHaveValue(0)
+  })
+
+  it('Duplicate keeps the entrance (#1422) and the exit (#1424)', async () => {
     render(<App />)
     await chooseFromAddMenu(ADD_TEXT)
     await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Entrance of text overlay at position 1' }), 'pop')
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Exit of text overlay at position 1' }), 'slide-down')
     await userEvent.click(screen.getByRole('button', { name: 'More actions for text overlay at position 1' }))
     await userEvent.click(screen.getByRole('menuitem', { name: 'Duplicate' }))
     expect(screen.getByRole('combobox', { name: 'Entrance of text overlay at position 2' })).toHaveValue('pop')
+    expect(screen.getByRole('combobox', { name: 'Exit of text overlay at position 2' })).toHaveValue('slide-down')
   })
 
   it('removes an overlay; the lane disappears with the last one', async () => {

@@ -1,6 +1,7 @@
 /**
  * The *Typewriter* entrance's letters (#1423): which part of a text has been
- * typed at a moment, and where that part stands in the finished text.
+ * typed at a moment, and where that part stands in the finished text. Its
+ * exit (#1424) is the same read backwards, so its last letter goes first.
  */
 
 let segmenter: Intl.Segmenter | undefined

@@ -168,7 +168,7 @@ test.describe('text walkthroughs (#1307)', () => {
     await expect(bubble(page)).toContainText('every property of a text overlay')
   })
 
-  test('Fade-in and fade-out, from a set-up project: Entrance and its time, then Fade out, each with Next', async ({ page }) => {
+  test('Fade-in and fade-out, from a set-up project: Entrance and its time, then Exit and its own, each with Next', async ({ page }) => {
     await setUp(page)
     await startWalkthrough(page, ...FADES)
     await showList(page)
@@ -178,8 +178,8 @@ test.describe('text walkthroughs (#1307)', () => {
     await expectBubbleClear(page, 'Fade in')
     await type(page, `Fade-in of ${POSITION} in seconds`, '0.5')
     await next(page)
-    expect(await expectStep(page, 'text-fade-out')).toContain('out')
-    await expectBubbleClear(page, 'Fade out')
+    expect(await expectStep(page, 'text-fade-out')).toContain('Exit')
+    await expectBubbleClear(page, 'Exit')
     await type(page, `Fade-out of ${POSITION} in seconds`, '0.5')
     await next(page)
 

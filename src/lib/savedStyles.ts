@@ -18,6 +18,7 @@ import {
   asRecord,
   asString,
   asTextEntrance,
+  asTextExit,
   asVolume,
 } from './projectFile'
 import { storageName } from './storageNames'
@@ -146,6 +147,7 @@ const READERS: { [G in StyleGroup]: Read<NonNullable<CopiedSettings[G]>> } = {
     fadeIn: asNonNegative,
     fadeOut: asNonNegative,
     entrance: optional(asTextEntrance),
+    exit: optional(asTextExit),
   }),
 }
 

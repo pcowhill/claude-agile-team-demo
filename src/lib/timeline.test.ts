@@ -4443,6 +4443,16 @@ describe('settings-pasted (#315)', () => {
     expect([faded.fadeIn, faded.fadeOut]).toEqual([1, 0.5])
   })
 
+  it("a text's exit travels with its style, replacing the target's fade-out, and back (#1424)", () => {
+    const sliding: TextOverlay = { ...DEFAULT_TEXT, id: 'x1', fadeIn: 0.2, exit: { kind: 'slide-down', duration: 0.8 } }
+    const fading: TextOverlay = { ...DEFAULT_TEXT, id: 'x2', fadeIn: 1, fadeOut: 0.5 }
+    const state: TimelineState = { ...stateOf(['a', 20]), texts: [sliding, fading] }
+    const slid = textsOf(paste(state, 'text', 'x2', copyElementSettings('text', sliding)!))[1]
+    expect(slid).toEqual({ ...sliding, id: 'x2', fadeOut: 0 })
+    const faded = textsOf(paste(state, 'text', 'x1', copyElementSettings('text', fading)!))[0]
+    expect(faded).toEqual({ ...fading, id: 'x1' })
+  })
+
   it('an entrance pasted onto a subtitle pins nothing: it is no part of the default style (#1422)', () => {
     const subtitle: TextOverlay = { ...DEFAULT_TEXT, ...DEFAULT_SUBTITLE_STYLE, id: 'x1', subtitle: true }
     const state: TimelineState = { ...stateOf(['a', 20]), texts: [subtitle] }

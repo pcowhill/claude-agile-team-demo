@@ -120,10 +120,14 @@ import {
   subtitleStylesEqual,
   TEXT_ENTRANCES,
   TEXT_ENTRANCE_LABELS,
+  TEXT_EXITS,
+  TEXT_EXIT_LABELS,
   textEntranceChoice,
+  textExitChoice,
   withTextEntrance,
+  withTextExit,
 } from '../lib/textOverlay'
-import type { SubtitleStyle, TextEntranceChoice, TextOverlay } from '../lib/textOverlay'
+import type { SubtitleStyle, TextOverlay } from '../lib/textOverlay'
 import { FontSelect } from './FontSelect'
 import { MIN_OVERLAY_SIZE, overlayOutputDuration, overlayPlacementOf } from '../lib/videoOverlay'
 import type { OverlayMoveSpec } from '../lib/overlayMove'
@@ -680,6 +684,7 @@ const textSpecOf = ({
   fadeIn,
   fadeOut,
   entrance,
+  exit,
   subtitle,
   styleOverrides,
 }: TextOverlaySpec): TextOverlaySpec => ({
@@ -696,6 +701,7 @@ const textSpecOf = ({
   ...(fadeIn === undefined ? {} : { fadeIn }),
   ...(fadeOut === undefined ? {} : { fadeOut }),
   ...(entrance === undefined ? {} : { entrance }),
+  ...(exit === undefined ? {} : { exit }),
   // The subtitle-import marker (#249) rides along so edits never strip it;
   // so does the override record (#250) — the reducer recomputes it anyway.
   ...(subtitle === undefined ? {} : { subtitle }),
@@ -1536,6 +1542,49 @@ function CleanUpFields({
         </LabelledField>
       )}
     </>
+  )
+}
+
+/**
+ * A text's **Entrance** or **Exit** (#1422, #1424): the menu, and in
+ * `children` the field for the time it takes. `value` is '' while the texts
+ * selected differ, which the menu shows as Mixed.
+ */
+function TextMotionFields<Choice extends string>({
+  name,
+  of,
+  value,
+  choices,
+  labels,
+  onChoose,
+  children,
+}: {
+  name: 'Entrance' | 'Exit'
+  of: string
+  value: Choice | ''
+  choices: readonly Choice[]
+  labels: Record<Choice, string>
+  onChoose: (choice: Choice) => void
+  children: ReactNode
+}) {
+  return (
+    <span className="timeline-entrance">
+      <LabelledField text={name}>
+        <select aria-label={`${name} of ${of}`} value={value} onChange={(event) => onChoose(event.target.value as Choice)}>
+          {value === '' && (
+            <option value="" disabled>
+              Mixed
+            </option>
+          )}
+          {choices.map((each) => (
+            <option key={each} value={each}>
+              {labels[each]}
+            </option>
+          ))}
+        </select>
+      </LabelledField>
+      {children !== false && <LabelledField text="over">{children}</LabelledField>}
+    </span>
   )
 }
 
@@ -6198,7 +6247,7 @@ export function Timeline({
    */
   const textBody = (text: TextOverlay, position: string) => {
     const editingText = editingTextId === text.id
-    const { entrance } = text
+    const { entrance, exit } = text
     const set = (change: Partial<TextOverlaySpec>) =>
       onUpdateText(text.id, { ...textSpecOf(text), ...change })
     // One line of a row holds the timing, the centre and the fades. The
@@ -6270,58 +6319,62 @@ export function Timeline({
                     {/* The entrance (#1422), as a shape group's (#690):
                         switching replaces the whole spec, since the fade-in
                         and the entrance are alternatives and the length
-                        carries over (`withTextEntrance`). */}
-                    <span className="timeline-entrance">
-                      <LabelledField text="Entrance">
-                        <select
-                          aria-label={`Entrance of ${position}`}
-                          value={textEntranceChoice(text)}
-                          onChange={(event) =>
-                            onUpdateText(
-                              text.id,
-                              withTextEntrance(textSpecOf(text), event.target.value as TextEntranceChoice, text.duration),
-                            )
-                          }
-                        >
-                          {TEXT_ENTRANCES.map((each) => (
-                            <option key={each} value={each}>
-                              {TEXT_ENTRANCE_LABELS[each]}
-                            </option>
-                          ))}
-                        </select>
-                      </LabelledField>
+                        carries over (`withTextEntrance`). The exit (#1424)
+                        is the same for the fade-out. */}
+                    <TextMotionFields
+                      name="Entrance"
+                      of={position}
+                      value={textEntranceChoice(text)}
+                      choices={TEXT_ENTRANCES}
+                      labels={TEXT_ENTRANCE_LABELS}
+                      onChoose={(choice) => onUpdateText(text.id, withTextEntrance(textSpecOf(text), choice, text.duration))}
+                    >
                       {entrance === undefined ? (
-                        <LabelledField text="over">
-                          <SecondsField
-                            label={`Fade-in of ${position} in seconds`}
-                            value={text.fadeIn ?? 0}
-                            max={text.duration}
-                            onCommit={(fadeIn) => set({ fadeIn })}
-                            unit="s"
-                          />
-                        </LabelledField>
+                        <SecondsField
+                          label={`Fade-in of ${position} in seconds`}
+                          value={text.fadeIn ?? 0}
+                          max={text.duration}
+                          onCommit={(fadeIn) => set({ fadeIn })}
+                          unit="s"
+                        />
                       ) : (
-                        <LabelledField text="over">
-                          <SecondsField
-                            label={`Entrance time of ${position} in seconds`}
-                            value={entrance.duration}
-                            min={0.1}
-                            max={text.duration}
-                            onCommit={(duration) => set({ entrance: { kind: entrance.kind, duration } })}
-                            unit="s"
-                          />
-                        </LabelledField>
+                        <SecondsField
+                          label={`Entrance time of ${position} in seconds`}
+                          value={entrance.duration}
+                          min={0.1}
+                          max={text.duration}
+                          onCommit={(duration) => set({ entrance: { kind: entrance.kind, duration } })}
+                          unit="s"
+                        />
                       )}
-                    </span>
-                    <LabelledField text="Fade out">
-                      <SecondsField
-                        label={`Fade-out of ${position} in seconds`}
-                        value={text.fadeOut ?? 0}
-                        max={text.duration}
-                        onCommit={(fadeOut) => set({ fadeOut })}
-                        unit="s"
-                      />
-                    </LabelledField>
+                    </TextMotionFields>
+                    <TextMotionFields
+                      name="Exit"
+                      of={position}
+                      value={textExitChoice(text)}
+                      choices={TEXT_EXITS}
+                      labels={TEXT_EXIT_LABELS}
+                      onChoose={(choice) => onUpdateText(text.id, withTextExit(textSpecOf(text), choice, text.duration))}
+                    >
+                      {exit === undefined ? (
+                        <SecondsField
+                          label={`Fade-out of ${position} in seconds`}
+                          value={text.fadeOut ?? 0}
+                          max={text.duration}
+                          onCommit={(fadeOut) => set({ fadeOut })}
+                          unit="s"
+                        />
+                      ) : (
+                        <SecondsField
+                          label={`Exit time of ${position} in seconds`}
+                          value={exit.duration}
+                          min={0.1}
+                          max={text.duration}
+                          onCommit={(duration) => set({ exit: { kind: exit.kind, duration } })}
+                          unit="s"
+                        />
+                      )}
+                    </TextMotionFields>
       </>
     )
     const placementEditor = visualEditors && editingText && (
@@ -6516,6 +6569,8 @@ export function Timeline({
       const entrance = sharedReading(elements, 'shape-timing', timingEntrance)
       const textEntrance = sharedReading(elements, 'text-style', textEntranceChoice)
       const textEntranceTime = sharedReading(elements, 'text-style', (settings) => settings.entrance?.duration)
+      const textExit = sharedReading(elements, 'text-style', textExitChoice)
+      const textExitTime = sharedReading(elements, 'text-style', (settings) => settings.exit?.duration)
       // The picture's Color and Orientation (#1145, step 5c-i), field by
       // field: each element keeps its other dials, look, rotation and flips.
       const setColor = (change: Partial<ColorAdjustments>) =>
@@ -6803,72 +6858,68 @@ export function Timeline({
                 {sharedCheckbox('Italic', style('italic'), (italic) => setStyle({ italic }))}
               </div>)}
               {inspectorGroup('several', 'Fades', <div className="text-overlay-controls">
-                {/* Each text switches its own entrance and keeps its own
-                    length (#1422), as shape groups do below. */}
-                <span className="timeline-entrance">
-                  <LabelledField text="Entrance">
-                    <select
-                      aria-label={`Entrance of ${who}`}
-                      value={textEntrance.state === 'same' ? textEntrance.value : ''}
-                      onChange={(event) =>
-                        apply(
-                          settingsForEach(elements, 'text-style', (own) =>
-                            withTextEntrance(own, event.target.value as TextEntranceChoice),
-                          ),
-                        )
-                      }
-                    >
-                      {textEntrance.state === 'mixed' && (
-                        <option value="" disabled>
-                          Mixed
-                        </option>
-                      )}
-                      {TEXT_ENTRANCES.map((each) => (
-                        <option key={each} value={each}>
-                          {TEXT_ENTRANCE_LABELS[each]}
-                        </option>
-                      ))}
-                    </select>
-                  </LabelledField>
-                  {/* A length means a fade-in on some and an entrance on
-                      others while they are mixed, so it shows once they agree. */}
-                  {textEntrance.state === 'same' && textEntrance.value === 'fade' && (
-                    <LabelledField text="over">
-                      {sharedNumber(style('fadeIn'), 0, {
-                        label: `Fade-in of ${who} in seconds`,
-                        max: longestWindow,
-                        onCommit: (fadeIn) => setStyle({ fadeIn }),
-                        unit: 's',
-                      })}
-                    </LabelledField>
-                  )}
-                  {textEntrance.state === 'same' && textEntrance.value !== 'fade' && (
-                    <LabelledField text="over">
-                      {sharedNumber(textEntranceTime, 0.1, {
-                        label: `Entrance time of ${who} in seconds`,
-                        min: 0.1,
-                        max: longestWindow,
-                        onCommit: (duration) =>
-                          apply(
-                            settingsForEach(elements, 'text-style', (own) =>
-                              own.entrance === undefined
-                                ? own
-                                : { ...own, entrance: { kind: own.entrance.kind, duration } },
+                {/* Each text switches its own entrance and exit and keeps
+                    their lengths (#1422, #1424), as shape groups do below. A
+                    length means a fade on some and an entrance on others
+                    while they are mixed, so it shows once they agree. */}
+                <TextMotionFields
+                  name="Entrance"
+                  of={who}
+                  value={textEntrance.state === 'same' ? textEntrance.value : ''}
+                  choices={TEXT_ENTRANCES}
+                  labels={TEXT_ENTRANCE_LABELS}
+                  onChoose={(choice) => apply(settingsForEach(elements, 'text-style', (own) => withTextEntrance(own, choice)))}
+                >
+                  {textEntrance.state === 'same' &&
+                    (textEntrance.value === 'fade'
+                      ? sharedNumber(style('fadeIn'), 0, {
+                          label: `Fade-in of ${who} in seconds`,
+                          max: longestWindow,
+                          onCommit: (fadeIn) => setStyle({ fadeIn }),
+                          unit: 's',
+                        })
+                      : sharedNumber(textEntranceTime, 0.1, {
+                          label: `Entrance time of ${who} in seconds`,
+                          min: 0.1,
+                          max: longestWindow,
+                          onCommit: (duration) =>
+                            apply(
+                              settingsForEach(elements, 'text-style', (own) =>
+                                own.entrance === undefined ? own : { ...own, entrance: { kind: own.entrance.kind, duration } },
+                              ),
                             ),
-                          ),
-                        unit: 's',
-                      })}
-                    </LabelledField>
-                  )}
-                </span>
-                <LabelledField text="Fade out">
-                  {sharedNumber(style('fadeOut'), 0, {
-                    label: `Fade-out of ${who} in seconds`,
-                    max: longestWindow,
-                    onCommit: (fadeOut) => setStyle({ fadeOut }),
-                    unit: 's',
-                  })}
-                </LabelledField>
+                          unit: 's',
+                        }))}
+                </TextMotionFields>
+                <TextMotionFields
+                  name="Exit"
+                  of={who}
+                  value={textExit.state === 'same' ? textExit.value : ''}
+                  choices={TEXT_EXITS}
+                  labels={TEXT_EXIT_LABELS}
+                  onChoose={(choice) => apply(settingsForEach(elements, 'text-style', (own) => withTextExit(own, choice)))}
+                >
+                  {textExit.state === 'same' &&
+                    (textExit.value === 'fade'
+                      ? sharedNumber(style('fadeOut'), 0, {
+                          label: `Fade-out of ${who} in seconds`,
+                          max: longestWindow,
+                          onCommit: (fadeOut) => setStyle({ fadeOut }),
+                          unit: 's',
+                        })
+                      : sharedNumber(textExitTime, 0.1, {
+                          label: `Exit time of ${who} in seconds`,
+                          min: 0.1,
+                          max: longestWindow,
+                          onCommit: (duration) =>
+                            apply(
+                              settingsForEach(elements, 'text-style', (own) =>
+                                own.exit === undefined ? own : { ...own, exit: { kind: own.exit.kind, duration } },
+                              ),
+                            ),
+                          unit: 's',
+                        }))}
+                </TextMotionFields>
               </div>)}
             </>
           )}
