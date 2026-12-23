@@ -136,7 +136,8 @@ let previewContext: AudioContext | null | undefined
 
 /**
  * Whether an element is playing a file with sound. An `<audio>` element plays
- * an audio track, which is nothing but sound. A `<video>` element says so in
+ * an audio track, so yes: one extracted from a silent video would lose its
+ * rate here, with nothing to be heard. A `<video>` element says so in
  * Gecko, the one engine this is asked in, once it has read the file's
  * metadata; until then the answer is no, and it is asked again with the next
  * gain.

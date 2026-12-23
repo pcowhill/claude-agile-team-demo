@@ -1373,11 +1373,11 @@ describe('syncOverlayReplay (#146)', () => {
   })
 })
 
-// Firefox plays a captured element at 1× whatever its playbackRate (#611),
-// so there the base replays stay out of the audio graph and audio twins
-// carry their sound. The rate itself can only be measured in a real browser
-// (e2e/export-remap.spec.ts under the firefox project); these pin the twin's
-// decisions.
+// Firefox plays a captured element whose file has no sound at 1× whatever
+// its playbackRate (#611), so there the base replays stay out of the audio
+// graph and audio twins carry their sound. What that sounds like can only be
+// measured in a real browser (e2e/export-speed-sound.spec.ts under the
+// firefox project); these pin the twin's decisions.
 
 describe('an overlay\'s speed segments and pauses in the export (#700)', () => {
   // Window from 2, trim 1 → 7: a 2× segment over the first 2 s of trim
@@ -1448,7 +1448,7 @@ describe('syncAudioTwin (#611)', () => {
   // Object.assign, not a spread: the fake's play()/pause() update the object
   // they close over, so a copy would never see its own state change.
   const twin = ({ src = '', ...overrides }: Parameters<typeof fakeTrackElement>[0] & { src?: string } = {}) =>
-    Object.assign(fakeTrackElement(overrides), { src })
+    Object.assign(fakeTrackElement(overrides), { src, playbackRate: 1 })
 
   it('follows a replay\'s gain past 1, which the replay\'s own volume cannot show (#692)', () => {
     const source = replay()
@@ -1482,10 +1482,23 @@ describe('syncAudioTwin (#611)', () => {
     expect(element.paused).toBe(false)
   })
 
-  it('is silent while the replay plays at another rate, so no sound runs at the wrong speed', () => {
+  it("plays at the replay's rate, into a speed segment and out of it (#1434)", () => {
     const element = twin({ src: 'blob:clip', paused: false, currentTime: 4 })
     syncAudioTwin(replay({ playbackRate: 0.5 }), element)
-    expect(element.paused).toBe(true)
+    expect([element.paused, element.playbackRate]).toEqual([false, 0.5])
+    syncAudioTwin(replay(), element)
+    expect([element.paused, element.playbackRate]).toEqual([false, 1])
+  })
+
+  it('may be as many seconds of the export out at any rate, so more of the source at a higher one (#1434)', () => {
+    const after = (playbackRate: number, ahead: number) => {
+      const element = twin({ src: 'blob:clip', paused: false, currentTime: 4 + ahead })
+      syncAudioTwin(replay({ playbackRate }), element)
+      return element.currentTime
+    }
+    const ahead = AUDIO_DRIFT_EPSILON * 1.5
+    expect([after(2, ahead), after(1, ahead)]).toEqual([4 + ahead, 4])
+    expect(after(0.5, AUDIO_DRIFT_EPSILON * 0.75)).toBe(4)
   })
 
   it('is silent while the replay is paused, as on a pause plateau', () => {
@@ -1494,8 +1507,7 @@ describe('syncAudioTwin (#611)', () => {
     expect(element.paused).toBe(true)
   })
 
-  it('picks up again at the replay position when 1× resumes after a slowed span', () => {
-    // The replay covered 1 s of source at 0.5× while the twin stood still.
+  it('picks up again at the replay position when it stood still while the replay went on', () => {
     const element = twin({ src: 'blob:clip', paused: true, currentTime: 4 })
     syncAudioTwin(replay({ currentTime: 5 }), element)
     expect(element.currentTime).toBe(5)

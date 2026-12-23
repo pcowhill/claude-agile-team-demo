@@ -169,9 +169,9 @@ async function peakBetween(
   )
 }
 
-test('the clip keeps its sound at 1× around a speed segment, and the segment keeps its length (#611)', async ({
+test('the clip keeps its sound around a speed segment and in it, and the segment keeps its length (#611)', async ({
   page,
-}, testInfo) => {
+}) => {
   test.setTimeout(120_000)
   await page.goto('./')
   // A click first: the user activation an AudioContext needs.
@@ -205,12 +205,9 @@ test('the clip keeps its sound at 1× around a speed segment, and the segment ke
   // sound comes through the audio twin, because the replay is kept out of
   // the audio graph there so that its picture can play at 0.5×.
   expect(await peakBetween(page, exported, 2.3, 2.8), 'the 1× tail is audible').toBeGreaterThan(0.05)
-  // Inside the slowed span, Chromium plays the sound slowed. Firefox cannot
-  // play a captured element at another rate, so its export is silent there
-  // rather than out of step (docs/guide/editing-video.md says so).
-  const slowed = await peakBetween(page, exported, 0.4, 1.6)
-  if (testInfo.project.name === 'firefox') expect(slowed, 'silent while slowed').toBeLessThan(0.01)
-  else expect(slowed, 'audible while slowed').toBeGreaterThan(0.05)
+  // And so does the slowed span (#1434). What it sounds like there is
+  // export-speed-sound.spec.ts's to measure.
+  expect(await peakBetween(page, exported, 0.4, 1.6), 'audible while slowed').toBeGreaterThan(0.05)
 })
 
 test('a pause records as held frames for the configured duration', async ({ page }) => {

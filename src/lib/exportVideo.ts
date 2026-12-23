@@ -3015,20 +3015,26 @@ export interface AudioTwinSource {
 /** The captured element that carries a replay's sound in its place (#611). */
 export interface AudioTwinElement extends TrackReplayElement {
   src: string
+  playbackRate: number
 }
 
 /**
  * Keeps an audio twin in step with its replay element (#611), once a frame.
  *
- * Where a captured element cannot change rate (see
+ * Where a captured element can ignore its rate (see
  * {@link capturedElementsHonourPlaybackRate}), the base replays stay out of
  * the audio graph, so their picture plays at the remapped rate, and each one
  * gets a twin that is in the graph and carries its sound. The twin follows
- * the replay's source, gain and clock — within the audio tracks' drift
- * tolerance, so it is not re-seeked every frame — and plays only while the
- * replay plays at 1×. A slowed or sped span is silent rather than played at
- * the wrong speed, which would leave the sound out of step with the picture
- * for the rest of the entry.
+ * the replay's source, gain, rate and clock, within a drift tolerance that
+ * scales with the rate as an overlay's does, so it is not re-seeked every
+ * frame.
+ *
+ * The twin is captured too, but only a file with **no sound** loses its rate
+ * that way (#1428), and such a twin has nothing to be heard. Measured in
+ * Firefox 153 (#1434): through 0.5× and 2× segments the export's sound kept
+ * its pitch and its level and stayed in step. A replay in the graph itself
+ * would do as well for a file with sound, but the base replays play one clip
+ * after another, and a silent one's picture then ran at 1×.
  */
 export function syncAudioTwin(replay: AudioTwinSource, twin: AudioTwinElement): void {
   if (replay.currentSrc === '') return
@@ -3037,7 +3043,9 @@ export function syncAudioTwin(replay: AudioTwinSource, twin: AudioTwinElement): 
   // the rest is a boost (#692), which the twin carries in the graph. So
   // are the filters of a cleaned-up sound (#1417).
   setMediaGain(twin, intendedGain(replay), intendedCleanUp(replay))
-  alignReplayClock(twin, !replay.paused && replay.playbackRate === 1, replay.currentTime)
+  const rate = replay.playbackRate
+  if (twin.playbackRate !== rate) twin.playbackRate = rate
+  alignReplayClock(twin, !replay.paused, replay.currentTime, AUDIO_DRIFT_EPSILON * rate)
 }
 
 /**
@@ -3328,7 +3336,7 @@ export async function exportTimeline(
       return { overlay, element }
     })
 
-  // Where a captured element ignores its playback rate (#611), a timeline
+  // Where a captured element can ignore its playback rate (#611), a timeline
   // with a speed segment keeps the base replays out of the audio graph, so
   // their picture plays at the remapped rate, and gives each one an audio
   // twin that joins the graph in its place (see syncAudioTwin). An <audio>
@@ -3345,9 +3353,8 @@ export async function exportTimeline(
       : []
   // The same, per overlay (#700): an overlay whose own speed segments change
   // its rate keeps its replay out of the graph, so its picture plays at the
-  // remapped rate, and gets a twin carrying its sound — silent through a
-  // sped or slowed span, as a base entry's is. Null for every other overlay,
-  // whose replay joins the graph itself as before.
+  // remapped rate, and gets a twin carrying its sound. Null for every other
+  // overlay, whose replay joins the graph itself as before.
   const overlayTwins = overlayReplays.map(({ overlay }) => {
     if (
       sink !== undefined ||
