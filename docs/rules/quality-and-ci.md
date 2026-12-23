@@ -244,6 +244,16 @@ worse than no test, because it manufactures false confidence.
   ```
 
   The shard is the one in the failed job's name, here `(Firefox 1/4)`.
+  Each test added can move a shard's edges, and a green log does not name
+  the tests that passed. So first check, on the branch to dispatch, that
+  the shard still holds the test; if not, take the one beside it. This
+  lists it without needing the browser (`--project=chromium` for a
+  Chromium shard):
+
+  ```sh
+  E2E_FIREFOX=1 npx playwright test --project=firefox --shard=1/4 --list | grep clean-up-voice.spec.ts:208
+  ```
+
   Each of the 4 Firefox jobs then runs that quarter of the suite, so one
   run is four tries; a Chromium shard, such as `2/3`, gets three. It takes
   as long as the suite, 10 to 13 minutes, and a test that passes on retry
