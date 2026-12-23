@@ -8,6 +8,7 @@ import {
   DOWNLOAD_CLIP_WALKTHROUGH,
   FREE_MEDIA_WALKTHROUGH,
   PREVIEW_CLIP_WALKTHROUGH,
+  REMOVE_CLIP_WALKTHROUGH,
   RENAME_CLIP_WALKTHROUGH,
   SELECT_CLIPS_WALKTHROUGH,
 } from './mediaLibrary'
@@ -38,6 +39,7 @@ describe('media library walkthroughs (#1307, batch 14)', () => {
       [RENAME_CLIP_WALKTHROUGH, 'open-library-menu'],
       [CLIP_PROPERTIES_WALKTHROUGH, 'open-library-menu'],
       [DOWNLOAD_CLIP_WALKTHROUGH, 'download-clip'],
+      [REMOVE_CLIP_WALKTHROUGH, 'open-library-menu'],
     ] as const) {
       expect(idAt(walkthrough, {}), walkthrough.id).toBe('enable-sample-media')
       expect(idAt(walkthrough, { on: ['sample-media'] }), walkthrough.id).toBe('add-clip')
@@ -46,6 +48,22 @@ describe('media library walkthroughs (#1307, batch 14)', () => {
       // An image added from Free media: the dialog still has to be closed.
       expect(idAt(walkthrough, { library: [IMAGE], page: [FREE_MEDIA] }), walkthrough.id).toBe('close-free-media')
     }
+  })
+
+  it('Removing a clip: one the timeline does not use when there is one, then the question; passed, the clip gone brings nothing back', () => {
+    const more = (name: string) => `.library-panel [aria-label="More actions for ${name}"]`
+    const library = [
+      { ...VIDEO, id: 'clip-a' },
+      { ...IMAGE, id: 'image-a' },
+    ]
+    const timeline = { entries: [entry({ id: 'e1' })] }
+    const walk = (state: State) => at(REMOVE_CLIP_WALKTHROUGH, state)
+    expect(walk({ library })).toEqual({ id: 'open-library-menu', selector: more('clip.webm') })
+    expect(walk({ library, timeline })).toEqual({ id: 'open-library-menu', selector: more('logo.png') })
+    // Every clip is on the timeline: the first, since the question says what goes with it.
+    expect(walk({ library: library.slice(0, 1), timeline })).toEqual({ id: 'open-library-menu', selector: more('clip.webm') })
+    expect(walk({ library, page: ['[role="dialog"] .dialog-danger'] }).id).toBe('confirm-remove')
+    for (const left of [library, []]) expect(walk({ library: left, acknowledged: ['confirm-remove@'] }).id).toBe('finish')
   })
 
   it('Free media: either media plugin will do, and once passed nothing but the open dialog comes back', () => {

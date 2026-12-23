@@ -196,6 +196,31 @@ test.describe('media library walkthroughs (#1307)', () => {
     await expectFinish(page, 'closes the dialog')
   })
 
+  test('Removing a clip: one the timeline does not use, Remove, the question; Cancel before Next goes back, removing after it does not', async ({
+    page,
+  }, testInfo) => {
+    await importTone(page)
+    await inLibrary(page, `Add ${TONE} to timeline`).click()
+    await importClip(page)
+    await startWalkthrough(page, 'media-library/removing-a-clip', 'Removing a clip')
+    await chooseInLibrary(page, 'Remove')
+    const question = page.getByRole('dialog', { name: `Remove ${CLIP}?` })
+    const [remove, cancel] = ['Remove', 'Cancel'].map((name) => question.getByRole('button', { name, exact: true }))
+    await expectStep(page, 'confirm-remove')
+    await expectAllShown(page, [remove, cancel], 'confirm-remove')
+    await expectBubbleClear(page, 'confirm-remove')
+    await shot(page, testInfo.outputPath('walkthrough-confirm-remove.png'))
+    await cancel.click()
+    await chooseInLibrary(page, 'Remove')
+    await expectStep(page, 'confirm-remove')
+    await next(page)
+    await expectFinish(page, 'press Remove if you do not need the clip', [remove, cancel])
+    await shot(page, testInfo.outputPath('walkthrough-remove-finish.png'))
+    await remove.click()
+    await expect(library(page).locator('.clip-name')).toHaveText([TONE])
+    await expectFinish(page, 'press Remove if you do not need the clip')
+  })
+
   test('Downloading a clip: its ⋯, Download, and the file arrives', async ({ page }) => {
     await importClip(page)
     await startWalkthrough(page, 'media-library/downloading-a-clip', 'Downloading a clip')

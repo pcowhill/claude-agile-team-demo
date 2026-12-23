@@ -165,6 +165,7 @@ export function Walkthrough({
   playhead = STILL_PLAYHEAD,
 }: WalkthroughProps) {
   const [acknowledged, setAcknowledged] = useState<ReadonlySet<string>>(() => new Set())
+  const [remembered, setRemembered] = useState<ReadonlySet<string>>(() => new Set())
   const [shown, setShown] = useState<ReadonlySet<string>>(() => new Set())
   // Bumped when the page changes what a step reads (below).
   const [, pageChanged] = useReducer((count: number) => count + 1, 0)
@@ -194,6 +195,7 @@ export function Walkthrough({
       panelShowing: (id) => isPanelShowing(panels, id),
       present: (target) => findTarget(target) !== null,
       acknowledged,
+      remembered,
       pluginOn: (id) => runtime.isEnabled(id),
       playhead: playheadTime,
     }),
@@ -201,7 +203,7 @@ export function Walkthrough({
     // live. It is a dependency so a plugin turned on or off makes a new
     // world, and what is memoized on the world reads it afresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [timeline, library, selection, panels, acknowledged, runtime, pluginsVersion, playheadTime],
+    [timeline, library, selection, panels, acknowledged, remembered, runtime, pluginsVersion, playheadTime],
   )
   // Read in render, not memoized on `world`: the page is part of what it reads.
   const current = currentStep(walkthrough, world)
@@ -253,7 +255,8 @@ export function Walkthrough({
   // browser paints it. Only a step that survives this read counts as shown
   // to the user, for "Step n of m". Every commit, so no dependency list: it
   // calls setState only when the read disagrees with what was rendered, or
-  // for a step not yet recorded, and either settles on the next render.
+  // for a step not yet recorded or something new to remember, and each
+  // settles on the next render.
   // eslint-disable-next-line react-hooks/exhaustive-deps
   useLayoutEffect(() => {
     const fresh = readRef.current()
@@ -263,6 +266,10 @@ export function Walkthrough({
     }
     if (current.kind === 'step' && !shown.has(current.step.id)) {
       setShown((before) => new Set(before).add(current.step.id))
+    }
+    const toRemember = current.kind === 'step' ? (current.step.remember?.(world) ?? []) : []
+    if (toRemember.some((each) => !remembered.has(each))) {
+      setRemembered((before) => new Set([...before, ...toRemember]))
     }
   })
   // Bring a new step's controls into view: a panel may have them scrolled

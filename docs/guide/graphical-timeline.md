@@ -44,7 +44,7 @@ From the keyboard, each lane of a track is one stop for **Tab**. Tabbing into a 
 
 **Details.** The removal is one edit, so one **Undo** puts back everything it removed, each element where it was. Nothing is asked first. With nothing selected, the keys do nothing. They also do nothing while you are dragging a block or drawing a selection box, or while **Ctrl**, **Cmd**, **Alt** or **Shift** is held. Removing an element from the timeline leaves its clip in the [Media library](media-library.md). The keys work in this panel only. In the Timeline List, remove an element with its row's **✕** or its [⋯ menu](timeline.md#the-menu).
 
-**Related.** [Selecting](#selecting) · [Undo and redo](undo-redo.md)
+**Related.** [Selecting](#selecting) · [Undo and redo](undo-redo.md) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 **Shortcuts.** Delete or Backspace in the panel (remove the selected elements).
 

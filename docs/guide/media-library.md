@@ -183,7 +183,7 @@ Values that have to be read from the file show *Reading…* for a moment; a valu
 
 **Details.** A dialog asks first — *Remove clip.mp4?* — and, when the clip has been placed, says how many timeline entries go with it. Removing is not an undo step, and it cannot be undone from the timeline side either: when the clip had been placed, or an earlier state in the undo history still used it, the undo history is cleared, so that Undo never brings back an element whose media is gone. The clip must be imported again to return. Removing a clip from the timeline instead — the ✕ on its row — leaves the clip on the shelf.
 
-**Related.** [Selecting several clips](#selecting-several-clips) · [Edits and everything else](concepts.md#edits-and-everything-else)
+**Related.** [Selecting several clips](#selecting-several-clips) · [Edits and everything else](concepts.md#edits-and-everything-else) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## When the list grows
 

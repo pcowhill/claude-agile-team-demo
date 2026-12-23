@@ -1,3 +1,4 @@
+import { audioTracksOf, videoOverlaysOf } from '../timeline'
 import { allOf, isStepDone } from './engine'
 import type { Walkthrough, WalkthroughStep, WalkthroughTarget, WalkthroughWorld } from './engine'
 import {
@@ -18,8 +19,7 @@ import {
 /**
  * The walkthroughs of the guide's **Media library** page
  * (`media-library.md`, #1307, batch 14). Any clip will do for all of them,
- * a sound or an image included. *Removing a clip* has none: what it leaves
- * behind is a clip that is not there, which reads as "add a clip".
+ * a sound or an image included.
  */
 
 /** A control of the library's first clip, by its accessible name. */
@@ -259,6 +259,52 @@ export const DOWNLOAD_CLIP_WALKTHROUGH: Walkthrough = {
     'Done: the file is the clip as it is in the library, without the trims and effects you gave it on the timeline. For those, use **Export Project…**.',
 }
 
+/** The library's first clip that nothing on the timeline is made from, or else its first. */
+function clipToRemove(world: WalkthroughWorld): { name: string } | undefined {
+  const { timeline, library } = world
+  const placed = new Set([...timeline.entries, ...audioTracksOf(timeline), ...videoOverlaysOf(timeline)].map((each) => each.clipId))
+  return library.find((clip) => clip.id === undefined || !placed.has(clip.id)) ?? library[0]
+}
+
+/** The *Remove clip.mp4?* question (`ConfirmDialog.tsx`), by its **Remove**. */
+const REMOVE_BUTTON: WalkthroughTarget = { selector: '[role="dialog"] .dialog-danger', text: 'Remove' }
+const CANCEL_BUTTON: WalkthroughTarget = { selector: '[role="dialog"]:has(.dialog-danger) .dialog-actions > button', text: 'Cancel' }
+
+const removeClipStep: WalkthroughStep = {
+  id: 'confirm-remove',
+  text:
+    'This question says what goes with the clip. **Remove** takes it out, which **Undo** cannot take back, and **Cancel** keeps it. ' +
+    'Press **Next** first, since both close the question.',
+  target: () => allOf(REMOVE_BUTTON, [CANCEL_BUTTON]),
+  next: true,
+  done: () => true,
+}
+const removeClipPassed = (world: WalkthroughWorld): boolean => isStepDone(removeClipStep, world)
+
+/**
+ * **Removing a clip** (#1307, batch 20): a clip in the library, its **⋯** ›
+ * **Remove**, then the question it asks, with **Next**. It does not ask for
+ * the clip to be removed: that cannot be undone, and takes what was made
+ * from the clip off the timeline too.
+ */
+export const REMOVE_CLIP_WALKTHROUGH: Walkthrough = {
+  id: 'remove-clip',
+  title: 'Removing a clip',
+  guide: { section: 'media-library', anchor: 'removing-a-clip' },
+  steps: [
+    ...[
+      ...anyClipInLibrarySteps,
+      ...libraryMenuSteps('Remove', (world) => world.present(REMOVE_BUTTON), {
+        open: 'In the **Media library**, click the **⋯** on a clip you do not need. Nothing is removed until you say so.',
+        clipOf: clipToRemove,
+      }),
+    ].map((step) => ({ ...step, done: (world: WalkthroughWorld) => removeClipPassed(world) || step.done(world) })),
+    removeClipStep,
+  ],
+  finish:
+    'Done: press **Remove** if you do not need the clip, or **Cancel** to keep it. The file on your disk is not touched. To take a clip off the timeline and keep it here, use the **✕** on its row in the **Timeline List**.',
+}
+
 /** The page's walkthroughs. */
 export const MEDIA_LIBRARY_WALKTHROUGHS: readonly Walkthrough[] = [
   FREE_MEDIA_WALKTHROUGH,
@@ -268,4 +314,5 @@ export const MEDIA_LIBRARY_WALKTHROUGHS: readonly Walkthrough[] = [
   RENAME_CLIP_WALKTHROUGH,
   CLIP_PROPERTIES_WALKTHROUGH,
   DOWNLOAD_CLIP_WALKTHROUGH,
+  REMOVE_CLIP_WALKTHROUGH,
 ]

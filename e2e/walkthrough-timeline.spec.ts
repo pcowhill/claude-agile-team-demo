@@ -3,12 +3,12 @@ import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { Locator, Page } from '@playwright/test'
 import { FRESH_PROFILE } from '../src/test/listLayout'
-import { bubble, CLIP, expectBubbleClear, expectOutlined, expectStep, importClip, startWalkthrough, timeline } from './walkthrough'
+import { bubble, CLIP, expectBubbleClear, expectOutlined, expectStep, importClip, startWalkthrough, timeline, undo } from './walkthrough'
 
 /**
  * The Timeline page's mouse walkthroughs (#1307, batch 7): Selecting,
  * Dragging blocks, Dragging edges, Dropping clips from the Media library,
- * and Snapping. Each runs from a set-up project to its last bubble. They
+ * and Snapping, with Removing elements (batch 20). Each runs from a set-up project to its last bubble. They
  * use the Clip, Sound and Playhead sequences, tested with the walkthroughs
  * that brought them.
  *
@@ -73,6 +73,25 @@ test.describe('timeline walkthroughs (#1307)', () => {
     await expectFinish(page, 'white ring')
     await page.keyboard.press('Escape')
     await expectStep(page, 'select-block')
+  })
+
+  test('Removing elements: a click on the block, then Delete; Undo goes back', async ({ page }, testInfo) => {
+    await addClip(page)
+    await startWalkthrough(page, 'graphical-timeline/removing-elements', 'Removing elements')
+    await expectPointsAt(page, 'remove-element', block(page))
+    await expect(bubble(page)).toContainText('Step 1 of 1')
+    await page.screenshot({ path: testInfo.outputPath('walkthrough-remove-element.png') })
+    await block(page).click()
+    await expectPointsAt(page, 'remove-element', block(page))
+    await page.keyboard.press('Delete')
+    await expect(lane(page, 'Video').locator('.tt-block')).toHaveCount(0)
+    // The timeline is empty, and no clip is asked for again.
+    await expectFinish(page, 'the block is gone')
+    await undo(page)
+    await expectPointsAt(page, 'remove-element', block(page))
+    await block(page).click()
+    await page.keyboard.press('Backspace')
+    await expectFinish(page, 'the block is gone')
   })
 
   test('Dragging blocks: a sound on its own, dragged later', async ({ page }) => {

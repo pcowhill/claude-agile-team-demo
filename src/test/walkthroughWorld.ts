@@ -44,6 +44,7 @@ export function world(overrides: Partial<WalkthroughWorld> & { page?: readonly s
     panelShowing: (id) => ALL_PANELS.includes(id),
     present: (target: WalkthroughTarget) => page.some((selector) => target.selector.startsWith(selector)),
     acknowledged: new Set(),
+    remembered: new Set(),
     pluginOn: () => false,
     playhead: 0,
     ...rest,

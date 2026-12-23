@@ -109,9 +109,10 @@ export interface WalkthroughWorld {
   timeline: TimelineState
   /**
    * `fileName` is there once the clip was renamed in the library, and
-   * `extractedFrom` when Extract audio made it (`LibraryClip`).
+   * `extractedFrom` when Extract audio made it (`LibraryClip`). Every clip
+   * has an `id` in the app; a test's world may leave it out.
    */
-  library: readonly { kind: MediaKind; name: string; fileName?: string; extractedFrom?: string }[]
+  library: readonly { kind: MediaKind; name: string; id?: string; fileName?: string; extractedFrom?: string }[]
   /** The selection's anchor, or null. */
   selection: Selection | null
   panelOpen: (id: PanelId) => boolean
@@ -120,6 +121,8 @@ export interface WalkthroughWorld {
   present: (target: WalkthroughTarget) => boolean
   /** The settings steps the user moved past with **Next**, by `acknowledgedKey`. */
   acknowledged: ReadonlySet<string>
+  /** What the steps shown so far in this run asked to have remembered (`WalkthroughStep.remember`). */
+  remembered: ReadonlySet<string>
   /** Whether the plugin with this catalog id is on (#1306: the opening offers Sample media's clips). */
   pluginOn: (id: string) => boolean
   /** The playhead, in seconds of the sequence (#1307: the Playhead sequence reads it). */
@@ -148,6 +151,13 @@ export interface WalkthroughStep {
    * walked through afresh, while closing and reopening a group is not.
    */
   subject?: (world: WalkthroughWorld) => string | null
+  /**
+   * What to remember while the step shows, such as the ids of what it asks
+   * the user to remove (#1307, batch 20): once removed, nothing in the
+   * project says that it was there. They join `remembered` until the
+   * walkthrough ends.
+   */
+  remember?: (world: WalkthroughWorld) => readonly string[]
 }
 
 /** The key **Next** records a settings step under: the step and its subject. */

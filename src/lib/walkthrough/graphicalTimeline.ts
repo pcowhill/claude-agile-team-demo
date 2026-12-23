@@ -1,5 +1,6 @@
 import { entryStartTime, splitTargetAt } from '../playback'
-import { audioTracksOf, entryOutputDuration, isStillEntry, remapsOf } from '../timeline'
+import { audioTracksOf, entryOutputDuration, isStillEntry, remapsOf, shapeGroupsOf, textsOf, videoOverlaysOf } from '../timeline'
+import type { TimelineState } from '../timeline'
 import { isStepDone, panelTabTarget, VIEW_MENU_TARGET } from './engine'
 import type { Walkthrough, WalkthroughStep, WalkthroughTarget, WalkthroughWorld } from './engine'
 import {
@@ -199,9 +200,56 @@ export const TIMELINE_SPLIT_WALKTHROUGH: Walkthrough = {
     'Done: the clip is cut in two at the playhead, each part a block of its own on the **Timeline**. **Undo** takes the cut back.',
 }
 
+/** The id of every element on the timeline, each of which has a block. */
+const elementIds = (timeline: TimelineState): string[] =>
+  [
+    ...timeline.entries,
+    ...videoOverlaysOf(timeline),
+    ...textsOf(timeline),
+    ...shapeGroupsOf(timeline),
+    ...audioTracksOf(timeline),
+  ].map((element) => element.id)
+
+/** Whether an element that was there while `removeStep` showed is gone. Undo puts it back under the same id. */
+function elementRemoved(world: WalkthroughWorld): boolean {
+  const ids = new Set(elementIds(world.timeline))
+  return [...world.remembered].some((id) => !ids.has(id))
+}
+
+/**
+ * One step for the click and the key: **Delete** works only while the focus
+ * is in the Timeline, and an element selected before the walkthrough began,
+ * or in another panel, has left it elsewhere.
+ */
+const removeStep: WalkthroughStep = {
+  id: 'remove-element',
+  text: 'Click a block in the **Timeline** that you want to take out, then press **Delete** or **Backspace** on your keyboard. **Undo** puts it back.',
+  panel: 'tracks',
+  target: (world) => blockOf(world.selection?.id ?? elementIds(world.timeline)[0]),
+  remember: (world) => elementIds(world.timeline),
+  done: elementRemoved,
+}
+
+/** **Removing elements** (#1307, batch 20): any element on the timeline, a clip when there is none, then **Delete**. */
+export const REMOVE_WALKTHROUGH: Walkthrough = {
+  id: 'remove',
+  title: 'Removing',
+  guide: { section: 'graphical-timeline', anchor: 'removing-elements' },
+  steps: [
+    ...clipOnTimelineSteps.map((step) => ({
+      ...step,
+      done: (world: WalkthroughWorld) => elementRemoved(world) || elementIds(world.timeline).length > 0 || step.done(world),
+    })),
+    removeStep,
+  ],
+  finish:
+    'Done: the block is gone, and so is its row in the **Timeline List**. What it was made from stays in the **Media library**. **Undo** puts back what you removed. To remove several at once, hold **Ctrl** (**Cmd** on a Mac) and click each of them first.',
+}
+
 /** The page's walkthroughs. */
 export const GRAPHICAL_TIMELINE_WALKTHROUGHS: readonly Walkthrough[] = [
   SELECT_WALKTHROUGH,
+  REMOVE_WALKTHROUGH,
   TIMELINE_SPLIT_WALKTHROUGH,
   DRAG_BLOCK_WALKTHROUGH,
   DRAG_EDGE_WALKTHROUGH,

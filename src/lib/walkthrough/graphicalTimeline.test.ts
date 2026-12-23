@@ -7,6 +7,7 @@ import {
   DRAG_BLOCK_WALKTHROUGH,
   DRAG_EDGE_WALKTHROUGH,
   DROP_CLIP_WALKTHROUGH,
+  REMOVE_WALKTHROUGH,
   SELECT_WALKTHROUGH,
   SNAP_WALKTHROUGH,
   TIMELINE_SPLIT_WALKTHROUGH,
@@ -28,6 +29,25 @@ describe('the Timeline page\'s mouse walkthroughs (#1307, batch 7)', () => {
     const at = (selection: WalkthroughWorld['selection']) => shown(SELECT_WALKTHROUGH, { ...clipProject({ entries: [entry({ id: 'e1' })] }), selection })
     expect(at(null)).toEqual({ id: 'select-block', target: { selector: block('e1') } })
     expect(at({ kind: 'text', id: 't' })).toBe('finish')
+  })
+
+  it('Removing elements: any element will do; done once one it showed is gone, and Undo goes back', () => {
+    expect(shownId(currentStep(REMOVE_WALKTHROUGH, world()))).toBe('enable-sample-media')
+    const at = (over: Partial<WalkthroughWorld>) => shown(REMOVE_WALKTHROUGH, { ...clipProject({ entries: [entry({ id: 'e1' })] }), ...over })
+    const step = (id: string) => ({ id: 'remove-element', target: { selector: block(id) } })
+    expect(at({})).toEqual(step('e1'))
+    // A sound alone needs no clip first.
+    const sound = { entries: [], audioTracks: [track('t1')] }
+    expect(at({ timeline: sound, library: [] })).toEqual(step('t1'))
+    const both = { entries: [entry({ id: 'e1' })], audioTracks: [track('t1')] }
+    expect(at({ timeline: both, selection: { kind: 'audio-track', id: 't1' } })).toEqual(step('t1'))
+    expect(REMOVE_WALKTHROUGH.steps.at(-1)?.remember?.({ ...world(), timeline: both })).toEqual(['e1', 't1'])
+
+    const remembered = new Set(['e1', 't1'])
+    expect(at({ timeline: both, remembered })).toEqual(step('e1'))
+    expect(at({ timeline: sound, remembered })).toBe('finish')
+    // The last element gone does not ask for a clip again.
+    expect(at({ timeline: { entries: [] }, remembered })).toBe('finish')
   })
 
   it('Dragging blocks needs a sound and no clip, and points at its block', () => {
