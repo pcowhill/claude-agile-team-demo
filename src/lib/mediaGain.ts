@@ -129,7 +129,7 @@ export function setMediaGain(
  * not a user-agent string.
  */
 export function capturedElementsHonourPlaybackRate(): boolean {
-  return typeof HTMLMediaElement === 'undefined' || !('mozCaptureStream' in HTMLMediaElement.prototype)
+  return true
 }
 
 let previewContext: AudioContext | null | undefined
