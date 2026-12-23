@@ -99,8 +99,9 @@
   flex-direction: column;
 }
 
-/* A name has no length it must break at: sixty letters can be one word. */
-.saved-style-name {
+/* A name can be one word of sixty letters, here and in the message. */
+.saved-style-name,
+.saved-style-problem {
   overflow-wrap: anywhere;
 }
 

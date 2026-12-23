@@ -115,8 +115,11 @@ const WHOLE = { ratio: 0.98 }
 
 const LONGEST = 'A name as long as a name can be, sixty characters of it, wide'.slice(0, 60)
 
-/** Twenty-four styles, more than a list shows at once, in the page's own format; one has the longest name there can be. */
-async function storeManyStyles(page: Page): Promise<void> {
+/** The longest name as one word, which has nowhere to break by itself. */
+const LONGEST_WORD = 'W'.repeat(60)
+
+/** Twenty-four styles, more than a list shows at once, in the page's own format; one has a name of the greatest length. */
+async function storeManyStyles(page: Page, longest: string): Promise<void> {
   await page.evaluate((longest) => {
     const style = {
       'text-style': {
@@ -129,7 +132,7 @@ async function storeManyStyles(page: Page): Promise<void> {
       'browser-video-editor.saved-styles',
       JSON.stringify([longest, ...names].map((name) => ({ name, settings: style }))),
     )
-  }, LONGEST)
+  }, longest)
   await page.reload()
 }
 
@@ -142,7 +145,7 @@ for (const [width, height] of [
   }, testInfo) => {
     await page.setViewportSize({ width, height })
     await page.goto('./')
-    await storeManyStyles(page)
+    await storeManyStyles(page, LONGEST)
     await showTimelineList(page)
     await chooseFromAddMenu(page, ADD_TEXT)
     const window = page.locator('html')
@@ -209,7 +212,7 @@ for (const [width, height] of [
   }, testInfo) => {
     await page.setViewportSize({ width, height })
     await page.goto('./')
-    await storeManyStyles(page)
+    await storeManyStyles(page, LONGEST_WORD)
     await chooseFromFileMenu(page, 'Settings…')
     const settings = page.getByRole('dialog', { name: 'Settings' })
     const body = settings.locator('.dialog-body')
@@ -241,13 +244,15 @@ for (const [width, height] of [
       return row
     }
 
-    await checkRow(LONGEST)
+    await checkRow(LONGEST_WORD)
     await checkRow('Style 2')
     await page.screenshot({ path: testInfo.outputPath(`saved-styles-${width}.png`) })
     // The list scrolls in the dialog's body, so Close never leaves.
     await checkRow('Style 23')
     await expect(settings.getByRole('button', { name: 'Close' })).toBeInViewport(WHOLE)
-    expect(await body.evaluate((node) => node.scrollWidth - node.clientWidth), `${what}: the body sideways`).toBe(0)
+    const expectNoneSideways = async (when: string) =>
+      expect(await body.evaluate((node) => node.scrollWidth - node.clientWidth), `${what}: the body sideways, ${when}`).toBe(0)
+    await expectNoneSideways('listing')
     await expectNoHorizontalScroll(page, what)
 
     // A name in use is refused where the user is looking, though this is the last row.
@@ -255,12 +260,13 @@ for (const [width, height] of [
     const field = section.getByRole('textbox', { name: 'Name of style Style 23' })
     await expect(field).toBeFocused()
     await checkRow('Style 23')
-    await field.fill('style 2')
+    await field.fill(LONGEST_WORD.toLowerCase())
     await field.press('Enter')
     const message = section.getByRole('alert')
-    await expect(message).toHaveText('Another style is already named style 2, so this one keeps its name.')
+    await expect(message).toHaveText(`Another style is already named ${LONGEST_WORD.toLowerCase()}, so this one keeps its name.`)
     await expect(message).toBeInViewport(WHOLE)
     await expectWithin(message, body, { what: `${what}: the message` })
+    await expectNoneSideways('refusing')
     await page.screenshot({ path: testInfo.outputPath(`saved-styles-refused-${width}.png`) })
 
     // A free one moves the style to its place, and the focus with it.
