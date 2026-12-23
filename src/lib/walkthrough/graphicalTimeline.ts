@@ -1,23 +1,21 @@
 import { entryStartTime, splitTargetAt } from '../playback'
-import { audioTracksOf, entryOutputDuration, isStillEntry, remapsOf, shapeGroupsOf, textsOf, videoOverlaysOf } from '../timeline'
-import type { TimelineState } from '../timeline'
+import { audioTracksOf, entryOutputDuration, isStillEntry, remapsOf } from '../timeline'
 import { isStepDone, panelTabTarget, VIEW_MENU_TARGET } from './engine'
 import type { Walkthrough, WalkthroughStep, WalkthroughTarget, WalkthroughWorld } from './engine'
 import {
+  anyElementSteps,
+  blockOf,
   clipInLibrarySteps,
   clipOnTimelineSteps,
+  elementsOn,
   hasSplitClip,
   playheadSteps,
-  quoted,
   soundOnTimelineSteps,
   videoEntries,
 } from './sequences'
 
 /** The walkthroughs of the guide's **Timeline** page (`graphical-timeline.md`). */
 
-/** An element's block on the Timeline, or a part of it. */
-const blockOf = (id: string | undefined, part = ''): WalkthroughTarget | null =>
-  id === undefined ? null : { selector: `.track-timeline .tt-block[data-id=${quoted(id)}]${part}` }
 const RIGHT_EDGE = ' > .tt-edge-end'
 
 /**
@@ -200,19 +198,9 @@ export const TIMELINE_SPLIT_WALKTHROUGH: Walkthrough = {
     'Done: the clip is cut in two at the playhead, each part a block of its own on the **Timeline**. **Undo** takes the cut back.',
 }
 
-/** The id of every element on the timeline, each of which has a block. */
-const elementIds = (timeline: TimelineState): string[] =>
-  [
-    ...timeline.entries,
-    ...videoOverlaysOf(timeline),
-    ...textsOf(timeline),
-    ...shapeGroupsOf(timeline),
-    ...audioTracksOf(timeline),
-  ].map((element) => element.id)
-
 /** Whether an element that was there while `removeStep` showed is gone. Undo puts it back under the same id. */
 function elementRemoved(world: WalkthroughWorld): boolean {
-  const ids = new Set(elementIds(world.timeline))
+  const ids = new Set(elementsOn(world.timeline).map(({ id }) => id))
   return [...world.remembered].some((id) => !ids.has(id))
 }
 
@@ -225,8 +213,8 @@ const removeStep: WalkthroughStep = {
   id: 'remove-element',
   text: 'Click a block in the **Timeline** that you want to take out, then press **Delete** or **Backspace** on your keyboard. **Undo** puts it back.',
   panel: 'tracks',
-  target: (world) => blockOf(world.selection?.id ?? elementIds(world.timeline)[0]),
-  remember: (world) => elementIds(world.timeline),
+  target: (world) => blockOf(world.selection?.id ?? elementsOn(world.timeline)[0]?.id),
+  remember: (world) => elementsOn(world.timeline).map(({ id }) => id),
   done: elementRemoved,
 }
 
@@ -236,10 +224,7 @@ export const REMOVE_WALKTHROUGH: Walkthrough = {
   title: 'Removing',
   guide: { section: 'graphical-timeline', anchor: 'removing-elements' },
   steps: [
-    ...clipOnTimelineSteps.map((step) => ({
-      ...step,
-      done: (world: WalkthroughWorld) => elementRemoved(world) || elementIds(world.timeline).length > 0 || step.done(world),
-    })),
+    ...anyElementSteps.map((step) => ({ ...step, done: (world: WalkthroughWorld) => elementRemoved(world) || step.done(world) })),
     removeStep,
   ],
   finish:

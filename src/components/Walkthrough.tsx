@@ -6,7 +6,8 @@ import type { PluginRuntime } from '../lib/plugins'
 import { isPanelOpen, isPanelShowing } from '../lib/panelLayout'
 import { createPlayheadStore } from '../lib/playheadStore'
 import type { PlayheadStore } from '../lib/playheadStore'
-import type { Selection } from '../lib/selection'
+import { anchorOf } from '../lib/selection'
+import type { Selections } from '../lib/selection'
 import type { TimelineState } from '../lib/timeline'
 import { acknowledgedKey, currentStep, findTarget, findTargets, stepCount } from '../lib/walkthrough/engine'
 import type { CurrentStep, Walkthrough as WalkthroughSpec, WalkthroughWorld } from '../lib/walkthrough/engine'
@@ -32,7 +33,8 @@ export interface WalkthroughProps {
   walkthrough: WalkthroughSpec
   timeline: TimelineState
   library: WalkthroughWorld['library']
-  selection: Selection | null
+  /** Every selected element, the anchor last (`App`'s selection). */
+  selections: Selections
   panels: PanelArrangement
   /** End walkthrough, Close, and Escape in the bubble. */
   onEnd: () => void
@@ -158,7 +160,7 @@ export function Walkthrough({
   walkthrough,
   timeline,
   library,
-  selection,
+  selections,
   panels,
   onEnd,
   runtime = pluginRuntime,
@@ -190,7 +192,8 @@ export function Walkthrough({
     () => ({
       timeline,
       library,
-      selection,
+      selection: anchorOf(selections),
+      selections,
       panelOpen: (id) => isPanelOpen(panels, id),
       panelShowing: (id) => isPanelShowing(panels, id),
       present: (target) => findTarget(target) !== null,
@@ -203,7 +206,7 @@ export function Walkthrough({
     // live. It is a dependency so a plugin turned on or off makes a new
     // world, and what is memoized on the world reads it afresh.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    [timeline, library, selection, panels, acknowledged, remembered, runtime, pluginsVersion, playheadTime],
+    [timeline, library, selections, panels, acknowledged, remembered, runtime, pluginsVersion, playheadTime],
   )
   // Read in render, not memoized on `world`: the page is part of what it reads.
   const current = currentStep(walkthrough, world)

@@ -1,5 +1,6 @@
 import { splitTargetAt } from '../playback'
-import { audioTracksOf, isStillEntry, videoOverlaysOf, zoomsOf } from '../timeline'
+import type { SelectedElement } from '../sharedSettings'
+import { audioTracksOf, isStillEntry, shapeGroupsOf, textsOf, videoOverlaysOf, zoomsOf } from '../timeline'
 import type { TimelineEntry, TimelineState, VideoOverlay, ZoomEffect } from '../timeline'
 import { allOf, isStepDone } from './engine'
 import type { WalkthroughStep, WalkthroughTarget, WalkthroughWorld } from './engine'
@@ -11,6 +12,15 @@ import type { WalkthroughStep, WalkthroughTarget, WalkthroughWorld } from './eng
 export function videoEntries(timeline: TimelineState): TimelineEntry[] {
   return timeline.entries.filter((entry) => !isStillEntry(entry))
 }
+
+/** Every element on the timeline, each of which has a block and can be selected. */
+export const elementsOn = (timeline: TimelineState): SelectedElement[] => [
+  ...timeline.entries.map((element) => ({ kind: 'entry' as const, id: element.id, element })),
+  ...videoOverlaysOf(timeline).map((element) => ({ kind: 'video-overlay' as const, id: element.id, element })),
+  ...textsOf(timeline).map((element) => ({ kind: 'text' as const, id: element.id, element })),
+  ...shapeGroupsOf(timeline).map((element) => ({ kind: 'shape-group' as const, id: element.id, element })),
+  ...audioTracksOf(timeline).map((element) => ({ kind: 'audio-track' as const, id: element.id, element })),
+]
 
 /** The selected entry when it is a video entry on the sequence, or null. */
 export function selectedVideoEntry(world: WalkthroughWorld): { entry: TimelineEntry; position: string } | null {
@@ -44,6 +54,10 @@ export function selectedOverlay(world: WalkthroughWorld): { overlay: VideoOverla
 
 /** CSS attribute values are quoted with `"`; a clip's name may hold one. */
 export const quoted = (value: string): string => `"${value.replace(/\\/g, '\\\\').replace(/"/g, '\\"')}"`
+
+/** An element's block on the Timeline, or a part of it. */
+export const blockOf = (id: string | undefined, part = ''): WalkthroughTarget | null =>
+  id === undefined ? null : { selector: `.track-timeline .tt-block[data-id=${quoted(id)}]${part}` }
 
 /** The accessible names of the controls a step is about: one, or several it asks for together (#1375). */
 export type FieldNames = string | readonly [string, ...string[]]
@@ -296,6 +310,16 @@ export const clipOnTimelineSteps: readonly WalkthroughStep[] = [
 export const pictureSteps: readonly WalkthroughStep[] = clipOnTimelineSteps.map((step) => ({
   ...step,
   done: (world: WalkthroughWorld) => world.timeline.entries.length > 0 || step.done(world),
+}))
+
+/**
+ * **An element on the timeline** (#1307, batch 20): the Clip opening, passed
+ * over once the timeline holds anything at all, a sound or a text included,
+ * for what can be done to an element of any kind.
+ */
+export const anyElementSteps: readonly WalkthroughStep[] = clipOnTimelineSteps.map((step) => ({
+  ...step,
+  done: (world: WalkthroughWorld) => elementsOn(world.timeline).length > 0 || step.done(world),
 }))
 
 /**

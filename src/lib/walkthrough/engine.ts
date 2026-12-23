@@ -2,7 +2,7 @@ import type { GuideLinkTarget } from '../guide/document'
 import type { MediaKind } from '../mediaLibrary'
 import { PANEL_TITLES } from '../panelLayout'
 import type { PanelId } from '../panelLayout'
-import type { Selection } from '../selection'
+import type { Selection, Selections } from '../selection'
 import type { TimelineState } from '../timeline'
 
 /**
@@ -115,6 +115,8 @@ export interface WalkthroughWorld {
   library: readonly { kind: MediaKind; name: string; id?: string; fileName?: string; extractedFrom?: string }[]
   /** The selection's anchor, or null. */
   selection: Selection | null
+  /** Every selected element, the anchor last (#1307, batch 21). */
+  selections: Selections
   panelOpen: (id: PanelId) => boolean
   panelShowing: (id: PanelId) => boolean
   /** Whether a target is in the page now: an open menu, an expanded group. */

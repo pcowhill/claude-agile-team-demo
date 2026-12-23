@@ -3,6 +3,7 @@ import { EDITING_VIDEO_WALKTHROUGHS } from './editingVideo'
 import type { Walkthrough } from './engine'
 import { EXPORT_WALKTHROUGHS } from './export'
 import { GRAPHICAL_TIMELINE_WALKTHROUGHS } from './graphicalTimeline'
+import { INSPECTOR_WALKTHROUGHS } from './inspector'
 import { MEDIA_LIBRARY_WALKTHROUGHS } from './mediaLibrary'
 import { PLUGINS_WALKTHROUGHS } from './plugins'
 import { PREVIEW_AND_PLAYBACK_WALKTHROUGHS } from './previewAndPlayback'
@@ -18,6 +19,7 @@ export const WALKTHROUGHS: readonly Walkthrough[] = [
   ...EDITING_VIDEO_WALKTHROUGHS,
   ...GRAPHICAL_TIMELINE_WALKTHROUGHS,
   ...TIMELINE_LIST_WALKTHROUGHS,
+  ...INSPECTOR_WALKTHROUGHS,
   ...TEXT_AND_SUBTITLES_WALKTHROUGHS,
   ...SHAPES_AND_ANNOTATIONS_WALKTHROUGHS,
   ...AUDIO_WALKTHROUGHS,

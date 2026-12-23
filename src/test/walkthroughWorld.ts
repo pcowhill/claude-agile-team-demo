@@ -40,6 +40,7 @@ export function world(overrides: Partial<WalkthroughWorld> & { page?: readonly s
     timeline: { entries: [] },
     library: [],
     selection: null,
+    selections: rest.selection == null ? [] : [rest.selection],
     panelOpen: (id) => ALL_PANELS.includes(id),
     panelShowing: (id) => ALL_PANELS.includes(id),
     present: (target: WalkthroughTarget) => page.some((selector) => target.selector.startsWith(selector)),
