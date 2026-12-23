@@ -1109,7 +1109,8 @@ describe('textDraw (#142)', () => {
 })
 
 describe('drawTextLines, while the text is typed (#1423)', () => {
-  it('draws the whole lines as ever, the one being typed from where it starts, and none after it', () => {
+  /** A canvas whose letters are 10 wide, and what is asked of it, in order. */
+  const recorded = () => {
     const calls: unknown[][] = []
     const context = {
       font: '',
@@ -1119,13 +1120,41 @@ describe('drawTextLines, while the text is typed (#1423)', () => {
       measureText: (part: string) =>
         ({ width: part.length * 10, fontBoundingBoxAscent: 0, fontBoundingBoxDescent: 0 }) as TextMetrics,
       fillText: (part: string, x: number, y: number) => calls.push([part, x, y, context.textAlign]),
+      save: () => calls.push(['save']),
+      restore: () => calls.push(['restore']),
+      beginPath: () => calls.push(['beginPath']),
+      rect: (...box: number[]) => calls.push(['rect', ...box]),
+      clip: () => calls.push(['clip']),
     }
-    const text = { lines: ['ab', 'cdef', 'gh'], font: '', color: '#ffffff', x: 100, firstLineY: 50, lineHeight: 40, opacity: 1 }
+    return { context, calls }
+  }
+  const text = { lines: ['ab', 'cdef', 'gh'], font: '', color: '#ffffff', x: 100, firstLineY: 50, lineHeight: 40, opacity: 1 }
+
+  it('draws the whole lines as ever, the one being typed from where it starts, and none after it', () => {
+    const { context, calls } = recorded()
     drawTextLines(context, { ...text, typedLines: ['ab', 'cd'] })
     // "cdef" is 40 wide, so centred on 100 it starts at 80.
     expect(calls).toEqual([
       ['ab', 100, 50, 'center'],
       ['cd', 80, 90, 'left'],
+    ])
+  })
+
+  it('draws a line with letters written right to left whole, cut to where its typed part stands (#1443)', () => {
+    const { context, calls } = recorded()
+    const line = '\u05d0\u05d1 2'
+    drawTextLines(context, { ...text, lines: [line, 'gh'], typedLines: [line.slice(0, 2)] }, (whole, typed) => {
+      expect([whole, typed]).toEqual([line, line.slice(0, 2)])
+      return [[0.5, 1]]
+    })
+    // 40 wide, centred on 100: its right half is 100 to 120.
+    expect(calls).toEqual([
+      ['save'],
+      ['beginPath'],
+      ['rect', 100, -30, 20, 160],
+      ['clip'],
+      [line, 100, 50, 'center'],
+      ['restore'],
     ])
   })
 })
@@ -1142,6 +1171,12 @@ describe('drawTextLines (#1437)', () => {
       // As a browser does, from the baseline in force: another one gives another box.
       measureText: () => (context.textBaseline === 'alphabetic' ? box : {}) as TextMetrics,
       fillText: (line: string, _x: number, y: number) => calls.push([line, y, context.textBaseline]),
+      // Only a line part-way through being typed is cut (#1443).
+      save: () => {},
+      restore: () => {},
+      beginPath: () => {},
+      rect: () => {},
+      clip: () => {},
     }
     drawTextLines(context, {
       lines: ['a', 'b'],

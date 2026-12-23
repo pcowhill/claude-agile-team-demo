@@ -215,3 +215,106 @@ test('a word written right to left is typed from its right end, in a saved frame
   expect(part.saved.length).toBe(part.preview.length)
   expect(apart(part.saved, part.preview), 'the saved frame against the Preview').toBeLessThan(PLACE_TOLERANCE)
 })
+
+/** How a picture part-way through the typing compares with the finished one. */
+interface Compared {
+  /** The stretches of lit columns over the picture's whole height: letters, or a few of them joined. */
+  letters: Letter[]
+  /** The share of the lit pixels that are dark in the finished text: ink of another shape, or in another place. */
+  strayInk: number
+}
+
+async function compareWithFinished(page: Page, part: Buffer, whole: Buffer): Promise<Compared> {
+  return await page.evaluate(
+    async (pictures) => {
+      const [a, b] = await Promise.all(
+        pictures.map(async (base64) => {
+          const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))
+          const bitmap = await createImageBitmap(new Blob([bytes], { type: 'image/png' }))
+          const canvas = document.createElement('canvas')
+          canvas.width = bitmap.width
+          canvas.height = bitmap.height
+          const context = canvas.getContext('2d')!
+          context.drawImage(bitmap, 0, 0)
+          return context.getImageData(0, 0, bitmap.width, bitmap.height)
+        }),
+      )
+      const margin = Math.floor(a.width * 0.05)
+      const letters: [number, number][] = []
+      let from: number | null = null
+      let lit = 0
+      let stray = 0
+      for (let x = margin; x < a.width - margin; x++) {
+        let any = false
+        for (let y = margin; y < a.height - margin; y++) {
+          const at = (y * a.width + x) * 4 + 1
+          any ||= a.data[at] > 127
+          // Well clear of the grey of an edge, which two drawings may shade differently.
+          if (a.data[at] <= 170) continue
+          lit++
+          if (b.data[at] < 85) stray++
+        }
+        if (any && from === null) from = x
+        if (!any && from !== null) {
+          letters.push([from / a.width, x / a.width])
+          from = null
+        }
+      }
+      return { letters, strayInk: stray / lit }
+    },
+    [part, whole].map((png) => png.toString('base64')),
+  )
+}
+
+test('beside a number or a bracket, and in Arabic, what is typed stands as the finished text has it (#1443)', async ({
+  page,
+  browserName,
+}) => {
+  test.setTimeout(120_000)
+  await typedTitle(page, 'A')
+  const content = page.getByRole('textbox', { name: `Content of ${TEXT}` })
+  const preview = page.getByTestId('preview-text-0')
+  const pictures = async () => {
+    const shown = await page.getByTestId('preview-frame').screenshot()
+    const downloadPromise = page.waitForEvent('download')
+    await chooseFromFrameMenu(page, 'preview-save-frame')
+    return { preview: shown, saved: await readFile((await (await downloadPromise).path())!) }
+  }
+  const measured: string[] = []
+  // `typed` of the text's characters, on the `turn`th letter of `letters`.
+  // The last typed Arabic letters are ones whose ink stays within their own
+  // width: a reh's tip does not, and the export cuts it (`typedStretches`).
+  for (const { what, text, typed, turn = typed, letters = text.length } of [
+    { what: 'a Hebrew word before a number', text: '\u05d7\u05dd\u05d4\u05ea 25', typed: 3 },
+    { what: 'an Arabic word before a number', text: '\u0628\u0627\u0628 25', typed: 3 },
+    { what: 'a number between two Hebrew words', text: '\u05d7\u05dd 25 \u05d4\u05ea', typed: 4 },
+    { what: 'a bracketed Hebrew word', text: '\u05d7\u05dd (\u05d4\u05ea)', typed: 5 },
+    { what: 'an Arabic word whose letters join', text: '\u0645\u0631\u062d\u0628\u0627', typed: 3 },
+    { what: 'a lam and an alef, drawn as one shape', text: '\u0633\u0644\u0627\u0645', typed: 3, turn: 2, letters: 3 },
+  ]) {
+    await content.fill(text)
+    await content.blur()
+    await seekTo(page, STARTS + ENTRANCE + 0.5)
+    await expect(preview).toHaveText(text)
+    await expect(preview.locator('.preview-text-untyped')).toHaveCount(0)
+    const whole = await pictures()
+    // In the middle of the last typed letter's turn.
+    await seekTo(page, STARTS + (ENTRANCE * (turn - 0.5)) / letters)
+    await expect(preview.locator('.preview-text-untyped')).toHaveText(text.slice(typed))
+    const part = await pictures()
+
+    const read = {
+      preview: await compareWithFinished(page, part.preview, whole.preview),
+      saved: await compareWithFinished(page, part.saved, whole.saved),
+    }
+    const off = apart(read.saved.letters, read.preview.letters)
+    measured.push(`${what}: ${(off * 640).toFixed(2)} px of 640, stray ${read.preview.strayInk.toFixed(4)} / ${read.saved.strayInk.toFixed(4)}`)
+    for (const [name, png] of Object.entries({ ...part, 'finished-saved': whole.saved })) {
+      await test.info().attach(`${what}, ${name}`, { body: png, contentType: 'image/png' })
+    }
+    expect.soft(read.saved.letters.length, `${what}: stretches of ink`).toBe(read.preview.letters.length)
+    expect.soft(off, `${what}: the saved frame against the Preview`).toBeLessThan(PLACE_TOLERANCE)
+    expect.soft(read.saved.strayInk, `${what}: ink the finished text does not have there`).toBeLessThan(0.01)
+  }
+  console.log(`[${browserName}] typed beside: ${measured.join('; ')}`)
+})

@@ -27,7 +27,7 @@ import {
   videoOverlaysOf,
 } from './timeline'
 import { TEXT_LINE_HEIGHT, loadTextFonts, textActiveAt, textFontStack, textMotionAt } from './textOverlay'
-import { typedPieces } from './typewriter'
+import { hasRightToLeft, typedStretches } from './typewriter'
 import type { FontRegistry } from './textOverlay'
 import { drawShapeGroups, shorterSidePixels } from './shapes'
 import { outputTimeAtSource, rateAtSourceTime, remapPlaybackAt } from './remap'
@@ -650,14 +650,28 @@ export function textDraw(
  * not report the font's box falls back to that.
  *
  * A line part-way through being typed (#1423) is drawn from where the whole
- * line starts, so its letters do not move as more of them come.
+ * line starts, so its letters do not move as more of them come. One with
+ * letters written right to left is drawn whole and cut to the part that is
+ * typed (#1443): its beginning may stand anywhere in it, and an Arabic
+ * letter's shape depends on the one after it.
  */
 export function drawTextLines(
   context: Pick<
     CanvasRenderingContext2D,
-    'font' | 'fillStyle' | 'textAlign' | 'textBaseline' | 'measureText' | 'fillText'
+    | 'font'
+    | 'fillStyle'
+    | 'textAlign'
+    | 'textBaseline'
+    | 'measureText'
+    | 'fillText'
+    | 'save'
+    | 'restore'
+    | 'beginPath'
+    | 'rect'
+    | 'clip'
   >,
   text: TextDraw,
+  stretchesOf = typedStretches,
 ): void {
   context.font = text.font
   context.fillStyle = text.color
@@ -679,9 +693,23 @@ export function drawTextLines(
       return
     }
     if (typed === '') return
-    context.textAlign = 'left'
-    const lineLeft = text.x - widthOf(line) / 2
-    for (const piece of typedPieces(line, typed, widthOf)) context.fillText(piece.text, lineLeft + piece.left, y)
+    const width = widthOf(line)
+    const left = text.x - width / 2
+    if (!hasRightToLeft(line)) {
+      context.textAlign = 'left'
+      context.fillText(typed, left, y)
+      return
+    }
+    context.save()
+    context.beginPath()
+    for (const [from, to] of stretchesOf(line, typed, text.font)) {
+      // Tall enough for any mark above or below the line: only the sides cut.
+      context.rect(left + from * width, y - 2 * text.lineHeight, (to - from) * width, 4 * text.lineHeight)
+    }
+    context.clip()
+    context.textAlign = 'center'
+    context.fillText(line, text.x, y)
+    context.restore()
   })
 }
 

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { typedPieces, typedText } from './typewriter'
+import { hasRightToLeft, typedText } from './typewriter'
 
 /** Every state a text goes through as it is typed. */
 const states = (content: string) => {
@@ -38,32 +38,21 @@ describe('typedText (#1423)', () => {
     expect(states('a\n\nb')).toEqual(['a', 'a\n\nb'])
     expect(typedText('\n', 0)).toBe('\n')
   })
+
+  it('shows an Arabic lam and alef together, marks and all, since they are drawn as one shape (#1443)', () => {
+    const [seen, lam, alef, meem, fatha] = ['\u0633', '\u0644', '\u0627', '\u0645', '\u064e']
+    expect(states(seen + lam + alef + meem)).toEqual([seen, seen + lam + alef, seen + lam + alef + meem])
+    expect(states(lam + fatha + alef + meem)).toEqual([lam + fatha + alef, lam + fatha + alef + meem])
+    // Not across a line break, nor a lam before another letter, nor an alef after one.
+    expect(states(`${lam}\n${alef}`)).toEqual([lam, `${lam}\n${alef}`])
+    expect(states(lam + meem + alef)).toHaveLength(3)
+  })
 })
 
-describe('typedPieces (#1423)', () => {
-  /** Every character 10 wide. */
-  const widthOf = (text: string) => text.length * 10
-  const [alef, bet, gimel] = ['\u05d0', '\u05d1', '\u05d2']
-
-  it('starts a line written left to right at its left edge', () => {
-    expect(typedPieces('abc', 'ab', widthOf)).toEqual([{ text: 'ab', left: 0 }])
-    expect(typedPieces('abc', '', widthOf)).toEqual([])
-  })
-
-  it('types a stretch written right to left from its right edge', () => {
-    const word = `${alef}${bet} ${gimel}`
-    expect(typedPieces(word, word.slice(0, 1), widthOf)).toEqual([{ text: alef, left: 30 }])
-    expect(typedPieces(word, word.slice(0, 2), widthOf)).toEqual([{ text: `${alef}${bet}`, left: 20 }])
-    // Between left-to-right words, in its own place, and what follows in its own.
-    const mixed = `ab ${alef}${bet}${gimel} cd`
-    expect(typedPieces(mixed, mixed.slice(0, 4), widthOf)).toEqual([
-      { text: 'ab ', left: 0 },
-      { text: alef, left: 50 },
-    ])
-    expect(typedPieces(mixed, mixed.slice(0, 8), widthOf)).toEqual([
-      { text: 'ab ', left: 0 },
-      { text: `${alef}${bet}${gimel}`, left: 30 },
-      { text: ' c', left: 60 },
-    ])
+describe('hasRightToLeft (#1443)', () => {
+  it('finds a letter written right to left anywhere in a line, and no digit, mark or other letter', () => {
+    expect(hasRightToLeft('ab \u05d0 cd')).toBe(true)
+    expect(hasRightToLeft('25 \u0645')).toBe(true)
+    expect(hasRightToLeft('Tête-à-tête (25) 👩‍👩‍👧 \u4e2d')).toBe(false)
   })
 })
