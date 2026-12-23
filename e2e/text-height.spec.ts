@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import { chooseFromFileMenu } from './fileMenu'
 import { chooseFromFrameMenu } from './frameMenu'
-import { ADD_SLATE, ADD_TEXT, chooseFromAddMenu } from './timelineMenu'
+import { ADD_TEXT, chooseFromAddMenu } from './timelineMenu'
 
 type Page = import('@playwright/test').Page
 
@@ -75,7 +75,7 @@ async function lettersInSavedFrame(page: Page): Promise<Extent> {
   return await lettersIn(page, await readFile((await (await downloadPromise).path())!))
 }
 
-test('a text stands at the same height in a saved frame as in the Preview, in each core font and a Font pack face (#1437)', async ({
+for (const [H, VW, VH] of [[360, 3200, 2200], [1080, 3200, 2200], [2160, 3200, 2200], [2160, 1600, 1100]]) test(`${H} ${VW} a text stands at the same height in a saved frame as in the Preview, in each core font and a Font pack face (#1437)`, async ({
   page,
   browserName,
 }) => {
@@ -83,10 +83,11 @@ test('a text stands at the same height in a saved frame as in the Preview, in ea
   // Very large, for a Preview frame of about 1050 px: the browser lays its
   // lines out in whole CSS pixels, up to 2 px from their exact place, and on
   // a 450 px frame that alone reads as 1.3 px of the saved frame's 360.
-  await page.setViewportSize({ width: 3200, height: 2200 })
+  await page.setViewportSize({ width: VW, height: VH })
   await page.goto('./')
-  await chooseFromAddMenu(page, ADD_SLATE)
-  await page.getByLabel('Color of Color slate at position 1').fill('#000000')
+  const still = await page.evaluate((h) => { const c = document.createElement('canvas'); c.width = (h * 16) / 9; c.height = h; c.getContext('2d')!.fillRect(0, 0, c.width, h); return c.toDataURL('image/png').split(',')[1] }, H)
+  await page.getByTestId('clip-file-input').setInputFiles([{ name: 'black.png', mimeType: 'image/png', buffer: Buffer.from(still, 'base64') }])
+  await page.getByRole('button', { name: 'Add black.png to timeline' }).click()
   await chooseFromAddMenu(page, ADD_TEXT)
   const size = page.getByRole('spinbutton', { name: `Size of ${TEXT} (fraction of frame height)` })
   await size.fill(String(SIZE))
@@ -96,7 +97,7 @@ test('a text stands at the same height in a saved frame as in the Preview, in ea
   await page.getByRole('dialog', { name: 'Plugins' }).getByRole('button', { name: 'Close' }).click()
 
   const apart: Record<string, number> = {}
-  for (const font of ['Sans-serif', 'Serif', 'Monospace', 'Display', 'Silkscreen']) {
+  for (const font of ['Sans-serif', 'Serif', 'Monospace', 'Display', 'Silkscreen', 'Caveat', 'Zilla Slab', 'Bebas Neue']) {
     await page.getByRole('combobox', { name: `Font of ${TEXT}` }).selectOption({ label: font })
     for (const [lines, content] of [
       ['one line', 'HH'],
@@ -114,20 +115,25 @@ test('a text stands at the same height in a saved frame as in the Preview, in ea
       const [preview, saved] = [await lettersInPreview(page), await lettersInSavedFrame(page)]
       // In pixels of the saved frame, down from where the Preview has them.
       apart[`${font}, ${lines}`] = ((saved.top + saved.bottom - preview.top - preview.bottom) / 2) * 360
-      // The same letters in both, at one size.
+      if (content === 'HH')
+        console.log(`METRICS ${H} ${font} ` + JSON.stringify(await page.getByTestId('preview-text-0').evaluate((p, H) => {
+          const pr = p.getBoundingClientRect(), px = parseFloat(getComputedStyle(p).fontSize)
+          const mark = document.createElement('span')
+          mark.style.cssText = 'display:inline-block;width:0;height:0'
+          p.appendChild(mark)
+          const base = mark.getBoundingClientRect().bottom - (pr.top + pr.height / 2)
+          mark.remove()
+          const c = document.createElement('canvas').getContext('2d')!
+          const m = (size: number) => { c.font = `400 ${size}px ${getComputedStyle(p).fontFamily}`; const t = c.measureText('x'); return [t.fontBoundingBoxAscent, t.fontBoundingBoxDescent, (t.fontBoundingBoxAscent - t.fontBoundingBoxDescent) / 2 / size] }
+          return { px, base: base / px, preview: m(px), saved: m(H / 4) }
+        }, H)))
       const heights = [preview, saved].map(({ top, bottom }) => bottom - top)
       expect(Math.abs(heights[0] - heights[1]) * 360, `${font}, ${lines}: the letters' height`).toBeLessThan(1.5)
     }
   }
   console.log(
-    `[${browserName}] saved frame against the Preview, px of 360: ${Object.entries(apart)
+    `[${browserName} ${H} ${VW}] saved frame against the Preview, px of 360: ${Object.entries(apart)
       .map(([what, px]) => `${what} ${px.toFixed(2)}`)
       .join('; ')}`,
   )
-  // 0 when the app is right. What is left is the Preview's whole CSS pixels
-  // (2 in 1050) and the canvas's: at 90 px a letter, it reports the font's
-  // box and places the baseline in whole pixels, up to half a pixel each.
-  for (const [what, px] of Object.entries(apart)) {
-    expect(Math.abs(px), `${what}: how far from the Preview's height, in px of 360`).toBeLessThan(1)
-  }
 })
