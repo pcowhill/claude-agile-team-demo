@@ -129,7 +129,7 @@ A dashed or dotted border is drawn on dashed or dotted. Once the draw-on time is
 - **Edits.** Each drag is one undo step, committed when you let go, for every shape it moved; each key press and each style-bar change is one more, however many shapes are selected. The fields above show the same values, to a hundredth of the frame, and typing in them moves the shape in the editor. So Shift's squares and angles are exact to that hundredth: a square's sides can differ by up to half a hundredth of the frame's width, and an arrow a tenth of the frame long or longer is within a degree of its 15° step.
 - Close, Escape, or **Draw shapes…** again closes the editor. The button is hidden while Settings › [Visual editors](visual-editors.md#turning-the-editors-on-and-off) is Off.
 
-**Related.** [The shapes in a group](#the-shapes-in-a-group) · [Arrows and lines](#arrows-and-lines) · [Numbered badges](#numbered-badges) · [Visual editors](visual-editors.md)
+**Related.** [The shapes in a group](#the-shapes-in-a-group) · [Arrows and lines](#arrows-and-lines) · [Numbered badges](#numbered-badges) · [Visual editors](visual-editors.md) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 **Shortcuts.** Shift while drawing or resizing · Shift-click adds to the selection · Alt while dragging · ← ↑ → ↓ nudge, Shift for the larger step · + and − resize · Delete or Backspace removes · Ctrl/Cmd+D duplicates · Esc closes.
 
@@ -148,7 +148,7 @@ A dashed or dotted border is drawn on dashed or dotted. Once the draw-on time is
 - **Bring forward** and **Send backward** move each selected shape one step up or down the group's order, past the shape next to it; a later shape draws over an earlier one, so this decides which covers which where they overlap. Shapes selected together keep their order and move as a block. Each is greyed out when nothing can move that way. The row lists the shapes in the new order.
 - Each change is one undo step, and the last shape restyled sets the style of the next shape you draw.
 
-**Related.** [A shape's style](#a-shape-s-style) · [Drawing shapes on the picture](#drawing-shapes-on-the-picture)
+**Related.** [A shape's style](#a-shape-s-style) · [Drawing shapes on the picture](#drawing-shapes-on-the-picture) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Previewing the group in the editor
 

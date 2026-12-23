@@ -1,4 +1,5 @@
 import { splitTargetAt } from '../playback'
+import type { PanelId } from '../panelLayout'
 import { audioTracksOf, isStillEntry, videoOverlaysOf, zoomsOf } from '../timeline'
 import type { TimelineEntry, TimelineState, VideoOverlay, ZoomEffect } from '../timeline'
 import { allOf, isStepDone } from './engine'
@@ -378,6 +379,51 @@ export function effectMenuSteps(
 
 /** The opening every clip-effect walkthrough shares: a clip, selected, its Effects group open. */
 export const clipEffectOpeningSteps: readonly WalkthroughStep[] = [...clipOnTimelineSteps, ...inspectorOnClipSteps]
+
+/** The Settings dialog (`SettingsControl.tsx`), named by its heading, so found by its class. */
+const SETTINGS_DIALOG = '.settings-dialog'
+const VISUAL_EDITORS_SETTING: WalkthroughTarget = { selector: `${SETTINGS_DIALOG} .settings-label`, text: 'Visual editors' }
+
+/**
+ * **Editor** (#1307, batch 22): a visual editor open, by its **Adjust
+ * visually…** or **Draw shapes…**, until `passed` holds. With *Visual
+ * editors* off in Settings there is no such button, so a step before it
+ * turns them on. That step is needed only while `beside`, a field the button
+ * stands next to, shows without it: before that, nobody can tell.
+ */
+export function editorSteps({
+  editor,
+  text,
+  panel,
+  button,
+  beside,
+  passed = () => false,
+}: {
+  /** The open editor's selector. */
+  editor: string
+  /** What the step that opens it says. */
+  text: string
+  panel: PanelId
+  button: (world: WalkthroughWorld) => WalkthroughTarget | null
+  beside: (world: WalkthroughWorld) => WalkthroughTarget | null
+  passed?: (world: WalkthroughWorld) => boolean
+}): WalkthroughStep[] {
+  const shows = (world: WalkthroughWorld, target: WalkthroughTarget | null) => target !== null && world.present(target)
+  const opened = (world: WalkthroughWorld) => passed(world) || world.present({ selector: editor })
+  return [
+    {
+      id: 'visual-editors-on',
+      text: 'The visual editors are off. In **File ▾** › **Settings…**, set **Visual editors** to **On**, then close **Settings**.',
+      target: (world) =>
+        world.present(VISUAL_EDITORS_SETTING)
+          ? allOf(VISUAL_EDITORS_SETTING, [closeButtonOf(SETTINGS_DIALOG)])
+          : fileMenuTarget(world, 'Settings…'),
+      done: (world) =>
+        opened(world) || !shows(world, beside(world)) || (shows(world, button(world)) && !world.present(VISUAL_EDITORS_SETTING)),
+    },
+    { id: 'open-editor', text, panel, target: button, done: opened },
+  ]
+}
 
 /** The opening of the trim walkthroughs (#1307): a clip, selected, its Timing group open. */
 export const clipTimingOpeningSteps: readonly WalkthroughStep[] = [

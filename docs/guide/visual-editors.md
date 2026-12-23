@@ -53,7 +53,7 @@ Close, Escape, or the row's button again dismisses the editor.
 
 A zoom's region takes drags only across its hold, where it is the zoom's own region; part-way through a ramp it is drawn dashed and read-only, because a drag there has no single stored zoom it could mean.
 
-**Related.** [Snapping and guides](#snapping-and-guides) · [What commits as an edit](#what-commits-as-an-edit)
+**Related.** [Snapping and guides](#snapping-and-guides) · [What commits as an edit](#what-commits-as-an-edit) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Snapping and guides
 
@@ -113,7 +113,7 @@ A zoom's region takes drags only across its hold, where it is the zoom's own reg
 
 **What it does.** Clears the crop, exactly as the row's own Reset does.
 
-**Related.** [Crop](editing-video.md#crop)
+**Related.** [Crop](editing-video.md#crop) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## When an editor cannot load
 

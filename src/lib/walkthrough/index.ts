@@ -11,6 +11,7 @@ import { SHAPES_AND_ANNOTATIONS_WALKTHROUGHS } from './shapesAndAnnotations'
 import { TEXT_AND_SUBTITLES_WALKTHROUGHS } from './textAndSubtitles'
 import { TIMELINE_LIST_WALKTHROUGHS } from './timelineList'
 import { UNDO_REDO_WALKTHROUGHS } from './undoRedo'
+import { VISUAL_EDITORS_WALKTHROUGHS } from './visualEditors'
 
 /** Every walkthrough, a list per guide page (#1345). */
 export const WALKTHROUGHS: readonly Walkthrough[] = [
@@ -22,6 +23,7 @@ export const WALKTHROUGHS: readonly Walkthrough[] = [
   ...SHAPES_AND_ANNOTATIONS_WALKTHROUGHS,
   ...AUDIO_WALKTHROUGHS,
   ...PREVIEW_AND_PLAYBACK_WALKTHROUGHS,
+  ...VISUAL_EDITORS_WALKTHROUGHS,
   ...UNDO_REDO_WALKTHROUGHS,
   ...PROJECTS_WALKTHROUGHS,
   ...EXPORT_WALKTHROUGHS,

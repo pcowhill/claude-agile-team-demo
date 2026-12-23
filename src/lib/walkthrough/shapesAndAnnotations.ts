@@ -2,7 +2,8 @@ import { SHAPE_KIND_LABELS } from '../shapes'
 import type { Shape, ShapeGroup } from '../shapes'
 import { shapeGroupsOf } from '../timeline'
 import type { Walkthrough, WalkthroughStep, WalkthroughTarget, WalkthroughWorld } from './engine'
-import { addMenuSteps, inList, inListUnfolded, pictureSteps, quoted } from './sequences'
+import { allOf, isStepDone } from './engine'
+import { addMenuSteps, editorSteps, inList, inListUnfolded, pictureSteps, quoted, TIMELINE_LIST } from './sequences'
 import type { FieldNames } from './sequences'
 
 /** The walkthroughs of the guide's **Shapes and annotations** page (`shapes-and-annotations.md`). */
@@ -299,6 +300,122 @@ export const BADGE_WALKTHROUGH: Walkthrough = {
     'Done: the badge is on the picture. The next one you add takes the next number and the same look. A new group starts with an ellipse: its **✕** removes it if you want the badges alone.',
 }
 
+/** The shape editor, open under a group's row (`ShapeEditor.tsx`), and its parts. */
+const SHAPE_EDITOR = `${TIMELINE_LIST} .shape-editor`
+const SHAPE_TOOLS = `${SHAPE_EDITOR} .shape-editor-tools`
+/** The picture the shapes are drawn on, whole. */
+const SHAPE_PICTURE: WalkthroughTarget = { selector: `${SHAPE_EDITOR} .frame-editor-frame` }
+
+/** **Editor** on a shape group (#1307, batch 22): a group, then its **Draw shapes…**, passed over once `passed` holds. */
+const shapeEditorSteps = (passed: (world: WalkthroughWorld) => boolean): WalkthroughStep[] => {
+  const inGroup = (control: string) => (world: WalkthroughWorld) => {
+    const group = firstGroup(world)
+    return group === null ? null : inRow(world, group.row, control.replace('GROUP', group.row))
+  }
+  return [
+    ...shapeGroupSteps.map((step) => ({ ...step, done: (world: WalkthroughWorld) => passed(world) || step.done(world) })),
+    ...editorSteps({
+      editor: SHAPE_EDITOR,
+      text: 'Click **Draw shapes…**, under the shapes in the group\'s row.',
+      panel: 'timeline',
+      passed,
+      button: inGroup('Draw the shapes of GROUP visually'),
+      beside: inGroup('Add a shape to GROUP'),
+    }),
+  ]
+}
+
+/** One of the editor's drawing tools picked, then a shape drawn with it, until `drawn` holds. */
+const drawShapeSteps = (drawn: (world: WalkthroughWorld) => boolean, tools: string): WalkthroughStep[] => [
+  {
+    id: 'pick-tool',
+    text: tools,
+    panel: 'timeline',
+    target: () => ({ selector: SHAPE_TOOLS }),
+    remember: (world) => shapeGroupsOf(world.timeline).flatMap(({ id, shapes }) => [id, ...shapes.map((shape) => shape.id)]),
+    done: (world) => drawn(world) || world.present({ selector: `${SHAPE_TOOLS} [aria-pressed="true"]:not([aria-label="Select tool"])` }),
+  },
+  {
+    id: 'draw-shape',
+    text:
+      'Drag on the picture, from one corner of the shape to the opposite one. ' +
+      'An arrow goes from its tail to its tip, and a badge takes one click.',
+    panel: 'timeline',
+    target: () => SHAPE_PICTURE,
+    done: drawn,
+  },
+]
+
+/** Whether a group that was there while the tool was being picked has a shape that was not. */
+const shapeDrawn = (world: WalkthroughWorld): boolean =>
+  shapeGroupsOf(world.timeline).some(
+    ({ id, shapes }) => world.remembered.has(id) && shapes.some((shape) => !world.remembered.has(shape.id)),
+  )
+
+/** **Drawing shapes on the picture** (#1307, batch 22): a group's **Draw shapes…**, a tool, then a drag. */
+export const DRAW_SHAPES_WALKTHROUGH: Walkthrough = {
+  id: 'draw-shapes',
+  title: 'Drawing shapes',
+  guide: { section: 'shapes-and-annotations', anchor: 'drawing-shapes-on-the-picture' },
+  steps: [
+    ...shapeEditorSteps(shapeDrawn),
+    ...drawShapeSteps(shapeDrawn, 'Click a tool: **Rectangle**, **Ellipse**, **Arrow** or **Badge**.'),
+  ],
+  finish:
+    'Done: the shape is in the group, with fields of its own in the row. The tool is back on **Select**, so drag the shape to move it, or a handle to resize it. **Undo** takes it away.',
+}
+
+const orderShapesStep: WalkthroughStep = {
+  id: 'order-shapes',
+  text:
+    '**Bring forward** and **Send backward** move the selected shape past the one next to it, so you choose which covers the other. ' +
+    'One that cannot go further is grey. Press them, or press **Next**.',
+  panel: 'timeline',
+  next: true,
+  target: () => {
+    const inBar = (text: string): WalkthroughTarget => ({ selector: `${SHAPE_EDITOR} .shape-editor-style button`, text })
+    return allOf(inBar('Bring forward'), [inBar('Send backward')])
+  },
+  done: () => true,
+}
+const orderPassed = (world: WalkthroughWorld): boolean => isStepDone(orderShapesStep, world)
+
+/**
+ * **Styling and ordering shapes in the editor** (#1307, batch 22): the
+ * editor, a second shape when no group has two, since one alone has no
+ * order, then a shape selected and the style bar's two halves.
+ */
+export const STYLE_IN_EDITOR_WALKTHROUGH: Walkthrough = {
+  id: 'style-in-editor',
+  title: 'Styling shapes',
+  guide: { section: 'shapes-and-annotations', anchor: 'styling-and-ordering-shapes-in-the-editor' },
+  steps: [
+    ...shapeEditorSteps(orderPassed),
+    ...drawShapeSteps(
+      (world) => orderPassed(world) || (firstGroup(world)?.group.shapes.length ?? 0) > 1,
+      'Draw a second shape, to put one over the other. Click **Rectangle**, **Ellipse**, **Arrow** or **Badge**.',
+    ),
+    {
+      id: 'select-shape',
+      text: 'Click a shape on the picture to select it. Hold **Shift** and click another to select both.',
+      panel: 'timeline',
+      target: () => SHAPE_PICTURE,
+      done: (world) => orderPassed(world) || world.present({ selector: `${SHAPE_EDITOR} [data-selected="true"]` }),
+    },
+    {
+      id: 'style-shapes',
+      text: 'This bar styles every selected shape at once: **Border**, **Thickness**, **Line**, **Fill** and more. Change any of them, or press **Next**.',
+      panel: 'timeline',
+      next: true,
+      target: () => ({ selector: `${SHAPE_EDITOR} .shape-editor-style` }),
+      done: () => true,
+    },
+    orderShapesStep,
+  ],
+  finish:
+    'Done: the row lists the shapes in their order, and one further down is drawn over those above it. The next shape you draw takes the style of the last one you changed. **Undo** takes back one change at a time.',
+}
+
 /** A settings step on the project's one progress bar, whose row is under the list's header, in no section. */
 const barStep = (id: string, text: string, controls: FieldNames): WalkthroughStep => ({
   id,
@@ -341,5 +458,7 @@ export const SHAPES_AND_ANNOTATIONS_WALKTHROUGHS: readonly Walkthrough[] = [
   SHAPE_STYLE_WALKTHROUGH,
   ARROW_WALKTHROUGH,
   BADGE_WALKTHROUGH,
+  DRAW_SHAPES_WALKTHROUGH,
+  STYLE_IN_EDITOR_WALKTHROUGH,
   PROGRESS_BAR_WALKTHROUGH,
 ]
