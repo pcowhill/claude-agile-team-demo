@@ -119,6 +119,7 @@ This list is checked against the running editor in CI: a control the app shows a
 - **Chromatic aberration amount** — Chromatic aberration on an expanded sequence entry or overlay; 0 to 100 %, how far the red and blue move apart. [Editing video › Chromatic aberration](editing-video.md#chromatic-aberration)
 - **Chromatic aberration end** — Chromatic aberration on an expanded sequence entry or overlay; the second of the entry's trimmed range, or of the overlay's time on screen, its stretch runs to. [Editing video › Chromatic aberration](editing-video.md#chromatic-aberration)
 - **Chromatic aberration start** — Chromatic aberration on an expanded sequence entry or overlay; the second of the entry's trimmed range, or of the overlay's time on screen, its stretch runs from. [Editing video › Chromatic aberration](editing-video.md#chromatic-aberration)
+- **Clean up voice** — an expanded video entry, video overlay or audio track, beside Volume; takes low rumble and mains hum out of the sound. [Audio › Clean up voice](audio.md#clean-up-voice)
 - **Clear on all** — the Inspector, with several video clips, stills or overlays selected › Picture; removes the crop, the background fill, the spotlight regions or the redaction regions from every one of them, as one edit. [Inspector › Several elements at once](inspector.md#several-elements-at-once)
 - **Close** — the Settings and Plugins dialogs. The Free media dialog, where closing also stops a sound that is playing. A guide walkthrough's last bubble, where it is the only button. [Settings › Opening Settings](settings.md#opening-settings) · [Media library › Free media](media-library.md#free-media) · [Plugins › Sound library](plugins.md#sound-library) · [Panels › Walkthroughs](panels.md#walkthroughs-show-me-in-my-project)
 - **Close (panel menu)** — the panel menu (**≡**), named for the panel showing; closes it, as its tab's **✕** does. [Panels › Closing and reopening a panel](panels.md#closing-and-reopening-a-panel)
@@ -298,6 +299,7 @@ This list is checked against the running editor in CI: a control the app shows a
 ## M
 
 - **M** — adds a chapter marker at the playhead. [Preview and playback › Chapter markers](preview-and-playback.md#chapter-markers)
+- **Mains** — an expanded video entry, video overlay or audio track with **Clean up voice** on; 50 or 60 Hz, the frequency of the hum to take out. [Audio › Clean up voice](audio.md#clean-up-voice)
 - **Marked range** — the export dialog's Range group, once the preview's marks form a range. [Export › The Range line](export.md#the-range-line)
 - **Match levels** — the timeline header; sets every element's Volume toward one level, as one undo step. [Audio › Match levels](audio.md#match-levels)
 - **Match levels target** — Settings; the level Match levels aims for. [Settings › Match levels target](settings.md#match-levels-target)

@@ -115,6 +115,9 @@ export const GUIDE_CONSTANT_NAMES = [
   'MAX_VOLUME',
   /** …and the same in dB, rounded: "12" for Volume 4. */
   'MAX_VOLUME_DB',
+  /** Clean up voice (#1418): the low cut's corner in Hz, and how many multiples of the mains frequency it takes out. */
+  'CLEAN_UP_LOW_CUT_HZ',
+  'CLEAN_UP_HUM_HARMONICS',
   /** The smallest a divider's drag leaves a panel, in px (#1103). */
   'MIN_PANEL_PX',
   /** How far one arrow press moves a focused panel divider, in px (#1103). */

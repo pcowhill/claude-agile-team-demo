@@ -27,6 +27,9 @@ import {
   COLOR_LOOKS,
 } from '../lib/colorAdjustments'
 import { MAX_VOLUME } from '../lib/volume'
+import { MAINS_FREQUENCIES } from '../lib/cleanUpVoice'
+import type { MainsHz } from '../lib/cleanUpVoice'
+import { localMainsHz } from '../lib/mainsFrequency'
 import type { VolumeChange, VolumeChangeSpec } from '../lib/volumeChange'
 import { defaultVolumeChangeFor } from '../lib/volumeChange'
 import { ORIENTATION_ROTATIONS } from '../lib/orientation'
@@ -200,6 +203,7 @@ import {
   orientationFlip,
   orientationRotation,
   settingsForEach,
+  sharedCleanUp,
   sharedReading,
   sharedSettingsGroups,
   sharedValue,
@@ -210,7 +214,7 @@ import {
   withColorChange,
   withOrientationChange,
 } from '../lib/sharedSettings'
-import type { SelectedElement, SharedValue, WholeValueGroup } from '../lib/sharedSettings'
+import type { CleanUpReading, SelectedElement, SharedValue, WholeValueGroup } from '../lib/sharedSettings'
 import { CANVAS_PRESETS } from '../lib/frameSize'
 import type { CanvasPreset } from '../lib/frameSize'
 import { formatDuration } from '../lib/mediaLibrary'
@@ -576,6 +580,11 @@ interface TimelineProps {
   onRepeatAudioTrackToEnd?: (id: string) => void
   onSetEntryVolume: (id: string, volume: number) => void
   onSetEntryMuted: (id: string, muted: boolean) => void
+  /**
+   * Clean up voice (#1418) on an element with sound: the mains frequency to
+   * filter it at, or undefined to stop. Without it no row offers the switch.
+   */
+  onSetCleanUp?: (kind: 'entry' | 'audio-track' | 'video-overlay', id: string, cleanUpHz: MainsHz | undefined) => void
   onSetEntryFades: (id: string, fadeIn: number, fadeOut: number) => void
   /** Sets a video/image entry's color adjustments whole (#192); `{}` resets. */
   onSetEntryColor: (id: string, adjustments: ColorAdjustments) => void
@@ -1472,6 +1481,62 @@ const WHOLE_GROUP_TEXT: Record<WholeValueGroup, { name: string; what: string }> 
 function listOf(names: readonly string[]): string {
   if (names.length < 2) return names.join('')
   return `${names.slice(0, -1).join(', ')} and ${names[names.length - 1]}`
+}
+
+/**
+ * *Clean up voice* (#1418): the switch, and while it is on, the mains
+ * frequency of the place the sound was recorded in. `of` names whose sound
+ * it is, one row's or every selected element's (`reading` is then Mixed
+ * where they differ).
+ */
+function CleanUpFields({
+  of,
+  reading,
+  onSwitch,
+  onSetMains,
+}: {
+  of: string
+  reading: CleanUpReading
+  onSwitch: (on: boolean) => void
+  onSetMains: (mains: MainsHz) => void
+}) {
+  return (
+    <>
+      <label className="timeline-mute" title="Cut low rumble and mains hum from this sound, in the preview and the export">
+        <input
+          type="checkbox"
+          aria-label={`Clean up voice of ${of}`}
+          checked={reading.on === true}
+          ref={(box) => {
+            if (box !== null) box.indeterminate = reading.on === 'mixed'
+          }}
+          onChange={(event) => onSwitch(event.target.checked)}
+        />
+        Clean up voice
+      </label>
+      {reading.on === true && (
+        <LabelledField text="Mains">
+          <select
+            aria-label={`Mains frequency of ${of}`}
+            title="The mains frequency where this was recorded: 60 Hz in most of the Americas, 50 Hz in most other places"
+            value={reading.mains === 'mixed' ? '' : String(reading.mains)}
+            onChange={(event) => onSetMains(Number(event.target.value) as MainsHz)}
+          >
+            {reading.mains === 'mixed' && (
+              <option value="" disabled>
+                Mixed
+              </option>
+            )}
+            {MAINS_FREQUENCIES.map((mains) => (
+              <option key={mains} value={String(mains)}>
+                {mains} Hz
+              </option>
+            ))}
+          </select>
+        </LabelledField>
+      )}
+    </>
+  )
 }
 
 function LabelledField({ text, children }: { text: string; children: ReactNode }) {
@@ -3394,6 +3459,7 @@ export function Timeline({
   onRepeatAudioTrackToEnd,
   onSetEntryVolume,
   onSetEntryMuted,
+  onSetCleanUp,
   onSetEntryFades,
   onSetEntryColor,
   onSetVideoOverlayColor,
@@ -3978,6 +4044,21 @@ export function Timeline({
       </div>
     )
   }
+  /** *Clean up voice* on one element's row (#1418), beside its Volume. */
+  const cleanUpFields = (
+    kind: 'entry' | 'audio-track' | 'video-overlay',
+    { id, cleanUpHz }: { id: string; cleanUpHz?: MainsHz },
+    position: string,
+  ) =>
+    onSetCleanUp !== undefined && (
+      <CleanUpFields
+        of={position}
+        reading={cleanUpHz === undefined ? { on: false } : { on: true, mains: cleanUpHz }}
+        onSwitch={(on) => onSetCleanUp(kind, id, on ? localMainsHz() : undefined)}
+        onSetMains={(mains) => onSetCleanUp(kind, id, mains)}
+      />
+    )
+
   // The Inspector's collapsible groups (#1140). In the list a group is its
   // controls and nothing more, so a row renders exactly what it did. In the
   // Inspector it is a disclosure headed by its name, in the idiom of the
@@ -4620,6 +4701,7 @@ export function Timeline({
                         />
                         Mute
                       </label>
+                      {cleanUpFields('entry', entry, position)}
                       {/* Audio fades (#220), in the audio-track fade-fields
                           idiom (#104) — over the entry's output window, so
                           the max is the remapped duration when remaps exist. */}
@@ -5165,6 +5247,7 @@ export function Timeline({
                       slider
                       onCommit={(volume) => onSetAudioTrackVolume(track.id, volume)}
                     />
+                    {cleanUpFields('audio-track', track, position)}
                     <LabelledField text="Fade in">
                       <SecondsField
                         label={`Fade-in of ${position} in seconds`}
@@ -5388,6 +5471,7 @@ export function Timeline({
                           />
                           Mute
                         </label>
+                        {cleanUpFields('video-overlay', overlay, position)}
                         {/* Audio fades (#220), in the audio-track fade-fields
                             idiom (#104), over the overlay's window — its
                             remapped length (#700), as an entry's fades span
@@ -6494,6 +6578,21 @@ export function Timeline({
                   />
                   Mute
                 </label>
+              )}
+              {editable.includes('clean-up') && (
+                <CleanUpFields
+                  of={who}
+                  reading={sharedCleanUp(elements)}
+                  // One that is cleaned up already keeps its own frequency.
+                  onSwitch={(on) =>
+                    apply(
+                      settingsForEach(elements, 'clean-up', (own) => ({
+                        cleanUpHz: on ? (own.cleanUpHz ?? localMainsHz()) : undefined,
+                      })),
+                    )
+                  }
+                  onSetMains={(cleanUpHz) => apply(settingsForEach(elements, 'clean-up', { cleanUpHz }))}
+                />
               )}
             </div>)}
           {editable.includes('audio-fades') &&

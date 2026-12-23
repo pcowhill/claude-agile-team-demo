@@ -1678,7 +1678,7 @@ export const asTextEntrance = (value: unknown, path: string): TextEntrance => {
   return { kind: raw.kind, duration }
 }
 /** A mains frequency (#1417): 50 or 60, the only two there are filters for. */
-const asMainsHz = (value: unknown, path: string): MainsHz => {
+export const asMainsHz = (value: unknown, path: string): MainsHz => {
   if (!isMainsHz(value)) throw new Error(`${path} must be 50 or 60`)
   return value
 }

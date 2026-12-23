@@ -5,6 +5,7 @@ import { entry, exactly, LIST, shownId, SOUND, soundProject, track, VIDEO, world
 import {
   AUDIO_FADE_WALKTHROUGH,
   AUDIO_TRACK_WALKTHROUGH,
+  CLEAN_UP_VOICE_WALKTHROUGH,
   DUCK_LEVEL_WALKTHROUGH,
   DUCK_WALKTHROUGH,
   END_WITH_VIDEO_WALKTHROUGH,
@@ -176,6 +177,31 @@ describe("the track's ⋯ and + Effect ▾, and Extract audio (#1307, batch 16)"
     expect(at(EXTRACT_AUDIO_WALKTHROUGH, {}, { library: [VIDEO, { kind: 'audio', name: 'clip.webm (audio)' }] })[0]).toBe('open-library-menu')
     const extracted = { kind: 'audio' as const, name: 'clip.webm (audio)', extractedFrom: 'clip.webm' }
     expect(at(EXTRACT_AUDIO_WALKTHROUGH, {}, { library: [VIDEO, extracted] })[0]).toBe('finish')
+  })
+})
+
+describe('the Clean up voice walkthrough (#1418)', () => {
+  const POSITION = 'audio track Horizon.webm at position 1'
+  const BOX = `${LIST} [aria-label="Clean up voice of ${POSITION}"]`
+  const MAINS = `${LIST} [aria-label="Mains frequency of ${POSITION}"]`
+  const EXPAND_ROW = `${LIST} [aria-label="Expand ${POSITION}"]`
+  const cleaned = { ...track('t1'), cleanUpHz: 50 as const }
+
+  it('is a sound, then its box, then Mains with Next; unticking goes back to the box', () => {
+    const at = (tracks: readonly AudioTrack[], acknowledged: readonly string[] = []) =>
+      currentStep(CLEAN_UP_VOICE_WALKTHROUGH, soundProject({ tracks, sounds: 1, acknowledged }))
+    expect(shownId(currentStep(CLEAN_UP_VOICE_WALKTHROUGH, world()))).toBe('enable-sound-library')
+    const box = at([track('t1')])
+    expect(shownId(box)).toBe('clean-up-on')
+    if (box.kind !== 'step') throw new Error('expected a step')
+    expect(box.step.target(soundProject({ tracks: [track('t1')], page: [BOX] }))).toEqual({ selector: BOX })
+    expect(box.step.target(soundProject({ tracks: [track('t1')], page: [EXPAND_ROW] }))).toEqual({ selector: EXPAND_ROW })
+    const mains = at([cleaned])
+    expect(shownId(mains)).toBe('clean-up-mains')
+    if (mains.kind !== 'step') throw new Error('expected a step')
+    expect(mains.step.target(soundProject({ tracks: [cleaned], page: [MAINS] }))).toEqual({ selector: MAINS })
+    expect(shownId(at([cleaned], ['clean-up-mains@t1']))).toBe('finish')
+    expect(shownId(at([track('t1')], ['clean-up-mains@t1']))).toBe('clean-up-on')
   })
 })
 

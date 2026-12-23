@@ -135,6 +135,37 @@ export const AUDIO_FADE_WALKTHROUGH: Walkthrough = {
     'Done: the sound fades in and out over the times you typed. A video clip\'s own sound has the same two fields in its row.',
 }
 
+const cleansUp = (world: WalkthroughWorld): boolean => firstTrack(world)?.track.cleanUpHz !== undefined
+
+/** **Clean up voice** (#1418): a sound on the timeline, then the box on its row and the **Mains** it shows. */
+export const CLEAN_UP_VOICE_WALKTHROUGH: Walkthrough = {
+  id: 'clean-up-voice',
+  title: 'Clean up voice',
+  guide: { section: 'audio', anchor: 'clean-up-voice' },
+  steps: [
+    ...soundOnTimelineSteps,
+    {
+      id: 'clean-up-on',
+      text: 'In the **Timeline List**, tick **Clean up voice** on the sound\'s row in the **Audio** section. If it is folded away, unfold it with **▸** first.',
+      panel: 'timeline',
+      target: (world) => {
+        const first = firstTrack(world)
+        if (first === null) return null
+        return inListUnfolded(world, inList(`Clean up voice of ${first.position}`), first.position, 'Audio')
+      },
+      done: cleansUp,
+    },
+    trackSettingStep(
+      'clean-up-mains',
+      '**Mains** is the frequency of the electricity where this was recorded, guessed from your time zone. Change it if you recorded somewhere else, or press **Next**.',
+      (position) => `Mains frequency of ${position}`,
+      cleansUp,
+    ),
+  ],
+  finish:
+    'Done: low rumble and mains hum are gone from this sound, in the **Preview** and in the export. Hiss, echo and other voices stay. A video clip with sound has **Clean up voice** in its own row too.',
+}
+
 /** What Match levels did, under the Timeline List's header until it is dismissed (#691). */
 const MATCH_REPORT = `${TIMELINE_LIST} .timeline-match-report`
 
@@ -467,6 +498,7 @@ export const EXTRACT_AUDIO_WALKTHROUGH: Walkthrough = {
 export const AUDIO_WALKTHROUGHS: readonly Walkthrough[] = [
   AUDIO_TRACK_WALKTHROUGH,
   VOLUME_WALKTHROUGH,
+  CLEAN_UP_VOICE_WALKTHROUGH,
   MATCH_LEVELS_WALKTHROUGH,
   AUDIO_FADE_WALKTHROUGH,
   DUCK_WALKTHROUGH,

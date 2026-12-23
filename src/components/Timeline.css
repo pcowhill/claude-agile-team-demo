@@ -958,6 +958,10 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* …and the Mains choice after Clean up voice (#1418), on the sound rows. */
+.timeline-entry-audio select,
+.audio-track-gain select,
+.video-overlay-controls select,
 .text-overlay-controls select {
   padding: 0.15rem 0.3rem;
   border: 1px solid #2c2c2c;

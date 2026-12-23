@@ -1,6 +1,7 @@
 import { AUTOSAVE_DEBOUNCE_MS } from '../autosave'
 import { RELATIVE_GATE_DB } from '../audioLevels'
 import { DEFAULT_MATCH_TARGET_DB } from '../matchLevels'
+import { HUM_HARMONICS, LOW_CUT_HZ } from '../cleanUpVoice'
 import { MAX_VOLUME } from '../volume'
 import {
   MIN_PANEL_PX,
@@ -199,6 +200,8 @@ export function guideConstants(settings: Pick<AppSettings, 'stepSeconds' | 'larg
     NARROW_WINDOW_PX: String(NARROW_WINDOW_PX),
     GUIDE_PANEL_WIDTH_PX: String(OUTSIDE_DEFAULT_WIDTH_PX),
     WINDOW_EDGE_BAND_PX: String(WINDOW_EDGE_BAND_PX),
+    CLEAN_UP_LOW_CUT_HZ: String(LOW_CUT_HZ),
+    CLEAN_UP_HUM_HARMONICS: String(HUM_HARMONICS),
     MAX_VOLUME_DB: String(Math.round(20 * Math.log10(MAX_VOLUME))),
     MATCH_TARGET_DEFAULT: matchTargetLabel(DEFAULT_MATCH_TARGET_DB),
     MATCH_TARGET_CHOICES: MATCH_TARGET_CHOICES.map(matchTargetLabel).join(', '),

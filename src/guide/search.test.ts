@@ -67,6 +67,8 @@ const constants: GuideConstants = {
   RECORDING_COUNTDOWN_SECONDS: '3',
   MAX_VOLUME: '4',
   MAX_VOLUME_DB: '12',
+  CLEAN_UP_LOW_CUT_HZ: '80',
+  CLEAN_UP_HUM_HARMONICS: '5',
   MIN_PANEL_PX: '80',
   PANEL_STEP_PX: '10',
   PANEL_LARGE_STEP_PX: '50',

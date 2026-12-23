@@ -8,6 +8,7 @@ import {
   orientationFlip,
   orientationRotation,
   settingsForEach,
+  sharedCleanUp,
   sharedReading,
   sharedSettingsGroups,
   sharedValue,
@@ -88,15 +89,16 @@ describe('sharedSettingsGroups (#1145, step 5)', () => {
       'spotlight',
       'redaction',
       'audio-volume',
+      'clean-up',
       'audio-fades',
     ])
     // A clip and an audio track share their sound and nothing of the picture.
-    expect(sharedSettingsGroups([entryOf(videoEntry()), trackOf(track())])).toEqual(['audio-volume', 'audio-fades'])
+    expect(sharedSettingsGroups([entryOf(videoEntry()), trackOf(track())])).toEqual(['audio-volume', 'clean-up', 'audio-fades'])
     // A clip and a video overlay share the picture groups an overlay holds
     // (no background fill) and the sound.
     expect(
       sharedSettingsGroups([entryOf(videoEntry()), { kind: 'video-overlay', id: 'v1', element: overlay() }]),
-    ).toEqual(['color', 'orientation', 'crop', 'spotlight', 'redaction', 'audio-volume', 'audio-fades'])
+    ).toEqual(['color', 'orientation', 'crop', 'spotlight', 'redaction', 'audio-volume', 'clean-up', 'audio-fades'])
   })
 
   it('shows a text overlay and an audio track no group at all (criterion 4)', () => {
@@ -114,6 +116,18 @@ describe('sharedSettingsGroups (#1145, step 5)', () => {
 
   it('is empty for no elements', () => {
     expect(sharedSettingsGroups([])).toEqual([])
+  })
+})
+
+describe('sharedCleanUp (#1418)', () => {
+  const clip = (id: string, cleanUpHz?: 50 | 60) => entryOf(videoEntry({ id, ...(cleanUpHz === undefined ? {} : { cleanUpHz }) }))
+
+  it('is off, on at one frequency, on at different ones, or on for some of them', () => {
+    expect(sharedCleanUp([clip('a'), clip('b')])).toEqual({ on: false })
+    expect(sharedCleanUp([clip('a', 50), trackOf(track({ cleanUpHz: 50 }))])).toEqual({ on: true, mains: 50 })
+    expect(sharedCleanUp([clip('a', 50), clip('b', 60)])).toEqual({ on: true, mains: 'mixed' })
+    expect(sharedCleanUp([clip('a', 50), clip('b')])).toEqual({ on: 'mixed' })
+    expect(sharedCleanUp([])).toEqual({ on: false })
   })
 })
 
@@ -307,7 +321,7 @@ describe("the picture's Color and Orientation (#1145, step 5c-i)", () => {
 
   it('is shared by clips and overlays, and by no text, track or slate', () => {
     expect(sharedSettingsGroups(elements).slice(0, 2)).toEqual(['color', 'orientation'])
-    expect(sharedSettingsGroups([entryOf(a), trackOf(track())])).toEqual(['audio-volume', 'audio-fades'])
+    expect(sharedSettingsGroups([entryOf(a), trackOf(track())])).toEqual(['audio-volume', 'clean-up', 'audio-fades'])
     expect(sharedSettingsGroups([entryOf(a), entryOf(slateEntry('s', '#000000', 3))])).toEqual([])
   })
 

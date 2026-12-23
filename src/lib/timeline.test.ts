@@ -52,7 +52,7 @@ import { remapPlaybackAt } from './remap'
 import { DEFAULT_SUBTITLE_STYLE, DEFAULT_TEXT, MAX_TEXT_SIZE, MIN_TEXT_SIZE } from './textOverlay'
 import { zoomAt } from './zoom'
 import { copyElementSettings, filterSettings } from './settingsClipboard'
-import type { SettingsGroup } from './settingsClipboard'
+import type { CopiedSettings, SettingsGroup } from './settingsClipboard'
 import type { RedactionRegion } from './redaction'
 import type { SpotlightRegion } from './spotlight'
 
@@ -6963,6 +6963,33 @@ describe('Clean up voice: clean-up-set (#1417)', () => {
     expect(cleaned(on.present)).toEqual([['t1', 50]])
     const undone = timelineHistoryReducer(on, { type: 'edit-undone' })
     expect(undone.present).toBe(history.present)
+  })
+
+  it.each(KINDS)('is pasted onto one %s apart from its level and fades, on and off (#1418)', (kind, id) => {
+    const paste = (state: TimelineState, settings: CopiedSettings) =>
+      timelineReducer(state, { type: 'settings-pasted', kind, id, settings })
+    const state = withPhoto()
+    const on = paste(state, { 'clean-up': { cleanUpHz: 60 } })
+    expect(on).toEqual(set(state, kind, id, 60))
+    expect(paste(on, { 'clean-up': { cleanUpHz: 60 } })).toBe(on)
+    // A level alone leaves the clean-up as it is.
+    expect(cleaned(paste(on, { 'audio-volume': { volume: 0.5 } }))).toEqual([[id, 60]])
+    expect(paste(on, { 'clean-up': { cleanUpHz: undefined } })).toEqual(set(on, kind, id, undefined))
+    expect(paste(state, { 'clean-up': { cleanUpHz: undefined } })).toBe(state)
+    expect(paste(state, { 'audio-volume': { volume: 0.5 }, 'clean-up': { cleanUpHz: 55 as unknown as 50 } })).toBe(state)
+  })
+
+  it('is pasted to all of them in one step, and onto nothing without sound (#1418)', () => {
+    const state = withPhoto()
+    const targets = [...KINDS, ['entry', 'e2'] as const, ['entry', 'p1'] as const, ['video-overlay', 'i1'] as const]
+    const history = { ...emptyTimelineHistory, present: state }
+    const next = timelineHistoryReducer(history, {
+      type: 'settings-pasted-to-many',
+      targets: targets.map(([kind, id]) => ({ kind, id })),
+      settings: { 'clean-up': { cleanUpHz: 50 } },
+    })
+    expect(cleaned(next.present).sort()).toEqual([['e1', 50], ['e2', 50], ['o1', 50], ['t1', 50]])
+    expect(timelineHistoryReducer(next, { type: 'edit-undone' }).present).toBe(state)
   })
 
   it('refuses what has no sound, an unknown id, and a frequency there are no filters for', () => {

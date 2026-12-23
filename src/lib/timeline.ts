@@ -2116,20 +2116,22 @@ interface PastedVisualSettings {
 }
 
 /**
- * Whether a paste's sound groups (#1060: Volume and mute, Fades) carry
- * usable input. An absent group is valid; invalid input in either refuses
- * the whole paste, the `settings-pasted` rule.
+ * Whether a paste's sound groups (#1060: Volume and mute, Fades; #1418:
+ * Clean up voice) carry usable input. An absent group is valid; invalid
+ * input in any refuses the whole paste, the `settings-pasted` rule.
  */
-function validSoundSettings(
-  level: CopiedSettings['audio-volume'],
-  fades: CopiedSettings['audio-fades'],
-): boolean {
+function validSoundSettings({
+  'audio-volume': level,
+  'audio-fades': fades,
+  'clean-up': cleanUp,
+}: CopiedSettings): boolean {
   if (
     level !== undefined &&
     (!Number.isFinite(level.volume) || (level.muted !== undefined && typeof level.muted !== 'boolean'))
   ) {
     return false
   }
+  if (cleanUp?.cleanUpHz !== undefined && !isMainsHz(cleanUp.cleanUpHz)) return false
   return fades === undefined || (Number.isFinite(fades.fadeIn) && Number.isFinite(fades.fadeOut))
 }
 
@@ -3590,14 +3592,15 @@ function reduceTimelineCollections(
           let next = visual
           // Stills (images) are soundless (#220), so the sound groups are
           // skipped for them exactly as `entry-fades-set` refuses them.
-          // Volume and mute, and Fades, are separate groups since #1060:
-          // each one present is applied, and an absent one leaves the
+          // Volume and mute, and Fades, are separate groups since #1060,
+          // and so is Clean up voice (#1418): each one present is applied, and an absent one leaves the
           // entry's own values alone.
           const level = settings['audio-volume']
           const fades = settings['audio-fades']
-          if ((level !== undefined || fades !== undefined) && !isStillEntry(entry)) {
-            if (!validSoundSettings(level, fades)) return state
-            const candidate = { ...next }
+          const cleanUp = settings['clean-up']
+          if ((level ?? fades ?? cleanUp) !== undefined && !isStillEntry(entry)) {
+            if (!validSoundSettings(settings)) return state
+            const candidate = cleanUp === undefined ? { ...next } : withCleanUp(next, cleanUp.cleanUpHz)
             if (level !== undefined) {
               // Volume and mute compare against the *effective* value, so
               // pasting full volume onto an untouched entry is a no-op.
@@ -3624,7 +3627,8 @@ function reduceTimelineCollections(
             if (
               fadesChanged ||
               clamped.volume !== next.volume ||
-              clamped.muted !== next.muted
+              clamped.muted !== next.muted ||
+              clamped.cleanUpHz !== next.cleanUpHz
             ) {
               next = clamped
             }
@@ -3639,15 +3643,16 @@ function reduceTimelineCollections(
           if (index === -1) return state
           const level = settings['audio-volume']
           const fades = settings['audio-fades']
+          const cleanUp = settings['clean-up']
           // The sound groups are the only ones a track holds; anything else
           // is skipped, and an absent one leaves the track's values (#1060).
-          if (level === undefined && fades === undefined) return state
-          if (!validSoundSettings(level, fades)) return state
+          if ((level ?? fades ?? cleanUp) === undefined) return state
+          if (!validSoundSettings(settings)) return state
           const track = audioTracks[index]
           // A track holds no mute (#104): a pasted `muted` is skipped, never
           // stored — the field must not appear on a track.
           const candidate = clampTrackFades({
-            ...track,
+            ...(cleanUp === undefined ? track : withCleanUp(track, cleanUp.cleanUpHz)),
             ...(level === undefined ? {} : { volume: clampVolume(level.volume) }),
             ...(fades === undefined
               ? {}
@@ -3655,6 +3660,7 @@ function reduceTimelineCollections(
           })
           if (
             (candidate.volume ?? 1) === (track.volume ?? 1) &&
+            candidate.cleanUpHz === track.cleanUpHz &&
             (candidate.fadeIn ?? 0) === (track.fadeIn ?? 0) &&
             (candidate.fadeOut ?? 0) === (track.fadeOut ?? 0)
           ) {
@@ -3674,9 +3680,10 @@ function reduceTimelineCollections(
           let next = visual
           const level = settings['audio-volume']
           const fades = settings['audio-fades']
-          if (level !== undefined || fades !== undefined) {
-            if (!validSoundSettings(level, fades)) return state
-            const candidate: VideoOverlay = { ...next }
+          const cleanUp = settings['clean-up']
+          if ((level ?? fades ?? cleanUp) !== undefined && !isImageOverlay(overlay)) {
+            if (!validSoundSettings(settings)) return state
+            const candidate: VideoOverlay = cleanUp === undefined ? { ...next } : withCleanUp(next, cleanUp.cleanUpHz)
             if (level !== undefined) {
               const volume = clampVolume(level.volume)
               const muted = level.muted

@@ -1,6 +1,7 @@
 import type { ColorAdjustments } from './colorAdjustments'
 import type { Orientation } from './orientation'
 import type { Crop } from './crop'
+import type { MainsHz } from './cleanUpVoice'
 import type { RedactionRegion } from './redaction'
 import type { SpotlightRegion } from './spotlight'
 import type { BackgroundFill } from './backgroundFill'
@@ -45,6 +46,7 @@ export const SETTINGS_GROUPS = [
   { id: 'spotlight', label: 'Spotlight' },
   { id: 'redaction', label: 'Redact' },
   { id: 'audio-volume', label: 'Volume and mute' },
+  { id: 'clean-up', label: 'Clean up voice' },
   { id: 'audio-fades', label: 'Fades' },
   { id: 'text-style', label: 'Text style' },
   { id: 'shape-timing', label: 'Timing and fades' },
@@ -53,7 +55,7 @@ export const SETTINGS_GROUPS = [
 export type SettingsGroup = (typeof SETTINGS_GROUPS)[number]['id']
 
 /**
- * A row's sound is two groups (#1060), so the fades can be pasted without
+ * A row's level and its fades are two groups (#1060), so the fades can be pasted without
  * overwriting a clip's own level: the customer's "a fade in and fade out
  * on all clips" (#1057) through Paste settings to all… (#1058) would
  * otherwise reset every clip's volume to the source's. Every row that
@@ -68,6 +70,16 @@ export type SettingsGroup = (typeof SETTINGS_GROUPS)[number]['id']
 export interface AudioVolumeSettings {
   volume: number
   muted?: boolean
+}
+
+/**
+ * Clean up voice (#1418): the mains frequency the sound is filtered at, or
+ * undefined where it is not cleaned up. Apart from *Volume and mute*, so
+ * pasting a level never changes a clip's tone unnoticed, and Paste settings
+ * to all… can clean up every clip of a recording and leave their levels.
+ */
+export interface CleanUpSettings {
+  cleanUpHz: MainsHz | undefined
 }
 
 /** Fades: the sound's fade-in and fade-out, effective values (0 = none). */
@@ -149,6 +161,7 @@ export interface CopiedSettings {
    */
   spotlight?: { spotlights: readonly SpotlightRegion[] | undefined }
   'audio-volume'?: AudioVolumeSettings
+  'clean-up'?: CleanUpSettings
   'audio-fades'?: AudioFadesSettings
   'text-style'?: TextStyleSettings
   'shape-timing'?: ShapeTimingSettings
@@ -159,8 +172,8 @@ export const copiedSettingsGroups = (settings: CopiedSettings): SettingsGroup[] 
   SETTINGS_GROUPS.filter(({ id }) => settings[id] !== undefined).map(({ id }) => id)
 const groupsOf = copiedSettingsGroups
 
-/** The two groups a row with sound holds (#1060): always both, or neither. */
-const SOUND_GROUPS: readonly SettingsGroup[] = ['audio-volume', 'audio-fades']
+/** The groups a row with sound holds (#1060, #1418): always all of them, or none. */
+const SOUND_GROUPS: readonly SettingsGroup[] = ['audio-volume', 'clean-up', 'audio-fades']
 
 /**
  * The groups a row can hold, judged from the element (not just its kind):
@@ -231,6 +244,7 @@ export function copyElementSettings(
       return {
         ...visual,
         'audio-volume': { volume: entry.volume ?? 1, muted: entry.muted ?? false },
+        'clean-up': { cleanUpHz: entry.cleanUpHz },
         'audio-fades': { fadeIn: entry.fadeIn ?? 0, fadeOut: entry.fadeOut ?? 0 },
       }
     }
@@ -240,6 +254,7 @@ export function copyElementSettings(
       // target's mute alone rather than inventing a value.
       return {
         'audio-volume': { volume: track.volume ?? 1 },
+        'clean-up': { cleanUpHz: track.cleanUpHz },
         'audio-fades': { fadeIn: track.fadeIn ?? 0, fadeOut: track.fadeOut ?? 0 },
       }
     }
@@ -260,6 +275,7 @@ export function copyElementSettings(
       return {
         ...visual,
         'audio-volume': { volume: overlay.volume ?? 1, muted: overlay.muted ?? false },
+        'clean-up': { cleanUpHz: overlay.cleanUpHz },
         'audio-fades': { fadeIn: overlay.fadeIn ?? 0, fadeOut: overlay.fadeOut ?? 0 },
       }
     }
@@ -329,6 +345,7 @@ export function filterSettings(
     filtered.redaction = copied.redaction
   if (keep.has('audio-volume') && copied['audio-volume'] !== undefined)
     filtered['audio-volume'] = copied['audio-volume']
+  if (keep.has('clean-up') && copied['clean-up'] !== undefined) filtered['clean-up'] = copied['clean-up']
   if (keep.has('audio-fades') && copied['audio-fades'] !== undefined)
     filtered['audio-fades'] = copied['audio-fades']
   if (keep.has('text-style') && copied['text-style'] !== undefined)

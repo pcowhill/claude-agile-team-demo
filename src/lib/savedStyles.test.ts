@@ -98,10 +98,11 @@ describe('what a style can keep (#1426)', () => {
       'crop',
       'background-fill',
       'audio-volume',
+      'clean-up',
       'audio-fades',
     ])
     expect(styleGroupsOf('text', text)).toEqual(['text-style'])
-    expect(styleGroupsOf('audio-track', track)).toEqual(['audio-volume', 'audio-fades'])
+    expect(styleGroupsOf('audio-track', track)).toEqual(['audio-volume', 'clean-up', 'audio-fades'])
     expect(styleGroupsOf('entry', slate)).toEqual([])
   })
 
@@ -200,12 +201,20 @@ describe('a stored style this build cannot read (#1426)', () => {
     ['a missing field', { name: 'Old', settings: { 'audio-fades': { fadeIn: 1 } } }],
     ['a value out of range', { name: 'Loud', settings: { 'audio-volume': { volume: 9 } } }],
     ['a colour that is not one', { name: 'Red', settings: { 'text-style': { ...style, color: 'red' } } }],
+    ['a mains frequency there is none of', { name: 'Clean', settings: { 'clean-up': { cleanUpHz: 55 } } }],
     ['an entrance from a newer build', { name: 'New', settings: { 'text-style': { ...style, entrance: { kind: 'spin', duration: 1 } } } }],
     ['a size out of range', { name: 'Huge', settings: { 'text-style': { ...style, size: 7 } } }],
   ]
 
   it.each(bad)('is skipped, and the others still load: %s', (_what, stored) => {
     expect(loadSavedStyles(memory([stored, good]))).toEqual([captions])
+  })
+
+  it('a style holding Clean up voice, on or off, is read back whole (#1418)', () => {
+    const on = { name: 'Clean', settings: { 'clean-up': { cleanUpHz: 60 as const } } }
+    // Off is stored as an empty group: it holds the switch, turned off.
+    const off = { name: 'Raw', settings: { 'clean-up': {} } }
+    expect(loadSavedStyles(memory([on, off]))).toEqual([on, off])
   })
 
   it('a style holding an entrance is read back whole (#1422)', () => {

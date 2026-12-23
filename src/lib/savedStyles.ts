@@ -12,6 +12,7 @@ import {
   asColorAdjustments,
   asCrop,
   asFraction,
+  asMainsHz,
   asNonNegative,
   asOrientation,
   asRecord,
@@ -121,6 +122,7 @@ const READERS: { [G in StyleGroup]: Read<NonNullable<CopiedSettings[G]>> } = {
     volume: asVolume,
     muted: optional(asBoolean),
   }),
+  'clean-up': reads<NonNullable<CopiedSettings['clean-up']>>({ cleanUpHz: optional(asMainsHz) }),
   'audio-fades': reads<NonNullable<CopiedSettings['audio-fades']>>({
     fadeIn: asNonNegative,
     fadeOut: asNonNegative,

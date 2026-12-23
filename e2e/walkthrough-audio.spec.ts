@@ -7,7 +7,8 @@ import { bubble, expectAllShown, expectBubbleClear, expectOutlined, expectStep, 
 
 /**
  * The audio track walkthroughs (#1307, batch 6): Audio › Audio tracks,
- * Volume and mute, Match levels, and Fade-in and fade-out. All are the
+ * Volume and mute, Clean up voice (#1418), Match levels, and Fade-in and
+ * fade-out. All are the
  * Sound sequence, tested in `walkthrough-duck.spec.ts`, plus their own
  * steps, so each runs here from a set-up project to its last bubble. That
  * project is one sound and no clip, which is all they need.
@@ -81,6 +82,22 @@ test.describe('audio track walkthroughs (#1307)', () => {
     await setField(page, 'track-fade-in', `Fade-in of ${POSITION} in seconds`, '0.2')
     await setField(page, 'track-fade-out', `Fade-out of ${POSITION} in seconds`, '0.1')
     await expectFinish(page, 'fades in and out')
+  })
+
+  test('Clean up voice: ticked, then Mains', async ({ page }) => {
+    await start(page, 'clean-up-voice', 'Clean up voice')
+    await expectStep(page, 'clean-up-on')
+    const box = list(page).getByRole('checkbox', { name: `Clean up voice of ${POSITION}`, exact: true })
+    await expectOutlined(box, 'Clean up voice')
+    await expectBubbleClear(page, 'Clean up voice')
+    await box.check()
+
+    await expectStep(page, 'clean-up-mains')
+    const mains = list(page).getByRole('combobox', { name: `Mains frequency of ${POSITION}`, exact: true })
+    await expectOutlined(mains, 'Mains')
+    await expectBubbleClear(page, 'Mains')
+    await next(page)
+    await expectFinish(page, 'low rumble and mains hum are gone')
   })
 
   test('Match levels: pressed, its report read; dismissing the report afterwards goes back to nothing', async ({ page }, testInfo) => {

@@ -3200,7 +3200,7 @@ describe('copy and paste settings (#315)', () => {
       within(dialog)
         .getAllByRole('checkbox')
         .map((box) => box.closest('label')?.textContent),
-    ).toEqual(['Color', 'Orientation', 'Crop', 'Background fill', 'Spotlight', 'Redact', 'Volume and mute', 'Fades'])
+    ).toEqual(['Color', 'Orientation', 'Crop', 'Background fill', 'Spotlight', 'Redact', 'Volume and mute', 'Clean up voice', 'Fades'])
     expect(within(dialog).getAllByRole('checkbox').every((box) => (box as HTMLInputElement).checked)).toBe(
       true,
     )
@@ -3243,7 +3243,7 @@ describe('copy and paste settings (#315)', () => {
       within(screen.getByRole('dialog'))
         .getAllByRole('checkbox')
         .map((box) => box.closest('label')?.textContent),
-    ).toEqual(['Color', 'Orientation', 'Crop', 'Spotlight', 'Redact', 'Volume and mute', 'Fades'])
+    ).toEqual(['Color', 'Orientation', 'Crop', 'Spotlight', 'Redact', 'Volume and mute', 'Clean up voice', 'Fades'])
   })
 
   it('clip→text: no compatible group — the dialog says so instead of a checklist', async () => {
@@ -5521,6 +5521,7 @@ describe('Save style… and Apply style (#1426)', () => {
       'Crop',
       'Background fill',
       'Volume and mute',
+      'Clean up voice',
       'Fades',
     ])
     await userEvent.type(within(dialog).getByRole('textbox', { name: 'Name' }), 'Quiet{Enter}')
@@ -5575,6 +5576,7 @@ describe('Paste settings to all… (#1058)', () => {
       'Spotlight',
       'Redact',
       'Volume and mute',
+      'Clean up voice',
       'Fades',
     ])
     // The slate (position 3) holds no group and is not listed.
@@ -5582,9 +5584,10 @@ describe('Paste settings to all… (#1058)', () => {
     expect(labels(within(dialog).getByRole('group', { name: 'Audio' }))).toEqual(['1. m.mp3'])
     expect(within(dialog).getAllByRole('checkbox').every((box) => (box as HTMLInputElement).checked)).toBe(true)
 
-    // A track holds both sound groups (#1060): unchecking one leaves it the
-    // other, and unchecking both leaves it nothing to receive, so it greys.
+    // A track holds the three sound groups (#1060, #1418): while one is
+    // checked it can receive it, and with none it has nothing to, so it greys.
     await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Volume and mute' }))
+    await userEvent.click(within(dialog).getByRole('checkbox', { name: 'Clean up voice' }))
     const trackBox = within(within(dialog).getByRole('group', { name: 'Audio' })).getByRole('checkbox', {
       name: '1. m.mp3',
     })
@@ -5629,6 +5632,65 @@ describe('Paste settings to all… (#1058)', () => {
     expect(saturation('b.mp4 at position 2')).toHaveValue(100)
     // The undo took the paste back, not the source's own edit.
     expect(saturation('a.mp4 at position 1')).toHaveValue(0)
+  })
+})
+
+describe('Clean up voice (#1418)', () => {
+  const timeZone = (zone: string) =>
+    vi.spyOn(Intl.DateTimeFormat.prototype, 'resolvedOptions').mockReturnValue({
+      timeZone: zone,
+    } as Intl.ResolvedDateTimeFormatOptions)
+  afterEach(() => vi.restoreAllMocks())
+
+  const cleanUp = (position: string) => screen.queryByRole('checkbox', { name: `Clean up voice of ${position}` })
+  const mains = (position: string) => screen.queryByRole('combobox', { name: `Mains frequency of ${position}` })
+  const undo = () => userEvent.click(screen.getByRole('button', { name: 'Undo last timeline edit' }))
+
+  it('ticks at the local mains frequency, changes it and unticks, each one undo step, on all three kinds with sound', async () => {
+    timeZone('America/New_York')
+    render(<App />)
+    await importClip('a.mp4', 10)
+    await userEvent.click(screen.getByRole('button', { name: 'Add a.mp4 to timeline' }))
+    await chooseClipAction('a.mp4', 'Add as overlay')
+    await importAudioClip('m.mp3', 10)
+    await userEvent.click(screen.getByRole('button', { name: 'Add m.mp3 to timeline' }))
+
+    for (const position of ['a.mp4 at position 1', 'overlay a.mp4 at position 1', 'audio track m.mp3 at position 1']) {
+      expect(cleanUp(position), position).not.toBeChecked()
+      expect(mains(position), position).toBeNull()
+      await userEvent.click(cleanUp(position)!)
+      expect(cleanUp(position), position).toBeChecked()
+      expect(mains(position), position).toHaveValue('60')
+      await userEvent.selectOptions(mains(position)!, '50 Hz')
+      expect(mains(position), position).toHaveValue('50')
+      await userEvent.click(cleanUp(position)!)
+      expect(cleanUp(position), position).not.toBeChecked()
+
+      await undo()
+      expect(mains(position), position).toHaveValue('50')
+      await undo()
+      expect(mains(position), position).toHaveValue('60')
+      await undo()
+      expect(cleanUp(position), position).not.toBeChecked()
+    }
+    // Every step undone: the last undo of each kind undid its tick alone.
+    expect(screen.getAllByRole('checkbox', { name: /^Clean up voice of/ })).toHaveLength(3)
+  })
+
+  it('is on no photo, slate or image overlay', async () => {
+    render(<App />)
+    probeMock.mockResolvedValueOnce({ duration: 0, url: 'blob:logo.png', kind: 'image', width: 64, height: 32 })
+    await userEvent.upload(
+      screen.getByTestId('clip-file-input'),
+      new File(['content'], 'logo.png', { type: 'image/png' }),
+      { applyAccept: false },
+    )
+    await screen.findByText('logo.png')
+    await userEvent.click(screen.getByRole('button', { name: 'Add logo.png to timeline' }))
+    await chooseClipAction('logo.png', 'Add as overlay')
+    await chooseFromAddMenu(ADD_SLATE)
+    expect(screen.getByRole('spinbutton', { name: 'Start time of overlay logo.png at position 1 in seconds' })).toBeInTheDocument()
+    expect(screen.queryByRole('checkbox', { name: /^Clean up voice/ })).toBeNull()
   })
 })
 
@@ -5851,7 +5913,7 @@ describe('a still overlay offers no Audio group in the paste checklist (#332)', 
 
     await chooseRowAction('a.mp4 at position 1', COPY_SETTINGS)
     await chooseRowAction('overlay a.mp4 at position 1', PASTE_SETTINGS)
-    expect(groupsInDialog()).toEqual(['Color', 'Orientation', 'Crop', 'Spotlight', 'Redact', 'Volume and mute', 'Fades'])
+    expect(groupsInDialog()).toEqual(['Color', 'Orientation', 'Crop', 'Spotlight', 'Redact', 'Volume and mute', 'Clean up voice', 'Fades'])
   })
 
   it("copying a still overlay and pasting onto a clip cannot touch the clip's audio", async () => {

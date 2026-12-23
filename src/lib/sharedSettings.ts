@@ -1,6 +1,7 @@
 import type {
   AudioFadesSettings,
   AudioVolumeSettings,
+  CleanUpSettings,
   CopiedSettings,
   SettingsElement,
   SettingsElementKind,
@@ -12,6 +13,7 @@ import { SETTINGS_GROUPS, copyElementSettings, heldSettingsGroups } from './sett
 import { COLOR_ADJUSTMENT_IDENTITY } from './colorAdjustments'
 import type { ColorAdjustments, ColorLook } from './colorAdjustments'
 import type { Orientation, OrientationRotation } from './orientation'
+import type { MainsHz } from './cleanUpVoice'
 import { cropsEqual } from './crop'
 import type { Crop } from './crop'
 import { backgroundFillsEqual } from './backgroundFill'
@@ -58,7 +60,7 @@ export type SharedValue<T> = { state: 'same'; value: T } | { state: 'mixed' } | 
 
 /**
  * The groups whose fields the Inspector edits for several elements: the
- * sound (step 5a), Text style and a shape group's Timing and fades (step
+ * sound (step 5a, and Clean up voice, #1418), Text style and a shape group's Timing and fades (step
  * 5b), and the picture's Color and Orientation (step 5c-i). The other
  * picture groups are whole values, read and cleared as wholes
  * (`WHOLE_VALUE_GROUPS`, steps 5c-ii and 5c-iii).
@@ -67,6 +69,7 @@ export const SHARED_FIELD_GROUPS = [
   'color',
   'orientation',
   'audio-volume',
+  'clean-up',
   'audio-fades',
   'text-style',
   'shape-timing',
@@ -88,6 +91,7 @@ export interface SharedFieldSettings {
   color: ColorSettings
   orientation: OrientationSettings
   'audio-volume': AudioVolumeSettings
+  'clean-up': CleanUpSettings
   'audio-fades': AudioFadesSettings
   'text-style': TextStyleSettings
   'shape-timing': ShapeTimingSettings
@@ -129,6 +133,18 @@ export function sharedValue<G extends SharedFieldGroup, F extends keyof SharedFi
   field: F,
 ): SharedValue<NonNullable<SharedFieldSettings[G][F]>> {
   return sharedReading(elements, group, (settings) => settings[field] as NonNullable<SharedFieldSettings[G][F]> | undefined)
+}
+
+/** What *Clean up voice* shows: off, on at a frequency, or `mixed` where the elements differ in either. */
+export type CleanUpReading = { on: false | 'mixed' } | { on: true; mains: MainsHz | 'mixed' }
+
+/** What *Clean up voice* shows across the selected elements (#1418). */
+export function sharedCleanUp(elements: readonly SelectedElement[]): CleanUpReading {
+  const on = sharedReading(elements, 'clean-up', ({ cleanUpHz }) => cleanUpHz !== undefined)
+  if (on.state === 'mixed') return { on: 'mixed' }
+  if (on.state === 'absent' || !on.value) return { on: false }
+  const mains = sharedReading(elements, 'clean-up', ({ cleanUpHz }) => cleanUpHz)
+  return { on: true, mains: mains.state === 'same' ? mains.value : 'mixed' }
 }
 
 /**

@@ -1,18 +1,23 @@
 import { readFile } from 'node:fs/promises'
 import { gunzipSync, gzipSync } from 'node:zlib'
 import { expect, test } from '@playwright/test'
-import type { Page } from '@playwright/test'
+import type { Locator, Page } from '@playwright/test'
 import { chooseFromFileMenu } from './fileMenu'
 import { chooseClipAction } from './clipMenu'
 import { tapLevels, tapPreviewSound, tonesWav, tonesWebm } from './previewSound'
-import { ADD_SLATE, chooseFromAddMenu } from './timelineMenu'
+import { FRESH_PROFILE } from '../src/test/listLayout'
+import { expectNoHorizontalScroll, expectNoWrap, expectWithin } from './layout'
+import { ADD_SLATE, ADD_TEXT, chooseFromAddMenu } from './timelineMenu'
+import { showTimelineList } from './timelineListTab'
+import { chooseRowAction } from './timelineRowMenu'
 
 /**
  * Clean up voice (#1417, step 1 of the approved #1295): a sound passes
  * through a low cut and notches at the mains frequency, in the export and
- * in the preview (`src/lib/cleanUpVoice.ts`). This step adds no control, so
- * each test saves its project, writes `cleanUpHz` into the file as step 2's
- * switch will store it, and opens it again.
+ * in the preview (`src/lib/cleanUpVoice.ts`). The tests of the sound came
+ * before the switch, so each saves its project, writes `cleanUpHz` into the
+ * file as the switch stores it, and opens it again. The last tests are of
+ * the switch itself (#1418): where it is drawn, in the row and the Inspector.
  *
  * Every measurement is of two tones played together, one at the mains
  * frequency and one at 1 kHz, standing for the hum and the voice. Each
@@ -236,3 +241,127 @@ for (const [what, add, testId, lane] of [
     console.log(`[${browserName}] preview, ${what}: the hum is ${(await humOverVoice())?.toFixed(1)} dB against the voice`)
   })
 }
+
+const TALK = 'interview-with-the-neighbour.webm'
+const VOICE = 'voice-over-take-one.wav'
+
+/**
+ * A slate, the clip as an entry and as an overlay, the sound on a track, and
+ * a text: a row of each kind that has the switch, among rows that do not.
+ * The names are long enough to be cut short at 360 px.
+ */
+async function everyKindOfSound(page: Page) {
+  await openEditor(page)
+  await showTimelineList(page)
+  const webm = await humAndVoiceWebm(page, 50, 1500)
+  await page.getByTestId('clip-file-input').setInputFiles([
+    { name: TALK, mimeType: 'video/webm', buffer: webm },
+    { name: VOICE, mimeType: 'audio/wav', buffer: humAndVoiceWav(50, 2) },
+  ])
+  await page.getByRole('button', { name: `Add ${TALK} to timeline`, exact: true }).click()
+  await chooseClipAction(page, TALK, 'Add as overlay')
+  await page.getByRole('button', { name: `Add ${VOICE} to timeline`, exact: true }).click()
+  await chooseFromAddMenu(page, ADD_SLATE)
+  await chooseFromAddMenu(page, ADD_TEXT)
+}
+
+/** The switch and its Mains choice for `who`, on one line each and inside `scope`, with nothing scrolling sideways. */
+async function expectSwitchInside(page: Page, scope: Locator, who: string, what: string) {
+  const box = scope.getByRole('checkbox', { name: `Clean up voice of ${who}`, exact: true })
+  const mains = scope.getByRole('combobox', { name: `Mains frequency of ${who}`, exact: true })
+  await expect(mains).toBeVisible()
+  const label = box.locator('xpath=ancestor::label')
+  const mainsLabel = mains.locator('xpath=ancestor::*[contains(@class, "timeline-labelled")]')
+  await expectWithin(label, scope, { axis: 'x', what: `${what}: Clean up voice` })
+  await expectWithin(mainsLabel, scope, { axis: 'x', what: `${what}: Mains` })
+  await expectWithin(mains, mainsLabel, { what: `${what}: the choice in its label` })
+  await expectNoWrap(label, `${what}: the label`)
+  await expectNoHorizontalScroll(page, what)
+}
+
+for (const width of [1280, 360]) {
+  test(`Clean up voice and its Mains stay inside their row and the Inspector at ${width}px (#1418)`, async ({ page }, testInfo) => {
+    await page.setViewportSize({ width, height: 900 })
+    await everyKindOfSound(page)
+    const list = page.getByRole('region', { name: 'Timeline List', exact: true })
+    await expect(list.getByRole('checkbox', { name: /^Clean up voice/ })).toHaveCount(3)
+    const inspector = page.getByRole('region', { name: 'Inspector', exact: true })
+
+    for (const [section, who] of [
+      ['Sequence', `${TALK} at position 1`],
+      ['Audio tracks', `audio track ${VOICE} at position 1`],
+      ['Overlay layers', `overlay ${TALK} at position 1`],
+    ]) {
+      // At 360px the Inspector is a tab in front of the List.
+      await showTimelineList(page)
+      const row = list.getByRole('list', { name: section, exact: true }).locator(':scope > li').first()
+      await row.getByRole('checkbox', { name: `Clean up voice of ${who}`, exact: true }).check()
+      await expectSwitchInside(page, row, who, `${section} row at ${width}px`)
+      await row.scrollIntoViewIfNeeded()
+      await page.screenshot({ path: testInfo.outputPath(`${section.toLowerCase().replaceAll(' ', '-')}-row-${width}.png`) })
+
+      await chooseRowAction(page, who, 'Properties')
+      await expect(inspector).toBeVisible()
+      await expectSwitchInside(page, inspector, who, `Inspector, ${section}, at ${width}px`)
+      await inspector.getByRole('checkbox', { name: /^Clean up voice/ }).scrollIntoViewIfNeeded()
+      await page.screenshot({ path: testInfo.outputPath(`${section.toLowerCase().replaceAll(' ', '-')}-inspector-${width}.png`) })
+    }
+  })
+}
+
+test.describe('with several selected (#1418)', () => {
+  // The Timeline and the Inspector, both in the default arrangement.
+  // A time zone of 50 Hz, whatever the machine's own.
+  test.use({ storageState: FRESH_PROFILE, timezoneId: 'Europe/Berlin' })
+
+  test('the Inspector cleans up a clip, a track and an overlay as one edit, and leaves a Mains already chosen', async ({
+    page,
+  }, testInfo) => {
+    await page.setViewportSize({ width: 1280, height: 900 })
+    await everyKindOfSound(page)
+    await page.getByRole('tab', { name: 'Timeline', exact: true }).click()
+    const timeline = page.getByRole('region', { name: 'Timeline', exact: true })
+    const inspector = page.getByRole('region', { name: 'Inspector', exact: true })
+    const block = (track: string) => timeline.locator(`ol[aria-label^="${track}"] > .tt-block`).first()
+
+    // The track is cleaned up first, on its own, at 60 Hz.
+    const track = `audio track ${VOICE} at position 1`
+    await block('Audio track').click()
+    await inspector.getByRole('checkbox', { name: `Clean up voice of ${track}` }).check()
+    await inspector.getByRole('combobox', { name: `Mains frequency of ${track}` }).selectOption('60 Hz')
+
+    await block('Video track').click()
+    for (const other of ['Audio track', 'Overlays track']) await block(other).click({ modifiers: ['ControlOrMeta'] })
+    await expect(inspector.getByRole('heading', { name: '3 elements' })).toBeVisible()
+    const who = 'the 3 selected elements'
+    const box = inspector.getByRole('checkbox', { name: `Clean up voice of ${who}` })
+    const mains = inspector.getByRole('combobox', { name: `Mains frequency of ${who}` })
+    // One of the three has it: neither ticked nor clear, and no Mains yet.
+    await expect(box).toHaveJSProperty('indeterminate', true)
+    await expect(mains).toHaveCount(0)
+
+    // The other two start at Berlin's 50 Hz; the track keeps its 60.
+    await box.click()
+    await expect(box).toBeChecked()
+    await expect(mains.locator('option:checked')).toHaveText('Mixed')
+    await expectSwitchInside(page, inspector, who, 'the Inspector with 3 selected')
+    await page.screenshot({ path: testInfo.outputPath('several-mixed.png') })
+
+    await mains.selectOption('50 Hz')
+    await expect(mains).toHaveValue('50')
+    await expect(mains.locator('option')).toHaveText(['50 Hz', '60 Hz'])
+    await box.uncheck()
+    await expect(mains).toHaveCount(0)
+
+    // Each was one edit: undone one at a time, back to the track's own 60 Hz.
+    await inspector.getByRole('heading', { name: '3 elements' }).click()
+    await page.keyboard.press('ControlOrMeta+z')
+    await expect(mains).toHaveValue('50')
+    await page.keyboard.press('ControlOrMeta+z')
+    await expect(mains.locator('option:checked')).toHaveText('Mixed')
+    await page.keyboard.press('ControlOrMeta+z')
+    await expect(box).toHaveJSProperty('indeterminate', true)
+    await block('Audio track').click()
+    await expect(inspector.getByRole('combobox', { name: `Mains frequency of ${track}` })).toHaveValue('60')
+  })
+})

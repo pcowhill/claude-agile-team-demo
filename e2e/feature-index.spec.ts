@@ -290,6 +290,11 @@ const ALIASES: { from: string; to: string; why: string }[] = [
     to: 'Duck others',
     why: 'the checkbox reads "Duck others"; the accessible name spells out what it ducks',
   },
+  {
+    from: 'Mains frequency',
+    to: 'Mains',
+    why: 'the choice after Clean up voice is labelled "Mains"; the name says it is a frequency',
+  },
   { from: 'Add to timeline', to: 'Add', why: 'the button reads "Add"; the name says where' },
   {
     from: 'More actions',
@@ -1086,6 +1091,11 @@ test('every control in the app has a Feature Index entry (#485)', async ({ page 
   await duck.check()
   await expect(timeline.getByRole('spinbutton', { name: /^Duck level/ })).toBeVisible()
   await record('an audio track with Duck others on', timeline)
+
+  // The mains frequency exists only while the sound is cleaned up (#1418).
+  await timeline.getByRole('checkbox', { name: /^Clean up voice/ }).first().check()
+  await expect(timeline.getByRole('combobox', { name: /^Mains frequency/ })).toBeVisible()
+  await record('a sound with Clean up voice on', timeline)
 
   await preview.getByRole('button', { name: 'Mark in', exact: true }).click()
   await page.getByRole('slider', { name: 'Seek within sequence' }).fill('1')
