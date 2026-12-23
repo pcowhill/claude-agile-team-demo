@@ -72,10 +72,22 @@ async function startSource(page: Page, item: string, dialogName: string) {
 const expectRecorded = (page: Page, pattern: RegExp) =>
   expect(elapsed(page)).toHaveText(pattern, { timeout: 15_000 })
 
+/**
+ * Holds the page's clock still, so a count stands on its number until the
+ * test runs it on (#1415). Each number shows for one second, and a loaded CI
+ * machine can take longer than that to look: a retrying assertion then waits
+ * for a number that has gone. A clock can only be held at a time still to
+ * come, so this jumps it a minute on, long enough for the call to arrive.
+ */
+const holdClock = async (page: Page) => page.clock.pauseAt(await page.evaluate(() => Date.now() + 60_000))
+
 test('the countdown runs 3 · 2 · 1 before the recorder starts, Start now skips it, and Cancel records nothing (#514)', async ({
   page,
 }, testInfo) => {
+  await page.clock.install()
   await page.goto('./')
+  const count = page.getByTestId('record-countdown')
+  await holdClock(page)
   await startSource(page, 'Microphone', 'Recording voice-over')
   const dialog = dialogFor(page, 'Recording voice-over')
 
@@ -83,12 +95,13 @@ test('the countdown runs 3 · 2 · 1 before the recorder starts, Start now skips
   const status = dialog.getByRole('status')
   await expect(status).toContainText('Starting in')
   await expect(status).toHaveAttribute('aria-live', 'assertive')
-  await expect(page.getByTestId('record-countdown')).toHaveText('3')
+  await expect(count).toHaveText('3')
   await expect(elapsed(page)).toHaveCount(0)
   await expect(button(page, 'Stop recording')).toHaveCount(0)
   await expect(button(page, 'Start now')).toBeFocused()
   await dialog.screenshot({ path: testInfo.outputPath('record-countdown.png') })
-  await expect(page.getByTestId('record-countdown')).toHaveText('2', { timeout: 3_000 })
+  await page.clock.runFor(1_000)
+  await expect(count).toHaveText('2')
 
   // Cancel mid-count: nothing lands, nothing fails.
   await button(page, 'Cancel').click()
@@ -98,11 +111,12 @@ test('the countdown runs 3 · 2 · 1 before the recorder starts, Start now skips
 
   // Start now: the readout appears at once and counts from zero.
   await startSource(page, 'Microphone', 'Recording voice-over')
-  await expect(page.getByTestId('record-countdown')).toHaveText('3')
+  await expect(count).toHaveText('3')
   await button(page, 'Start now').click()
-  await expect(elapsed(page)).toBeVisible()
+  await expect(elapsed(page)).toHaveText('0:00')
   await expect(button(page, 'Start now')).toHaveCount(0)
   await expect(button(page, 'Pause recording')).toBeFocused()
+  await page.clock.resume()
   await expectRecorded(page, /0:0[1-9]/)
   await button(page, 'Stop recording').click()
   const library = page.getByRole('list', { name: 'Imported clips' })
@@ -110,9 +124,19 @@ test('the countdown runs 3 · 2 · 1 before the recorder starts, Start now skips
     timeout: 20_000,
   })
 
-  // Left alone, the count reaches zero and the take begins on its own.
+  // Left alone, the count goes one number a second, and at zero the take
+  // begins on its own.
+  await holdClock(page)
   await startSource(page, 'Microphone', 'Recording voice-over')
-  await expect(elapsed(page)).toBeVisible({ timeout: 6_000 })
+  // The focus moves in the same effects that start the count's timer, so
+  // from here the clock moves the count.
+  await expect(button(page, 'Start now')).toBeFocused()
+  for (const left of ['3', '2', '1']) {
+    await expect(count).toHaveText(left)
+    await expect(elapsed(page)).toHaveCount(0)
+    await page.clock.runFor(1_000)
+  }
+  await expect(elapsed(page)).toBeVisible()
   await expect(status).toHaveCount(0)
   await button(page, 'Cancel').click()
 })
