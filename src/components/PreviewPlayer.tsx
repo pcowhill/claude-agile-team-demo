@@ -25,7 +25,7 @@ import {
 import { rippleSummary } from '../lib/ripple'
 import { overlayPlacedAt } from '../lib/overlayMove'
 import { RANGE_CUT_EPSILON } from '../lib/rangeCut'
-import { fontRegistry, textActiveAt, textFontStack, textOpacityAt } from '../lib/textOverlay'
+import { fontRegistry, textActiveAt, textFontStack, textMotionAt } from '../lib/textOverlay'
 import { activeShapeGroups, drawShapeGroups } from '../lib/shapes'
 import type { ShapeGroup } from '../lib/shapes'
 import { drawProgressBar } from '../lib/progressBar'
@@ -4181,8 +4181,14 @@ export function PreviewPlayer({
                   published time, so playing, pausing, and scrubbing all show
                   exactly the overlays for the current instant. */}
               {textsOf(timeline).map(
-                (text, index) =>
-                  textActiveAt(text, Math.min(sequenceTime, total)) && (
+                (text, index) => {
+                  const time = Math.min(sequenceTime, total)
+                  if (!textActiveAt(text, time)) return null
+                  // The entrance and the fades (#177, #1422), from the one
+                  // function the export's canvas draws from. A text in its
+                  // place keeps the stylesheet's centring transform.
+                  const { offsetY, scale, opacity } = textMotionAt(text, time)
+                  return (
                     <p
                       key={text.id}
                       className="preview-text"
@@ -4195,14 +4201,18 @@ export function PreviewPlayer({
                         fontWeight: text.bold ? 700 : 400,
                         fontStyle: text.italic ? 'italic' : 'normal',
                         color: text.color,
-                        // The fade envelope (#177): the same textOpacityAt
-                        // value the export applies as globalAlpha.
-                        opacity: textOpacityAt(text, Math.min(sequenceTime, total)),
+                        opacity,
+                        ...(offsetY === 0 && scale === 1
+                          ? {}
+                          : {
+                              transform: `translate(-50%, calc(-50% + ${offsetY * 100}cqh)) scale(${scale})`,
+                            }),
                       }}
                     >
                       {text.content}
                     </p>
-                  ),
+                  )
+                },
               )}
               {/* The sequence's end fades (#1232): a full-frame black layer
                   over everything, text included, at the opacity the export

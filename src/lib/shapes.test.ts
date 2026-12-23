@@ -40,7 +40,7 @@ import {
   shorterSidePixels,
   withLineStyle,
 } from './shapes'
-import { textOpacityAt } from './textOverlay'
+import { textMotionAt } from './textOverlay'
 import type { TextOverlay } from './textOverlay'
 import { DEFAULT_SUBTITLE_STYLE } from './textOverlay'
 import { canvasFrameSize } from './frameSize'
@@ -120,10 +120,10 @@ describe('shape groups: fades follow the text rule (#177)', () => {
     fadeOut: g.fadeOut,
   })
 
-  it('matches textOpacityAt at the start, middle and end of each ramp, and outside the window', () => {
+  it('matches the text fades at the start, middle and end of each ramp, and outside the window', () => {
     const g = group({ offset: 2, duration: 4, fadeIn: 1, fadeOut: 2 })
     for (const time of [0, 1.999, 2, 2.5, 3, 4, 4.5, 5, 5.999, 6, 7]) {
-      expect(shapeGroupOpacityAt(g, time), `t=${time}`).toBeCloseTo(textOpacityAt(asText(g), time))
+      expect(shapeGroupOpacityAt(g, time), `t=${time}`).toBeCloseTo(textMotionAt(asText(g), time).opacity)
     }
     expect(shapeGroupOpacityAt(g, 2.5)).toBeCloseTo(0.5)
     expect(shapeGroupOpacityAt(g, 5)).toBeCloseTo(0.5)

@@ -26,7 +26,7 @@ import {
   isImageOverlay,
   videoOverlaysOf,
 } from './timeline'
-import { TEXT_LINE_HEIGHT, loadTextFonts, textActiveAt, textFontStack, textOpacityAt } from './textOverlay'
+import { TEXT_LINE_HEIGHT, loadTextFonts, textActiveAt, textFontStack, textMotionAt } from './textOverlay'
 import type { FontRegistry } from './textOverlay'
 import { drawShapeGroups, shorterSidePixels } from './shapes'
 import { outputTimeAtSource, rateAtSourceTime, remapPlaybackAt } from './remap'
@@ -605,8 +605,10 @@ export function textCanvasFont(
 
 /**
  * Resolves one overlay's draw parameters against a frame size (#142) at a
- * sequence instant — the instant feeds the fade envelope (#177), computed by
- * the same `textOpacityAt` the preview sets as CSS opacity.
+ * sequence instant — the instant feeds the entrance (#1422) and the fades
+ * (#177), computed by the same `textMotionAt` the preview sets as CSS
+ * transform and opacity. The scale is folded into the type size and the line
+ * step, both about the block's centre, which is what a transform there does.
  */
 export function textDraw(
   text: TextOverlay,
@@ -614,19 +616,20 @@ export function textDraw(
   frameHeight: number,
   sequenceTime: number,
 ): TextDraw {
-  const size = text.size * frameHeight
-  const lineHeight = size * TEXT_LINE_HEIGHT
+  const { offsetY, scale, opacity } = textMotionAt(text, sequenceTime)
+  const size = text.size * scale
+  const lineHeight = size * frameHeight * TEXT_LINE_HEIGHT
   const lines = text.content.split('\n')
   return {
     lines,
-    font: textCanvasFont(text, frameHeight),
+    font: textCanvasFont({ ...text, size }, frameHeight),
     color: text.color,
     x: text.x * frameWidth,
     // The block of n lines is centred on y: its height is n·lineHeight, and
     // the first line's centre sits half of (n−1) line steps above the middle.
-    firstLineY: text.y * frameHeight - ((lines.length - 1) * lineHeight) / 2,
+    firstLineY: (text.y + offsetY) * frameHeight - ((lines.length - 1) * lineHeight) / 2,
     lineHeight,
-    opacity: textOpacityAt(text, sequenceTime),
+    opacity,
   }
 }
 
@@ -2305,8 +2308,8 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
       for (const text of texts) {
         context.font = text.font
         context.fillStyle = text.color
-        // The fade envelope (#177): the same textOpacityAt value the preview
-        // sets as CSS opacity, applied as the draw's alpha.
+        // The entrance and the fades (#177, #1422): the same textMotionAt
+        // opacity the preview sets in CSS, applied as the draw's alpha.
         context.globalAlpha = text.opacity
         text.lines.forEach((line, lineIndex) => {
           context.fillText(line, text.x, text.firstLineY + lineIndex * text.lineHeight)

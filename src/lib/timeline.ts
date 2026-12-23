@@ -3710,8 +3710,12 @@ function reduceTimelineCollections(
           // duration) and the content are never settings. `x`/`y` are the
           // block's on-frame centre — the #250 style surface — not timeline
           // placement.
+          // The entrance travels with them (#1422), as a shape group's does:
+          // a copied slide replaces the target's fade-in, and a copied fade
+          // replaces its slide.
+          const { entrance: _entrance, ...rest } = existing
           let candidate: TextOverlay = {
-            ...existing,
+            ...rest,
             x: style.x,
             y: style.y,
             font: style.font,
@@ -3721,6 +3725,7 @@ function reduceTimelineCollections(
             italic: style.italic,
             fadeIn: style.fadeIn,
             fadeOut: style.fadeOut,
+            ...(style.entrance === undefined ? {} : { entrance: { ...style.entrance } }),
           }
           if (!isValidTextOverlaySpec(candidate)) return state
           if (existing.subtitle === true) {

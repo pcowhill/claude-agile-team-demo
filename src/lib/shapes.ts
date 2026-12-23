@@ -709,8 +709,9 @@ export function shapeGroupActiveAt(group: ShapeGroupSpec, sequenceTime: number):
 
 /**
  * The group's opacity at a sequence time: 0 outside its window, otherwise
- * the linear fade envelope — the same shape as `textOpacityAt` (#177), so a
- * group and a caption given the same timing fade identically.
+ * the linear fade envelope — the same shape as a text overlay's
+ * (`textMotionAt`, #177), so a group and a caption given the same timing
+ * fade identically.
  */
 export function shapeGroupOpacityAt(group: ShapeGroupSpec, sequenceTime: number): number {
   if (!shapeGroupActiveAt(group, sequenceTime)) return 0

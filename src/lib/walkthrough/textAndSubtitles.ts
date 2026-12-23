@@ -64,7 +64,8 @@ export const TEXT_OVERLAY_WALKTHROUGH: Walkthrough = {
  * **The properties** (#1307, batch 3): a text overlay, then its
  * properties in the order its row shows them, each a settings step with
  * **Next**: the words, when it shows, where, the font, the size, and the
- * colour with Bold and Italic. The fades have a walkthrough of their own.
+ * colour with Bold and Italic. The entrance and the fades have a
+ * walkthrough of their own.
  */
 export const TEXT_PROPERTIES_WALKTHROUGH: Walkthrough = {
   id: 'text-properties',
@@ -101,12 +102,14 @@ export const TEXT_PROPERTIES_WALKTHROUGH: Walkthrough = {
     ),
   ],
   finish:
-    'Done: that is every property of a text overlay but its fades. Each change you made is one step for **Undo**. The **Inspector** shows the same properties for a selected text overlay.',
+    'Done: that is every property of a text overlay but its entrance and fades. Each change you made is one step for **Undo**. The **Inspector** shows the same properties for a selected text overlay.',
 }
 
 /**
  * **Fade-in and fade-out** (#1307, batch 3): a text overlay, then its
- * **Fade in** and **out**, each a settings step with **Next**.
+ * **Entrance** with its time and **Fade out**, each a settings step with
+ * **Next**. The time's field is named for the entrance (#1422), so the first
+ * step takes whichever of the two the row shows.
  */
 export const TEXT_FADE_WALKTHROUGH: Walkthrough = {
   id: 'text-fade',
@@ -116,17 +119,17 @@ export const TEXT_FADE_WALKTHROUGH: Walkthrough = {
     ...textOverlaySteps,
     textSettingStep(
       'text-fade-in',
-      'Type how many seconds the text takes to appear in **Fade in**, for example 0.5. 0 makes it appear at once. Then press **Next**.',
-      (position) => `Fade-in of ${position} in seconds`,
+      '**Entrance** is how the text arrives: **Fade in**, **Slide up** or **Pop**. Type how many seconds it takes in **over**, for example 0.5. With **Fade in**, 0 makes it appear at once. Then press **Next**.',
+      (position) => [`Entrance of ${position}`, `Fade-in of ${position} in seconds`, `Entrance time of ${position} in seconds`],
     ),
     textSettingStep(
       'text-fade-out',
-      'And in **out**, how many seconds it takes to disappear at the end of its window. Then press **Next**.',
+      'And in **Fade out**, how many seconds it takes to disappear at the end of its window. Then press **Next**.',
       (position) => `Fade-out of ${position} in seconds`,
     ),
   ],
   finish:
-    'Done: the text fades in and out over the times you typed. Play it in the **Preview** to see it. The two fades never overlap: together they are held within the text\'s own window.',
+    'Done: the text arrives and leaves over the times you typed. Play it in the **Preview** to see it. The two never overlap: together they are held within the text\'s own window.',
 }
 
 /** The Timeline List's **Subtitle style** (#250), there once the timeline holds a text overlay. */

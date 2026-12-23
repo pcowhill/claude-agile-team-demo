@@ -27,7 +27,7 @@ import type { VideoOverlay } from './videoOverlay'
 import type { RedactionRegion } from './redaction'
 import type { SpotlightRegion } from './spotlight'
 import type { TextOverlay } from './textOverlay'
-import { DEFAULT_TEXT } from './textOverlay'
+import { DEFAULT_TEXT, textEntranceChoice, withTextEntrance } from './textOverlay'
 import { defaultShapeGroup, withShapeEntrance } from './shapes'
 import type { ShapeGroup } from './shapes'
 import { copyElementSettings } from './settingsClipboard'
@@ -182,6 +182,28 @@ describe('several texts and several shape groups (#1145, step 5b)', () => {
     expect([nextA.font, nextA.bold, nextA.fadeIn]).toEqual(['serif', true, 0.5])
     expect([nextB.font, nextB.color, nextB.offset]).toEqual(['sans', '#ff0000', 4])
     expect(timelineHistoryReducer(after, { type: 'edit-undone' }).present).toBe(state)
+  })
+
+  it("switches every text's entrance, each keeping its own length (#1422)", () => {
+    const quick = text({ fadeIn: 0.3 })
+    const popping = text({ id: 'x2', duration: 0.4, entrance: { kind: 'pop', duration: 0.4 } })
+    const none = text({ id: 'x3', duration: 0.4 })
+    const all = [quick, popping, none]
+    expect(sharedReading(all.map(textOf), 'text-style', textEntranceChoice)).toEqual({ state: 'mixed' })
+    const next = timelineReducer(
+      { entries: [], transitions: [], texts: all },
+      {
+        type: 'settings-pasted-to-each',
+        targets: settingsForEach(all.map(textOf), 'text-style', (own) => withTextEntrance(own, 'slide-up')),
+      },
+    )
+    expect(next.texts?.map((overlay) => overlay.entrance)).toEqual([
+      { kind: 'slide-up', duration: 0.3 },
+      { kind: 'slide-up', duration: 0.4 },
+      // Half a second, fitted to its own window.
+      { kind: 'slide-up', duration: 0.4 },
+    ])
+    expect(sharedReading((next.texts ?? []).map(textOf), 'text-style', textEntranceChoice)).toEqual({ state: 'same', value: 'slide-up' })
   })
 
   it('clamps a text fade to each text\'s own window', () => {

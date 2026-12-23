@@ -718,6 +718,17 @@
   min-width: 0;
 }
 
+/* A text's Entrance menu and the time beside it (#1422) wrap as one item, so
+   "over" never starts a line without the menu it belongs to. In a row too
+   narrow for both, it breaks between them. */
+.timeline-entrance {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: inherit;
+  min-width: 0;
+}
+
 /* A shape's colour and its opacity box are one pair. Firefox draws a colour
    box 64px wide, 14px more than Chromium, which put "Border" past the same
    Inspector's edge: the box gives way first, before the label (#1362). */

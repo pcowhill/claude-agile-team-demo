@@ -1326,6 +1326,15 @@ describe('the text editor still (#424)', () => {
     expect(textEditorSequenceTime({ entries: [], transitions: [] }, { offset: 1, duration: 2 })).toBe(0)
   })
 
+  it('waits for an entrance still running at the middle, so the box is on the text (#1422)', () => {
+    const at = (duration: number) =>
+      textEditorSequenceTime(state, { offset: 1, duration: 3, entrance: { kind: 'slide-up', duration } })
+    expect(at(1)).toBe(2.5)
+    expect(at(2)).toBe(3)
+    // One filling the whole window: its last moment, when the text is still shown.
+    expect(at(3)).toBeCloseTo(3.999, 10)
+  })
+
   it('keys the still on everything the draw reads, since the text is drawn rather than bypassed', () => {
     const base = textFrameKey(title)
     expect(textFrameKey({ ...title, x: 0.3 })).not.toBe(base)
@@ -1335,6 +1344,7 @@ describe('the text editor still (#424)', () => {
     expect(textFrameKey({ ...title, color: '#00ff00' })).not.toBe(base)
     expect(textFrameKey({ ...title, bold: true })).not.toBe(base)
     expect(textFrameKey({ ...title, offset: 2 })).not.toBe(base)
+    expect(textFrameKey({ ...title, entrance: { kind: 'pop', duration: 1 } })).not.toBe(base)
     // Provenance and overrides change nothing about the picture.
     expect(textFrameKey({ ...title, subtitle: true, styleOverrides: ['x'] })).toBe(base)
     expect(textFrameKey({ ...title, id: 't2' })).not.toBe(base)

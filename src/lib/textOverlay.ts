@@ -251,6 +251,15 @@ export interface TextOverlaySpec {
   fadeIn?: number
   fadeOut?: number
   /**
+   * How the text enters, when it does more than fade in (#1422), and over
+   * how many seconds. Absent is the *Fade in* entrance, which every text
+   * saved before it reads as. It takes `fadeIn`'s place in the window, as a
+   * shape group's draw-on does (#690): a text never holds this and a
+   * fade-in above 0 together, and `clampTextOverlay` fits it there as it
+   * fits a fade-in.
+   */
+  entrance?: TextEntrance
+  /**
    * Subtitle-import provenance (#249): `true` on overlays created by the
    * SRT import, absent on hand-made ones — the persisted marker the default
    * subtitle style (#250) targets. Absent-as-default like every
@@ -269,6 +278,58 @@ export interface TextOverlaySpec {
    * never carry the key (the default never touches them at all).
    */
   styleOverrides?: SubtitleStyleField[]
+}
+
+/** The entrances a text overlay can make (#1422), in the menu's order. */
+export const TEXT_ENTRANCES = ['fade', 'slide-up', 'pop'] as const
+export type TextEntranceChoice = (typeof TEXT_ENTRANCES)[number]
+/** Every entrance but *Fade in*, which is stored as `fadeIn`. */
+export type TextEntranceKind = Exclude<TextEntranceChoice, 'fade'>
+
+/** A stored entrance: which one, and its length in seconds. > 0. */
+export interface TextEntrance {
+  kind: TextEntranceKind
+  duration: number
+}
+
+export const TEXT_ENTRANCE_LABELS: Record<TextEntranceChoice, string> = {
+  fade: 'Fade in',
+  'slide-up': 'Slide up',
+  pop: 'Pop',
+}
+
+/** Seconds an entrance takes when the text had no fade-in to keep. */
+export const DEFAULT_TEXT_ENTRANCE = 0.5
+
+/** Whether a value names an entrance that is stored as one. */
+export function isTextEntranceKind(value: unknown): value is TextEntranceKind {
+  return value !== 'fade' && (TEXT_ENTRANCES as readonly unknown[]).includes(value)
+}
+
+/** What the Entrance menu shows for a text, or for its copied style. */
+export function textEntranceChoice(text: Pick<TextOverlaySpec, 'entrance'>): TextEntranceChoice {
+  return text.entrance?.kind ?? 'fade'
+}
+
+/**
+ * The text, or its copied style, with its entrance switched (#1422), by the
+ * rule a shape group's switch follows (`withShapeEntrance`, #690): the
+ * length moves with the entrance, so a fade-in becomes a slide of the same
+ * length and back. A text with no fade-in takes `DEFAULT_TEXT_ENTRANCE`, or
+ * its whole window if that is shorter. Same object when the entrance is
+ * already the one asked for.
+ */
+export function withTextEntrance<T extends { fadeIn?: number; entrance?: TextEntrance }>(
+  text: T,
+  choice: TextEntranceChoice,
+  window = Infinity,
+): T {
+  if (textEntranceChoice(text) === choice) return text
+  const { entrance, ...rest } = text
+  if (choice === 'fade') return { ...rest, fadeIn: entrance?.duration ?? 0 } as T
+  const kept = entrance?.duration ?? text.fadeIn ?? 0
+  const duration = kept > 0 ? kept : Math.min(DEFAULT_TEXT_ENTRANCE, window)
+  return { ...rest, fadeIn: 0, entrance: { kind: choice, duration } } as T
 }
 
 /** A text overlay in the timeline state. The id is the edit handle. */
@@ -329,6 +390,13 @@ export function isValidTextOverlaySpec(spec: TextOverlaySpec): boolean {
     typeof spec.italic === 'boolean' &&
     (spec.fadeIn === undefined || Number.isFinite(spec.fadeIn)) &&
     (spec.fadeOut === undefined || Number.isFinite(spec.fadeOut)) &&
+    // An entrance (#1422) is one of the kinds, over a positive time, and
+    // stands in the fade-in's place, never beside one.
+    (spec.entrance === undefined ||
+      (isTextEntranceKind(spec.entrance.kind) &&
+        Number.isFinite(spec.entrance.duration) &&
+        spec.entrance.duration > 0 &&
+        !((spec.fadeIn ?? 0) > 0))) &&
     (spec.subtitle === undefined || typeof spec.subtitle === 'boolean') &&
     // Style overrides (#250) only mean anything on a subtitle overlay, and
     // must name known style fields with no repeats.
@@ -348,7 +416,8 @@ const clamp = (value: number, min: number, max: number) => Math.min(Math.max(val
  * centre within the frame, size within its bounds, and fades (#177)
  * non-negative with the pair never exceeding the duration — `fadeIn` keeps
  * its value first and `fadeOut` absorbs the shortfall, the audio-track fade
- * rule (#104). Returns the same object when nothing changes, so no-op edits
+ * rule (#104). An entrance (#1422) takes the fade-in's place in that rule.
+ * Returns the same object when nothing changes, so no-op edits
  * are cheap to detect.
  */
 export function clampTextOverlay(text: TextOverlay): TextOverlay {
@@ -357,18 +426,29 @@ export function clampTextOverlay(text: TextOverlay): TextOverlay {
   const y = clamp(text.y, 0, 1)
   const size = clamp(text.size, MIN_TEXT_SIZE, MAX_TEXT_SIZE)
   const fadeIn = clamp(text.fadeIn ?? 0, 0, text.duration)
-  const fadeOut = clamp(text.fadeOut ?? 0, 0, text.duration - fadeIn)
+  const entering = Math.min(text.entrance?.duration ?? 0, text.duration)
+  const fadeOut = clamp(text.fadeOut ?? 0, 0, text.duration - Math.max(fadeIn, entering))
   if (
     offset === text.offset &&
     x === text.x &&
     y === text.y &&
     size === text.size &&
     fadeIn === (text.fadeIn ?? 0) &&
-    fadeOut === (text.fadeOut ?? 0)
+    fadeOut === (text.fadeOut ?? 0) &&
+    entering === (text.entrance?.duration ?? 0)
   ) {
     return text
   }
-  return { ...text, offset, x, y, size, fadeIn, fadeOut }
+  return {
+    ...text,
+    offset,
+    x,
+    y,
+    size,
+    fadeIn,
+    fadeOut,
+    ...(text.entrance === undefined ? {} : { entrance: { kind: text.entrance.kind, duration: entering } }),
+  }
 }
 
 export function textOverlaysEqual(a: TextOverlay, b: TextOverlay): boolean {
@@ -386,6 +466,8 @@ export function textOverlaysEqual(a: TextOverlay, b: TextOverlay): boolean {
     a.italic === b.italic &&
     (a.fadeIn ?? 0) === (b.fadeIn ?? 0) &&
     (a.fadeOut ?? 0) === (b.fadeOut ?? 0) &&
+    a.entrance?.kind === b.entrance?.kind &&
+    a.entrance?.duration === b.entrance?.duration &&
     (a.subtitle ?? false) === (b.subtitle ?? false) &&
     // Overrides are stored normalized (canonical order, no repeats — see
     // normalizeStyleOverrides), so positional comparison is equality.
@@ -403,23 +485,61 @@ export function textActiveAt(text: TextOverlay, sequenceTime: number): boolean {
   return sequenceTime >= text.offset && sequenceTime < text.offset + text.duration
 }
 
+/** How far below its place *Slide up* starts, in multiples of the type size. */
+export const SLIDE_UP_DISTANCE = 1
+/** The scale *Pop* starts from. */
+export const POP_START_SCALE = 0.3
+/** The part of a *Pop* over which the text goes from invisible to full. */
+const POP_FADE = 1 / 3
+
+/** Fast at first and slow at the end: how *Slide up* settles. 0→0, 1→1. */
+const easeOut = (t: number) => 1 - (1 - t) ** 2
 /**
- * The overlay's opacity at a sequence time (#177): 0 outside the window,
- * otherwise the fade envelope — linear 0→1 over the first `fadeIn` seconds
- * and 1→0 over the last `fadeOut` seconds, taking the minimum where ramps
- * meet, exactly the audio-track envelope shape (`audioTrackGainAt`, #104).
- * The single source of truth for both renderers: the preview sets it as the
- * element's CSS opacity and the export as the canvas globalAlpha (#66
- * pattern), so a fade cannot render differently in the two.
+ * Passes 1 by a tenth just after halfway, then comes back to it: *Pop*'s
+ * overshoot. The usual "ease-out-back" curve. 0→0, 1→1.
  */
-export function textOpacityAt(text: TextOverlay, sequenceTime: number): number {
-  if (!textActiveAt(text, sequenceTime)) return 0
+const easeOutBack = (t: number) => 1 + 2.70158 * (t - 1) ** 3 + 1.70158 * (t - 1) ** 2
+
+/** How a text is drawn at one moment, against its own place and size. */
+export interface TextMotion {
+  /** How far below its centre it stands, as a fraction of the frame height. */
+  offsetY: number
+  /** Its size as a multiple of its own, about its centre. */
+  scale: number
+  opacity: number
+}
+
+/**
+ * The text's place, size and opacity at a sequence time: opacity 0 outside
+ * the window, otherwise the entrance (#1422) and the fades (#177) — linear
+ * 0→1 over the first `fadeIn` seconds and 1→0 over the last `fadeOut`
+ * seconds, taking the minimum where ramps meet, exactly the audio-track
+ * envelope shape (`audioTrackGainAt`, #104). An entrance's own opacity
+ * stands where the fade-in's ramp would. Once the entrance is over the
+ * offset is exactly 0 and the scale exactly 1.
+ *
+ * The single source of truth for both renderers: the preview sets it as the
+ * element's CSS transform and opacity, and the export draws the canvas text
+ * from it (#66 pattern), so an entrance cannot render differently in the two.
+ */
+export function textMotionAt(text: TextOverlay, sequenceTime: number): TextMotion {
+  if (!textActiveAt(text, sequenceTime)) return { offsetY: 0, scale: 1, opacity: 0 }
   const into = sequenceTime - text.offset
-  const fadeIn = text.fadeIn ?? 0
+  const { entrance } = text
+  const entering = entrance?.duration ?? text.fadeIn ?? 0
+  const progress = entering > 0 ? Math.min(into / entering, 1) : 1
   const fadeOut = text.fadeOut ?? 0
-  const inRamp = fadeIn > 0 ? Math.min(into / fadeIn, 1) : 1
   const outRamp = fadeOut > 0 ? Math.min((text.duration - into) / fadeOut, 1) : 1
-  return Math.min(inRamp, outRamp)
+  const popping = entrance?.kind === 'pop'
+  const inRamp = popping ? Math.min(progress / POP_FADE, 1) : progress
+  return {
+    offsetY:
+      entrance?.kind === 'slide-up' && progress < 1
+        ? SLIDE_UP_DISTANCE * text.size * (1 - easeOut(progress))
+        : 0,
+    scale: popping && progress < 1 ? POP_START_SCALE + (1 - POP_START_SCALE) * easeOutBack(progress) : 1,
+    opacity: Math.min(inRamp, outRamp),
+  }
 }
 
 /**

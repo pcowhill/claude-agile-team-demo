@@ -200,11 +200,17 @@ describe('a stored style this build cannot read (#1426)', () => {
     ['a missing field', { name: 'Old', settings: { 'audio-fades': { fadeIn: 1 } } }],
     ['a value out of range', { name: 'Loud', settings: { 'audio-volume': { volume: 9 } } }],
     ['a colour that is not one', { name: 'Red', settings: { 'text-style': { ...style, color: 'red' } } }],
+    ['an entrance from a newer build', { name: 'New', settings: { 'text-style': { ...style, entrance: { kind: 'spin', duration: 1 } } } }],
     ['a size out of range', { name: 'Huge', settings: { 'text-style': { ...style, size: 7 } } }],
   ]
 
   it.each(bad)('is skipped, and the others still load: %s', (_what, stored) => {
     expect(loadSavedStyles(memory([stored, good]))).toEqual([captions])
+  })
+
+  it('a style holding an entrance is read back whole (#1422)', () => {
+    const popping = { name: 'Pop', settings: { 'text-style': { ...style, entrance: { kind: 'pop' as const, duration: 0.5 } } } }
+    expect(loadSavedStyles(memory([popping]))).toEqual([popping])
   })
 
   it('stays stored when another style is saved', () => {

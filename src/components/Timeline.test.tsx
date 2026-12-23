@@ -1421,6 +1421,54 @@ describe('text overlays (#139)', () => {
     expect(fadeOut).toHaveValue(2)
   })
 
+  it("Entrance swaps the fade-in for the entrance's time, carrying its length; each change is one undo step (#1422)", async () => {
+    render(<App />)
+    await chooseFromAddMenu(ADD_TEXT)
+    const position = 'text overlay at position 1'
+    const entrance = () => screen.getByRole('combobox', { name: `Entrance of ${position}` })
+    const fadeIn = () => screen.queryByRole('spinbutton', { name: `Fade-in of ${position} in seconds` })
+    const time = () => screen.queryByRole('spinbutton', { name: `Entrance time of ${position} in seconds` })
+    const undo = async () => await userEvent.click(screen.getByRole('button', { name: 'Undo last timeline edit' }))
+    // A new text fades in, as every text did before the choice existed.
+    expect(entrance()).toHaveValue('fade')
+    expect(within(entrance()).getAllByRole('option').map((option) => option.textContent)).toEqual(['Fade in', 'Slide up', 'Pop'])
+    expect(fadeIn()).toHaveValue(0)
+    expect(time()).toBeNull()
+
+    await userEvent.selectOptions(entrance(), 'slide-up')
+    expect(fadeIn()).toBeNull()
+    expect(time()).toHaveValue(0.5)
+    await userEvent.clear(time()!)
+    await userEvent.type(time()!, '1.5')
+    await userEvent.tab()
+    expect(time()).toHaveValue(1.5)
+    await userEvent.selectOptions(entrance(), 'pop')
+    expect(time()).toHaveValue(1.5)
+    await userEvent.selectOptions(entrance(), 'fade')
+    expect(time()).toBeNull()
+    expect(fadeIn()).toHaveValue(1.5)
+
+    await undo()
+    expect(entrance()).toHaveValue('pop')
+    await undo()
+    expect(entrance()).toHaveValue('slide-up')
+    expect(time()).toHaveValue(1.5)
+    await undo()
+    expect(time()).toHaveValue(0.5)
+    await undo()
+    expect(entrance()).toHaveValue('fade')
+    expect(fadeIn()).toHaveValue(0)
+  })
+
+  it('Duplicate keeps the entrance (#1422)', async () => {
+    render(<App />)
+    await chooseFromAddMenu(ADD_TEXT)
+    await userEvent.selectOptions(screen.getByRole('combobox', { name: 'Entrance of text overlay at position 1' }), 'pop')
+    await userEvent.click(screen.getByRole('button', { name: 'More actions for text overlay at position 1' }))
+    await userEvent.click(screen.getByRole('menuitem', { name: 'Duplicate' }))
+    expect(screen.getByRole('combobox', { name: 'Entrance of text overlay at position 2' })).toHaveValue('pop')
+  })
+
   it('removes an overlay; the lane disappears with the last one', async () => {
     render(<App />)
     await chooseFromAddMenu(ADD_TEXT)

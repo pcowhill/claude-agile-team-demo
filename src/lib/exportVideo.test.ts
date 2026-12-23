@@ -1056,6 +1056,24 @@ describe('textDraw (#142)', () => {
     expect(draw.color).toBe('#00ff88')
   })
 
+  it('draws an entrance from textMotionAt: lower for Slide up, about the same centre for Pop (#1422)', () => {
+    const two = { ...overlay, content: 'a\nb', y: 0.5 }
+    const sliding = textDraw({ ...two, entrance: { kind: 'slide-up', duration: 2 } }, 640, 360, 3)
+    const still = textDraw(two, 640, 360, 3)
+    // Halfway, a quarter of the 36 px type size is left to rise.
+    expect(sliding.firstLineY - still.firstLineY).toBeCloseTo(9, 10)
+    expect(sliding.font).toBe(still.font)
+    expect(sliding.opacity).toBeCloseTo(0.5, 10)
+
+    const popping = textDraw({ ...two, entrance: { kind: 'pop', duration: 2 } }, 640, 360, 2.2)
+    const scale = popping.lineHeight / still.lineHeight
+    expect(scale).toBeLessThan(0.65)
+    expect(popping.firstLineY + popping.lineHeight / 2).toBeCloseTo(180, 10)
+    expect(Number(/([\d.]+)px/.exec(popping.font)![1])).toBeCloseTo(36 * scale, 6)
+    // Once it is over, the draw is the plain text's.
+    expect(textDraw({ ...two, entrance: { kind: 'pop', duration: 2 } }, 640, 360, 4)).toEqual(still)
+  })
+
   it('splits multi-line content on newlines and centres the block vertically', () => {
     const draw = textDraw({ ...overlay, content: 'a\nb\nc', y: 0.5 }, 640, 360, 3)
     expect(draw.lines).toEqual(['a', 'b', 'c'])

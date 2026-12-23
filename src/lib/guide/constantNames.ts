@@ -28,6 +28,7 @@ export const GUIDE_CONSTANT_NAMES = [
   'DEFAULT_TRANSITION_DURATION',
   /** How long a newly added text overlay shows, in seconds. */
   'DEFAULT_TEXT_DURATION',
+  'DEFAULT_TEXT_ENTRANCE',
   /** How long a newly added shape group shows, in seconds (#683). */
   'DEFAULT_SHAPE_GROUP_DURATION',
   /** How long a gap added with Add ▾ → Gap lasts, in seconds (#1147). */

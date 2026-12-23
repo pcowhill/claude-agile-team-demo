@@ -50,11 +50,12 @@ import {
   MIN_BADGE_SIZE,
   MIN_SHAPE_SIZE,
 } from './shapes'
-import type { SubtitleStyle, SubtitleStyleField, TextOverlay } from './textOverlay'
+import type { SubtitleStyle, SubtitleStyleField, TextEntrance, TextOverlay } from './textOverlay'
 import type { OverlayRemap, OverlayZoom, VideoOverlay } from './videoOverlay'
 import { forbiddenImageOverlayField } from './videoOverlay'
 import type { OverlayMove } from './overlayMove'
 import {
+  isTextEntranceKind,
   isValidTextColor,
   MAX_TEXT_SIZE,
   MIN_TEXT_SIZE,
@@ -123,6 +124,8 @@ import { isValidProgressBar, normalizeProgressBar } from './progressBar'
  *       "texts": [{ id, content, offset, duration, x, y, font, size,
  *                   color, bold, italic,
  *                   fadeIn?, fadeOut?,                          // (#139, #177)
+ *                   entrance?: { kind: "slide-up" | "pop",
+ *                                duration },                    // (#1422)
  *                   subtitle?,                                  // (#249)
  *                   styleOverrides? }],                         // (#250)
  *       "subtitleStyle": { x, y, font, size, color, bold, italic }, // (#250)
@@ -332,7 +335,7 @@ import { isValidProgressBar, normalizeProgressBar } from './progressBar'
  */
 export const PROJECT_FORMAT = 'browser-video-editor-project'
 /** The newest schema version this build understands. */
-export const PROJECT_SCHEMA_VERSION = 42
+export const PROJECT_SCHEMA_VERSION = 43
 /** The version written for references-only files, openable by older builds. */
 export const REFERENCES_SCHEMA_VERSION = 1
 /** The version written when embedding media and the library has no images. */
@@ -520,6 +523,13 @@ export const PROGRESS_BAR_SCHEMA_VERSION = 41
  * without one keeps its version and its bytes.
  */
 export const CLEAN_UP_SCHEMA_VERSION = 42
+/**
+ * The version a text overlay's entrance forces (#1422). Version 42 would
+ * ignore the key and show the text appearing at once, so a file holding one
+ * refuses it by version; a text that fades in, or does neither, keeps its
+ * version and its bytes.
+ */
+export const TEXT_ENTRANCE_SCHEMA_VERSION = 43
 
 /**
  * A library clip as stored in a project file: metadata for re-linking, not
@@ -1036,9 +1046,13 @@ export async function serializeProject(
     timeline.entries.some(cleanedUp) ||
     audioTracksOf(timeline).some(cleanedUp) ||
     videoOverlaysOf(timeline).some(cleanedUp)
+  // A text overlay's entrance (#1422), above that.
+  const hasTextEntrance = textsOf(timeline).some((text) => text.entrance !== undefined)
   const document = {
     format: PROJECT_FORMAT,
-    schemaVersion: hasCleanUp
+    schemaVersion: hasTextEntrance
+      ? TEXT_ENTRANCE_SCHEMA_VERSION
+      : hasCleanUp
       ? CLEAN_UP_SCHEMA_VERSION
       : hasProgressBar
       ? PROGRESS_BAR_SCHEMA_VERSION
@@ -1285,7 +1299,7 @@ export async function serializeProject(
         ? {}
         : {
             texts: textsOf(timeline).map(
-              ({ id, content, offset, duration, x, y, font, size, color, bold, italic, fadeIn, fadeOut, subtitle, styleOverrides }) => ({
+              ({ id, content, offset, duration, x, y, font, size, color, bold, italic, fadeIn, fadeOut, entrance, subtitle, styleOverrides }) => ({
                 id,
                 content,
                 offset,
@@ -1301,6 +1315,10 @@ export async function serializeProject(
                 // fades, so fade-free projects stay byte-identical.
                 ...(fadeIn === undefined || fadeIn === 0 ? {} : { fadeIn }),
                 ...(fadeOut === undefined || fadeOut === 0 ? {} : { fadeOut }),
+                // The entrance (#1422), written only when it is not Fade in.
+                ...(entrance === undefined
+                  ? {}
+                  : { entrance: { kind: entrance.kind, duration: entrance.duration } }),
                 // The subtitle-import marker (#249) is written only when
                 // set, so subtitle-free projects stay byte-identical (and
                 // keep their lower schema version).
@@ -1639,6 +1657,14 @@ const asPositiveInteger = (value: unknown, path: string): number => {
     throw new Error(`${path} must be a positive integer`)
   }
   return numeric
+}
+/** A text overlay's entrance (#1422): one of the kinds, over a positive time. */
+export const asTextEntrance = (value: unknown, path: string): TextEntrance => {
+  const raw = asRecord(value, path)
+  if (!isTextEntranceKind(raw.kind)) throw new Error(`${path}.kind is not a text entrance`)
+  const duration = asFinite(raw.duration, `${path}.duration`)
+  if (duration <= 0) throw new Error(`${path}.duration must be greater than 0`)
+  return { kind: raw.kind, duration }
 }
 /** A mains frequency (#1417): 50 or 60, the only two there are filters for. */
 const asMainsHz = (value: unknown, path: string): MainsHz => {
@@ -2747,6 +2773,15 @@ function validateProject(document: Record<string, unknown>): Project {
     // timeline is normalized — exactly the audio-track fade rule.
     if (raw.fadeIn !== undefined) text.fadeIn = asNonNegative(raw.fadeIn, `${path}.fadeIn`)
     if (raw.fadeOut !== undefined) text.fadeOut = asNonNegative(raw.fadeOut, `${path}.fadeOut`)
+    // The entrance (#1422): absent means Fade in. It stands in the
+    // fade-in's place, so a file with both could only be a foreign
+    // writer's, and which one it meant cannot be told.
+    if (raw.entrance !== undefined) {
+      if ((text.fadeIn ?? 0) > 0) {
+        throw new Error(`${path} has both fadeIn and entrance; a text has one entrance`)
+      }
+      text.entrance = asTextEntrance(raw.entrance, `${path}.entrance`)
+    }
     // The subtitle-import marker (#249, schema version 11): absent means a
     // hand-made overlay. Only `true` is stored, so a foreign writer's
     // `subtitle: false` normalizes to absent on the next save.

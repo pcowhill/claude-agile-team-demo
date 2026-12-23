@@ -70,8 +70,8 @@ const UNITLESS_BOXES = [
 const LABELLED_BOXES: [name: string, label: string][] = [
   [`Audio fade-in of ${CLIP} in seconds`, 'Fade in'],
   [`Audio fade-out of ${CLIP} in seconds`, 'out'],
-  [`Fade-in of ${TEXT} in seconds`, 'Fade in'],
-  [`Fade-out of ${TEXT} in seconds`, 'out'],
+  [`Fade-in of ${TEXT} in seconds`, 'over'],
+  [`Fade-out of ${TEXT} in seconds`, 'Fade out'],
 ]
 
 /** The pixels from the label's right edge to its box's, or null when the label is not on the box's line. */

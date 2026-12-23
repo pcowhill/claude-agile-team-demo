@@ -4,7 +4,7 @@ import type { Crop } from './crop'
 import type { RedactionRegion } from './redaction'
 import type { SpotlightRegion } from './spotlight'
 import type { BackgroundFill } from './backgroundFill'
-import type { TextFontId } from './textOverlay'
+import type { TextEntrance, TextFontId } from './textOverlay'
 import type { ShapeGroup } from './shapes'
 import type { AudioTrack, TimelineEntry, TextOverlay } from './timeline'
 import { isSlateEntry, isStillEntry } from './timeline'
@@ -93,6 +93,8 @@ export interface TextStyleSettings {
   italic: boolean
   fadeIn: number
   fadeOut: number
+  /** The entrance (#1422), when it is not *Fade in*; `fadeIn` is then 0. */
+  entrance?: TextEntrance
 }
 
 /**
@@ -274,6 +276,7 @@ export function copyElementSettings(
           italic: text.italic,
           fadeIn: text.fadeIn ?? 0,
           fadeOut: text.fadeOut ?? 0,
+          ...(text.entrance === undefined ? {} : { entrance: { ...text.entrance } }),
         },
       }
     }

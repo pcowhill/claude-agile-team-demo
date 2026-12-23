@@ -1308,6 +1308,21 @@ describe('text overlays (#139)', () => {
       target: { value },
     })
 
+  it('moves and scales an entering text, and puts no transform on one in its place (#1422)', () => {
+    const sliding = { ...overlay, size: 0.2, entrance: { kind: 'slide-up', duration: 2 } } as const
+    const popping = { ...overlay, id: 't2', entrance: { kind: 'pop', duration: 2 } } as const
+    render(<PreviewPlayer timeline={{ entries: [baseEntry], texts: [sliding, popping] }} />)
+    seekTo('3')
+    // Halfway: a quarter of the type size, 0.05 of the frame, still to rise.
+    const slide = screen.getByTestId('preview-text-0').style
+    expect(slide.transform).toBe('translate(-50%, calc(-50% + 5cqh)) scale(1)')
+    expect(slide.opacity).toBe('0.5')
+    expect(screen.getByTestId('preview-text-1').style.transform).toMatch(/calc\(-50% \+ 0cqh\)\) scale\(1\.0\d+\)$/)
+    seekTo('4')
+    expect(screen.getByTestId('preview-text-0').style.transform).toBe('')
+    expect(screen.getByTestId('preview-text-1').style.transform).toBe('')
+  })
+
   it('shows an overlay only during its window, styled and positioned as configured', () => {
     render(<PreviewPlayer timeline={{ entries: [baseEntry], texts: [overlay] }} />)
 

@@ -4431,6 +4431,27 @@ describe('settings-pasted (#315)', () => {
     })
   })
 
+  it("a text's entrance travels with its style, replacing the target's fade-in, and back (#1422)", () => {
+    const sliding: TextOverlay = { ...DEFAULT_TEXT, id: 'x1', entrance: { kind: 'slide-up', duration: 0.8 } }
+    const fading: TextOverlay = { ...DEFAULT_TEXT, id: 'x2', fadeIn: 1, fadeOut: 0.5 }
+    const state: TimelineState = { ...stateOf(['a', 20]), texts: [sliding, fading] }
+    const slid = textsOf(paste(state, 'text', 'x2', copyElementSettings('text', sliding)!))[1]
+    expect(slid.entrance).toEqual({ kind: 'slide-up', duration: 0.8 })
+    expect(slid.fadeIn).toBe(0)
+    const faded = textsOf(paste(state, 'text', 'x1', copyElementSettings('text', fading)!))[0]
+    expect(Object.hasOwn(faded, 'entrance')).toBe(false)
+    expect([faded.fadeIn, faded.fadeOut]).toEqual([1, 0.5])
+  })
+
+  it('an entrance pasted onto a subtitle pins nothing: it is no part of the default style (#1422)', () => {
+    const subtitle: TextOverlay = { ...DEFAULT_TEXT, ...DEFAULT_SUBTITLE_STYLE, id: 'x1', subtitle: true }
+    const state: TimelineState = { ...stateOf(['a', 20]), texts: [subtitle] }
+    const copied = copyElementSettings('text', { ...subtitle, entrance: { kind: 'pop', duration: 0.5 } })!
+    const pasted = textsOf(paste(state, 'text', 'x1', copied))[0]
+    expect(pasted.entrance).toEqual({ kind: 'pop', duration: 0.5 })
+    expect(Object.hasOwn(pasted, 'styleOverrides')).toBe(false)
+  })
+
   it('pasting style onto a subtitle claims the changed fields as overrides (#250)', () => {
     const subtitle: TextOverlay = {
       ...DEFAULT_TEXT,

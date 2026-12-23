@@ -1780,13 +1780,17 @@ export const TEXT_HANDLES: readonly RectHandle[] = ['se']
  * overlay's own window, so the still shows the frame the text is actually
  * over — the overlay editor's rule — clamped into the sequence, because a
  * text window may run past the end (`textOverlay.ts`'s allowed tail) and
- * there is no frame out there.
+ * there is no frame out there. An entrance still running at the midpoint
+ * (#1422) has the text off its place or its size, so the still waits for
+ * its end, where the box the editor draws is on the text; the last moment
+ * of the window when the entrance fills it all.
  */
 export function textEditorSequenceTime(
   state: TimelineState,
-  text: Pick<TextOverlay, 'offset' | 'duration'>,
+  text: Pick<TextOverlay, 'offset' | 'duration' | 'entrance'>,
 ): number {
-  return clamp(text.offset + text.duration / 2, 0, Math.max(0, totalDuration(state)))
+  const settled = Math.min(text.entrance?.duration ?? 0, text.duration - Math.min(0.001, text.duration / 2))
+  return clamp(text.offset + Math.max(text.duration / 2, settled), 0, Math.max(0, totalDuration(state)))
 }
 
 /**
@@ -1811,6 +1815,7 @@ export function textFrameKey(text: TextOverlay): string {
     text.duration,
     text.fadeIn ?? 0,
     text.fadeOut ?? 0,
+    text.entrance === undefined ? '' : `${text.entrance.kind} ${text.entrance.duration}`,
     text.content,
   ].join('#')
 }

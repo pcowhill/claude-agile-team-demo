@@ -16,6 +16,7 @@ import {
   asOrientation,
   asRecord,
   asString,
+  asTextEntrance,
   asVolume,
 } from './projectFile'
 import { storageName } from './storageNames'
@@ -142,6 +143,7 @@ const READERS: { [G in StyleGroup]: Read<NonNullable<CopiedSettings[G]>> } = {
     italic: asBoolean,
     fadeIn: asNonNegative,
     fadeOut: asNonNegative,
+    entrance: optional(asTextEntrance),
   }),
 }
 

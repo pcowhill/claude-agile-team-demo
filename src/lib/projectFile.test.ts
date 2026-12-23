@@ -46,6 +46,7 @@ import fixtureV39SequenceFadesReferencesBase64 from './fixtures/project-v39-sequ
 import fixtureV40SequenceFadeSoundReferencesBase64 from './fixtures/project-v40-sequence-fade-sound-references.bvep.base64?raw'
 import fixtureV41ProgressBarReferencesBase64 from './fixtures/project-v41-progress-bar-references.bvep.base64?raw'
 import fixtureV42CleanUpReferencesBase64 from './fixtures/project-v42-clean-up-references.bvep.base64?raw'
+import fixtureV43TextEntranceReferencesBase64 from './fixtures/project-v43-text-entrance-references.bvep.base64?raw'
 import type { MediaLibraryState } from './mediaLibrary'
 import { normalizedTimelineState, timelineReducer } from './timeline'
 import type { TimelineState } from './timeline'
@@ -53,6 +54,7 @@ import type { Shape, ShapeGroup } from './shapes'
 import type { TextOverlay } from './textOverlay'
 import {
   CLEAN_UP_SCHEMA_VERSION,
+  TEXT_ENTRANCE_SCHEMA_VERSION,
   AUDIO_FADES_SCHEMA_VERSION,
   DUCKING_SCHEMA_VERSION,
   SUBTITLE_SCHEMA_VERSION,
@@ -1199,8 +1201,9 @@ describe('project file versioning', () => {
     // version 38 a video overlay's volume changes (#1027); version 39 the
     // sequence's fade in from black and fade out to black (#1232); version
     // 40 an end fade's With sound (#1234); version 41 the progress bar
-    // (#1292); version 42 a cleaned-up sound (#1417).
-    expect(PROJECT_SCHEMA_VERSION).toBe(42)
+    // (#1292); version 42 a cleaned-up sound (#1417); version 43 a
+    // text overlay's entrance (#1422).
+    expect(PROJECT_SCHEMA_VERSION).toBe(43)
     expect(REFERENCES_SCHEMA_VERSION).toBe(1)
     expect(EMBEDDED_SCHEMA_VERSION).toBe(2)
     expect(IMAGES_SCHEMA_VERSION).toBe(3)
@@ -6367,6 +6370,48 @@ describe('Clean up voice in project files (#1417, schema version 42)', () => {
     expect(entries.map((entry) => entry.cleanUpHz)).toEqual([50, undefined, undefined])
     expect(audioTracks).toEqual([{ ...track, cleanUpHz: 60 }])
     expect(videoOverlays).toEqual([{ ...overlay, cleanUpHz: 50 }])
+  })
+})
+
+describe("a text overlay's entrance in project files (#1422, schema version 43)", () => {
+  const base = {
+    content: 'Title', offset: 1, duration: 3, x: 0.5, y: 0.5, font: 'sans', size: 0.08, color: '#ffffff', bold: false, italic: false,
+  }
+  const texts = [
+    { ...base, id: 't1', entrance: { kind: 'slide-up' as const, duration: 0.5 } },
+    { ...base, id: 't2', fadeOut: 0.5, entrance: { kind: 'pop' as const, duration: 0.75 } },
+    { ...base, id: 't3', fadeIn: 0.5 },
+  ]
+
+  it('writes version 43 when a text has one, and round-trips it', async () => {
+    const bytes = await serializeProject(library, { ...timeline, texts })
+    expect((await gunzipJson(bytes)).schemaVersion).toBe(TEXT_ENTRANCE_SCHEMA_VERSION)
+    const result = await deserializeProject(bytes)
+    expect(result.ok && result.project.timeline.texts).toEqual(texts)
+  })
+
+  it('a text that only fades keeps its version and its bytes', async () => {
+    const document = await gunzipJson(await serializeProject(library, { ...timeline, texts: [texts[2]] }))
+    expect(document.schemaVersion).toBeLessThan(TEXT_ENTRANCE_SCHEMA_VERSION)
+    expect(JSON.stringify(document)).not.toContain('entrance')
+  })
+
+  it('refuses an entrance it does not know, a time that is not one, and one beside a fade-in, by path', async () => {
+    const refused = async (change: object, message: string) => {
+      const document = await gunzipJson(await serializeProject(library, { ...timeline, texts: [texts[0]] }))
+      const stored = (document.timeline as { texts: Record<string, unknown>[] }).texts[0]
+      Object.assign(stored, change)
+      await expectRefusal(await gzipJson(document), message)
+    }
+    await refused({ entrance: { kind: 'spin', duration: 1 } }, 'timeline.texts[0].entrance.kind is not a text entrance')
+    await refused({ entrance: { kind: 'pop', duration: 0 } }, 'timeline.texts[0].entrance.duration must be greater than 0')
+    await refused({ fadeIn: 1 }, 'timeline.texts[0] has both fadeIn and entrance')
+  })
+
+  it('deserializes the committed v43 text entrance fixture', async () => {
+    const bytes = Uint8Array.from(atob(fixtureV43TextEntranceReferencesBase64.trim()), (char) => char.charCodeAt(0))
+    const result = await deserializeProject(bytes)
+    expect(result.ok && result.project.timeline.texts).toEqual(texts)
   })
 })
 

@@ -168,7 +168,7 @@ test.describe('text walkthroughs (#1307)', () => {
     await expect(bubble(page)).toContainText('every property of a text overlay')
   })
 
-  test('Fade-in and fade-out, from a set-up project: Fade in, then out, each with Next', async ({ page }) => {
+  test('Fade-in and fade-out, from a set-up project: Entrance and its time, then Fade out, each with Next', async ({ page }) => {
     await setUp(page)
     await startWalkthrough(page, ...FADES)
     await showList(page)
@@ -184,7 +184,7 @@ test.describe('text walkthroughs (#1307)', () => {
     await next(page)
 
     await expect(bubble(page)).toHaveAttribute('data-step', 'finish')
-    await expect(bubble(page)).toContainText('Done: the text fades in and out')
+    await expect(bubble(page)).toContainText('Done: the text arrives and leaves')
   })
 
   test('The default subtitle style, from a set-up project: a text overlay, Subtitle style open, its fields', async ({ page }, testInfo) => {

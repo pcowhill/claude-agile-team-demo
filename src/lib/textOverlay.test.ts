@@ -23,8 +23,10 @@ import {
   unregisteredTextFonts,
   textActiveAt,
   textFontStack,
-  textOpacityAt,
+  textEntranceChoice,
+  textMotionAt,
   textOverlaysEqual,
+  withTextEntrance,
 } from './textOverlay'
 import type { TextOverlay } from './textOverlay'
 
@@ -189,38 +191,123 @@ describe('fade clamping (#177)', () => {
   })
 })
 
-describe('textOpacityAt (#177)', () => {
+describe('textMotionAt: the fades (#177)', () => {
   it('is 0 outside the window and 1 inside it when no fades are set', () => {
     const overlay = text({ offset: 2, duration: 3 })
-    expect(textOpacityAt(overlay, 1.99)).toBe(0)
-    expect(textOpacityAt(overlay, 2)).toBe(1)
-    expect(textOpacityAt(overlay, 4.99)).toBe(1)
-    expect(textOpacityAt(overlay, 5)).toBe(0)
+    expect(textMotionAt(overlay, 1.99).opacity).toBe(0)
+    expect(textMotionAt(overlay, 2).opacity).toBe(1)
+    expect(textMotionAt(overlay, 4.99).opacity).toBe(1)
+    expect(textMotionAt(overlay, 5).opacity).toBe(0)
   })
 
   it('ramps linearly 0→1 over the fade-in window', () => {
     const overlay = text({ offset: 2, duration: 4, fadeIn: 2 })
-    expect(textOpacityAt(overlay, 2)).toBe(0)
-    expect(textOpacityAt(overlay, 3)).toBeCloseTo(0.5, 10)
-    expect(textOpacityAt(overlay, 4)).toBe(1)
-    expect(textOpacityAt(overlay, 5.99)).toBe(1)
+    expect(textMotionAt(overlay, 2).opacity).toBe(0)
+    expect(textMotionAt(overlay, 3).opacity).toBeCloseTo(0.5, 10)
+    expect(textMotionAt(overlay, 4).opacity).toBe(1)
+    expect(textMotionAt(overlay, 5.99).opacity).toBe(1)
   })
 
   it('ramps linearly 1→0 over the fade-out window, reaching 0 at the end', () => {
     const overlay = text({ offset: 2, duration: 4, fadeOut: 2 })
-    expect(textOpacityAt(overlay, 2)).toBe(1)
-    expect(textOpacityAt(overlay, 4)).toBe(1)
-    expect(textOpacityAt(overlay, 5)).toBeCloseTo(0.5, 10)
-    expect(textOpacityAt(overlay, 5.999)).toBeLessThan(0.001)
+    expect(textMotionAt(overlay, 2).opacity).toBe(1)
+    expect(textMotionAt(overlay, 4).opacity).toBe(1)
+    expect(textMotionAt(overlay, 5).opacity).toBeCloseTo(0.5, 10)
+    expect(textMotionAt(overlay, 5.999).opacity).toBeLessThan(0.001)
   })
 
   it('takes the minimum of the two ramps where they would overlap', () => {
     // Both fades span the whole 4s window; the envelope peaks at 0.5 in the
     // middle — the same graceful degradation audioTrackGainAt applies.
     const overlay = text({ offset: 0, duration: 4, fadeIn: 4, fadeOut: 4 })
-    expect(textOpacityAt(overlay, 1)).toBeCloseTo(0.25, 10)
-    expect(textOpacityAt(overlay, 2)).toBeCloseTo(0.5, 10)
-    expect(textOpacityAt(overlay, 3)).toBeCloseTo(0.25, 10)
+    expect(textMotionAt(overlay, 1).opacity).toBeCloseTo(0.25, 10)
+    expect(textMotionAt(overlay, 2).opacity).toBeCloseTo(0.5, 10)
+    expect(textMotionAt(overlay, 3).opacity).toBeCloseTo(0.25, 10)
+  })
+})
+
+describe('a text overlay\'s entrance (#1422)', () => {
+  const sliding = text({ offset: 1, duration: 4, size: 0.2, entrance: { kind: 'slide-up', duration: 2 } })
+  const popping = text({ offset: 1, duration: 4, entrance: { kind: 'pop', duration: 2 } })
+
+  it('Slide up rises into its place as it fades in, and is exactly there at the end', () => {
+    // It starts one type size below, at a fifth of the frame here.
+    expect(textMotionAt(sliding, 1)).toEqual({ offsetY: 0.2, scale: 1, opacity: 0 })
+    const halfway = textMotionAt(sliding, 2)
+    expect(halfway.offsetY).toBeCloseTo(0.05, 10)
+    expect(halfway.opacity).toBeCloseTo(0.5, 10)
+    expect(textMotionAt(sliding, 3)).toEqual({ offsetY: 0, scale: 1, opacity: 1 })
+    expect(textMotionAt(sliding, 4.9)).toEqual({ offsetY: 0, scale: 1, opacity: 1 })
+  })
+
+  it('Pop grows from small past its size and back to exactly its size, in its place', () => {
+    const at = (time: number) => textMotionAt(popping, time)
+    expect(at(1).scale).toBeCloseTo(0.3, 10)
+    expect(at(1).opacity).toBe(0)
+    expect(at(1.2).scale).toBeLessThan(0.65)
+    // The overshoot's top, 58 % through: 7 % over its size.
+    expect(at(2.16).scale).toBeCloseTo(1.07, 2)
+    expect(at(2.16).opacity).toBe(1)
+    expect(at(3)).toEqual({ offsetY: 0, scale: 1, opacity: 1 })
+    for (let time = 1; time < 5; time += 0.05) {
+      expect(at(time).offsetY).toBe(0)
+      expect(at(time).scale).toBeLessThan(1.08)
+    }
+  })
+
+  it('leaves the fade-out as it was', () => {
+    const leaving = { ...sliding, fadeOut: 1 }
+    expect(textMotionAt(leaving, 4.5)).toEqual({ offsetY: 0, scale: 1, opacity: 0.5 })
+  })
+
+  it('draws a text without one exactly as the fades alone do', () => {
+    const plain = text({ offset: 1, duration: 4, fadeIn: 2 })
+    expect(textMotionAt(plain, 2)).toEqual({ offsetY: 0, scale: 1, opacity: 0.5 })
+  })
+
+  it('takes the fade-in\'s place in the window: it keeps its length first and the fade-out the rest', () => {
+    const both = clampTextOverlay(text({ duration: 3, fadeOut: 2, entrance: { kind: 'pop', duration: 2 } }))
+    expect(both.entrance).toEqual({ kind: 'pop', duration: 2 })
+    expect(both.fadeOut).toBe(1)
+    const whole = clampTextOverlay(text({ duration: 1, fadeOut: 2, entrance: { kind: 'pop', duration: 2 } }))
+    expect(whole.entrance).toEqual({ kind: 'pop', duration: 1 })
+    expect(whole.fadeOut).toBe(0)
+    const fits = text({ duration: 3, entrance: { kind: 'pop', duration: 2 } })
+    expect(clampTextOverlay(fits)).toBe(fits)
+  })
+
+  it('accepts one of the kinds over a positive time, never beside a fade-in', () => {
+    const valid = (overrides: object) => isValidTextOverlaySpec({ ...text(), ...overrides })
+    expect(valid({ entrance: { kind: 'slide-up', duration: 0.5 } })).toBe(true)
+    expect(valid({ fadeIn: 0, entrance: { kind: 'pop', duration: 0.5 } })).toBe(true)
+    expect(valid({ fadeIn: 1, entrance: { kind: 'pop', duration: 0.5 } })).toBe(false)
+    expect(valid({ entrance: { kind: 'fade', duration: 0.5 } })).toBe(false)
+    expect(valid({ entrance: { kind: 'spin', duration: 0.5 } })).toBe(false)
+    expect(valid({ entrance: { kind: 'pop', duration: 0 } })).toBe(false)
+    expect(valid({ entrance: { kind: 'pop', duration: NaN } })).toBe(false)
+  })
+
+  it('compares its kind and its time', () => {
+    expect(textOverlaysEqual(sliding, { ...sliding, entrance: { kind: 'slide-up', duration: 2 } })).toBe(true)
+    expect(textOverlaysEqual(sliding, { ...sliding, entrance: { kind: 'pop', duration: 2 } })).toBe(false)
+    expect(textOverlaysEqual(sliding, { ...sliding, entrance: { kind: 'slide-up', duration: 1 } })).toBe(false)
+    expect(textOverlaysEqual(sliding, { ...sliding, entrance: undefined })).toBe(false)
+  })
+
+  it('switching carries the length over, and Fade in removes the field', () => {
+    const faded = text({ fadeIn: 0.8 })
+    const slid = withTextEntrance(faded, 'slide-up')
+    expect(slid).toMatchObject({ fadeIn: 0, entrance: { kind: 'slide-up', duration: 0.8 } })
+    expect(textEntranceChoice(slid)).toBe('slide-up')
+    const popped = withTextEntrance(slid, 'pop')
+    expect(popped.entrance).toEqual({ kind: 'pop', duration: 0.8 })
+    const back = withTextEntrance(popped, 'fade')
+    expect(Object.hasOwn(back, 'entrance')).toBe(false)
+    expect(back).toEqual(faded)
+    expect(withTextEntrance(faded, 'fade')).toBe(faded)
+    // Nothing to carry: half a second, or the whole of a shorter window.
+    expect(withTextEntrance(text(), 'pop', 3).entrance?.duration).toBe(0.5)
+    expect(withTextEntrance(text(), 'pop', 0.2).entrance?.duration).toBe(0.2)
   })
 })
 
