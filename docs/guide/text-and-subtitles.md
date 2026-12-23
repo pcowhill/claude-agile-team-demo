@@ -40,7 +40,7 @@ The number fields commit on Enter or when you leave them; in Firefox, a click on
 
 **Details.**
 
-- **Fade in** is how every text arrives until you choose another. Its time starts at zero, which makes the text appear at once; see [Fade-in and fade-out](#fade-in-and-fade-out).
+- **Fade in** is how every text arrives until you choose another, except a [lower third](plugins.md#title-templates)'s lines, which come with **Slide up**. Its time starts at zero, which makes the text appear at once; see [Fade-in and fade-out](#fade-in-and-fade-out).
 - **Slide up** starts the text one line height below its place, invisible. It rises into place as it fades in, quickly at first and slowing as it settles.
 - **Pop** starts the text small and invisible. It grows quickly about its centre to a little over its size, then settles back to it.
 - **Typewriter** shows the letters one after another, the first at once, each for an equal share of the time. The text does not move as it types: a letter appears where it stands in the finished text, its line and centring included. A space takes its turn like a letter. The letters do not fade.
