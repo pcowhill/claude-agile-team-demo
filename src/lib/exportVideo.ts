@@ -71,6 +71,7 @@ import { rateControlledCandidates, recorderOptions, sizeLimitBitrates } from './
 import type { SizeLimitBitrates } from './sizeLimit'
 import { connectSound } from './cleanUpVoice'
 import { attachBoost, capturedElementsHonourPlaybackRate, intendedCleanUp, intendedGain, setMediaGain } from './mediaGain'
+import { cueInStep, keepInStep, leaveStep } from './keepInStep'
 import { createFrameScheduler } from './frameScheduler'
 
 /**
@@ -2925,6 +2926,8 @@ export interface TrackReplayElement {
    * a test double that never ends needs no field it never reads.
    */
   readonly ended?: boolean
+  /** Whether a seek is still in flight (#1445). Optional for the same reason. */
+  readonly seeking?: boolean
   play(): Promise<void>
   pause(): void
 }
@@ -2991,15 +2994,23 @@ export function syncOverlayReplay(
   const playing = shouldPlay && !holding
   if (playing && (element.playbackRate ?? 1) !== rate) element.playbackRate = rate
   const drift = holding ? HOLD_SEEK_EPSILON : AUDIO_DRIFT_EPSILON * (playing ? rate : 1)
-  alignReplayClock(element, playing, sourceTime, drift)
+  alignReplayClock(element, playing, sourceTime, drift, playing ? rate : 1)
 }
 
-/** The shared clock discipline of syncTrackReplay and syncOverlayReplay. */
+/**
+ * The shared clock discipline of syncTrackReplay, syncOverlayReplay and
+ * syncAudioTwin. A playing element that strays is brought back as the
+ * preview brings one back (`keepInStep`, #1439). Seeking it on every frame
+ * it read as late never ended where a seek takes longer than the tolerance:
+ * an overlay held up for half a second stayed frozen and silent for the
+ * rest of the file (#1445).
+ */
 function alignReplayClock(
   element: TrackReplayElement,
   shouldPlay: boolean,
   sourceTime: number,
   drift = AUDIO_DRIFT_EPSILON,
+  rate = 1,
 ): void {
   if (shouldPlay) {
     if (element.paused) {
@@ -3016,14 +3027,15 @@ function alignReplayClock(
       // it there): start it where it stands. A seek of a few milliseconds would hold the start
       // until the seek lands, which put a track's first sound one or two
       // frames late in the export (#908).
-      if (!due) element.currentTime = sourceTime
+      if (!due) cueInStep(element, sourceTime)
       // play() rejects (AbortError) when interrupted by pause — an expected
       // outcome, matching the video replay elements.
       element.play().catch(() => {})
-    } else if (Math.abs(element.currentTime - sourceTime) > drift) {
-      element.currentTime = sourceTime
+    } else {
+      keepInStep(element, sourceTime, drift, rate)
     }
   } else {
+    leaveStep(element)
     if (!element.paused) element.pause()
     // Keep the paused element cued to the position (its in-point while the
     // clock is before the window) so starting is only ever a play().
@@ -3094,7 +3106,7 @@ export function syncAudioTwin(replay: AudioTwinSource, twin: AudioTwinElement): 
   setMediaGain(twin, intendedGain(replay), intendedCleanUp(replay))
   const rate = replay.playbackRate
   if (twin.playbackRate !== rate) twin.playbackRate = rate
-  alignReplayClock(twin, !replay.paused, replay.currentTime, AUDIO_DRIFT_EPSILON * rate)
+  alignReplayClock(twin, !replay.paused, replay.currentTime, AUDIO_DRIFT_EPSILON * rate, rate)
 }
 
 /**
@@ -3112,6 +3124,36 @@ export const OUT_POINT_EPSILON = 0.02
  * strays re-seek.
  */
 export const VIDEO_DRIFT_EPSILON = 0.25
+
+/**
+ * Keeps a transition's incoming clip on the source position its mapping
+ * gives this frame (#144): playing at the mapping's rate and brought back
+ * when it strays, or frozen inside a pause plateau. `handoverAt` is where
+ * its source stands when the overlap ends: no correction aims past it, since
+ * the clip is the export's clock from then on (#1445).
+ */
+export function syncIncomingReplay(
+  element: OverlayReplayElement,
+  inPoint: number,
+  inState: Pick<ReturnType<typeof remapPlaybackAt>, 'sourceTime' | 'rate' | 'hold'>,
+  handoverAt: number,
+  play: () => Promise<void> = () => element.play(),
+): void {
+  const expected = inPoint + inState.sourceTime
+  if (inState.hold !== null) {
+    leaveStep(element)
+    if (!element.paused) element.pause()
+    if (Math.abs(element.currentTime - expected) > VIDEO_DRIFT_EPSILON) element.currentTime = expected
+    return
+  }
+  if (element.playbackRate !== inState.rate) element.playbackRate = inState.rate
+  if (element.paused) {
+    cueInStep(element, expected)
+    play().catch(() => {})
+  } else {
+    keepInStep(element, expected, VIDEO_DRIFT_EPSILON, inState.rate, handoverAt)
+  }
+}
 
 /**
  * A pause plateau in progress on the replaying entry (#144): the element is
@@ -3770,7 +3812,7 @@ export async function exportTimeline(
         remapsForEntry(timeline, next.id),
         Math.max(0, elapsedInOverlap()),
       )
-      element.currentTime = next.inPoint + into.sourceTime
+      cueInStep(element, next.inPoint + into.sourceTime)
       if (into.hold === null) {
         element.playbackRate = into.rate
         playReplay(element).catch(() => {})
@@ -3954,6 +3996,13 @@ export async function exportTimeline(
       // the old source-time math.
       const overlapStartOut = overlap !== undefined ? outDuration - overlap.duration : Infinity
       let engaged = false
+      // Where the incoming clip's source stands when the overlap ends and it
+      // becomes the export's clock.
+      const handoverAt =
+        overlap === undefined || next === undefined
+          ? 0
+          : next.inPoint +
+            remapPlaybackAt(effectiveDuration(next), remapsForEntry(timeline, next.id), overlap.duration).sourceTime
       // The frame loop's latest output position into the entry, read by the
       // engage closure below (it fires on a later metadata load).
       let lastOutputInto = 0
@@ -4072,23 +4121,8 @@ export async function exportTimeline(
                   remapsForEntry(timeline, next.id),
                   outputInto - overlapStartOut,
                 )
-                const expected = next.inPoint + inState.sourceTime
-                if (inState.hold !== null) {
-                  if (!secondary.paused) secondary.pause()
-                  if (Math.abs(secondary.currentTime - expected) > VIDEO_DRIFT_EPSILON) {
-                    secondary.currentTime = expected
-                  }
-                } else {
-                  if (secondary.playbackRate !== inState.rate) {
-                    secondary.playbackRate = inState.rate
-                  }
-                  if (secondary.paused) {
-                    secondary.currentTime = expected
-                    playReplay(secondary).catch(() => {})
-                  } else if (Math.abs(secondary.currentTime - expected) > VIDEO_DRIFT_EPSILON) {
-                    secondary.currentTime = expected
-                  }
-                }
+                const incoming = secondary
+                syncIncomingReplay(incoming, next.inPoint, inState, handoverAt, () => playReplay(incoming))
                 // The transition crossfade rides each entry's own gain (#104),
                 // so a muted or half-volume entry stays that way mid-effect —
                 // fade envelopes included (#220), each over its own window.

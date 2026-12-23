@@ -50,7 +50,7 @@ function playThroughAStall(seekTakes: number, step: (player: Player, sourceTime:
 }
 
 const corrected = (player: Player, sourceTime: number) =>
-  keepInStep(player, sourceTime, TOLERANCE, 1, player.now * 1000)
+  keepInStep(player, sourceTime, TOLERANCE, 1, Infinity, player.now * 1000)
 
 describe('keepInStep (#1439)', () => {
   it('brings an element back whose seeks take longer than the tolerance, where seeking on every stray never does', () => {
@@ -92,7 +92,7 @@ describe('keepInStep (#1439)', () => {
     cueInStep(player, 0, 0)
     // The cue is done 0.4 s later, when the sequence is 0.8 s on.
     player.frame(0.4)
-    keepInStep(player, 0.8, TOLERANCE * 2, 2, 400)
+    keepInStep(player, 0.8, TOLERANCE * 2, 2, Infinity, 400)
     expect(player.seeks.at(-1)?.to).toBeCloseTo(1.6, 10)
   })
 
@@ -100,10 +100,23 @@ describe('keepInStep (#1439)', () => {
     const player = new Player(1)
     cueInStep(player, 0, 0)
     player.frame(0.5)
-    keepInStep(player, 0.5, TOLERANCE, 1, 500)
+    keepInStep(player, 0.5, TOLERANCE, 1, Infinity, 500)
     expect(player.seeks).toHaveLength(1)
-    keepInStep(player, 4, TOLERANCE, 1, 500)
+    keepInStep(player, 4, TOLERANCE, 1, Infinity, 500)
     expect(player.seeks.at(-1)).toEqual({ at: 0.5, to: 4 })
+  })
+
+  it('aims no further ahead than the latest place it is given, nor behind the sequence for it (#1445)', () => {
+    const seekAfterASlowOne = (sourceTime: number, latest: number) => {
+      const player = new Player(0)
+      cueInStep(player, 0, 0)
+      player.frame(1, true)
+      keepInStep(player, sourceTime, TOLERANCE, 1, latest, 1000)
+      return player.seeks.at(-1)?.to
+    }
+    expect(seekAfterASlowOne(1, Infinity)).toBe(2)
+    expect(seekAfterASlowOne(1, 1.4)).toBe(1.4)
+    expect(seekAfterASlowOne(1, 0.9)).toBe(1)
   })
 
   it('does not take the time an element stood still, or one very slow seek, for how long the next will take', () => {
@@ -111,13 +124,13 @@ describe('keepInStep (#1439)', () => {
     cueInStep(paused, 0, 0)
     leaveStep(paused)
     paused.frame(30, true)
-    keepInStep(paused, 5, TOLERANCE, 1, 30_000)
+    keepInStep(paused, 5, TOLERANCE, 1, Infinity, 30_000)
     expect(paused.seeks.at(-1)?.to).toBe(5)
 
     const slow = new Player(0)
     cueInStep(slow, 0, 0)
     slow.frame(9, true)
-    keepInStep(slow, 9, TOLERANCE, 1, 9000)
+    keepInStep(slow, 9, TOLERANCE, 1, Infinity, 9000)
     expect(slow.seeks.at(-1)?.to).toBe(9 + MAX_SEEK_LEAD)
   })
 })

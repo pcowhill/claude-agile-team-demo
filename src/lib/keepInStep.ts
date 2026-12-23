@@ -1,5 +1,6 @@
 /**
- * Keeping a playing media element in step with the sequence (#1439).
+ * Keeping a playing media element in step with the sequence, in the preview
+ * (#1439) and in an export (#1445).
  *
  * An audio track, a video overlay and a transition's incoming clip each run
  * on their own clock while they play, and one that strays more than a
@@ -17,7 +18,10 @@
  */
 
 /** What a correction needs of a media element. */
-export type StepTarget = Pick<HTMLMediaElement, 'currentTime' | 'seeking'>
+export interface StepTarget {
+  currentTime: number
+  readonly seeking?: boolean
+}
 
 /** The most a correction aims ahead, in seconds: a longer seek says more about that moment than about the next one. */
 export const MAX_SEEK_LEAD = 2
@@ -44,12 +48,18 @@ export function cueInStep(element: StepTarget, sourceTime: number, now = perform
  * frame. A seek still in flight is left alone as long as the sequence is
  * where it was heading; if the sequence has jumped since, by a scrub or
  * Loop's wrap, that seek is of no use and a new one replaces it.
+ *
+ * `latest` is as far as a correction may aim, for a clip coming in through a
+ * transition: when that ends the clip becomes the sequence's own clock, seek
+ * in flight or not. Aimed past that point, a correction would skip what lies
+ * between: an export measured lost a second of the clip (#1445).
  */
 export function keepInStep(
   element: StepTarget,
   sourceTime: number,
   tolerance: number,
   rate: number,
+  latest = Infinity,
   now = performance.now(),
 ): void {
   const last = lastSeeks.get(element)
@@ -61,7 +71,7 @@ export function keepInStep(
   }
   if (Math.abs(element.currentTime - sourceTime) <= tolerance) return
   const lead = Math.min(last?.took ?? 0, MAX_SEEK_LEAD) * rate
-  element.currentTime = sourceTime + lead
+  element.currentTime = Math.max(sourceTime, Math.min(sourceTime + lead, latest))
   lastSeeks.set(element, { at: now, sourceTime })
 }
 

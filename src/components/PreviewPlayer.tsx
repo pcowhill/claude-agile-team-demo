@@ -2914,7 +2914,13 @@ export function PreviewPlayer({
                   cueInStep(secondary, expected)
                   secondary.play().catch(() => {})
                 } else {
-                  keepInStep(secondary, expected, VIDEO_DRIFT_EPSILON, inRate)
+                  // No further than where the overlap hands over to this clip.
+                  const handover = remapPlaybackAt(
+                    effectiveDuration(next),
+                    remapsForEntry(timeline, next.id),
+                    overlap.duration,
+                  )
+                  keepInStep(secondary, expected, VIDEO_DRIFT_EPSILON, inRate, next.inPoint + handover.sourceTime)
                 }
               }
               if (!still) {

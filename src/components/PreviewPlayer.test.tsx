@@ -1299,6 +1299,27 @@ describe('PreviewPlayer', () => {
         times().forEach((time, index) => expect(time).toBeCloseTo([2.7, 2.7, 1.7][index], 10))
       })
 
+      it('a late incoming clip is not sent past where the transition ends, since it is the clock from there (#1445)', () => {
+        const timeline: TimelineState = {
+          entries: [{ ...stillEntry, outPoint: 2.3 }, { ...videoEntry, inPoint: 0 }],
+          transitions: [{ beforeId: 's1', afterId: 'v1', type: 'crossfade', duration: 1.3 }],
+        }
+        render(<PreviewPlayer timeline={timeline} />)
+        fireEvent.click(screen.getByRole('button', { name: 'Play preview' }))
+        now = 1000
+        runTick()
+        const incoming = screen.getByTestId('preview-video-incoming') as HTMLVideoElement
+        fireEvent(incoming, new Event('loadedmetadata'))
+        runTick()
+        now = 1500
+        runTick()
+        expect(incoming.currentTime).toBeCloseTo(0.5, 10)
+        // That seek took 0.6 s, and as long again from 1.1 would be 1.7.
+        now = 2100
+        runTick()
+        expect(incoming.currentTime).toBeCloseTo(1.3, 10)
+      })
+
       it('pausing freezes the still clock; resuming continues from the same spot', () => {
         render(<PreviewPlayer timeline={{ entries: [stillEntry] }} />)
         fireEvent.click(screen.getByRole('button', { name: 'Play preview' }))

@@ -36,6 +36,7 @@ import {
   pixelateAreaGrid,
   recorderStream,
   syncAudioTwin,
+  syncIncomingReplay,
   syncOverlayReplay,
   overlayChangesRate,
   syncTrackReplay,
@@ -50,7 +51,7 @@ import {
   zoomRect,
   zoomRectWithin,
 } from './exportVideo'
-import type { RemapReplayState, TrackReplayElement } from './exportVideo'
+import type { OverlayReplayElement, RemapReplayState, TrackReplayElement } from './exportVideo'
 import type { AudioTrack, RemapEffect, TextOverlay, VideoOverlay } from './timeline'
 import {
   audioTrackGainAt,
@@ -1386,6 +1387,62 @@ describe('activeVideoOverlays (#146)', () => {
       video,
       still,
     ])
+  })
+})
+
+describe('an element whose seeks are slow, during an export (#1445)', () => {
+  afterEach(() => vi.useRealTimers())
+
+  /** What `sync` sets the element's time to, as it falls behind and seeks take 0.6 s. */
+  const seeksOf = (sync: (element: OverlayReplayElement & { seeking: boolean }, seconds: number) => void) => {
+    vi.useFakeTimers({ toFake: ['performance'] })
+    const from = performance.now()
+    const seeks: number[] = []
+    let time = 0
+    const element = Object.defineProperty({ ...fakeTrackElement({ paused: false }), playbackRate: 1, seeking: false }, 'currentTime', {
+      get: () => time,
+      set: (to: number) => {
+        time = to
+        seeks.push(Number(to.toFixed(3)))
+      },
+    })
+    const at = (seconds: number, seeking: boolean) => {
+      vi.advanceTimersByTime(from + seconds * 1000 - performance.now())
+      element.seeking = seeking
+      sync(element, seconds)
+    }
+    // It has stood at the start for half a second: late, so it is seeked.
+    at(0.5, false)
+    // Late again before that is done: seeking again would throw it away.
+    at(0.9, true)
+    // It took 0.6 s, so the next one aims as far ahead.
+    at(1.1, false)
+    return seeks
+  }
+
+  it('is left to finish one, then brought back in step: an overlay, a track, an audio twin and an incoming clip', () => {
+    const overlay = exportOverlay({ offset: 0, inPoint: 0 })
+    const track = exportTrack({ offset: 0, inPoint: 0 })
+    const replay = { currentSrc: 'blob:a', paused: false, playbackRate: 1, volume: 1 }
+    const state = (sourceTime: number) => ({ sourceTime, rate: 1, hold: null })
+    expect(seeksOf((element, seconds) => syncOverlayReplay(overlay, element, seconds))).toEqual([0.5, 1.7])
+    expect(seeksOf((element, seconds) => syncTrackReplay(track, element, seconds))).toEqual([0.5, 1.7])
+    expect(
+      seeksOf((element, seconds) => syncAudioTwin({ ...replay, currentTime: seconds }, Object.assign(element, { src: 'blob:a', playbackRate: 1 }))),
+    ).toEqual([0.5, 1.7])
+    expect(seeksOf((element, seconds) => syncIncomingReplay(element, 0, state(seconds), 4))).toEqual([0.5, 1.7])
+    // The overlap ends at 1.3 s of the clip, which is its own clock after that.
+    expect(seeksOf((element, seconds) => syncIncomingReplay(element, 0, state(seconds), 1.3))).toEqual([0.5, 1.3])
+  })
+})
+
+describe('syncIncomingReplay (#144)', () => {
+  it('freezes the clip on a pause, and plays it from where it should be afterwards', () => {
+    const element = Object.assign(fakeTrackElement({ paused: false, currentTime: 3 }), { playbackRate: 1 })
+    syncIncomingReplay(element, 2, { sourceTime: 1.5, rate: 1, hold: { outputStart: 1.5, outputEnd: 4 } }, 5)
+    expect([element.paused, element.currentTime]).toEqual([true, 3.5])
+    syncIncomingReplay(element, 2, { sourceTime: 1.6, rate: 2, hold: null }, 5)
+    expect([element.paused, element.currentTime, element.playbackRate]).toEqual([false, 3.6, 2])
   })
 })
 
