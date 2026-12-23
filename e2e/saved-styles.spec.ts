@@ -115,8 +115,8 @@ const WHOLE = { ratio: 0.98 }
 
 const LONGEST = 'A name as long as a name can be, sixty characters of it, wide'.slice(0, 60)
 
-/** The longest name as one word, which has nowhere to break by itself. */
-const LONGEST_WORD = 'W'.repeat(60)
+/** The longest name as one word, which has nowhere to break by itself. It sorts first, so Style 23 is the last row. */
+const LONGEST_WORD = 'M'.repeat(60)
 
 /** Twenty-four styles, more than a list shows at once, in the page's own format; one has a name of the greatest length. */
 async function storeManyStyles(page: Page, longest: string): Promise<void> {
@@ -256,6 +256,7 @@ for (const [width, height] of [
     await expectNoHorizontalScroll(page, what)
 
     // A name in use is refused where the user is looking, though this is the last row.
+    await expect(rows.last()).toContainText('Style 23')
     await section.getByRole('button', { name: 'Rename style Style 23' }).click()
     const field = section.getByRole('textbox', { name: 'Name of style Style 23' })
     await expect(field).toBeFocused()
