@@ -121,7 +121,9 @@ export function setMediaGain(
  * an element routed through `createMediaElementSource` (or captured with
  * `mozCaptureStream`) reports the rate it was given and plays at 1× anyway.
  * Measured in Firefox 153 on a video-only WebM set to 0.5: 0.47× plain, 0.94×
- * captured, while Chromium plays 0.50× either way. `mozCaptureStream` is the
+ * captured, while Chromium plays 0.50× either way. #1417 measured since that
+ * a file with sound keeps its rate there, so this answers for the silent
+ * files alone; #1428 has the numbers and what they allow. `mozCaptureStream` is the
  * Gecko marker — the engine with the limitation, not a user-agent string.
  */
 export function capturedElementsHonourPlaybackRate(): boolean {

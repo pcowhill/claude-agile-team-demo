@@ -308,8 +308,9 @@ test('the preview plays the same filters where it can route a sound, and the pla
   await play.click()
   await expect.poll(playing).toBe(true)
   if (browserName === 'firefox') {
-    // Its routed elements ignore `playbackRate` (#611), so its preview
-    // routes nothing and plays the sound as recorded.
+    // Its preview routes nothing, since a routed clip with no sound ignores
+    // `playbackRate` there (#611), so it plays the sound as recorded. #1428
+    // is about routing the sounds that can be.
     expect(await page.evaluate(() => 'heardPreview' in window)).toBe(false)
     return
   }
