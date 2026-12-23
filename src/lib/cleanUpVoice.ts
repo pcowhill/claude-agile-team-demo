@@ -21,7 +21,7 @@
  * An element holds the mains frequency alone (`cleanUpHz`), absent when it
  * is not cleaned up, so there is no second field that could disagree with
  * it. The export's audio graph (`createAudioCapture`) and the preview's
- * (`previewBoostRoute`) both take a sound in through `connectSound`, so the
+ * (`previewBoostRoute`, `previewOwnFileRoute`) both take a sound in through `connectSound`, so the
  * two play the same filters by construction.
  */
 

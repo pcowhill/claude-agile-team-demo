@@ -116,15 +116,17 @@ export function setMediaGain(
 }
 
 /**
- * Whether this browser plays a media element at its `playbackRate` once its
- * audio is captured into Web Audio (#611). Chromium does. Firefox does not:
- * an element routed through `createMediaElementSource` (or captured with
- * `mozCaptureStream`) reports the rate it was given and plays at 1× anyway.
- * Measured in Firefox 153 on a video-only WebM set to 0.5: 0.47× plain, 0.94×
- * captured, while Chromium plays 0.50× either way. #1417 measured since that
- * a file with sound keeps its rate there, so this answers for the silent
- * files alone; #1428 has the numbers and what they allow. `mozCaptureStream` is the
- * Gecko marker — the engine with the limitation, not a user-agent string.
+ * Whether this browser plays **any** media element at its `playbackRate` once
+ * its audio is captured into Web Audio (#611). Chromium does. Firefox does
+ * not: an element playing a file with **no sound** that is routed through
+ * `createMediaElementSource` (or captured with `mozCaptureStream`) reports
+ * the rate it was given and plays at 1× anyway. A file with sound keeps its
+ * rate there. Measured in Firefox 153, asked for 0.5 and 2 (#1428): with
+ * sound 0.48 to 0.51 and 1.98 to 2.03, with none 0.97 to 1.01 both times.
+ * So this says no for a browser where an element that may play a silent file
+ * must stay out of the graph; `previewOwnFileRoute` is for one that will not.
+ * `mozCaptureStream` is the Gecko marker — the engine with the limitation,
+ * not a user-agent string.
  */
 export function capturedElementsHonourPlaybackRate(): boolean {
   return typeof HTMLMediaElement === 'undefined' || !('mozCaptureStream' in HTMLMediaElement.prototype)
@@ -133,24 +135,18 @@ export function capturedElementsHonourPlaybackRate(): boolean {
 let previewContext: AudioContext | null | undefined
 
 /**
- * The preview's route (#692): the first time an element's gain passes 1, or
- * it plays a sound that is cleaned up (#1417), its sound is taken into one page-wide `AudioContext` — element, boost,
- * speakers — and stays there for the element's life (a media element can
- * be sourced into a graph only once). Elements that need neither are never
- * routed, so a project with no Volume above 1 and nothing cleaned up plays
- * exactly as before.
- *
- * Null — the element plays at most at full volume — where Web Audio is
- * missing or refuses the element, and in a browser whose routed elements
- * ignore `playbackRate` (Firefox, #611): there a routed element would play
- * at 1× through a speed segment or a review speed, and the preview, which
- * re-seeks any element that drifts, would stutter through it. The export
- * has a twin for that case; the preview does not, so it stops at 1 there and
- * plays a cleaned-up sound unfiltered.
+ * Whether an element is playing a file with sound. An `<audio>` element plays
+ * an audio track, which is nothing but sound. A `<video>` element says so in
+ * Gecko, the one engine this is asked in, once it has read the file's
+ * metadata; until then the answer is no, and it is asked again with the next
+ * gain.
  */
-export const previewBoostRoute: BoostRoute = (element) => {
-  if (!capturedElementsHonourPlaybackRate()) return null
-  if (typeof HTMLMediaElement === 'undefined' || !(element instanceof HTMLMediaElement)) return null
+function playsSound(element: HTMLMediaElement): boolean {
+  return element instanceof HTMLAudioElement || (element as { mozHasAudio?: boolean }).mozHasAudio === true
+}
+
+/** Takes an element into the preview's page-wide `AudioContext`, for the element's life. */
+const routeIntoPreview = (element: HTMLMediaElement): BoostNode | null => {
   try {
     if (previewContext === undefined) {
       previewContext = typeof AudioContext === 'undefined' ? null : new AudioContext()
@@ -163,6 +159,39 @@ export const previewBoostRoute: BoostRoute = (element) => {
   } catch {
     return null
   }
+}
+
+/**
+ * The preview's route (#692) for its two sequence elements: the first time
+ * an element's gain passes 1, or it plays a sound that is cleaned up
+ * (#1417), its sound is taken into one page-wide `AudioContext` — element,
+ * filters, boost, speakers — and stays there for the element's life (a media
+ * element can be sourced into a graph only once). Elements that need neither
+ * are never routed, so a project with no Volume above 1 and nothing cleaned
+ * up plays exactly as before.
+ *
+ * Null — the element plays at most at full volume, and unfiltered — where
+ * Web Audio is missing or refuses the element, and in a browser whose routed
+ * elements can ignore `playbackRate` (Firefox, #611). Each of these two
+ * elements plays one entry after another. Routed for a clip with sound, it
+ * would later play a silent clip at 1× through a speed segment or a Review
+ * speed, and the preview, which re-seeks any element that drifts, would
+ * stutter through it (#1428).
+ */
+export const previewBoostRoute: BoostRoute = (element) => {
+  if (typeof HTMLMediaElement === 'undefined' || !(element instanceof HTMLMediaElement)) return null
+  return capturedElementsHonourPlaybackRate() ? routeIntoPreview(element) : null
+}
+
+/**
+ * The same route for an element that plays one file for its whole life
+ * (#1428): an audio track's or a video overlay's. In Firefox too such an
+ * element keeps its rate when it is routed, as long as the file has sound,
+ * and one without has nothing to raise or filter.
+ */
+export const previewOwnFileRoute: BoostRoute = (element) => {
+  if (typeof HTMLMediaElement === 'undefined' || !(element instanceof HTMLMediaElement)) return null
+  return capturedElementsHonourPlaybackRate() || playsSound(element) ? routeIntoPreview(element) : null
 }
 
 /**

@@ -3,6 +3,8 @@ import { gunzipSync, gzipSync } from 'node:zlib'
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { chooseFromFileMenu } from './fileMenu'
+import { chooseClipAction } from './clipMenu'
+import { tapLevels, tapPreviewSound, tonesWav, tonesWebm } from './previewSound'
 import { ADD_SLATE, chooseFromAddMenu } from './timelineMenu'
 
 /**
@@ -21,85 +23,11 @@ import { ADD_SLATE, chooseFromAddMenu } from './timelineMenu'
 const VOICE_HZ = 1000
 /** Each tone's peak. The two together stay well clear of full scale. */
 const AMPLITUDE = 0.25
-const RATE = 48000
 
-/** A mono 16-bit WAV of the hum and the voice together. */
-function humAndVoiceWav(hum: number, seconds: number): Buffer {
-  const count = seconds * RATE
-  const buffer = Buffer.alloc(44 + count * 2)
-  buffer.write('RIFF', 0)
-  buffer.writeUInt32LE(36 + count * 2, 4)
-  buffer.write('WAVEfmt ', 8)
-  buffer.writeUInt32LE(16, 16)
-  buffer.writeUInt16LE(1, 20)
-  buffer.writeUInt16LE(1, 22)
-  buffer.writeUInt32LE(RATE, 24)
-  buffer.writeUInt32LE(RATE * 2, 28)
-  buffer.writeUInt16LE(2, 32)
-  buffer.writeUInt16LE(16, 34)
-  buffer.write('data', 36)
-  buffer.writeUInt32LE(count * 2, 40)
-  for (let index = 0; index < count; index++) {
-    const at = (2 * Math.PI * index) / RATE
-    const sample = AMPLITUDE * (Math.sin(at * hum) + Math.sin(at * VOICE_HZ))
-    buffer.writeInt16LE(Math.round(sample * 0x7fff), 44 + index * 2)
-  }
-  return buffer
-}
-
-/** A WebM recorded in the page whose own sound is the hum and the voice together. */
-async function humAndVoiceWebm(page: Page, hum: number, durationMs: number): Promise<Buffer> {
-  const base64 = await page.evaluate(
-    async ({ hum, voice, amplitude, duration }) => {
-      const canvas = document.createElement('canvas')
-      canvas.width = 320
-      canvas.height = 180
-      const ctx = canvas.getContext('2d')!
-      const stream = canvas.captureStream(30)
-      const audio = new AudioContext()
-      if (audio.state === 'suspended') await audio.resume()
-      const destination = audio.createMediaStreamDestination()
-      const gain = audio.createGain()
-      gain.gain.value = amplitude
-      gain.connect(destination)
-      for (const frequency of [hum, voice]) {
-        const oscillator = audio.createOscillator()
-        oscillator.frequency.value = frequency
-        oscillator.connect(gain)
-        oscillator.start()
-      }
-      stream.addTrack(destination.stream.getAudioTracks()[0])
-      const recorder = new MediaRecorder(stream, { mimeType: 'video/webm;codecs=vp8,opus' })
-      const chunks: Blob[] = []
-      recorder.ondataavailable = (event) => {
-        if (event.data.size > 0) chunks.push(event.data)
-      }
-      const stopped = new Promise<void>((resolve) => {
-        recorder.onstop = () => resolve()
-      })
-      recorder.start()
-      const start = performance.now()
-      await new Promise<void>((resolve) => {
-        const draw = () => {
-          ctx.fillStyle = `hsl(${((performance.now() - start) / 5) % 360}, 70%, 50%)`
-          ctx.fillRect(0, 0, canvas.width, canvas.height)
-          if (performance.now() - start > duration) resolve()
-          else requestAnimationFrame(draw)
-        }
-        draw()
-      })
-      recorder.stop()
-      await stopped
-      await audio.close()
-      const bytes = new Uint8Array(await new Blob(chunks, { type: 'video/webm' }).arrayBuffer())
-      let binary = ''
-      for (const byte of bytes) binary += String.fromCharCode(byte)
-      return btoa(binary)
-    },
-    { hum, voice: VOICE_HZ, amplitude: AMPLITUDE, duration: durationMs },
-  )
-  return Buffer.from(base64, 'base64')
-}
+/** A WAV and a WebM of the hum and the voice together. */
+const humAndVoiceWav = (hum: number, seconds: number) => tonesWav([hum, VOICE_HZ], AMPLITUDE, seconds)
+const humAndVoiceWebm = (page: Page, hum: number, durationMs: number) =>
+  tonesWebm(page, [hum, VOICE_HZ], AMPLITUDE, durationMs)
 
 /** The hum's and the voice's levels in dB of full scale. */
 interface Levels {
@@ -142,7 +70,7 @@ async function levelsIn(page: Page, media: Buffer, hum: number, starts: number[]
 }
 
 type StoredElement = { cleanUpHz?: number }
-type StoredTimeline = { entries: StoredElement[]; audioTracks: StoredElement[] }
+type StoredTimeline = { entries: StoredElement[]; audioTracks: StoredElement[]; videoOverlays: StoredElement[] }
 
 /** Saves the project with its media, lets `change` edit the stored timeline, and opens the result. */
 async function reopenWith(page: Page, change: (timeline: StoredTimeline) => void) {
@@ -176,17 +104,30 @@ async function openEditor(page: Page) {
   await page.getByRole('heading', { name: 'Browser Video Editor' }).click()
 }
 
-/** A slate of `seconds` with the hum and the voice under it, on an audio track that outlasts it. */
-async function slateOverVoice(page: Page, hum: number, seconds: number) {
+/** An open editor holding one slate of `seconds`. */
+async function slateOf(page: Page, seconds: number) {
   await openEditor(page)
   await chooseFromAddMenu(page, ADD_SLATE)
   const duration = page.getByRole('spinbutton', { name: 'Duration of Color slate at position 1 in seconds' })
   await duration.fill(String(seconds))
   await duration.blur()
+}
+
+/** The slate with the hum and the voice under it, on an audio track that outlasts it. */
+async function slateOverVoice(page: Page, hum: number, seconds: number) {
+  await slateOf(page, seconds)
   await page
     .getByTestId('clip-file-input')
     .setInputFiles([{ name: 'voice.wav', mimeType: 'audio/wav', buffer: humAndVoiceWav(hum, seconds + 1) }])
   await page.getByRole('button', { name: 'Add voice.wav to timeline' }).click()
+}
+
+/** The slate with a video overlay over it whose own sound is the hum and the voice. */
+async function slateUnderTalk(page: Page, hum: number, seconds: number) {
+  await slateOf(page, seconds)
+  const buffer = await humAndVoiceWebm(page, hum, seconds * 1000)
+  await page.getByTestId('clip-file-input').setInputFiles([{ name: 'talk.webm', mimeType: 'video/webm', buffer }])
+  await chooseClipAction(page, 'talk.webm', 'Add as overlay')
 }
 
 async function exportAudio(page: Page): Promise<Buffer> {
@@ -260,63 +201,38 @@ test('a clip is cleaned up only while it plays, across a cut and a transition (#
   }
 })
 
-test('the preview plays the same filters where it can route a sound, and the plain sound where it cannot (#1417)', async ({
-  page,
-  browserName,
-}) => {
-  test.setTimeout(60_000)
-  // Listens in on whatever the page sends to the speakers through Web Audio.
-  await page.addInitScript(() => {
-    const connect = AudioNode.prototype.connect as (this: AudioNode, target: AudioNode) => AudioNode
-    const heard = window as { heardPreview?: AnalyserNode }
-    AudioNode.prototype.connect = function (this: AudioNode, target: AudioNode) {
-      if (target instanceof AudioDestinationNode && heard.heardPreview === undefined) {
-        const analyser = this.context.createAnalyser()
-        analyser.fftSize = 32768
-        analyser.smoothingTimeConstant = 0
-        heard.heardPreview = analyser
-        connect.call(this, analyser)
-      }
-      return connect.call(this, target)
-    } as typeof AudioNode.prototype.connect
-  })
-  await slateOverVoice(page, 50, 6)
-  /** How far the hum stands above the voice in the last 0.7 s the preview played; null before there is a voice. */
-  const humOverVoice = () =>
-    page.evaluate((voiceHz) => {
-      const analyser = (window as { heardPreview?: AnalyserNode }).heardPreview
-      if (analyser === undefined) return null
-      const bins = new Float32Array(analyser.frequencyBinCount)
-      analyser.getFloatFrequencyData(bins)
-      const width = analyser.context.sampleRate / analyser.fftSize
-      const peak = (hz: number) => Math.max(...bins.slice(Math.floor(hz / width) - 1, Math.ceil(hz / width) + 2))
-      return peak(voiceHz) > -30 ? peak(50) - peak(voiceHz) : null
-    }, VOICE_HZ)
-  const play = page.getByRole('button', { name: 'Play preview' })
-  const track = page.getByTestId('preview-audio-0')
-  const playing = () => track.evaluate((audio: HTMLAudioElement) => !audio.paused && audio.currentTime > 0.2)
+for (const [what, add, testId, lane] of [
+  ['an audio track', slateOverVoice, 'preview-audio-0', 'audioTracks'],
+  ['a video overlay', slateUnderTalk, 'preview-overlay-0', 'videoOverlays'],
+] as const) {
+  test(`the preview plays the same filters on ${what} (#1417, #1428)`, async ({ page, browserName }) => {
+    test.setTimeout(60_000)
+    await tapPreviewSound(page)
+    await add(page, 50, 6)
+    /** How far the hum stands above the voice in the last 0.7 s; null before there is a voice. */
+    const humOverVoice = async () => {
+      const levels = await tapLevels(page, [50, VOICE_HZ])
+      return levels === null || levels[1] < -30 ? null : levels[0] - levels[1]
+    }
+    const play = page.getByRole('button', { name: 'Play preview' })
+    const element = page.getByTestId(testId)
+    const playing = () => element.evaluate((media: HTMLMediaElement) => !media.paused && media.currentTime > 0.2)
 
-  // Not cleaned up, the sound never enters a graph.
-  await play.click()
-  await expect.poll(playing).toBe(true)
-  expect(await humOverVoice()).toBeNull()
-  await page.getByRole('button', { name: 'Pause preview' }).click()
+    // Not cleaned up, the sound never enters a graph.
+    await play.click()
+    await expect.poll(playing).toBe(true)
+    expect(await humOverVoice()).toBeNull()
+    await page.getByRole('button', { name: 'Pause preview' }).click()
 
-  await reopenWith(page, ({ audioTracks }) => {
-    audioTracks[0].cleanUpHz = 50
+    await reopenWith(page, (timeline) => {
+      timeline[lane][0].cleanUpHz = 50
+    })
+    await play.click()
+    await expect.poll(playing).toBe(true)
+    // The two tones are equally loud as recorded, so this is what the filters took.
+    await expect
+      .poll(async () => (await humOverVoice()) ?? 0, { message: 'the hum against the voice, in dB' })
+      .toBeLessThanOrEqual(-20)
+    console.log(`[${browserName}] preview, ${what}: the hum is ${(await humOverVoice())?.toFixed(1)} dB against the voice`)
   })
-  await play.click()
-  await expect.poll(playing).toBe(true)
-  if (browserName === 'firefox') {
-    // Its preview routes nothing, since a routed clip with no sound ignores
-    // `playbackRate` there (#611), so it plays the sound as recorded. #1428
-    // is about routing the sounds that can be.
-    expect(await page.evaluate(() => 'heardPreview' in window)).toBe(false)
-    return
-  }
-  // The two tones are equally loud as recorded, so this is what the filters took.
-  await expect
-    .poll(async () => (await humOverVoice()) ?? 0, { message: 'the hum against the voice, in dB' })
-    .toBeLessThanOrEqual(-20)
-  console.log(`[${browserName}] preview: the hum is ${(await humOverVoice())?.toFixed(1)} dB against the voice`)
-})
+}

@@ -12,9 +12,8 @@ import { expectNoHorizontalScroll, expectWithin } from './layout'
  * The export is measured from the decoded file, in the page. The preview's
  * boost is read from the element's `data-boost`, which the gain module
  * writes beside the GainNode it sets (a GainNode is not reachable from the
- * page). Firefox's preview does not route — its routed elements ignore
- * `playbackRate` (#611) — so there the criterion's other branch holds: the
- * element's volume stays at most 1.
+ * page). What that boost sounds like, and which sounds Firefox's preview can
+ * raise, is `preview-boost.spec.ts`.
  */
 
 const RATE = 48000
@@ -158,7 +157,6 @@ test('an exported tone at Volume 2 is about 6 dB louder than at Volume 1 (#692)'
 
 test('the preview plays a Volume of 2 without an error, its boost carrying what the element cannot (#692)', async ({
   page,
-  browserName,
 }) => {
   const errors: string[] = []
   page.on('pageerror', (error) => errors.push(error.message))
@@ -167,12 +165,7 @@ test('the preview plays a Volume of 2 without an error, its boost carrying what 
   await page.getByRole('button', { name: 'Play preview' }).click()
   const track = page.getByTestId('preview-audio-0')
   await expect.poll(() => track.evaluate((element: HTMLAudioElement) => element.paused)).toBe(false)
-  if (browserName === 'firefox') {
-    // No route in Firefox (#611): the element plays at most at full volume.
-    await expect(track).not.toHaveAttribute('data-boost')
-  } else {
-    await expect(track).toHaveAttribute('data-boost', '2')
-  }
+  await expect(track).toHaveAttribute('data-boost', '2')
   // The element itself never goes past 1, which is what would throw.
   const volume = await track.evaluate((element: HTMLAudioElement) => element.volume)
   expect(volume).toBeLessThanOrEqual(1)

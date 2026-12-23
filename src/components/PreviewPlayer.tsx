@@ -154,7 +154,7 @@ import { ConfirmDialog } from './ConfirmDialog'
 import { SourcePreview } from './SourcePreview'
 import { TransportIcon } from './TransportIcon'
 import type { MainsHz } from '../lib/cleanUpVoice'
-import { boostOf, previewBoostRoute, setMediaGain, wakePreviewAudio } from '../lib/mediaGain'
+import { boostOf, previewBoostRoute, previewOwnFileRoute, setMediaGain, wakePreviewAudio } from '../lib/mediaGain'
 import './PreviewPlayer.css'
 
 interface PreviewPlayerProps {
@@ -299,10 +299,16 @@ const noop = () => {}
  * is routed into Web Audio, once, and a boost after it carries the rest
  * (`mediaGain.ts`). So is one whose sound is cleaned up (#1417), at any
  * gain. Every gain this player sets goes through here, with the `cleanUpHz`
- * of what the element plays.
+ * of what the element plays. A track's and an overlay's element, which play
+ * one file for life, pass `previewOwnFileRoute`: Firefox can route those (#1428).
  */
-const playGain = (element: HTMLMediaElement, gain: number, cleanUp: MainsHz | undefined) => {
-  setMediaGain(element, gain, cleanUp, previewBoostRoute)
+const playGain = (
+  element: HTMLMediaElement,
+  gain: number,
+  cleanUp: MainsHz | undefined,
+  route = previewBoostRoute,
+) => {
+  setMediaGain(element, gain, cleanUp, route)
   if (boostOf(element) !== undefined) wakePreviewAudio()
 }
 
@@ -2190,6 +2196,7 @@ export function PreviewPlayer({
           element,
           audioTrackGainAt(track, sequenceTime) * trackMixFactorAt(track, mixing, sequenceTime),
           track.cleanUpHz,
+          previewOwnFileRoute,
         )
         // A track plays at its natural rate times the review rate (#522).
         // Without this the position it is corrected towards would advance
@@ -2258,7 +2265,12 @@ export function PreviewPlayer({
         // A pause plateau (#700) holds the frame: the element stays paused
         // on it, exactly as outside the window.
         const shouldPlay = playback.shouldPlay && !playback.holding
-        playGain(element, videoOverlayGainAt(overlay, sequenceTime) * mixFactorAt(mixing, sequenceTime), overlay.cleanUpHz)
+        playGain(
+          element,
+          videoOverlayGainAt(overlay, sequenceTime) * mixFactorAt(mixing, sequenceTime),
+          overlay.cleanUpHz,
+          previewOwnFileRoute,
+        )
         // The review rate and its rate-relative tolerance, for the same
         // reason as the audio tracks above (#522) — this function is their
         // twin, down to sharing the epsilon, so an overlay left at 1× would

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { attachBoost, boostOf, intendedCleanUp, intendedGain, setMediaGain } from './mediaGain'
 import type { BoostNode } from './mediaGain'
 import type { MainsHz } from './cleanUpVoice'
@@ -116,5 +116,48 @@ describe('setMediaGain on a sound that is cleaned up (#1417)', () => {
     expect(intendedCleanUp(replay)).toBe(50)
     setMediaGain(replay, 1, undefined)
     expect(intendedCleanUp(replay)).toBeUndefined()
+  })
+})
+
+describe('which elements the preview routes (#692, #1428)', () => {
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    delete (HTMLMediaElement.prototype as { mozCaptureStream?: unknown }).mozCaptureStream
+  })
+
+  /** The module fresh, with an audio engine that takes any element, in Gecko or not. */
+  const routes = async (gecko: boolean) => {
+    const node = () => ({ gain: { value: 1 }, connect: () => {}, disconnect: () => {} })
+    vi.stubGlobal(
+      'AudioContext',
+      class {
+        state = 'running'
+        createGain = node
+        createMediaElementSource = node
+      },
+    )
+    if (gecko) Object.assign(HTMLMediaElement.prototype, { mozCaptureStream: () => {} })
+    vi.resetModules()
+    const { previewBoostRoute, previewOwnFileRoute } = await import('./mediaGain')
+    return (element: HTMLMediaElement) => ({
+      shared: previewBoostRoute(element) !== null,
+      ownFile: previewOwnFileRoute(element) !== null,
+    })
+  }
+  const video = (mozHasAudio?: boolean) =>
+    Object.assign(document.createElement('video'), mozHasAudio === undefined ? {} : { mozHasAudio })
+
+  it('routes any element where routing never costs one its rate', async () => {
+    const routed = await routes(false)
+    expect(routed(video())).toEqual({ shared: true, ownFile: true })
+    expect(routed(document.createElement('audio'))).toEqual({ shared: true, ownFile: true })
+  })
+
+  it('in Firefox routes only an element with one file for life, once that file is known to have sound', async () => {
+    const routed = await routes(true)
+    expect(routed(video(true))).toEqual({ shared: false, ownFile: true })
+    // A silent file, and one whose metadata has not been read yet.
+    expect(routed(video(false))).toEqual({ shared: false, ownFile: false })
+    expect(routed(document.createElement('audio'))).toEqual({ shared: false, ownFile: true })
   })
 })
