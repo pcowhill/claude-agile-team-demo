@@ -1,12 +1,13 @@
 import { expect, test } from '@playwright/test'
-import { expectNoHorizontalScroll, expectNoWrap } from './layout'
+import { expectNoHorizontalScroll } from './layout'
 import { sineWav } from './sineWav'
 
 type Page = import('@playwright/test').Page
 
 /**
  * The compact header (#1114, from the customer's #1110): one row like VS
- * Code's title bar, with the logo and "Browser Video Editor" at the left,
+ * Code's title bar, with the logo and "Browser Video Editor" at the left
+ * (one drawing since #1380, the customer's pick on #1379),
  * the header's menus and buttons at the right, no subtitle, and only as tall
  * as the buttons need. Before it the header was 92.2px at 1280×720 and
  * 145.8px at 360×640, around 24px buttons.
@@ -26,7 +27,6 @@ interface Box {
 
 interface HeaderGeometry {
   header: Box
-  logo: Box
   title: Box
   buttons: Box[]
 }
@@ -41,8 +41,7 @@ async function headerGeometry(page: Page): Promise<HeaderGeometry> {
     const header = document.querySelector('.app-header')!
     return {
       header: box(header),
-      logo: box(header.querySelector('.app-logo')!),
-      title: box(header.querySelector('h1')!),
+      title: box(header.querySelector('h1 img')!),
       buttons: [...header.querySelectorAll('button')].map(box),
     }
   })
@@ -63,10 +62,11 @@ async function populate(page: Page) {
 async function open(page: Page, width: number, height: number) {
   await page.setViewportSize({ width, height })
   await page.goto('./')
-  // The logo is an image: measured before it loads, its box could still be
-  // the size its attributes give it, but a broken src would show nothing.
+  // The logo and name are an image: measured before it loads, its box could
+  // still be the size its attributes give it, but a broken src would show
+  // the alt text.
   await expect
-    .poll(() => page.locator('.app-logo').evaluate((image: HTMLImageElement) => image.naturalWidth))
+    .poll(() => page.locator('.app-wordmark').evaluate((image: HTMLImageElement) => image.naturalWidth))
     .toBeGreaterThan(0)
   await populate(page)
 }
@@ -85,7 +85,7 @@ test.describe('compact header (#1114)', () => {
     [1280, 720],
     [1920, 1080],
   ] as const) {
-    test(`at ${width}×${height} the header is one row: logo, then the title, then every button, all inside it`, async ({
+    test(`at ${width}×${height} the header is one row: the logo and name, then every button, all inside it`, async ({
       page,
     }) => {
       await open(page, width, height)
@@ -93,9 +93,6 @@ test.describe('compact header (#1114)', () => {
       const geometry = await headerGeometry(page)
       expect(geometry.buttons.length, `${where}: the header's buttons`).toBeGreaterThanOrEqual(4)
 
-      expect(geometry.logo.right, `${where}: the logo is left of the title`).toBeLessThanOrEqual(
-        geometry.title.left + TOLERANCE,
-      )
       for (const [index, button] of geometry.buttons.entries()) {
         expect(button.left, `${where}: button ${index} is right of the title`).toBeGreaterThanOrEqual(
           geometry.title.right - TOLERANCE,
@@ -103,14 +100,12 @@ test.describe('compact header (#1114)', () => {
         expectInsideHeader(geometry, button, `button ${index}`, where)
         expect(button.height, `${where}: button ${index} keeps its 24px height`).toBeCloseTo(24, 0)
       }
-      expectInsideHeader(geometry, geometry.logo, 'logo', where)
       expectInsideHeader(geometry, geometry.title, 'title', where)
 
-      // One row: the logo, the title and every button share a vertical band,
+      // One row: the title and every button share a vertical band,
       // each crossing the header's middle line.
       const middle = (geometry.header.top + geometry.header.bottom) / 2
       for (const [what, box] of [
-        ['logo', geometry.logo],
         ['title', geometry.title],
         ...geometry.buttons.map((button, index) => [`button ${index}`, button] as const),
       ] as const) {
@@ -119,8 +114,7 @@ test.describe('compact header (#1114)', () => {
       }
 
       // As tall as the 24px buttons and comfortable padding, no more (#1110).
-      expect(geometry.header.height, `${where}: header height`).toBeLessThanOrEqual(40)
-      await expectNoWrap(page.getByRole('heading', { level: 1, name: 'Browser Video Editor' }), 'the app title')
+      expect(geometry.header.height, `${where}: header height`).toBeLessThanOrEqual(37 + 0.5)
       await expectNoHorizontalScroll(page, where)
     })
   }
@@ -131,23 +125,43 @@ test.describe('compact header (#1114)', () => {
     await open(page, 360, 640)
     const geometry = await headerGeometry(page)
     expect(geometry.header.height, `360×640: header height ${JSON.stringify(geometry.header)}`).toBeLessThanOrEqual(72)
-    expectInsideHeader(geometry, geometry.logo, 'logo', '360×640')
     expectInsideHeader(geometry, geometry.title, 'title', '360×640')
     for (const [index, button] of geometry.buttons.entries()) {
       expectInsideHeader(geometry, button, `button ${index}`, '360×640')
     }
-    await expectNoWrap(page.getByRole('heading', { level: 1, name: 'Browser Video Editor' }), 'the app title')
     await expectNoHorizontalScroll(page, '360×640')
   })
 
-  test('the subtitle is gone, the title is still the page heading, and the logo adds nothing to it', async ({
+  test('from 1440 to 360 px wide the logo and name keep their shape inside the header, and nothing scrolls sideways (#1380)', async ({
     page,
   }) => {
+    await open(page, 1440, 800)
+    for (const width of [1440, 1280, 1024, 800, 640, 480, 414, 390, 360]) {
+      await page.setViewportSize({ width, height: 800 })
+      await expect.poll(() => page.evaluate(() => window.innerWidth)).toBe(width)
+      const where = `${width}×800`
+      const { drawn, natural, header } = await page.locator('.app-wordmark').evaluate((image: HTMLImageElement) => {
+        const box = image.getBoundingClientRect()
+        const around = image.closest('.app-header')!.getBoundingClientRect()
+        return {
+          drawn: { left: box.left, right: box.right, width: box.width, height: box.height },
+          natural: { width: image.naturalWidth, height: image.naturalHeight },
+          header: { left: around.left, right: around.right },
+        }
+      })
+      expect(drawn.height, `${where}: ${JSON.stringify(drawn)}`).toBeCloseTo(22, 0)
+      // Neither squeezed nor stretched, to a pixel of width.
+      expect(Math.abs(drawn.width - (22 * natural.width) / natural.height), `${where}: ${JSON.stringify(drawn)}`).toBeLessThan(1)
+      expect(drawn.left, `${where}: the left edge`).toBeGreaterThanOrEqual(header.left)
+      expect(drawn.right, `${where}: the right edge`).toBeLessThanOrEqual(header.right)
+      await expectNoHorizontalScroll(page, where)
+    }
+  })
+
+  test('the subtitle is gone, and the drawing is the page heading, named once', async ({ page }) => {
     await page.goto('./')
     await expect(page.getByText('all in your browser')).toHaveCount(0)
     await expect(page.getByRole('heading', { level: 1 })).toHaveAccessibleName('Browser Video Editor')
-    // Decorative: an empty alt keeps it out of the accessibility tree.
-    await expect(page.locator('.app-logo')).toHaveAttribute('alt', '')
-    await expect(page.getByRole('img', { name: /./ }).and(page.locator('.app-header img'))).toHaveCount(0)
+    await expect(page.locator('.app-header img')).toHaveCount(1)
   })
 })

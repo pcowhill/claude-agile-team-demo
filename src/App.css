@@ -40,7 +40,7 @@
    Code's): one row, as tall as the 24 px header buttons
    (`ProjectControls.css`) plus 6 px above and below and its 1 px border —
    37 px at 1280 px, where it was 92 px with the old 1.4rem title and its
-   tagline. The logo and the name are sized to that row, never taller than
+   tagline. The drawing of the logo and the name fits in that row, never taller than
    the buttons, so the buttons set the height. On a narrow window the
    buttons still wrap under the name, a second 24 px row, rather than the
    page scrolling sideways. */
@@ -54,26 +54,28 @@
   border-bottom: 1px solid #333;
 }
 
-.app-brand {
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  min-width: 0;
+/* The drawing is 12 px wider than the name it replaced (#1380), which at
+   360 px cut the last letters off "Untitled project" beside it. */
+@media (max-width: 480px) {
+  .app-header {
+    column-gap: 0.25rem;
+  }
 }
 
-.app-logo {
-  display: block;
-  width: 20px;
-  height: 20px;
-  flex-shrink: 0;
-}
-
+/* The font settings are the alt text's, should the drawing not load. */
 .app-header h1 {
   margin: 0;
   font-size: 1rem;
   font-weight: 600;
   line-height: 1.5rem;
   white-space: nowrap;
+}
+
+/* The logo and the name in one drawing (#1380), under the buttons' 24 px. */
+.app-wordmark {
+  display: block;
+  width: auto;
+  height: 22px;
 }
 
 /* The room under the header, which the panel layout fills (#1103). It

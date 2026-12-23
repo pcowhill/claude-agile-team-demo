@@ -1,5 +1,6 @@
 import { Suspense, cloneElement, lazy, useCallback, useEffect, useLayoutEffect, useMemo, useReducer, useRef, useState, useSyncExternalStore } from 'react'
 import type { DragEvent } from 'react'
+import wordmark from './assets/header-wordmark.svg'
 import { MediaLibrary } from './components/MediaLibrary'
 import { PreviewPlayer } from './components/PreviewPlayer'
 import { ProjectControls } from './components/ProjectControls'
@@ -1353,19 +1354,14 @@ function App({ probeMedia = probeMediaFile, savePort, layoutStorage }: AppProps)
             the customer's #1110): the logo and the name at the left, the
             header's menus and buttons at the right, and only as tall as
             those buttons need. The project's title sits between them
-            (#1256). The logo is the favicon, decorative here,
-            since the heading beside it names the app. */}
+            (#1256). The logo and the name are one drawing (#1380, the
+            customer's pick on #1379): the favicon as it is, and the name in
+            Outfit Light and Bold as outlines, so no font is loaded. Its alt
+            text is the heading. */}
         <header className="app-header">
-          <div className="app-brand">
-            <img
-              className="app-logo"
-              src={`${import.meta.env.BASE_URL}favicon.svg`}
-              alt=""
-              width={20}
-              height={20}
-            />
-            <h1>Browser Video Editor</h1>
-          </div>
+          <h1>
+            <img className="app-wordmark" src={wordmark} alt="Browser Video Editor" width={203} height={22} />
+          </h1>
           {/* The project's title (#1256, from the customer's #1249). */}
           <ProjectTitle
             title={timeline.title}

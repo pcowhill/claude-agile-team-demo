@@ -3,10 +3,10 @@
    leave and centres the title in it. A zero `flex-basis` and its
    `min-width` are what it asks for before the header wraps: only 4rem, so
    at 360 px the brand and the title still share the first row and the
-   menus wrap under them, as they did before (#1114). The brand's width
-   depends on the machine's fonts (230 px in CI against 203 px in a
-   session's container), and an 8rem basis pushed the title onto a row of
-   its own in CI. The title's "…" lets it shrink to that minimum rather
+   menus wrap under them, as they did before (#1114). The brand is a
+   drawing, 203 px on every machine (#1380). While it was text it was 230 px
+   in CI's fonts, and an 8rem basis pushed the title onto a row of its own
+   there. The title's "…" lets it shrink to that minimum rather
    than push the menus off the bar. */
 .project-title {
   flex: 1 1 0;

@@ -60,7 +60,7 @@ async function headerGeometry(page: Page) {
     return {
       viewportWidth: document.documentElement.clientWidth,
       header: box(header),
-      brand: box(header.querySelector('.app-brand')!),
+      brand: box(header.querySelector('h1')!),
       title: box(header.querySelector('.project-title-button')!),
       // Cut short: the text is wider than the box that shows it.
       textCut: text.scrollWidth > text.clientWidth,
