@@ -1,40 +1,87 @@
 import { expect, test } from '@playwright/test'
-import { sineWav } from './sineWav'
 
-/** Measurement for #1417, never to merge: does an element routed into Web Audio play at its rate (#611)? */
+/**
+ * Measurement for #1417, never to merge: does an element routed into Web
+ * Audio play at its rate (#611)? A video with sound, one without, each
+ * plain and routed, and each routed after it has already played plain.
+ */
 test('probe', async ({ page, browser, browserName }) => {
+  test.setTimeout(120_000)
   await page.goto('./')
   await page.getByRole('heading', { name: 'Browser Video Editor' }).click()
-  const wav = sineWav(12).toString('base64')
-  const measured = await page.evaluate(async (base64) => {
-    const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))
-    const url = URL.createObjectURL(new Blob([bytes], { type: 'audio/wav' }))
-    const run = async (routed: boolean, rate: number) => {
-      const audio = new Audio(url)
+  const measured = await page.evaluate(async () => {
+    const record = async (withSound: boolean) => {
+      const canvas = document.createElement('canvas')
+      canvas.width = 320
+      canvas.height = 180
+      const ctx = canvas.getContext('2d')!
+      const stream = canvas.captureStream(30)
+      const audio = new AudioContext()
+      await audio.resume()
+      if (withSound) {
+        const destination = audio.createMediaStreamDestination()
+        const oscillator = audio.createOscillator()
+        oscillator.connect(destination)
+        oscillator.start()
+        stream.addTrack(destination.stream.getAudioTracks()[0])
+      }
+      const recorder = new MediaRecorder(stream, {
+        mimeType: withSound ? 'video/webm;codecs=vp8,opus' : 'video/webm;codecs=vp8',
+      })
+      const chunks: Blob[] = []
+      recorder.ondataavailable = (event) => chunks.push(event.data)
+      const stopped = new Promise((resolve) => (recorder.onstop = resolve))
+      recorder.start()
+      const start = performance.now()
+      while (performance.now() - start < 9000) {
+        ctx.fillStyle = `hsl(${((performance.now() - start) / 5) % 360}, 70%, 50%)`
+        ctx.fillRect(0, 0, 320, 180)
+        await new Promise((resolve) => setTimeout(resolve, 33))
+      }
+      recorder.stop()
+      await stopped
+      await audio.close()
+      return URL.createObjectURL(new Blob(chunks, { type: 'video/webm' }))
+    }
+    const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms))
+    const run = async (url: string, how: 'plain' | 'routed' | 'late', rate: number) => {
+      const video = document.createElement('video')
+      video.src = url
+      document.body.append(video)
       let context: AudioContext | null = null
-      if (routed) {
+      const route = async () => {
         context = new AudioContext()
-        context.createMediaElementSource(audio).connect(context.destination)
+        context.createMediaElementSource(video).connect(context.destination)
         await context.resume()
       }
-      audio.playbackRate = rate
-      await audio.play()
-      await new Promise((resolve) => setTimeout(resolve, 500))
-      const from = audio.currentTime
+      if (how === 'routed') await route()
+      video.playbackRate = rate
+      await video.play()
+      await wait(500)
+      if (how === 'late') {
+        await route()
+        await wait(300)
+      }
+      const from = video.currentTime
       const at = performance.now()
-      await new Promise((resolve) => setTimeout(resolve, 2000))
-      const played = (audio.currentTime - from) / ((performance.now() - at) / 1000)
-      audio.pause()
-      await context?.close()
+      await wait(2000)
+      const played = (video.currentTime - from) / ((performance.now() - at) / 1000)
+      video.pause()
+      video.remove()
+      await (context as AudioContext | null)?.close()
       return Number(played.toFixed(3))
     }
     const out: Record<string, number> = {}
-    for (const rate of [0.5, 1, 2]) {
-      out[`plain ${rate}`] = await run(false, rate)
-      out[`routed ${rate}`] = await run(true, rate)
+    for (const withSound of [true, false]) {
+      const url = await record(withSound)
+      for (const rate of [0.5, 2]) {
+        for (const how of ['plain', 'routed', 'late'] as const) {
+          out[`${withSound ? 'sound' : 'silent'} ${how} ${rate}`] = await run(url, how, rate)
+        }
+      }
     }
     return out
-  }, wav)
+  })
   console.log(`PROBE ${browserName} ${browser.version()} ${JSON.stringify(measured)}`)
-  expect(measured['plain 1']).toBeGreaterThan(0.5)
+  expect(Object.keys(measured)).toHaveLength(12)
 })
