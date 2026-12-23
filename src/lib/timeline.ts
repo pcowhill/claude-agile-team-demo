@@ -89,6 +89,8 @@ import {
 import type { CopiedSettings, SettingsElementKind } from './settingsClipboard'
 import type { CanvasPreset } from './frameSize'
 import { clampVolume } from './volume'
+import type { MainsHz } from './cleanUpVoice'
+import { isMainsHz } from './cleanUpVoice'
 import type { VolumeChange, VolumeChangeSpec } from './volumeChange'
 import {
   isValidVolumeChangeSpec,
@@ -268,6 +270,13 @@ export interface TimelineEntry {
    * carry none; normalization drops a list found on one.
    */
   volumeChanges?: VolumeChange[]
+  /**
+   * Clean up voice (#1417): the mains frequency a video entry's own sound is
+   * filtered at (`cleanUpVoice.ts`). Absent means it is not cleaned up, so
+   * older states and files are unchanged. Stills and slates are soundless
+   * and carry none.
+   */
+  cleanUpHz?: MainsHz
 }
 
 /**
@@ -331,6 +340,8 @@ export interface AudioTrack {
    * Normalization keeps them sorted, disjoint and inside the trim.
    */
   volumeChanges?: VolumeChange[]
+  /** Clean up voice (#1417), as on a video entry. Absent means off. */
+  cleanUpHz?: MainsHz
 }
 
 /**
@@ -1382,6 +1393,18 @@ export type TimelineAction =
     }
   | { type: 'audio-track-fades-set'; id: string; fadeIn: number; fadeOut: number }
   | { type: 'audio-track-duck-set'; id: string; duck: boolean; duckLevel?: number }
+  /**
+   * Clean up voice (#1417) on an element with sound: its mains frequency, or
+   * undefined to stop cleaning it up, which removes the key. A no-op on a
+   * still, a slate or an image overlay, which have no sound, and on a
+   * frequency that is neither 50 nor 60.
+   */
+  | {
+      type: 'clean-up-set'
+      kind: 'entry' | 'audio-track' | 'video-overlay'
+      id: string
+      cleanUpHz: MainsHz | undefined
+    }
   /**
    * A track's volume changes (#1025), the overlay Move actions' rules
    * addressed by the track: an add is vetoed when the track's window has no
@@ -5036,7 +5059,45 @@ function reduceTimelineCollections(
       tracks[index] = next
       return withEffects({ ...effectListsOf(state), audioTracks: tracks })
     }
+    case 'clean-up-set': {
+      const { id, cleanUpHz } = action
+      if (cleanUpHz !== undefined && !isMainsHz(cleanUpHz)) return state
+      switch (action.kind) {
+        case 'entry': {
+          const entry = state.entries.find((each) => each.id === id)
+          if (entry === undefined || isStillEntry(entry) || entry.cleanUpHz === cleanUpHz) return state
+          return withEffects({
+            ...effectListsOf(state),
+            entries: state.entries.map((each) => (each === entry ? withCleanUp(entry, cleanUpHz) : each)),
+          })
+        }
+        case 'audio-track': {
+          const track = audioTracks.find((each) => each.id === id)
+          if (track === undefined || track.cleanUpHz === cleanUpHz) return state
+          return withEffects({
+            ...effectListsOf(state),
+            audioTracks: audioTracks.map((each) => (each === track ? withCleanUp(track, cleanUpHz) : each)),
+          })
+        }
+        case 'video-overlay': {
+          const overlay = videoOverlays.find((each) => each.id === id)
+          if (overlay === undefined || isImageOverlay(overlay) || overlay.cleanUpHz === cleanUpHz) return state
+          return withEffects({
+            ...effectListsOf(state),
+            videoOverlays: videoOverlays.map((each) => (each === overlay ? withCleanUp(overlay, cleanUpHz) : each)),
+          })
+        }
+      }
+    }
   }
+}
+
+/** An element cleaned up at `cleanUpHz` (#1417); off is no key at all, so it saves as before. */
+function withCleanUp<T extends { cleanUpHz?: MainsHz }>(element: T, cleanUpHz: MainsHz | undefined): T {
+  const next = { ...element }
+  if (cleanUpHz === undefined) delete next.cleanUpHz
+  else next.cleanUpHz = cleanUpHz
+  return next
 }
 
 /** The trimmed (playable) duration of one entry or audio track, in seconds. */

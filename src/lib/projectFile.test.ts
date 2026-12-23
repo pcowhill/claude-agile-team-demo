@@ -45,12 +45,14 @@ import fixtureV38OverlayVolumeChangesReferencesBase64 from './fixtures/project-v
 import fixtureV39SequenceFadesReferencesBase64 from './fixtures/project-v39-sequence-fades-references.bvep.base64?raw'
 import fixtureV40SequenceFadeSoundReferencesBase64 from './fixtures/project-v40-sequence-fade-sound-references.bvep.base64?raw'
 import fixtureV41ProgressBarReferencesBase64 from './fixtures/project-v41-progress-bar-references.bvep.base64?raw'
+import fixtureV42CleanUpReferencesBase64 from './fixtures/project-v42-clean-up-references.bvep.base64?raw'
 import type { MediaLibraryState } from './mediaLibrary'
 import { normalizedTimelineState, timelineReducer } from './timeline'
 import type { TimelineState } from './timeline'
 import type { Shape, ShapeGroup } from './shapes'
 import type { TextOverlay } from './textOverlay'
 import {
+  CLEAN_UP_SCHEMA_VERSION,
   AUDIO_FADES_SCHEMA_VERSION,
   DUCKING_SCHEMA_VERSION,
   SUBTITLE_SCHEMA_VERSION,
@@ -1197,8 +1199,8 @@ describe('project file versioning', () => {
     // version 38 a video overlay's volume changes (#1027); version 39 the
     // sequence's fade in from black and fade out to black (#1232); version
     // 40 an end fade's With sound (#1234); version 41 the progress bar
-    // (#1292).
-    expect(PROJECT_SCHEMA_VERSION).toBe(41)
+    // (#1292); version 42 a cleaned-up sound (#1417).
+    expect(PROJECT_SCHEMA_VERSION).toBe(42)
     expect(REFERENCES_SCHEMA_VERSION).toBe(1)
     expect(EMBEDDED_SCHEMA_VERSION).toBe(2)
     expect(IMAGES_SCHEMA_VERSION).toBe(3)
@@ -6272,6 +6274,99 @@ describe('the progress bar in project files (#1292, schema version 41)', () => {
     if (!result.ok) return
     expect(result.project.timeline.progressBar).toEqual(progressBar)
     expect(result.project.timeline.entries).toEqual(expectedProject.timeline.entries)
+  })
+})
+
+describe('Clean up voice in project files (#1417, schema version 42)', () => {
+  const withMusic: MediaLibraryState = {
+    ...library,
+    clips: [
+      ...library.clips,
+      { id: 'c3', name: 'voice.wav', duration: 30, url: 'blob:session/c3', kind: 'audio' },
+      { id: 'c4', name: 'photo.png', duration: 0, url: 'blob:session/c4', kind: 'image' },
+    ],
+  }
+  const track = { id: 'a1', clipId: 'c3', name: 'voice.wav', duration: 30, offset: 0, inPoint: 1, outPoint: 21 }
+  const overlay = {
+    id: 'v1', clipId: 'c2', name: 'city.webm', duration: 4, offset: 1.5, inPoint: 0.5, outPoint: 3,
+    x: 0.6, y: 0.6, width: 0.35, height: 0.35,
+  }
+  type On = { entry?: 50 | 60; track?: 50 | 60; overlay?: 50 | 60 }
+  const key = (cleanUpHz: 50 | 60 | undefined) => (cleanUpHz === undefined ? {} : { cleanUpHz })
+  const withCleanUp = (on: On): TimelineState => ({
+    ...timeline,
+    entries: timeline.entries.map((entry, index) => (index === 0 ? { ...entry, ...key(on.entry) } : entry)),
+    audioTracks: [{ ...track, url: 'blob:session/c3', ...key(on.track) }],
+    videoOverlays: [{ ...overlay, url: 'blob:session/c2', ...key(on.overlay) }],
+  })
+  const all: On = { entry: 50, track: 60, overlay: 50 }
+
+  it.each<[string, On]>([
+    ['an entry', { entry: 50 }],
+    ['a track', { track: 60 }],
+    ['an overlay', { overlay: 50 }],
+    ['all three', all],
+  ])('writes version 42 when %s is cleaned up, and round-trips it', async (_what, on) => {
+    const bytes = await serializeProject(withMusic, withCleanUp(on))
+    expect((await gunzipJson(bytes)).schemaVersion).toBe(CLEAN_UP_SCHEMA_VERSION)
+    const result = await deserializeProject(bytes)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    const { entries, audioTracks, videoOverlays } = result.project.timeline
+    expect(entries.map((entry) => entry.cleanUpHz)).toEqual([on.entry, undefined, undefined])
+    expect(audioTracks).toEqual([{ ...track, ...key(on.track) }])
+    expect(videoOverlays).toEqual([{ ...overlay, ...key(on.overlay) }])
+  })
+
+  it('a project with nothing cleaned up keeps its version, with no cleanUpHz key', async () => {
+    const document = await gunzipJson(await serializeProject(withMusic, withCleanUp({})))
+    // 3 is what the photo in this library asks for by itself.
+    expect(document.schemaVersion).toBe(IMAGES_SCHEMA_VERSION)
+    expect(JSON.stringify(document)).not.toContain('cleanUpHz')
+  })
+
+  it('refuses any other frequency, and the field on what has no sound, by its path', async () => {
+    const saved = () => serializeProject(withMusic, withCleanUp({})).then(gunzipJson)
+    type Elements = Record<'entries' | 'audioTracks' | 'videoOverlays', Record<string, unknown>[]>
+    const refused = async (change: (elements: Elements) => void, message: string) => {
+      const document = await saved()
+      change(document.timeline as Elements)
+      await expectRefusal(await gzipJson({ ...document, schemaVersion: CLEAN_UP_SCHEMA_VERSION }), message)
+    }
+    await refused(({ entries }) => void (entries[0].cleanUpHz = 55), 'timeline.entries[0].cleanUpHz must be 50 or 60')
+    await refused(
+      ({ audioTracks }) => void (audioTracks[0].cleanUpHz = '50'),
+      'timeline.audioTracks[0].cleanUpHz must be 50 or 60',
+    )
+    await refused(
+      ({ videoOverlays }) => void (videoOverlays[0].cleanUpHz = true),
+      'timeline.videoOverlays[0].cleanUpHz must be 50 or 60',
+    )
+    const still = { duration: 2, inPoint: 0, outPoint: 2, cleanUpHz: 50 }
+    await refused(
+      ({ entries }) => void entries.push({ id: 's1', name: 'Slate', kind: 'slate', color: '#000000', ...still }),
+      'timeline.entries[3].cleanUpHz is set on a slate entry',
+    )
+    await refused(
+      ({ entries }) => void entries.push({ id: 'p1', clipId: 'c4', name: 'photo.png', ...still }),
+      'timeline.entries[3].cleanUpHz is set on an image entry',
+    )
+    await refused(
+      ({ videoOverlays }) =>
+        void videoOverlays.push({ ...overlay, ...still, id: 'i1', kind: 'image', clipId: 'c4', name: 'photo.png' }),
+      'timeline.videoOverlays[1].cleanUpHz is not allowed on an image overlay',
+    )
+  })
+
+  it('deserializes the committed v42 clean-up fixture', async () => {
+    const bytes = Uint8Array.from(atob(fixtureV42CleanUpReferencesBase64.trim()), (char) => char.charCodeAt(0))
+    const result = await deserializeProject(bytes)
+    expect(result.ok).toBe(true)
+    if (!result.ok) return
+    const { entries, audioTracks, videoOverlays } = result.project.timeline
+    expect(entries.map((entry) => entry.cleanUpHz)).toEqual([50, undefined, undefined])
+    expect(audioTracks).toEqual([{ ...track, cleanUpHz: 60 }])
+    expect(videoOverlays).toEqual([{ ...overlay, cleanUpHz: 50 }])
   })
 })
 

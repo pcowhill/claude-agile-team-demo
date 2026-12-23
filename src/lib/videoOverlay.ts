@@ -18,6 +18,7 @@ import type { RemapSpec } from './remap'
 import type { OverlayMove } from './overlayMove'
 import type { OverlayPictureEffect } from './pictureEffect'
 import type { VolumeChange } from './volumeChange'
+import type { MainsHz } from './cleanUpVoice'
 import { remappedDuration, remapSpecsEqual, sweptRemaps } from './remap'
 import { clampVolume } from './volume'
 
@@ -248,6 +249,11 @@ export interface VideoOverlay {
    * soundless and carries none (`IMAGE_OVERLAY_FORBIDDEN_FIELDS`).
    */
   volumeChanges?: VolumeChange[]
+  /**
+   * Clean up voice (#1417) on a video overlay's own sound, as on a video
+   * entry. Absent means off; an image overlay carries none.
+   */
+  cleanUpHz?: MainsHz
 }
 
 /** One speed segment or pause on an overlay (#700): an entry's spec plus its handle. */
@@ -333,6 +339,8 @@ export const IMAGE_OVERLAY_FORBIDDEN_FIELDS = [
   'duckLevel',
   // Volume changes (#1027) shape the overlay's sound, which a still lacks.
   'volumeChanges',
+  // Clean up voice (#1417) filters it.
+  'cleanUpHz',
 ] as const
 
 /**
@@ -643,6 +651,7 @@ export function videoOverlaysEqual(a: VideoOverlay, b: VideoOverlay): boolean {
     a.muted === b.muted &&
     a.fadeIn === b.fadeIn &&
     a.fadeOut === b.fadeOut &&
+    a.cleanUpHz === b.cleanUpHz &&
     colorAdjustmentsEqual(a.colorAdjustments, b.colorAdjustments) &&
     orientationsEqual(a.orientation, b.orientation) &&
     cropsEqual(a.crop, b.crop) &&

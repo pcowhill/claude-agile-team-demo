@@ -83,6 +83,8 @@ import { isCanvasPreset } from './frameSize'
 import { MAX_VOLUME } from './volume'
 import type { VolumeChange } from './volumeChange'
 import { normalizeProjectTitle } from './projectTitle'
+import type { MainsHz } from './cleanUpVoice'
+import { isMainsHz } from './cleanUpVoice'
 import type { ProgressBar } from './progressBar'
 import { isValidProgressBar, normalizeProgressBar } from './progressBar'
 
@@ -109,7 +111,8 @@ import { isValidProgressBar, normalizeProgressBar } from './progressBar'
  *                     backgroundFill?: { kind: 'blur' } |
  *                                      { kind: 'color', color },     // (#259)
  *                     volumeChanges?: [{ id, start, length,
- *                                        level }] }],             // (#1026)
+ *                                        level }],                // (#1026)
+ *                     cleanUpHz?: 50 | 60 }],                    // (#1417)
  *       "transitions": [{ beforeId, afterId, type, duration }],
  *       "zooms": [{ id?, entryId, start, rampIn, hold, rampOut, scale,
  *                   centerX, centerY }],
@@ -151,7 +154,8 @@ import { isValidProgressBar, normalizeProgressBar } from './progressBar'
  *                         inPoint, outPoint, volume?, fadeIn?, fadeOut?,
  *                         duck?, duckLevel?,                   // (#241)
  *                         volumeChanges?: [{ id, start, length,
- *                                            level }] }],       // (#1025)
+ *                                            level }],         // (#1025)
+ *                         cleanUpHz?: 50 | 60 }],              // (#1417)
  *       "videoOverlays": [{ id, clipId, name, duration, offset, inPoint,
  *                           outPoint, x, y, width, height, volume?, muted?,
  *                           fadeIn?, fadeOut?,                    // (#220)
@@ -171,7 +175,8 @@ import { isValidProgressBar, normalizeProgressBar } from './progressBar'
  *                           pictureEffects?: [{ id, type, start, end,
  *                                               params: { [key]: number } }], // (#872)
  *                           volumeChanges?: [{ id, start, length,
- *                                              level }] }]      // (#1027)
+ *                                              level }],        // (#1027)
+ *                           cleanUpHz?: 50 | 60 }]              // (#1417)
  *     }
  *   }
  *
@@ -327,7 +332,7 @@ import { isValidProgressBar, normalizeProgressBar } from './progressBar'
  */
 export const PROJECT_FORMAT = 'browser-video-editor-project'
 /** The newest schema version this build understands. */
-export const PROJECT_SCHEMA_VERSION = 41
+export const PROJECT_SCHEMA_VERSION = 42
 /** The version written for references-only files, openable by older builds. */
 export const REFERENCES_SCHEMA_VERSION = 1
 /** The version written when embedding media and the library has no images. */
@@ -508,6 +513,13 @@ export const SEQUENCE_FADE_SOUND_SCHEMA_VERSION = 40
  * bytes.
  */
 export const PROGRESS_BAR_SCHEMA_VERSION = 41
+/**
+ * The version a cleaned-up sound forces (#1417), on an entry, a track or a
+ * video overlay. Version 41 would ignore the key and play the hum the
+ * project removes, so a file holding one refuses it by version; a file
+ * without one keeps its version and its bytes.
+ */
+export const CLEAN_UP_SCHEMA_VERSION = 42
 
 /**
  * A library clip as stored in a project file: metadata for re-linking, not
@@ -1018,9 +1030,17 @@ export async function serializeProject(
     timeline.fadeFromBlack?.withSound === true || timeline.fadeToBlack?.withSound === true
   // A progress bar (#1292), above that.
   const hasProgressBar = timeline.progressBar !== undefined
+  // A cleaned-up sound (#1417) on any kind of element, above that.
+  const cleanedUp = (element: { cleanUpHz?: MainsHz }) => element.cleanUpHz !== undefined
+  const hasCleanUp =
+    timeline.entries.some(cleanedUp) ||
+    audioTracksOf(timeline).some(cleanedUp) ||
+    videoOverlaysOf(timeline).some(cleanedUp)
   const document = {
     format: PROJECT_FORMAT,
-    schemaVersion: hasProgressBar
+    schemaVersion: hasCleanUp
+      ? CLEAN_UP_SCHEMA_VERSION
+      : hasProgressBar
       ? PROGRESS_BAR_SCHEMA_VERSION
       : hasSequenceFadeSound
       ? SEQUENCE_FADE_SOUND_SCHEMA_VERSION
@@ -1140,7 +1160,7 @@ export async function serializeProject(
       // A slate (#143) writes its color and no clipId — it references
       // nothing; slateness is derived from `color` on open, never stored.
       entries: timeline.entries.map(
-        ({ id, clipId, name, duration, inPoint, outPoint, kind, color, gap, volume, muted, fadeIn, fadeOut, colorAdjustments, orientation, crop, backgroundFill, redactions, spotlights, volumeChanges }) => ({
+        ({ id, clipId, name, duration, inPoint, outPoint, kind, color, gap, volume, muted, fadeIn, fadeOut, colorAdjustments, orientation, crop, backgroundFill, redactions, spotlights, volumeChanges, cleanUpHz }) => ({
           id,
           ...(kind === 'slate' ? {} : { clipId }),
           name,
@@ -1196,6 +1216,8 @@ export async function serializeProject(
           ...(volumeChanges === undefined || volumeChanges.length === 0
             ? {}
             : { volumeChanges: volumeChanges.map(({ id, start, length, level }) => ({ id, start, length, level })) }),
+          // Clean up voice (#1417), written only when on.
+          ...(cleanUpHz === undefined ? {} : { cleanUpHz }),
         }),
       ),
       transitions: transitionsOf(timeline).map(({ beforeId, afterId, type, duration }) => ({
@@ -1343,7 +1365,7 @@ export async function serializeProject(
             })),
           }),
       audioTracks: audioTracksOf(timeline).map(
-        ({ id, clipId, name, duration, offset, inPoint, outPoint, volume, fadeIn, fadeOut, duck, duckLevel, volumeChanges }) => ({
+        ({ id, clipId, name, duration, offset, inPoint, outPoint, volume, fadeIn, fadeOut, duck, duckLevel, volumeChanges, cleanUpHz }) => ({
           id,
           clipId,
           name,
@@ -1363,6 +1385,8 @@ export async function serializeProject(
           ...(volumeChanges === undefined || volumeChanges.length === 0
             ? {}
             : { volumeChanges: volumeChanges.map(({ id, start, length, level }) => ({ id, start, length, level })) }),
+          // Clean up voice (#1417), written only when on.
+          ...(cleanUpHz === undefined ? {} : { cleanUpHz }),
         }),
       ),
       // Overlay video layers (#145) are written only while any exist, so
@@ -1372,7 +1396,7 @@ export async function serializeProject(
         ? {}
         : {
             videoOverlays: videoOverlaysOf(timeline).map(
-              ({ id, kind, clipId, name, duration, offset, inPoint, outPoint, x, y, width, height, volume, muted, fadeIn, fadeOut, colorAdjustments, orientation, crop, shapeMask, redactions, spotlights, zooms, border, remaps, shadow, moves, pictureEffects, volumeChanges }) => ({
+              ({ id, kind, clipId, name, duration, offset, inPoint, outPoint, x, y, width, height, volume, muted, fadeIn, fadeOut, colorAdjustments, orientation, crop, shapeMask, redactions, spotlights, zooms, border, remaps, shadow, moves, pictureEffects, volumeChanges, cleanUpHz }) => ({
                 id,
                 // Still overlays (#294) carry their kind; a video overlay
                 // writes no key at all, so overlay output that existed before
@@ -1507,6 +1531,8 @@ export async function serializeProject(
                         level,
                       })),
                     }),
+                // Clean up voice (#1417), written only when on.
+                ...(cleanUpHz === undefined ? {} : { cleanUpHz }),
               }),
             ),
           }),
@@ -1613,6 +1639,11 @@ const asPositiveInteger = (value: unknown, path: string): number => {
     throw new Error(`${path} must be a positive integer`)
   }
   return numeric
+}
+/** A mains frequency (#1417): 50 or 60, the only two there are filters for. */
+const asMainsHz = (value: unknown, path: string): MainsHz => {
+  if (!isMainsHz(value)) throw new Error(`${path} must be 50 or 60`)
+  return value
 }
 /**
  * A stored Volume: 0 to `MAX_VOLUME` since #692, 0 to 1 before it. A build
@@ -2477,6 +2508,17 @@ function validateProject(document: Record<string, unknown>): Project {
       const changes = asVolumeChanges(raw.volumeChanges, `${path}.volumeChanges`)
       if (changes.length > 0) entry.volumeChanges = changes
     }
+    // Clean up voice (#1417): absent means off. A photo or a slate has no
+    // sound to filter, so one carrying it could only come from a foreign
+    // writer.
+    if (raw.cleanUpHz !== undefined) {
+      if (entry.kind !== undefined) {
+        throw new Error(
+          `${path}.cleanUpHz is set on ${entry.kind === 'image' ? 'an image' : 'a slate'} entry, but only a video entry has a sound to clean up`,
+        )
+      }
+      entry.cleanUpHz = asMainsHz(raw.cleanUpHz, `${path}.cleanUpHz`)
+    }
     // Background fill (#259): absent in files saved before it, and on every
     // fill-free entry since, meaning none — today's black bars.
     if (raw.backgroundFill !== undefined) {
@@ -2981,6 +3023,8 @@ function validateProject(document: Record<string, unknown>): Project {
         const changes = asVolumeChanges(raw.volumeChanges, `${path}.volumeChanges`)
         if (changes.length > 0) track.volumeChanges = changes
       }
+      // Clean up voice (#1417): absent means off.
+      if (raw.cleanUpHz !== undefined) track.cleanUpHz = asMainsHz(raw.cleanUpHz, `${path}.cleanUpHz`)
       if (trackIds.has(track.id)) {
         throw new Error(`${path}.id "${track.id}" is duplicated`)
       }
@@ -3155,6 +3199,9 @@ function validateProject(document: Record<string, unknown>): Project {
         const changes = asVolumeChanges(raw.volumeChanges, `${path}.volumeChanges`)
         if (changes.length > 0) overlay.volumeChanges = changes
       }
+      // Clean up voice (#1417): absent means off. An image overlay carrying
+      // it was refused by name above, as its volume changes are.
+      if (raw.cleanUpHz !== undefined) overlay.cleanUpHz = asMainsHz(raw.cleanUpHz, `${path}.cleanUpHz`)
       if (overlayIds.has(overlay.id)) {
         throw new Error(`${path}.id "${overlay.id}" is duplicated`)
       }

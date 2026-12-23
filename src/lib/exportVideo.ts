@@ -68,7 +68,8 @@ import type { PictureFilter, PictureLayer, TextureLayer } from './pictureEffect'
 import type { ZoomState } from './zoom'
 import { rateControlledCandidates, recorderOptions, sizeLimitBitrates } from './sizeLimit'
 import type { SizeLimitBitrates } from './sizeLimit'
-import { attachBoost, capturedElementsHonourPlaybackRate, intendedGain, setMediaGain } from './mediaGain'
+import { connectSound } from './cleanUpVoice'
+import { attachBoost, capturedElementsHonourPlaybackRate, intendedCleanUp, intendedGain, setMediaGain } from './mediaGain'
 import { createFrameScheduler } from './frameScheduler'
 
 /**
@@ -2788,11 +2789,9 @@ export async function createAudioCapture(
       // Each element plays through its own boost (#692): the part of its
       // gain above 1, which its `volume` cannot carry. At 1 — every gain a
       // project with no Volume above 1 asks for — it is the identity, so
-      // the mix is the one recorded before.
-      const boost = context.createGain()
-      context.createMediaElementSource(element).connect(boost)
-      boost.connect(mixInto)
-      attachBoost(element, boost)
+      // the mix is the one recorded before. The filters of a sound that is
+      // cleaned up (#1417) go in ahead of it.
+      attachBoost(element, connectSound(context, element, mixInto))
     }
     // Autoplay policy starts contexts suspended; a suspended context feeds
     // the recorder nothing. The wait is bounded (#596): a browser that
@@ -2903,7 +2902,7 @@ export function syncTrackReplay(
   duckFactor = 1,
 ): void {
   const { shouldPlay, sourceTime } = audioTrackPlaybackAt(track, sequenceTime)
-  setMediaGain(element, audioTrackGainAt(track, sequenceTime) * duckFactor)
+  setMediaGain(element, audioTrackGainAt(track, sequenceTime) * duckFactor, track.cleanUpHz)
   alignReplayClock(element, shouldPlay, sourceTime)
 }
 
@@ -2939,7 +2938,7 @@ export function syncOverlayReplay(
   duckFactor = 1,
 ): void {
   const { shouldPlay, sourceTime, rate, holding } = videoOverlayPlaybackAt(overlay, sequenceTime)
-  setMediaGain(element, videoOverlayGainAt(overlay, sequenceTime) * duckFactor)
+  setMediaGain(element, videoOverlayGainAt(overlay, sequenceTime) * duckFactor, overlay.cleanUpHz)
   const playing = shouldPlay && !holding
   if (playing && (element.playbackRate ?? 1) !== rate) element.playbackRate = rate
   const drift = holding ? HOLD_SEEK_EPSILON : AUDIO_DRIFT_EPSILON * (playing ? rate : 1)
@@ -3035,8 +3034,9 @@ export function syncAudioTwin(replay: AudioTwinSource, twin: AudioTwinElement): 
   if (replay.currentSrc === '') return
   if (twin.src !== replay.currentSrc) twin.src = replay.currentSrc
   // The replay's gain, not its `volume`: above 1 the volume stops at 1 and
-  // the rest is a boost (#692), which the twin carries in the graph.
-  setMediaGain(twin, intendedGain(replay))
+  // the rest is a boost (#692), which the twin carries in the graph. So
+  // are the filters of a cleaned-up sound (#1417).
+  setMediaGain(twin, intendedGain(replay), intendedCleanUp(replay))
   alignReplayClock(twin, !replay.paused && replay.playbackRate === 1, replay.currentTime)
 }
 
@@ -3864,6 +3864,7 @@ export async function exportTimeline(
         setMediaGain(
           primary,
           videoEntryGainAt(entry, remapsOf(timeline), startInto, outDuration) * mixFactorAt(mixing, startTime + startInto),
+          entry.cleanUpHz,
         )
         // The cue point is `startInto` output seconds into the entry.
         drawFrame(heldVideoFrame(primary), index, startTime + startInto)
@@ -3970,7 +3971,7 @@ export async function exportTimeline(
           // records as a continuous ramp, exactly as the preview renders it.
           // Inside a transition overlap the branches below re-set it with
           // the crossfade ramp.
-          if (!still) setMediaGain(primary, videoEntryGainAt(entry, remapsOf(timeline), outputInto, outDuration) * mixFactor)
+          if (!still) setMediaGain(primary, videoEntryGainAt(entry, remapsOf(timeline), outputInto, outDuration) * mixFactor, entry.cleanUpHz)
           let overlayFrame: OverlayFrame | null = null
           if (overlap !== undefined && next !== undefined && outputInto >= overlapStartOut) {
             const progress = Math.min((outputInto - overlapStartOut) / overlap.duration, 1)
@@ -3983,6 +3984,7 @@ export async function exportTimeline(
                 setMediaGain(
                   primary,
                   videoEntryGainAt(entry, remapsOf(timeline), outputInto, outDuration, 1 - progress) * mixFactor,
+                  entry.cleanUpHz,
                 )
               }
               overlayFrame = {
@@ -3996,7 +3998,7 @@ export async function exportTimeline(
                 engaged = true
                 // The incoming entry starts at the foot of its ramp — which is
                 // 0 whatever its volume, and stays 0 throughout if it is muted.
-                setMediaGain(secondary, videoEntryGain(next, 0))
+                setMediaGain(secondary, videoEntryGain(next, 0), next.cleanUpHz)
                 engageIncoming(secondary, () => lastOutputInto - overlapStartOut, next)
               }
               // Until the incoming element has a decodable frame, keep drawing
@@ -4038,6 +4040,7 @@ export async function exportTimeline(
                   setMediaGain(
                   primary,
                   videoEntryGainAt(entry, remapsOf(timeline), outputInto, outDuration, 1 - progress) * mixFactor,
+                  entry.cleanUpHz,
                 )
                 }
                 setMediaGain(
@@ -4049,6 +4052,7 @@ export async function exportTimeline(
                     entryOutputDuration(next, remapsOf(timeline)),
                     progress,
                   ) * mixFactor,
+                  next.cleanUpHz,
                 )
                 overlayFrame = {
                   layer: heldVideoFrame(secondary),
@@ -4145,6 +4149,7 @@ export async function exportTimeline(
           secondary,
           videoEntryGainAt(next, remapsOf(timeline), overlap.duration, entryOutputDuration(next, remapsOf(timeline))) *
             mixFactorAt(mixing, startTime + outDuration),
+          next.cleanUpHz,
         )
         const incoming = secondary
         secondary = primary

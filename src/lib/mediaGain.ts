@@ -1,5 +1,9 @@
+import type { MainsHz } from './cleanUpVoice'
+import { connectSound } from './cleanUpVoice'
+
 /**
- * Putting a composed gain on a media element (#692).
+ * Putting a composed gain on a media element (#692), and with it the
+ * filters of a sound that is cleaned up (#1417).
  *
  * `gain.ts` composes volume, mute, fades, transitions and ducking into one
  * number, and since #692 that number may exceed 1: Volume goes to
@@ -18,11 +22,18 @@
  * lazily, the first time its gain passes 1 (`PreviewPlayer.tsx`). An element
  * with no boost plays a gain above 1 at 1 — never louder than full volume,
  * never an exception.
+ *
+ * A cleaned-up sound (#1417) needs the graph too, whatever its gain: its
+ * filters sit between the element and its boost (`cleanUpVoice.ts`). So the
+ * preview also routes an element the first time it plays one. An element
+ * with no route plays the sound unfiltered.
  */
 
 /** The boost after an element: anything with an assignable `gain.value`. */
 export interface BoostNode {
   readonly gain: { value: number }
+  /** Sets the filters before the boost (#1417); absent on a stand-in without them. */
+  setCleanUp?(mains: MainsHz | undefined): void
 }
 
 /** What a gain is put on: a media element, or a test's stand-in for one. */
@@ -35,6 +46,7 @@ export type BoostRoute = (element: GainTarget) => BoostNode | null
 
 const boosts = new WeakMap<object, BoostNode>()
 const intended = new WeakMap<object, number>()
+const intendedFilters = new WeakMap<object, MainsHz>()
 
 /** Records that `element` plays through `node`, so gains above 1 reach it (#692). */
 export function attachBoost(element: object, node: BoostNode): void {
@@ -57,16 +69,36 @@ export function intendedGain(element: GainTarget): number {
 }
 
 /**
+ * The clean-up last asked of an element (#1417), if any: what an export's
+ * audio twin follows, as it follows `intendedGain`.
+ */
+export function intendedCleanUp(element: object): MainsHz | undefined {
+  return intendedFilters.get(element)
+}
+
+/**
  * Puts a composed gain on an element (#692): its `volume` takes the part up
  * to 1 and its boost the rest. Without a boost, `route` (when given) is
- * asked for one — but only once the gain passes 1, so an element that never
- * needs one is never routed and plays exactly as before.
+ * asked for one — but only once the gain passes 1 or the sound is cleaned
+ * up, so an element that never needs one is never routed and plays exactly
+ * as before.
+ *
+ * `cleanUp` is the `cleanUpHz` of what the element plays now (#1417). It is
+ * required, not defaulted, because one element plays entry after entry: a
+ * caller that left it out would keep the last entry's filters on the next.
  */
-export function setMediaGain(element: GainTarget, gain: number, route?: BoostRoute): void {
+export function setMediaGain(
+  element: GainTarget,
+  gain: number,
+  cleanUp: MainsHz | undefined,
+  route?: BoostRoute,
+): void {
   const wanted = Number.isFinite(gain) ? Math.max(gain, 0) : 0
   intended.set(element, wanted)
+  if (cleanUp === undefined) intendedFilters.delete(element)
+  else intendedFilters.set(element, cleanUp)
   let boost = boosts.get(element)
-  if (boost === undefined && wanted > 1 && route !== undefined) {
+  if (boost === undefined && (wanted > 1 || cleanUp !== undefined) && route !== undefined) {
     boost = route(element) ?? undefined
     if (boost !== undefined) boosts.set(element, boost)
   }
@@ -79,6 +111,7 @@ export function setMediaGain(element: GainTarget, gain: number, route?: BoostRou
       // not, and the element's own `volume` stops at 1.
       if (typeof HTMLElement !== 'undefined' && element instanceof HTMLElement) element.dataset.boost = String(value)
     }
+    boost.setCleanUp?.(cleanUp)
   }
 }
 
@@ -98,18 +131,20 @@ export function capturedElementsHonourPlaybackRate(): boolean {
 let previewContext: AudioContext | null | undefined
 
 /**
- * The preview's route (#692): the first time an element's gain passes 1,
- * its sound is taken into one page-wide `AudioContext` — element, boost,
+ * The preview's route (#692): the first time an element's gain passes 1, or
+ * it plays a sound that is cleaned up (#1417), its sound is taken into one page-wide `AudioContext` — element, boost,
  * speakers — and stays there for the element's life (a media element can
- * be sourced into a graph only once). Elements that never pass 1 are never
- * routed, so a project with no Volume above 1 plays exactly as before.
+ * be sourced into a graph only once). Elements that need neither are never
+ * routed, so a project with no Volume above 1 and nothing cleaned up plays
+ * exactly as before.
  *
  * Null — the element plays at most at full volume — where Web Audio is
  * missing or refuses the element, and in a browser whose routed elements
  * ignore `playbackRate` (Firefox, #611): there a routed element would play
  * at 1× through a speed segment or a review speed, and the preview, which
  * re-seeks any element that drifts, would stutter through it. The export
- * has a twin for that case; the preview does not, so it stops at 1 there.
+ * has a twin for that case; the preview does not, so it stops at 1 there and
+ * plays a cleaned-up sound unfiltered.
  */
 export const previewBoostRoute: BoostRoute = (element) => {
   if (!capturedElementsHonourPlaybackRate()) return null
@@ -120,11 +155,9 @@ export const previewBoostRoute: BoostRoute = (element) => {
     }
     if (previewContext === null) return null
     const context = previewContext
-    const boost = context.createGain()
-    context.createMediaElementSource(element).connect(boost)
-    boost.connect(context.destination)
+    const route = connectSound(context, element, context.destination)
     wakePreviewAudio()
-    return boost
+    return route
   } catch {
     return null
   }

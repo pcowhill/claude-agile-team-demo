@@ -6893,6 +6893,91 @@ describe('the project title: title-set (#1256)', () => {
   })
 })
 
+describe('Clean up voice: clean-up-set (#1417)', () => {
+  const track: AudioTrack = {
+    id: 't1', clipId: 'c-t', name: 'voice.wav', duration: 10, url: 'blob:t', offset: 1, inPoint: 0, outPoint: 10,
+  }
+  const placed = { offset: 0, inPoint: 0, outPoint: 5, x: 0.6, y: 0.6, width: 0.3, height: 0.3 }
+  const overlay: VideoOverlay = { id: 'o1', clipId: 'c-o', name: 'cam.webm', duration: 5, url: 'blob:o', ...placed }
+  const image: VideoOverlay = { ...overlay, id: 'i1', kind: 'image' }
+  const base = (): TimelineState => ({
+    ...stateOf(['e1', 10], ['e2', 10], ['p1', 5]),
+    audioTracks: [track],
+    videoOverlays: [overlay, image],
+  })
+  const withPhoto = (): TimelineState => {
+    const state = base()
+    return { ...state, entries: state.entries.map((entry) => (entry.id === 'p1' ? { ...entry, kind: 'image' } : entry)) }
+  }
+  const KINDS = [
+    ['entry', 'e1'],
+    ['audio-track', 't1'],
+    ['video-overlay', 'o1'],
+  ] as const
+  const set = (state: TimelineState, kind: (typeof KINDS)[number][0], id: string, cleanUpHz: 50 | 60 | undefined) =>
+    timelineReducer(state, { type: 'clean-up-set', kind, id, cleanUpHz })
+  const elementsOf = (state: TimelineState) => [
+    ...state.entries,
+    ...(state.audioTracks ?? []),
+    ...(state.videoOverlays ?? []),
+  ]
+  const cleaned = (state: TimelineState) =>
+    elementsOf(state).filter((each) => each.cleanUpHz !== undefined).map((each) => [each.id, each.cleanUpHz])
+
+  it.each(KINDS)('sets, changes and removes the frequency on one %s alone, off leaving no key', (kind, id) => {
+    const on = set(withPhoto(), kind, id, 50)
+    expect(cleaned(on)).toEqual([[id, 50]])
+    const changed = set(on, kind, id, 60)
+    expect(cleaned(changed)).toEqual([[id, 60]])
+    // The same frequency again is no edit, so it takes no undo step.
+    expect(set(changed, kind, id, 60)).toBe(changed)
+    const off = set(changed, kind, id, undefined)
+    expect(elementsOf(off).some((each) => 'cleanUpHz' in each)).toBe(false)
+    expect(set(off, kind, id, undefined)).toBe(off)
+  })
+
+  it('is one undo step', () => {
+    const history = { ...emptyTimelineHistory, present: withPhoto() }
+    const on = timelineHistoryReducer(history, { type: 'clean-up-set', kind: 'audio-track', id: 't1', cleanUpHz: 50 })
+    expect(cleaned(on.present)).toEqual([['t1', 50]])
+    const undone = timelineHistoryReducer(on, { type: 'edit-undone' })
+    expect(undone.present).toBe(history.present)
+  })
+
+  it('refuses what has no sound, an unknown id, and a frequency there are no filters for', () => {
+    const state = withPhoto()
+    expect(set(state, 'entry', 'p1', 50)).toBe(state)
+    expect(set(state, 'video-overlay', 'i1', 50)).toBe(state)
+    expect(set(state, 'audio-track', 'nope', 50)).toBe(state)
+    expect(set(state, 'entry', 'e1', 55 as unknown as 50)).toBe(state)
+  })
+
+  it.each(KINDS)('stays through a duplicate, a split and a trim of the %s', (kind, id) => {
+    const on = set(withPhoto(), kind, id, 60)
+    const copied = timelineReducer(on, { type: 'element-duplicated', kind, id, newId: 'copy' })
+    expect(cleaned(copied).sort()).toEqual([['copy', 60], [id, 60]].sort())
+    const split = timelineReducer(
+      on,
+      kind === 'entry'
+        ? { type: 'entry-split', id, atSourceTime: 2, newEntryId: 'second' }
+        : { type: 'element-split', kind, id, atSourceTime: 2, newId: 'second' },
+    )
+    expect(cleaned(split).sort()).toEqual([[id, 60], ['second', 60]].sort())
+    const trimmed =
+      kind === 'entry'
+        ? timelineReducer(on, { type: 'entry-trimmed', id, inPoint: 1, outPoint: 3 })
+        : kind === 'audio-track'
+          ? timelineReducer(on, { type: 'audio-track-trimmed', id, inPoint: 1, outPoint: 3 })
+          : timelineReducer(on, {
+              type: 'video-overlay-updated',
+              id,
+              placement: { ...overlayPlacementOf(overlay), inPoint: 1, outPoint: 3 },
+            })
+    expect(trimmed).not.toBe(on)
+    expect(cleaned(trimmed)).toEqual([[id, 60]])
+  })
+})
+
 describe('copying a still overlay never carries audio into a paste (#332)', () => {
   // The user-visible regression: an image overlay (#294) lives in the same
   // lane as a video one, and the settings clipboard (#315) credited every

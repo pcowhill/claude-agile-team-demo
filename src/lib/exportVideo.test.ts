@@ -1452,13 +1452,25 @@ describe('syncAudioTwin (#611)', () => {
 
   it('follows a replay\'s gain past 1, which the replay\'s own volume cannot show (#692)', () => {
     const source = replay()
-    setMediaGain(source, 3)
+    setMediaGain(source, 3, undefined)
     expect(source.volume).toBe(1)
     const element = twin()
     const boost = { gain: { value: 1 } }
     attachBoost(element, boost)
     syncAudioTwin(source, element)
     expect([element.volume, boost.gain.value]).toEqual([1, 3])
+  })
+
+  it('is filtered as its replay is, and stops when its replay does (#1417)', () => {
+    const source = replay()
+    const element = twin()
+    const asked: unknown[] = []
+    attachBoost(element, { gain: { value: 1 }, setCleanUp: (mains) => void asked.push(mains) })
+    setMediaGain(source, 1, 60)
+    syncAudioTwin(source, element)
+    setMediaGain(source, 1, undefined)
+    syncAudioTwin(source, element)
+    expect(asked).toEqual([60, undefined])
   })
 
   it('takes the replay source, gain and position, and plays with it at 1×', () => {

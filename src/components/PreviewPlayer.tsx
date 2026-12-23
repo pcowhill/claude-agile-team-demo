@@ -153,6 +153,7 @@ import { ShortcutHelpDialog } from './ShortcutHelpDialog'
 import { ConfirmDialog } from './ConfirmDialog'
 import { SourcePreview } from './SourcePreview'
 import { TransportIcon } from './TransportIcon'
+import type { MainsHz } from '../lib/cleanUpVoice'
 import { boostOf, previewBoostRoute, setMediaGain, wakePreviewAudio } from '../lib/mediaGain'
 import './PreviewPlayer.css'
 
@@ -296,10 +297,12 @@ const noop = () => {}
  * Plays a media element at a composed gain (#692). Up to 1 that is its
  * `volume`, as it always was; above 1 — a Volume past 100 % — the element
  * is routed into Web Audio, once, and a boost after it carries the rest
- * (`mediaGain.ts`). Every gain this player sets goes through here.
+ * (`mediaGain.ts`). So is one whose sound is cleaned up (#1417), at any
+ * gain. Every gain this player sets goes through here, with the `cleanUpHz`
+ * of what the element plays.
  */
-const playGain = (element: HTMLMediaElement, gain: number) => {
-  setMediaGain(element, gain, previewBoostRoute)
+const playGain = (element: HTMLMediaElement, gain: number, cleanUp: MainsHz | undefined) => {
+  setMediaGain(element, gain, cleanUp, previewBoostRoute)
   if (boostOf(element) !== undefined) wakePreviewAudio()
 }
 
@@ -2186,6 +2189,7 @@ export function PreviewPlayer({
         playGain(
           element,
           audioTrackGainAt(track, sequenceTime) * trackMixFactorAt(track, mixing, sequenceTime),
+          track.cleanUpHz,
         )
         // A track plays at its natural rate times the review rate (#522).
         // Without this the position it is corrected towards would advance
@@ -2254,7 +2258,7 @@ export function PreviewPlayer({
         // A pause plateau (#700) holds the frame: the element stays paused
         // on it, exactly as outside the window.
         const shouldPlay = playback.shouldPlay && !playback.holding
-        playGain(element, videoOverlayGainAt(overlay, sequenceTime) * mixFactorAt(mixing, sequenceTime))
+        playGain(element, videoOverlayGainAt(overlay, sequenceTime) * mixFactorAt(mixing, sequenceTime), overlay.cleanUpHz)
         // The review rate and its rate-relative tolerance, for the same
         // reason as the audio tracks above (#522) — this function is their
         // twin, down to sharing the epsilon, so an overlay left at 1× would
@@ -2433,6 +2437,7 @@ export function PreviewPlayer({
           playGain(
             primary,
             videoEntryGainAt(location.entry, remapsOf(timeline), outputInto, outputLength, 1 - overlap.progress) * mixFactor,
+            location.entry.cleanUpHz,
           )
         }
         setEngaged(location.index)
@@ -2451,6 +2456,7 @@ export function PreviewPlayer({
               entryOutputDuration(overlap.entry, remapsOf(timeline)),
               overlap.progress,
             ) * mixFactor,
+            overlap.entry.cleanUpHz,
           )
           // The incoming entry's remap state at this point of the overlap
           // (#141): output seconds into it are the overlap's elapsed output.
@@ -2469,7 +2475,7 @@ export function PreviewPlayer({
         }
       } else {
         if (!isStillEntry(location.entry)) {
-          playGain(primary, videoEntryGainAt(location.entry, remapsOf(timeline), outputInto, outputLength) * mixFactor)
+          playGain(primary, videoEntryGainAt(location.entry, remapsOf(timeline), outputInto, outputLength) * mixFactor, location.entry.cleanUpHz)
         }
         if (engagedForRef.current !== null) {
           setEngaged(null)
@@ -2572,6 +2578,7 @@ export function PreviewPlayer({
         incoming,
         videoEntryGainAt(cue.entry, remapsOf(timeline), cue.outputInto, entryOutputDuration(cue.entry, remapsOf(timeline))) *
         mixFactorAt(mixing, target),
+        cue.entry.cleanUpHz,
       )
       incoming.play().catch(() => {})
       setSequenceTime(target)
@@ -2741,6 +2748,7 @@ export function PreviewPlayer({
           incoming,
           videoEntryGainAt(next, remapsOf(timeline), overlap.duration, entryOutputDuration(next, remapsOf(timeline))) *
           mixFactorAt(mixing, entryStartTime(timeline, index + 1) + overlap.duration),
+          next.cleanUpHz,
         )
         setEngaged(null)
         setIndex(index + 1)
@@ -2784,6 +2792,7 @@ export function PreviewPlayer({
             video,
             videoEntryGainAt(next, remapsOf(timeline), 0, entryOutputDuration(next, remapsOf(timeline))) *
             mixFactorAt(mixing, time),
+            next.cleanUpHz,
           )
         }
         cuePrimary({ index: index + 1, entry: next, sourceTime: next.inPoint }, 0, true)
@@ -2836,7 +2845,7 @@ export function PreviewPlayer({
       // audio tracks' do. Inside a transition overlap the branch below
       // re-sets it with the crossfade ramp.
       const mixFactor = mixFactorAt(mixing, time)
-      if (!still) playGain(video, videoEntryGainAt(entry, remapsOf(timeline), outputInto, outDuration) * mixFactor)
+      if (!still) playGain(video, videoEntryGainAt(entry, remapsOf(timeline), outputInto, outDuration) * mixFactor, entry.cleanUpHz)
       if (next && overlap) {
         // The overlap plays out in output seconds (#141): it starts where
         // the entry's remaining *output* equals the transition's duration —
@@ -2850,7 +2859,7 @@ export function PreviewPlayer({
             // the outgoing side has audio to ramp.
             if (engagedForRef.current !== index) setEngaged(index)
             if (!still) {
-              playGain(video, videoEntryGainAt(entry, remapsOf(timeline), outputInto, outDuration, 1 - progress) * mixFactor)
+              playGain(video, videoEntryGainAt(entry, remapsOf(timeline), outputInto, outDuration, 1 - progress) * mixFactor, entry.cleanUpHz)
             }
           } else {
             const secondary = secondaryVideo()
@@ -2892,7 +2901,7 @@ export function PreviewPlayer({
                 }
               }
               if (!still) {
-                playGain(video, videoEntryGainAt(entry, remapsOf(timeline), outputInto, outDuration, 1 - progress) * mixFactor)
+                playGain(video, videoEntryGainAt(entry, remapsOf(timeline), outputInto, outDuration, 1 - progress) * mixFactor, entry.cleanUpHz)
               }
               playGain(
                 secondary,
@@ -2903,6 +2912,7 @@ export function PreviewPlayer({
                   entryOutputDuration(next, remapsOf(timeline)),
                   progress,
                 ) * mixFactor,
+                next.cleanUpHz,
               )
             }
           }
