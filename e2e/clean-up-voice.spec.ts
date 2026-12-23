@@ -123,9 +123,38 @@ async function slateOverVoice(page: Page, hum: number, seconds: number) {
 }
 
 /** The slate with a video overlay over it whose own sound is the hum and the voice. */
+/** #1439, measuring only: the last WebM slateUnderTalk recorded. */
+let recorded: Buffer | undefined
+
+/** The two tones' levels in each half second of a file, decoded, in dB. */
+const levelsOfFile = (page: Page, file: Buffer) =>
+  page.evaluate(async (base64) => {
+    const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))
+    const audio = await new OfflineAudioContext(1, 1, 48000).decodeAudioData(bytes.buffer)
+    const samples = audio.getChannelData(0)
+    const out: string[] = []
+    for (let from = 0; from + 24000 <= samples.length; from += 24000) {
+      out.push(
+        [50, 1000]
+          .map((hz) => {
+            let re = 0
+            let im = 0
+            for (let i = 0; i < 24000; i++) {
+              re += samples[from + i] * Math.cos((2 * Math.PI * hz * i) / 48000)
+              im += samples[from + i] * Math.sin((2 * Math.PI * hz * i) / 48000)
+            }
+            return (20 * Math.log10((2 * Math.hypot(re, im)) / 24000 + 1e-9)).toFixed(0)
+          })
+          .join('/'),
+      )
+    }
+    return `${audio.duration.toFixed(2)} s, hum/voice per half second: ${out.join(' ')}`
+  }, file.toString('base64'))
+
 async function slateUnderTalk(page: Page, hum: number, seconds: number) {
   await slateOf(page, seconds)
   const buffer = await humAndVoiceWebm(page, hum, seconds * 1000)
+  recorded = buffer
   await page.getByTestId('clip-file-input').setInputFiles([{ name: 'talk.webm', mimeType: 'video/webm', buffer }])
   await chooseClipAction(page, 'talk.webm', 'Add as overlay')
 }
@@ -229,10 +258,28 @@ for (const [what, add, testId, lane] of [
     })
     await play.click()
     await expect.poll(playing).toBe(true)
-    // The two tones are equally loud as recorded, so this is what the filters took.
-    await expect
-      .poll(async () => (await humOverVoice()) ?? 0, { message: 'the hum against the voice, in dB' })
-      .toBeLessThanOrEqual(-20)
+    // #1439, measuring only.
+    const started = Date.now()
+    const seen: string[] = []
+    let best = 0
+    while (Date.now() - started < 5000 && best > -20) {
+      const levels = await tapLevels(page, [50, VOICE_HZ])
+      const state = await element.evaluate((media: HTMLMediaElement) => {
+        const context = (window as { heardPreview?: AnalyserNode }).heardPreview?.context as AudioContext | undefined
+        return [
+          `el ${media.currentTime.toFixed(2)}${media.paused ? ' paused' : ''}${media.seeking ? ' seeking' : ''} rs${media.readyState}`,
+          `has ${(media as { mozHasAudio?: boolean }).mozHasAudio} boost ${media.dataset.boost} vol ${media.volume} muted ${media.muted}`,
+          `ctx ${context?.state} ${context?.currentTime.toFixed(2)}`,
+        ].join(', ')
+      })
+      best = levels === null || levels[1] < -30 ? 0 : levels[0] - levels[1]
+      seen.push(`${Date.now() - started} ms: ${levels?.map((level) => level.toFixed(0)).join('/')} | ${state}`)
+      await page.waitForTimeout(200)
+    }
+    const file = recorded === undefined ? 'wav' : await levelsOfFile(page, recorded)
+    console.log(`#1439 [${browserName}] ${what}: ${best > -20 ? 'FAILED' : 'passed'} ${best.toFixed(1)} dB; file ${file}\n  ${seen.join('\n  ')}`)
+    recorded = undefined
+    expect(best, 'the hum against the voice, in dB').toBeLessThanOrEqual(-20)
     console.log(`[${browserName}] preview, ${what}: the hum is ${(await humOverVoice())?.toFixed(1)} dB against the voice`)
   })
 }
