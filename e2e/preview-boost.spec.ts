@@ -164,8 +164,7 @@ test('a silent clip after a raised one plays its 0.5× segment and a 2× Review 
   // Through the raised clip and on into the silent one.
   await play(page)
   await expect.poll(() => video.evaluate((media: HTMLVideoElement) => media.volume)).toBe(1)
-  if (browserName === 'firefox') await expect(video).not.toHaveAttribute('data-boost')
-  else await expect(video).toHaveAttribute('data-boost', '2')
+  await expect(video).toHaveAttribute('data-boost', '2')
   await expect.poll(() => video.evaluate((media: HTMLVideoElement) => media.playbackRate)).toBe(0.5)
   const atHalf = await ownRate(video)
   await pause(page)
