@@ -313,7 +313,11 @@ test.describe('guide walkthroughs (#1303)', () => {
     expect(headings).toEqual([
       'Trimming',
       'The Trim window',
+      'Cut…',
       'Split at playhead',
+      'Split…',
+      'Cut out marked range',
+      'Freeze frame',
       'Transitions: crossfade, slides, wipes, pushes, fades, irises and cross-zoom',
       'Fade in from black and fade out to black',
       'Speed segments and pauses',
