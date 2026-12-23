@@ -1,23 +1,30 @@
+import { FREEZE_STILL_DURATION, isFreezeClipName } from '../freezeFrame'
 import { pictureEffectsForEntry, remapsOf, sequenceFadeOf, transitionsOf } from '../timeline'
 import type { RemapEffect, SequenceFadeEnd, VideoOverlay } from '../timeline'
+import { allOf } from './engine'
 import type { Walkthrough, WalkthroughStep, WalkthroughWorld } from './engine'
 import {
   clipEffectOpeningSteps,
   clipOnTimelineSteps,
   clipPictureOpeningSteps,
   clipTimingOpeningSteps,
+  confirmCutStep,
+  cutAsked,
   effectMenuSteps,
   frameMenuSteps,
+  hasCutClip,
   hasSplitClip,
   inInspector,
   inList,
   inListUnfolded,
+  markRangeSteps,
   overlayEffectOpeningSteps,
   overlayPictureOpeningSteps,
   playheadSteps,
   selectedOverlay,
   selectedVideoEntry,
   selectedZoom,
+  sequenceShownStep,
   TIMELINE_LIST,
   twoClipsSteps,
   withVisualEffects,
@@ -234,6 +241,141 @@ export const SPLIT_AT_PLAYHEAD_WALKTHROUGH: Walkthrough = {
   ],
   finish:
     'Done: the clip is cut in two at the playhead, and each part can be trimmed, moved or removed on its own. **Undo** takes the cut back.',
+}
+
+/**
+ * The Cut and Split windows (#825, #827): the opening, the row's button in
+ * the Inspector, then the window's strip and **Apply** as one step, since
+ * Apply is ready as soon as the window opens. `parted` is what Apply leaves
+ * of the selected clip, so another clip cut before does not pass for it.
+ */
+function clipWindowWalkthrough({ id, title, anchor, name, button, open, mark, parted, finish }: {
+  id: string
+  title: string
+  anchor: string
+  /** The window's name in its test ids and class names. */
+  name: 'cut' | 'split'
+  /** The accessible name of the button that opens it, for the clip at `position`. */
+  button: (position: string) => string
+  open: string
+  mark: string
+  parted: (world: WalkthroughWorld, entryId: string) => boolean
+  finish: string
+}): Walkthrough {
+  const dialog = `[data-testid="${name}-dialog"]`
+  const windowOpen = (world: WalkthroughWorld): boolean => world.present({ selector: dialog })
+  const applied = (world: WalkthroughWorld): boolean => {
+    const selected = selectedVideoEntry(world)
+    return selected !== null && !windowOpen(world) && parted(world, selected.entry.id)
+  }
+  return {
+    id,
+    title,
+    guide: { section: 'editing-video', anchor },
+    steps: [
+      ...clipTimingOpeningSteps,
+      {
+        id: `open-${name}-window`,
+        text: open,
+        panel: 'inspector',
+        target: (world) => {
+          const selected = selectedVideoEntry(world)
+          return selected === null ? null : inInspector(button(selected.position))
+        },
+        done: (world) => windowOpen(world) || cutAsked(world) || applied(world),
+      },
+      {
+        id: `apply-${name}`,
+        text: mark,
+        // The row with ▶ between them is as wide as the window's body, so the outline takes the fields at its foot in whole.
+        target: () =>
+          allOf({ selector: `${dialog} [data-testid="${name}-strip"]` }, [
+            { selector: `${dialog} .trim-transport` },
+            { selector: `${dialog} .${name}-apply` },
+          ]),
+        done: (world) => cutAsked(world) || applied(world),
+      },
+      ...(name === 'cut' ? [confirmCutStep] : []),
+    ],
+    finish,
+  }
+}
+
+/** **Cut…** (#1307, batch 18): the Cut window, its clamps and **Apply**, and the question it asks when more than clips would change. */
+export const CUT_WINDOW_WALKTHROUGH = clipWindowWalkthrough({
+  id: 'cut-window',
+  title: 'Cut',
+  anchor: 'cut',
+  name: 'cut',
+  button: (position) => `Cut a part out of ${position} in the Cut window`,
+  open: 'Click **Cut…** beside **In** and **Out** to open the Cut window.',
+  mark: 'Drag the two red clamps to either side of the part to remove, which is hatched red. **▶ Play cut** plays the join. Then press **Apply**.',
+  parted: hasCutClip,
+  finish:
+    'Done: that part is gone, and what was either side of it now plays back to back, as two entries. **Undo** puts it back in one step.',
+})
+
+/** **Split…** (#1307, batch 18): the Split window, its split point and **Apply**. */
+export const SPLIT_WINDOW_WALKTHROUGH = clipWindowWalkthrough({
+  id: 'split-window',
+  title: 'Split',
+  anchor: 'split',
+  name: 'split',
+  button: (position) => `Split ${position} in the Split window`,
+  open: 'Click **Split…** beside **In** and **Out** to open the Split window.',
+  mark: 'Click along the strip where the clip should be split. **▶ Play** plays on from there, and you can pause where you want it. Then press **Apply**.',
+  parted: hasSplitClip,
+  finish:
+    'Done: the clip is now two entries that meet at that point, and each can be trimmed, moved or removed on its own. **Undo** joins them again.',
+})
+
+/**
+ * **Cut out marked range** (#1307, batch 18): the opening, the two marks,
+ * then **Frame ▾** › **Cut out marked range**, and its question when more
+ * than clips would change. The cut clears the marks, so what it leaves of
+ * the clip is what says it was made: the steps ask for a part in the middle
+ * of one clip.
+ */
+export const CUT_RANGE_WALKTHROUGH: Walkthrough = {
+  id: 'cut-range',
+  title: 'Cut out marked range',
+  guide: { section: 'editing-video', anchor: 'cut-out-marked-range' },
+  steps: [
+    ...clipOnTimelineSteps,
+    sequenceShownStep(hasCutClip),
+    ...markRangeSteps(hasCutClip, {
+      markIn: 'Pick a part to remove from the middle of a clip. Click the seek bar where it starts, then press **⇥** to mark it.',
+      markOut: 'Now click the seek bar where the part ends, further along in the same clip, and press **⇤**.',
+    }),
+    ...frameMenuSteps('Cut out marked range', (world) => hasCutClip(world) || cutAsked(world), {
+      id: 'choose-cut-range',
+      open: 'The amber span is the part to remove. Click **Frame ▾** under the **Preview**.',
+    }),
+    confirmCutStep,
+  ],
+  finish:
+    'Done: that part is gone, and the playhead stands where the two sides now meet. Whatever came after it moved earlier with the picture. **X** does the same from the keyboard, and **Undo** puts it all back.',
+}
+
+/** Whether the sequence holds a frozen frame, by the name it is given. */
+const hasFreeze = (world: WalkthroughWorld): boolean =>
+  world.timeline.entries.some((entry) => entry.kind === 'image' && isFreezeClipName(entry.name))
+
+/**
+ * **Freeze frame** (#1307, batch 18): the opening, the playhead into the
+ * clip, then **Frame ▾** › **Freeze frame — split & hold**. The other
+ * placement, after the clip, does the step as well.
+ */
+export const FREEZE_FRAME_WALKTHROUGH: Walkthrough = {
+  id: 'freeze-frame',
+  title: 'Freeze frame',
+  guide: { section: 'editing-video', anchor: 'freeze-frame' },
+  steps: [
+    ...clipOnTimelineSteps,
+    ...playheadSteps('preview', hasFreeze),
+    ...frameMenuSteps('Freeze frame — split & hold', hasFreeze, { id: 'choose-freeze' }),
+  ],
+  finish: `Done: the picture now holds still there for ${FREEZE_STILL_DURATION} seconds, then the clip plays on. The still is an entry of its own, so you can change how long it shows. **Undo** takes the whole freeze back.`,
 }
 
 /** The sequence's first transition, with the words the Timeline List names its boundary and its row by, or null. */
@@ -860,7 +1002,11 @@ export const EDITING_VIDEO_WALKTHROUGHS: readonly Walkthrough[] = [
   ZOOM_WALKTHROUGH,
   TRIM_WALKTHROUGH,
   TRIM_WINDOW_WALKTHROUGH,
+  CUT_WINDOW_WALKTHROUGH,
   SPLIT_AT_PLAYHEAD_WALKTHROUGH,
+  SPLIT_WINDOW_WALKTHROUGH,
+  CUT_RANGE_WALKTHROUGH,
+  FREEZE_FRAME_WALKTHROUGH,
   TRANSITION_WALKTHROUGH,
   SEQUENCE_FADE_WALKTHROUGH,
   SPEED_WALKTHROUGH,

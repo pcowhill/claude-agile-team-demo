@@ -99,7 +99,7 @@ What the controls on a timeline row do to the picture and its timing: [trimming]
 
 **Shortcuts.** Space plays or pauses · ← → move a focused clamp, Shift for the jump size · Home and End take it to In and Out · Esc closes without cutting.
 
-**Related.** [The Trim window](#the-trim-window) · [Cut out marked range](#cut-out-marked-range) · [Split…](#split) · [Trimming](#trimming) · [Audio tracks](audio.md#audio-tracks)
+**Related.** [The Trim window](#the-trim-window) · [Cut out marked range](#cut-out-marked-range) · [Split…](#split) · [Trimming](#trimming) · [Audio tracks](audio.md#audio-tracks) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Split at playhead
 
@@ -138,7 +138,7 @@ What the controls on a timeline row do to the picture and its timing: [trimming]
   - The second is listed right after the first, so an overlay's place in the stacking order does not change.
   - A track's window has no picture, as its [Trim window](#the-trim-window) has none: the strip is its waveform, **▶ Play** plays the sound, and there are no frame buttons.
 
-**Related.** [Split at playhead](#split-at-playhead) · [The Trim window](#the-trim-window) · [Keyboard shortcuts](keyboard-shortcuts.md#every-shortcut)
+**Related.** [Split at playhead](#split-at-playhead) · [The Trim window](#the-trim-window) · [Keyboard shortcuts](keyboard-shortcuts.md#every-shortcut) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Cut out marked range
 
@@ -163,7 +163,7 @@ What the controls on a timeline row do to the picture and its timing: [trimming]
 
 The item is disabled, and X does nothing, without a marked range; while either mark is inside a transition's blend, where Split at playhead is disabled too; and when the range is the whole video, since removing everything is what each row's ✕ is for. It is also disabled where a kept part would be nothing but a held frame: an in mark inside a pause on an entry's first frame, or an out mark inside a pause on its last frame.
 
-**Related.** [Export marks](preview-and-playback.md#export-marks) · [Cut…](#cut) · [Split at playhead](#split-at-playhead) · [Trimming](#trimming)
+**Related.** [Export marks](preview-and-playback.md#export-marks) · [Cut…](#cut) · [Split at playhead](#split-at-playhead) · [Trimming](#trimming) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 **Shortcuts.** X.
 
@@ -175,7 +175,7 @@ The item is disabled, and X does nothing, without a marked range; while either m
 
 **Details.** The frame is composed exactly as an export of that instant would be — transitions mid-blend, zooms, colour, orientation, overlays, shapes and text included — and saved into the library as an image clip named *Freeze* and the time, so it can be reused. *Split & hold* splits the entry at the playhead and holds the still between the halves; *append after clip* places it after the entry. The still shows for {{FREEZE_STILL_DURATION}} s, adjustable like any still. Both items are disabled where a split would be — at a boundary or inside a transition. The whole freeze is one undo step; the captured clip stays in the library across that undo.
 
-**Related.** [Split at playhead](#split-at-playhead)
+**Related.** [Split at playhead](#split-at-playhead) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Transitions: crossfade, slides, wipes, pushes, fades, irises and cross-zoom
 

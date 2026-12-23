@@ -96,7 +96,7 @@ Turning the arrangement into a file: [opening the export dialog](#opening-the-ex
 
 **If a run stops early** — you pressed **Cancel**, or a chapter failed to export — the dialog stays open and says which chapter it stopped at and why, *Stopped at chapter 3 of 7: Installing the CLI — cancelled*, above the list of files it did write. **Resume from chapter N** carries on from that chapter with the format and output settings the run started with, whatever the dialog's controls have been set to since, and writes only the chapters still missing: files already saved are not written again, and the list grows to cover the whole set. Cancel during a resumed run stops it the same way, and you can resume again. The offer lasts as long as the dialog stays open; if the project changes underneath it — an undo, say — the dialog says so and withdraws it, and **Export** starts a fresh run from the project as it is now.
 
-**Related.** [The Range line](#the-range-line) · [Copying a chapter list](#copying-a-chapter-list) · [Chapter markers](preview-and-playback.md#chapter-markers)
+**Related.** [The Range line](#the-range-line) · [Copying a chapter list](#copying-a-chapter-list) · [Chapter markers](preview-and-playback.md#chapter-markers) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Copying a chapter list
 
@@ -108,7 +108,7 @@ Turning the arrangement into a file: [opening the export dialog](#opening-the-ex
 
 The times are rounded **down**, so a chapter never starts after the moment you marked — which is why a marker the timeline labels *0:03* can appear as `00:02`. The button is disabled, and says why, while the exported span holds no markers. If the browser refuses the clipboard, the list appears in a read-only field below the button instead of the copy failing silently.
 
-**Related.** [The Range line](#the-range-line) · [Exporting each chapter as its own file](#exporting-each-chapter-as-its-own-file) · [Chapter markers](preview-and-playback.md#chapter-markers)
+**Related.** [The Range line](#the-range-line) · [Exporting each chapter as its own file](#exporting-each-chapter-as-its-own-file) · [Chapter markers](preview-and-playback.md#chapter-markers) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Audio only: WebM/Opus and MP3
 

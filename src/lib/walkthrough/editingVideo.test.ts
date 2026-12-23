@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { freezeClipName } from '../freezeFrame'
 import { DEFAULT_REDACTION_STYLE } from '../redaction'
 import type { RedactionRegion } from '../redaction'
 import { DEFAULT_SPOTLIGHT_DIM } from '../spotlight'
@@ -10,7 +11,10 @@ import {
   CHROMATIC_ABERRATION_WALKTHROUGH,
   COLOUR_WALKTHROUGH,
   CROP_WALKTHROUGH,
+  CUT_RANGE_WALKTHROUGH,
+  CUT_WINDOW_WALKTHROUGH,
   FILM_GRAIN_WALKTHROUGH,
+  FREEZE_FRAME_WALKTHROUGH,
   GLITCH_WALKTHROUGH,
   OLD_FILM_WALKTHROUGH,
   ORIENTATION_WALKTHROUGH,
@@ -24,6 +28,7 @@ import {
   SHAPE_MASK_WALKTHROUGH,
   SPEED_WALKTHROUGH,
   SPLIT_AT_PLAYHEAD_WALKTHROUGH,
+  SPLIT_WINDOW_WALKTHROUGH,
   SPOTLIGHT_WALKTHROUGH,
   TRANSITION_WALKTHROUGH,
   TRIM_WALKTHROUGH,
@@ -118,6 +123,76 @@ describe('trim and split walkthroughs (#1307, batch 1)', () => {
     expect([back.id, move.id, frame.id, choose.id]).toEqual(['back-to-sequence', 'move-playhead', 'open-frame-menu', 'choose-split'])
     expect(frame.target(world())?.selector).toBe('.preview-frame-menu > .menu-trigger')
     expect(choose.target(world())).toEqual({ selector: `${FRAME_MENU} [role="menuitem"]`, text: 'Split at playhead' })
+  })
+})
+
+describe('cut and freeze walkthroughs (#1307, batch 18)', () => {
+  const TIMING_OPEN =
+    'section.inspector [role="group"][aria-label="Timing"] > .timeline-picture-summary > .timeline-disclosure[aria-expanded="true"]'
+  const QUESTION = '[role="dialog"] .dialog-danger'
+  const FRAME_MENU = '[role="menu"][aria-label="Frame menu"]'
+  const cutParts = [entry({ id: 'e1', outPoint: 3 }), entry({ id: 'e2', inPoint: 5 })]
+  const other = entry({ id: 'x', clipId: 'clip-x' })
+  const idAt = (
+    walkthrough: Walkthrough,
+    { entries = [entry({ id: 'e1' })], page = [], selected = 'e1', playhead = 0 }: {
+      entries?: TimelineEntry[]
+      page?: readonly string[]
+      selected?: string
+      playhead?: number
+    } = {},
+  ) =>
+    shownId(
+      currentStep(walkthrough, {
+        ...clipProject({ entries }, [TIMING_OPEN, ...page]),
+        selection: { kind: 'entry', id: selected },
+        playhead,
+      }),
+    )
+
+  it.each([
+    ['cut', CUT_WINDOW_WALKTHROUGH, cutParts, halves],
+    ['split', SPLIT_WINDOW_WALKTHROUGH, halves, cutParts],
+  ] as const)('the %s window: open, then Apply, done with the selected clip in parts and not another', (name, walkthrough, parts, not) => {
+    const dialog = `[data-testid="${name}-dialog"]`
+    expect(idAt(walkthrough)).toBe(`open-${name}-window`)
+    expect(idAt(walkthrough, { page: [dialog] })).toBe(`apply-${name}`)
+    const selected = parts[0].id
+    expect(idAt(walkthrough, { entries: [...parts], selected })).toBe('finish')
+    // Opened again on a clip already in parts, its Apply is still to press.
+    expect(idAt(walkthrough, { entries: [...parts], selected, page: [dialog] })).toBe(`apply-${name}`)
+    expect(idAt(walkthrough, { entries: [...parts, other], selected: 'x' })).toBe(`open-${name}-window`)
+    expect(idAt(walkthrough, { entries: [...not], selected: not[0].id })).toBe(`open-${name}-window`)
+  })
+
+  it('Cut…: the question it asks is a step only while it is open', () => {
+    expect(idAt(CUT_WINDOW_WALKTHROUGH, { page: [QUESTION] })).toBe('confirm-cut')
+    expect(idAt(CUT_WINDOW_WALKTHROUGH)).toBe('open-cut-window')
+  })
+
+  it('Cut out marked range: the marks, Frame ▾, its item, the question; the marks go with the cut and bring nothing back', () => {
+    const MARK_IN = '.preview-seek .preview-mark-in'
+    const RANGE = '.preview-seek .preview-marked-range'
+    expect(idAt(CUT_RANGE_WALKTHROUGH, { page: ['.source-preview'] })).toBe('back-to-sequence')
+    expect(idAt(CUT_RANGE_WALKTHROUGH)).toBe('mark-in')
+    expect(idAt(CUT_RANGE_WALKTHROUGH, { page: [MARK_IN] })).toBe('mark-out')
+    expect(idAt(CUT_RANGE_WALKTHROUGH, { page: [MARK_IN, RANGE] })).toBe('open-frame-menu')
+    expect(idAt(CUT_RANGE_WALKTHROUGH, { page: [MARK_IN, RANGE, FRAME_MENU] })).toBe('choose-cut-range')
+    expect(idAt(CUT_RANGE_WALKTHROUGH, { page: [MARK_IN, RANGE, QUESTION] })).toBe('confirm-cut')
+    expect(idAt(CUT_RANGE_WALKTHROUGH, { entries: cutParts })).toBe('finish')
+  })
+
+  it('Freeze frame: the playhead, Frame ▾, its item, until a frozen frame is on the sequence, whichever way it was placed', () => {
+    expect(idAt(FREEZE_FRAME_WALKTHROUGH)).toBe('move-playhead')
+    expect(idAt(FREEZE_FRAME_WALKTHROUGH, { playhead: 4 })).toBe('open-frame-menu')
+    expect(idAt(FREEZE_FRAME_WALKTHROUGH, { playhead: 4, page: [FRAME_MENU] })).toBe('choose-freeze')
+    for (const time of [4, 3725]) {
+      const still = entry({ id: 's', kind: 'image', name: freezeClipName(time) })
+      expect(idAt(FREEZE_FRAME_WALKTHROUGH, { entries: [entry({ id: 'e1' }), still] })).toBe('finish')
+    }
+    // Any other photo is not one.
+    const photo = entry({ id: 's', kind: 'image', name: 'Freeze.png' })
+    expect(idAt(FREEZE_FRAME_WALKTHROUGH, { entries: [entry({ id: 'e1' }), photo] })).toBe('move-playhead')
   })
 })
 

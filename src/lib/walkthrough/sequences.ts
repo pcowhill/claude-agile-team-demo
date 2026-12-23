@@ -567,24 +567,118 @@ export function frameMenuSteps(
   ]
 }
 
+/** A control of the Preview's transport, by accessible name. */
+export const inTransport = (name: string, state = ''): WalkthroughTarget => ({
+  selector: `.preview-controls [aria-label="${name}"]${state}`,
+})
+
+/** The amber span between the marks, there once the in mark lies before the out mark. */
+export const MARKED_RANGE: WalkthroughTarget = { selector: '.preview-seek .preview-marked-range' }
+
 /**
- * Whether the project has a clip cut in two (#1307): two video entries side
- * by side from one library clip, the first ending where the second starts
- * in the source. That is what a split leaves (`entry-split`), so Undo of
- * the split takes it away again.
+ * **Marks** (#1307, batches 15 and 18): **⇥** and **⇤**, each at the
+ * playhead, until the range between them shows or `passed` holds. `texts`
+ * say where to put them.
  */
-export function hasSplitClip(world: WalkthroughWorld): boolean {
+export function markRangeSteps(
+  passed: (world: WalkthroughWorld) => boolean,
+  texts: { markIn: string; markOut: string },
+): WalkthroughStep[] {
+  const marked = (world: WalkthroughWorld): boolean => passed(world) || world.present(MARKED_RANGE)
+  return [
+    {
+      id: 'mark-in',
+      text: texts.markIn,
+      panel: 'preview',
+      target: () => allOf(inTransport('Mark in'), [SEEK_BAR]),
+      done: (world) => marked(world) || world.present({ selector: '.preview-seek .preview-mark-in' }),
+    },
+    {
+      id: 'mark-out',
+      text: texts.markOut,
+      panel: 'preview',
+      target: () => allOf(inTransport('Mark out'), [SEEK_BAR]),
+      done: marked,
+    },
+  ]
+}
+
+const MARKER_NAME: WalkthroughTarget = { selector: '.preview-marker-naming input' }
+
+/**
+ * **Chapter marker** (#1307, batches 15 and 18): **Frame ▾** › **Add chapter
+ * marker at playhead**, until `hasMarker` holds, then its name, until
+ * `passed` does.
+ */
+export function chapterMarkerSteps(
+  hasMarker: (world: WalkthroughWorld) => boolean,
+  passed: (world: WalkthroughWorld) => boolean,
+): WalkthroughStep[] {
+  return [
+    ...frameMenuSteps('Add chapter marker at playhead', hasMarker, {
+      open: 'Click the seek bar where a chapter should begin, then click **Frame ▾**.',
+      also: [SEEK_BAR],
+    }),
+    {
+      id: 'name-chapter',
+      text: 'Type the chapter\'s name, then press **Enter**. **Esc** keeps the name it has.',
+      panel: 'preview',
+      target: () => MARKER_NAME,
+      done: (world) => passed(world) || !world.present(MARKER_NAME),
+    },
+  ]
+}
+
+/**
+ * Whether two video entries side by side are parts of one library clip, the
+ * first's end and the second's start in the source as `meet` says. With
+ * `id`, only a pair that entry is one of counts.
+ */
+function hasClipParts(world: WalkthroughWorld, meet: (end: number, start: number) => boolean, id?: string): boolean {
   const entries = world.timeline.entries
   return entries.some((entry, index) => {
     const next = entries[index + 1]
     return (
       next !== undefined &&
+      (id === undefined || entry.id === id || next.id === id) &&
       !isStillEntry(entry) &&
       !isStillEntry(next) &&
       entry.clipId === next.clipId &&
-      entry.outPoint === next.inPoint
+      meet(entry.outPoint, next.inPoint)
     )
   })
+}
+
+/**
+ * Whether the project has a clip cut in two (#1307), or the entry `id` is
+ * half of one: the first ends where the second starts in the source. That
+ * is what a split leaves (`entry-split`), so Undo of the split takes it
+ * away again.
+ */
+export const hasSplitClip = (world: WalkthroughWorld, id?: string): boolean =>
+  hasClipParts(world, (end, start) => end === start, id)
+
+/**
+ * Whether a part was cut out of the middle of a clip (#1307, batch 18), the
+ * entry `id`'s when given: the second starts later in the source than the
+ * first ends. That is what Cut out marked range and Cut… leave.
+ */
+export const hasCutClip = (world: WalkthroughWorld, id?: string): boolean => hasClipParts(world, (end, start) => end < start, id)
+
+/** The question a cut asks first when it would change more than clips (#824), by its button. */
+const CUT_OUT_BUTTON: WalkthroughTarget = { selector: '[role="dialog"] .dialog-danger', text: 'Cut out' }
+/** Whether that question is open: the cut was chosen, and waits for the answer. */
+export const cutAsked = (world: WalkthroughWorld): boolean => world.present(CUT_OUT_BUTTON)
+
+/**
+ * The answer to that question: a step only while it is open. The steps
+ * before it count as done then, so **Cancel** brings them back.
+ */
+export const confirmCutStep: WalkthroughStep = {
+  id: 'confirm-cut',
+  text: 'This cut also changes what the question says. Press **Cut out** to go ahead, or **Cancel** to leave everything as it was.',
+  target: () => CUT_OUT_BUTTON,
+  done: (world) => !cutAsked(world),
 }
 
 /**
@@ -808,12 +902,14 @@ export const inExportDialog = (world: WalkthroughWorld): boolean => world.presen
  *
  * The last of `steps` is a settings step. Once it is passed, the dialog may
  * close: exporting closes it, and that must not bring **Export Project…**
- * back. Before that, closing it does.
+ * back. Before that, closing it does. `before` is what the project needs
+ * first, such as a chapter marker.
  */
-export function exportDialogSteps(steps: readonly WalkthroughStep[]): WalkthroughStep[] {
+export function exportDialogSteps(steps: readonly WalkthroughStep[], before: readonly WalkthroughStep[] = []): WalkthroughStep[] {
   const last = steps[steps.length - 1]
   return [
     ...pictureSteps,
+    ...before,
     {
       id: 'open-export',
       text: 'Click **Export Project…**, at the top of the window.',

@@ -3,7 +3,9 @@ import { clipProject, entry, shownId } from '../../test/walkthroughWorld'
 import { currentStep } from './engine'
 import type { Walkthrough } from './engine'
 import {
+  COPY_CHAPTERS_WALKTHROUGH,
   EXPORT_AUDIO_WALKTHROUGH,
+  EXPORT_CHAPTERS_WALKTHROUGH,
   EXPORT_GIF_WALKTHROUGH,
   EXPORT_LIMIT_WALKTHROUGH,
   EXPORT_OUTPUT_WALKTHROUGH,
@@ -60,6 +62,42 @@ describe('plugin format walkthroughs (#1307, batch 13)', () => {
         expect(at(EXPORT_GIF_WALKTHROUGH, { on, page, acknowledged }).id).toBe('finish')
       }
     }
+  })
+})
+
+describe('chapter walkthroughs (#1307, batch 18)', () => {
+  const DIALOG = '.export-dialog-actions'
+  const NAME = '.preview-marker-naming input'
+  const chosen = '[data-testid="export-scope-chapters"]:checked'
+  const idAt = (walkthrough: Walkthrough, { time, page = [], acknowledged = [] }: { time?: number; page?: string[]; acknowledged?: string[] } = {}) =>
+    shownId(
+      currentStep(
+        walkthrough,
+        clipProject(
+          { entries: [entry({ id: 'e1' })], markers: time === undefined ? [] : [{ id: 'm', time, name: 'Intro' }] },
+          page,
+          acknowledged,
+        ),
+      ),
+    )
+
+  it.each([
+    [EXPORT_CHAPTERS_WALKTHROUGH, 'choose-each-chapter', 'chapter-files'],
+    [COPY_CHAPTERS_WALKTHROUGH, 'copy-chapter-list', 'copy-chapter-list'],
+  ])('$id: a chapter first, unless there is one the export would have, then the dialog', (walkthrough, first, last) => {
+    expect(idAt(walkthrough)).toBe('open-frame-menu')
+    expect(idAt(walkthrough, { page: ['.source-preview'] })).toBe('back-to-sequence')
+    // A marker on the video's very end starts no chapter.
+    expect(idAt(walkthrough, { time: 10 })).toBe('open-frame-menu')
+    expect(idAt(walkthrough, { time: 4, page: [NAME] })).toBe('name-chapter')
+    expect(idAt(walkthrough, { time: 4, page: ['.source-preview'] })).toBe('open-export')
+    expect(idAt(walkthrough, { time: 4, page: [DIALOG] })).toBe(first)
+    // Passed: neither closing the dialog nor removing the marker brings anything back.
+    for (const page of [[DIALOG], [NAME], []]) expect(idAt(walkthrough, { page, acknowledged: [`${last}@`] })).toBe('finish')
+  })
+
+  it('Each chapter chosen, then how the files are named', () => {
+    expect(idAt(EXPORT_CHAPTERS_WALKTHROUGH, { time: 4, page: [DIALOG, chosen] })).toBe('chapter-files')
   })
 })
 

@@ -3,7 +3,7 @@ import { markersOf, totalDuration } from '../timeline'
 import { allOf, isStepDone } from './engine'
 import type { Walkthrough, WalkthroughStep, WalkthroughTarget, WalkthroughWorld } from './engine'
 import { PREVIEW_CLIP_WALKTHROUGH } from './mediaLibrary'
-import { frameMenuSteps, pictureSteps, SEEK_BAR, sequenceShownStep, twoClipsSteps } from './sequences'
+import { chapterMarkerSteps, inTransport, MARKED_RANGE, markRangeSteps, pictureSteps, sequenceShownStep, twoClipsSteps } from './sequences'
 
 /**
  * The walkthroughs of the guide's **Preview and playback** page
@@ -14,11 +14,6 @@ import { frameMenuSteps, pictureSteps, SEEK_BAR, sequenceShownStep, twoClipsStep
  * before it comes back. The marks, Loop and the review speed are there to be
  * turned off again, which would otherwise read as going backwards.
  */
-
-/** A control of the Preview's transport, by accessible name. */
-const inTransport = (name: string, state = ''): WalkthroughTarget => ({
-  selector: `.preview-controls [aria-label="${name}"]${state}`,
-})
 
 /** The opening: something on the sequence, and the Preview showing it, until `last` is passed. */
 const openingBefore = (last: WalkthroughStep): WalkthroughStep[] => [
@@ -59,8 +54,6 @@ export const JUMP_TO_CUTS_WALKTHROUGH: Walkthrough = {
     'Done: **↑** and **↓** do the same from the keyboard. They also stop at the video\'s start and end, at both edges of a transition and at every chapter marker.',
 }
 
-/** The amber span between the marks, there once the in mark lies before the out mark. */
-const MARKED_RANGE: WalkthroughTarget = { selector: '.preview-seek .preview-marked-range' }
 const CLEAR_MARKS: WalkthroughTarget = { selector: '.preview-controls > button', text: '✕ Marks' }
 
 const markedRangeStep: WalkthroughStep = {
@@ -71,7 +64,6 @@ const markedRangeStep: WalkthroughStep = {
   next: true,
   done: () => true,
 }
-const rangePassed = (world: WalkthroughWorld): boolean => isStepDone(markedRangeStep, world) || world.present(MARKED_RANGE)
 
 /** **Export marks** (#1307, batch 15): **⇥** and **⇤**, each at the playhead, then the range they mark, with **Next**. */
 export const EXPORT_MARKS_WALKTHROUGH: Walkthrough = {
@@ -80,20 +72,10 @@ export const EXPORT_MARKS_WALKTHROUGH: Walkthrough = {
   guide: { section: 'preview-and-playback', anchor: 'export-marks' },
   steps: [
     ...openingBefore(markedRangeStep),
-    {
-      id: 'mark-in',
-      text: 'Click the seek bar where your range should start, then press **⇥** to mark it.',
-      panel: 'preview',
-      target: () => allOf(inTransport('Mark in'), [SEEK_BAR]),
-      done: (world) => rangePassed(world) || world.present({ selector: '.preview-seek .preview-mark-in' }),
-    },
-    {
-      id: 'mark-out',
-      text: 'Now click the seek bar further along, where the range should end, and press **⇤**.',
-      panel: 'preview',
-      target: () => allOf(inTransport('Mark out'), [SEEK_BAR]),
-      done: rangePassed,
-    },
+    ...markRangeSteps((world) => isStepDone(markedRangeStep, world), {
+      markIn: 'Click the seek bar where your range should start, then press **⇥** to mark it.',
+      markOut: 'Now click the seek bar further along, where the range should end, and press **⇤**.',
+    }),
     markedRangeStep,
   ],
   finish:
@@ -162,7 +144,6 @@ const markerStep: WalkthroughStep = {
 /** Whether a chapter marker shows under the seek bar: one past the video's end is kept, but not drawn (#487). */
 const hasMarker = (world: WalkthroughWorld): boolean =>
   isStepDone(markerStep, world) || markersOf(world.timeline).some((marker) => marker.time <= totalDuration(world.timeline))
-const MARKER_NAME: WalkthroughTarget = { selector: '.preview-marker-naming input' }
 
 /** **Chapter markers** (#1307, batch 15): **Frame ▾** › **Add chapter marker at playhead**, its name, then its tick, with **Next**. */
 export const CHAPTER_MARKERS_WALKTHROUGH: Walkthrough = {
@@ -171,17 +152,7 @@ export const CHAPTER_MARKERS_WALKTHROUGH: Walkthrough = {
   guide: { section: 'preview-and-playback', anchor: 'chapter-markers' },
   steps: [
     ...openingBefore(markerStep),
-    ...frameMenuSteps('Add chapter marker at playhead', hasMarker, {
-      open: 'Click the seek bar where a chapter should begin, then click **Frame ▾**.',
-      also: [SEEK_BAR],
-    }),
-    {
-      id: 'name-chapter',
-      text: 'Type the chapter\'s name, then press **Enter**. **Esc** keeps the name it has.',
-      panel: 'preview',
-      target: () => MARKER_NAME,
-      done: (world) => isStepDone(markerStep, world) || !world.present(MARKER_NAME),
-    },
+    ...chapterMarkerSteps(hasMarker, (world) => isStepDone(markerStep, world)),
     markerStep,
   ],
   finish:

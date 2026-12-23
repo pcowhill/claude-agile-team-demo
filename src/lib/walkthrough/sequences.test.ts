@@ -30,6 +30,7 @@ import {
   clipPictureOpeningSteps,
   clipTimingOpeningSteps,
   effectMenuSteps,
+  hasCutClip,
   hasSplitClip,
   inspectorGroupStep,
   inspectorOnClipSteps,
@@ -275,6 +276,21 @@ describe('the Timing group, the Playhead sequence and a clip cut in two (#1307, 
     // A still split in two is not a clip.
     const stills = [entry({ id: 's1', kind: 'image', outPoint: 4 }), entry({ id: 's2', kind: 'image', inPoint: 4 })]
     expect(hasSplitClip(world({ timeline: { entries: stills } }))).toBe(false)
+  })
+
+  it('a part cut out of a clip leaves two parts of it side by side with a gap in the source; by entry, only its own', () => {
+    const parts = [entry({ id: 'a', outPoint: 3 }), entry({ id: 'b', inPoint: 5 })]
+    const other = entry({ id: 'c', clipId: 'clip-c' })
+    const cut = world({ timeline: { entries: [...parts, other] } })
+    expect(hasCutClip(cut)).toBe(true)
+    expect(['a', 'b', 'c'].map((id) => hasCutClip(cut, id))).toEqual([true, true, false])
+    // Neither a split, two whole copies, nor parts in the other order.
+    for (const entries of [halves, [entry({ id: 'a' }), entry({ id: 'b' })], parts.toReversed(), [parts[0], other, parts[1]]]) {
+      expect(hasCutClip(world({ timeline: { entries } }))).toBe(false)
+    }
+    expect(hasSplitClip(cut)).toBe(false)
+    const split = world({ timeline: { entries: [...halves, other] } })
+    expect([...halves.map(({ id }) => id), 'c'].map((id) => hasSplitClip(split, id))).toEqual([true, true, false])
   })
 })
 

@@ -35,6 +35,9 @@ export function freezeClipName(sequenceTime: number): string {
   return `Freeze ${formatDuration(Math.max(0, sequenceTime))}.png`
 }
 
+/** Whether a name is one `freezeClipName` gives: the guide walkthrough (#1307) knows a freeze's still by it. */
+export const isFreezeClipName = (name: string): boolean => /^Freeze [\d:]+\.png$/.test(name)
+
 /**
  * The library clip a captured frame becomes: an ordinary image clip (#137)
  * holding the PNG under a fresh object URL, exactly as `extractAudioClip`

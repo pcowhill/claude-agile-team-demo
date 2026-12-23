@@ -1,13 +1,14 @@
 import { GIF_FRAME_RATE, GIF_MAX_DIMENSION } from '../../plugins/gifLimits'
 import { APNG_FRAME_RATE, APNG_MAX_DIMENSION, WEBP_FRAME_RATE, WEBP_MAX_DIMENSION } from '../../plugins/moreFormatsLimits'
-import type { Walkthrough, WalkthroughStep, WalkthroughTarget } from './engine'
+import { markersOf, totalDuration } from '../timeline'
+import type { Walkthrough, WalkthroughStep, WalkthroughTarget, WalkthroughWorld } from './engine'
 import { isStepDone } from './engine'
-import { EXPORT_BUTTON, exportDialogSteps, inExportDialog, withPlugin } from './sequences'
+import { chapterMarkerSteps, EXPORT_BUTTON, exportDialogSteps, inExportDialog, sequenceShownStep, withPlugin } from './sequences'
 
 /**
  * The walkthroughs of the guide's **Export** page (`export.md`): the
  * dialog's own controls (#1307, batch 5), and the formats that come with a
- * plugin (batch 13). None asks for **Export** to be
+ * plugin (batch 13), and chapters (batch 18). None asks for **Export** to be
  * pressed: that opens the browser's Save window, or starts a download, and
  * a bubble cannot follow into either.
  */
@@ -155,6 +156,62 @@ export const EXPORT_RANGE_WALKTHROUGH: Walkthrough = {
   ]),
   finish:
     'Done: **Export** makes a file of that range, in any format. With an in and an out mark set in the **Preview**, **Marked range** is offered here too.',
+}
+
+/** Whether the project has a chapter to export: a marker before the video's end (`chapterSpans`). */
+const hasChapter = (world: WalkthroughWorld): boolean =>
+  markersOf(world.timeline).some((marker) => marker.time < totalDuration(world.timeline))
+
+/**
+ * The dialog open on a project with a chapter marker (#1307, batch 18), one
+ * added on the way when there is none, then `steps`. Once the last is
+ * passed, removing the marker brings nothing back.
+ */
+function chapterDialogSteps(steps: readonly WalkthroughStep[]): WalkthroughStep[] {
+  const passed = (world: WalkthroughWorld): boolean => isStepDone(steps[steps.length - 1], world)
+  const marked = (world: WalkthroughWorld): boolean => passed(world) || hasChapter(world)
+  return exportDialogSteps(steps, [sequenceShownStep(marked), ...chapterMarkerSteps(marked, passed)])
+}
+
+const EACH_CHAPTER = '[data-testid="export-scope-chapters"]'
+const chapterFilesStep = exportSetting(
+  'chapter-files',
+  'This line says how the files will be named: **NN** is each chapter\'s number, and **Name** the name you gave its marker. Press **Next**.',
+  { selector: '[data-testid="export-chapter-naming"]' },
+)
+
+/** **Exporting each chapter as its own file** (#1307, batch 18): **Each chapter** in **Range**, then how its files are named. */
+export const EXPORT_CHAPTERS_WALKTHROUGH: Walkthrough = {
+  id: 'export-chapters',
+  title: 'Each chapter',
+  guide: { section: 'export', anchor: 'exporting-each-chapter-as-its-own-file' },
+  steps: chapterDialogSteps([
+    {
+      id: 'choose-each-chapter',
+      text: 'Under **Range**, choose **Each chapter**. It says how many files that makes.',
+      target: () => ({ selector: `.export-range-options .export-format-option:has(${EACH_CHAPTER})` }),
+      done: (world) => isStepDone(chapterFilesStep, world) || world.present({ selector: `${EACH_CHAPTER}:checked` }),
+    },
+    chapterFilesStep,
+  ]),
+  finish:
+    'Done: press **Export** when you are ready, and each chapter is saved as a file of its own. The dialog stays open and lists what it saved.',
+}
+
+/** **Copying a chapter list** (#1307, batch 18): **Copy chapter list** in **Range**, with **Next**. */
+export const COPY_CHAPTERS_WALKTHROUGH: Walkthrough = {
+  id: 'copy-chapters',
+  title: 'Copy chapter list',
+  guide: { section: 'export', anchor: 'copying-a-chapter-list' },
+  steps: chapterDialogSteps([
+    exportSetting(
+      'copy-chapter-list',
+      'Press **Copy chapter list**. It copies the time and name of every chapter inside the **Range** chosen above it, and says so beside the button. Then press **Next**.',
+      { selector: '.export-chapter-row' },
+    ),
+  ]),
+  finish:
+    'Done: paste the list into your video\'s description, on YouTube for example. **Cancel** closes the dialog, since there is no need to export for this.',
 }
 
 const soundStep = exportSetting(
@@ -310,6 +367,8 @@ export const EXPORT_WALKTHROUGHS: readonly Walkthrough[] = [
   EXPORT_OUTPUT_WALKTHROUGH,
   EXPORT_LIMIT_WALKTHROUGH,
   EXPORT_RANGE_WALKTHROUGH,
+  EXPORT_CHAPTERS_WALKTHROUGH,
+  COPY_CHAPTERS_WALKTHROUGH,
   EXPORT_AUDIO_WALKTHROUGH,
   EXPORT_GIF_WALKTHROUGH,
   EXPORT_WEBP_WALKTHROUGH,
