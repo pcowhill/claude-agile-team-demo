@@ -281,16 +281,18 @@ test('beside a number or a bracket, and in Arabic, what is typed stands as the f
     return { preview: shown, saved: await readFile((await (await downloadPromise).path())!) }
   }
   const measured: string[] = []
-  // `typed` of the text's characters, on the `turn`th letter of `letters`.
+  // `typed` of the text's characters show `progress` through the entrance:
+  // by default, in the middle of the last one's turn.
   // The last typed Arabic letters are ones whose ink stays within their own
   // width: a reh's tip does not, and the export cuts it (`typedStretches`).
-  for (const { what, text, typed, turn = typed, letters = text.length } of [
+  for (const { what, text, typed, progress = (typed - 0.5) / text.length } of [
     { what: 'a Hebrew word before a number', text: '\u05d7\u05dd\u05d4\u05ea 25', typed: 3 },
     { what: 'an Arabic word before a number', text: '\u0628\u0627\u0628 25', typed: 3 },
     { what: 'a number between two Hebrew words', text: '\u05d7\u05dd 25 \u05d4\u05ea', typed: 4 },
     { what: 'a bracketed Hebrew word', text: '\u05d7\u05dd (\u05d4\u05ea)', typed: 5 },
     { what: 'an Arabic word whose letters join', text: '\u0645\u0631\u062d\u0628\u0627', typed: 3 },
-    { what: 'a lam and an alef, drawn as one shape', text: '\u0633\u0644\u0627\u0645', typed: 3, turn: 2, letters: 3 },
+    // Three letters, the second of them two characters; as four, only the lam would show here.
+    { what: 'a lam and an alef, drawn as one shape', text: '\u0633\u0644\u0627\u0645', typed: 3, progress: 0.4 },
   ]) {
     await content.fill(text)
     await content.blur()
@@ -298,8 +300,7 @@ test('beside a number or a bracket, and in Arabic, what is typed stands as the f
     await expect(preview).toHaveText(text)
     await expect(preview.locator('.preview-text-untyped')).toHaveCount(0)
     const whole = await pictures()
-    // In the middle of the last typed letter's turn.
-    await seekTo(page, STARTS + (ENTRANCE * (turn - 0.5)) / letters)
+    await seekTo(page, STARTS + ENTRANCE * progress)
     await expect(preview.locator('.preview-text-untyped')).toHaveText(text.slice(typed))
     const part = await pictures()
 
