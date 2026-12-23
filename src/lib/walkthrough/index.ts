@@ -6,9 +6,11 @@ import { GRAPHICAL_TIMELINE_WALKTHROUGHS } from './graphicalTimeline'
 import { MEDIA_LIBRARY_WALKTHROUGHS } from './mediaLibrary'
 import { PLUGINS_WALKTHROUGHS } from './plugins'
 import { PREVIEW_AND_PLAYBACK_WALKTHROUGHS } from './previewAndPlayback'
+import { PROJECTS_WALKTHROUGHS } from './projects'
 import { SHAPES_AND_ANNOTATIONS_WALKTHROUGHS } from './shapesAndAnnotations'
 import { TEXT_AND_SUBTITLES_WALKTHROUGHS } from './textAndSubtitles'
 import { TIMELINE_LIST_WALKTHROUGHS } from './timelineList'
+import { UNDO_REDO_WALKTHROUGHS } from './undoRedo'
 
 /** Every walkthrough, a list per guide page (#1345). */
 export const WALKTHROUGHS: readonly Walkthrough[] = [
@@ -20,6 +22,8 @@ export const WALKTHROUGHS: readonly Walkthrough[] = [
   ...SHAPES_AND_ANNOTATIONS_WALKTHROUGHS,
   ...AUDIO_WALKTHROUGHS,
   ...PREVIEW_AND_PLAYBACK_WALKTHROUGHS,
+  ...UNDO_REDO_WALKTHROUGHS,
+  ...PROJECTS_WALKTHROUGHS,
   ...EXPORT_WALKTHROUGHS,
   ...PLUGINS_WALKTHROUGHS,
 ]

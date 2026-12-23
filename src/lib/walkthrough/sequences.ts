@@ -74,7 +74,7 @@ function hasVideoClip(world: WalkthroughWorld): boolean {
 /** The Sample media plugin's catalog id (`src/plugins/catalog.ts`, #1305). */
 export const SAMPLE_MEDIA_PLUGIN = 'sample-media'
 
-/** The header's File ▾, where Plugins… is. */
+/** The header's File ▾, where Plugins… and Save As… are. */
 const FILE_MENU_TARGET: WalkthroughTarget = { selector: '.project-file-menu > .menu-trigger' }
 const FILE_MENU = '[role="menu"][aria-label="File menu"]'
 /** The Plugins dialog (`PluginManager.tsx`), named by its heading, so found by its class. */
@@ -97,11 +97,14 @@ function enablePluginTarget(world: WalkthroughWorld, name: string): WalkthroughT
   return world.present(enable) ? enable : openPluginsTarget(world)
 }
 
-/** The way to the Plugins dialog: File ▾ while it is closed, then its Plugins…. */
-export function openPluginsTarget(world: WalkthroughWorld): WalkthroughTarget {
-  if (world.present({ selector: FILE_MENU })) return { selector: `${FILE_MENU} [role="menuitem"]`, text: 'Plugins…' }
+/** The way to an item of **File ▾**: the menu's button while it is closed, then the item. */
+export function fileMenuTarget(world: WalkthroughWorld, item: string): WalkthroughTarget {
+  if (world.present({ selector: FILE_MENU })) return { selector: `${FILE_MENU} [role="menuitem"]`, text: item }
   return FILE_MENU_TARGET
 }
+
+/** The way to the Plugins dialog: File ▾ while it is closed, then its Plugins…. */
+export const openPluginsTarget = (world: WalkthroughWorld): WalkthroughTarget => fileMenuTarget(world, 'Plugins…')
 
 /** A plugin a walkthrough needs: its catalog id and name (`src/plugins/catalog.ts`), and the step that asks for it. */
 interface NeededPlugin {

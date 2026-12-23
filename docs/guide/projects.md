@@ -12,7 +12,7 @@ A project is the library's clip list and the whole timeline, kept in a {{PROJECT
 
 Renaming is an edit like any other: the **💾** button shows the unsaved dot, and [Undo](undo-redo.md#undo-and-redo) takes the new name back. The title is saved in the project file and in the [autosave](#autosave-and-restore-last-session), so **Open Project…** and **Restore** bring it back. A file that has no title, because it was saved before titles existed or the project was never named, opens titled with the file's name without its extension: *Trip*{{PROJECT_FILE_EXTENSION}} opens as *Trip*, shown in white as a named project. [New Project](#new-project) starts at *Untitled project* again. The title is also the name [Save and Save As…](#save-and-save-as) suggest for the file.
 
-**Related.** [Save and Save As…](#save-and-save-as) · [Open Project… and re-linking media](#open-project-and-re-linking-media)
+**Related.** [Save and Save As…](#save-and-save-as) · [Open Project… and re-linking media](#open-project-and-re-linking-media) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## New Project
 
@@ -34,7 +34,7 @@ Renaming is an edit like any other: the **💾** button shows the unsaved dot, a
 
 The **💾** button carries a **●** while the project has unsaved changes and the dot disappears on save. Saving is not an edit and does not touch the undo history.
 
-**Related.** [Embedded media or references only](#embedded-media-or-references-only) · [Save the project](quick-start.md#8-save-the-project)
+**Related.** [Embedded media or references only](#embedded-media-or-references-only) · [Save the project](quick-start.md#8-save-the-project) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 **Shortcuts.** Ctrl+S / Cmd+S saves.
 
@@ -51,7 +51,7 @@ The **💾** button carries a **●** while the project has unsaved changes and 
 
 Either way the file holds the whole arrangement: every element, trim, transition, effect and setting on the timeline, the [project title](#the-project-title), the names you gave clips and elements, the canvas preset, the default subtitle style, [chapter markers](preview-and-playback.md#chapter-markers), and the names of any plugins the project relies on. A project opened from an embedded file re-saves embedded, and one opened from a references file re-saves with references, until Save As… says otherwise. Recordings can only travel in an embedded file; see [Recordings and project files](recording.md#recordings-and-project-files).
 
-**Related.** [Save and Save As…](#save-and-save-as) · [What is saved where](concepts.md#what-is-saved-where)
+**Related.** [Save and Save As…](#save-and-save-as) · [What is saved where](concepts.md#what-is-saved-where) · [Show me in my project](panels.md#walkthroughs-show-me-in-my-project), the walkthrough at the top of this section
 
 ## Open Project… and re-linking media
 
