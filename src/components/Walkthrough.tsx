@@ -179,6 +179,8 @@ export function Walkthrough({
   // bubble it took hold.
   const movedRef = useRef<MovedBubble | null>(null)
   const dragRef = useRef<{ pointerId: number; dx: number; dy: number } | null>(null)
+  // Whether the pointer is down on the bubble, which then stays where it is.
+  const pressedRef = useRef(false)
   // A plugin turned on or off is a change the steps read (#1306: the
   // opening waits for Sample media), so it re-renders the walkthrough.
   const pluginsVersion = useSyncExternalStore(runtime.subscribe, () => runtime.version)
@@ -294,6 +296,29 @@ export function Walkthrough({
     return () => window.clearTimeout(timer)
   }, [key])
 
+  // A bubble that is pressed holds still until the release (#1411). Pressing
+  // **Next** takes the focus off the field the step points at, which commits
+  // it, and what it commits can move the field: a new name of fewer lines in
+  // the Inspector's heading moves it up by one. The bubble would follow, and
+  // the release land beside the button, so the press would do nothing.
+  // Every press is read, so one whose release never came ends at the next.
+  useEffect(() => {
+    const press = (event: PointerEvent) => {
+      pressedRef.current = event.button === 0 && bubbleRef.current?.contains(event.target as Node) === true
+    }
+    const release = () => {
+      pressedRef.current = false
+    }
+    window.addEventListener('pointerdown', press, true)
+    window.addEventListener('pointerup', release, true)
+    window.addEventListener('pointercancel', release, true)
+    return () => {
+      window.removeEventListener('pointerdown', press, true)
+      window.removeEventListener('pointerup', release, true)
+      window.removeEventListener('pointercancel', release, true)
+    }
+  }, [])
+
   // Follow the control as panels resize and lists scroll: one read a frame
   // while the walkthrough runs, written straight to the two elements. Only
   // the part of the control its panel shows counts (#1309): the outline is
@@ -351,7 +376,7 @@ export function Walkthrough({
           bubble.style.top = `${within(moved.top, window.innerHeight - bubble.offsetHeight)}px`
           bubble.dataset.side = 'moved'
           arrow.hidden = true
-        } else {
+        } else if (!pressedRef.current) {
           const size = { width: bubble.offsetWidth, height: bubble.offsetHeight }
           const beside = shown === null ? null : placeBubble(shown, size, view, openMenus())
           // Nothing to sit beside, or no side with room, as when the step

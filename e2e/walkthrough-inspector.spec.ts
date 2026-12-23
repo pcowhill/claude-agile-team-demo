@@ -97,6 +97,38 @@ test.describe('inspector walkthroughs (#1307)', () => {
     await expect(block(page).locator('.tt-block-name')).toHaveText(CLIP)
   })
 
+  test('Next still takes a press when the name it commits moves the field: the bubble holds still until the release', async ({ page }) => {
+    await startWalkthrough(page, 'inspector/the-name-and-content-fields', 'The Name and Content fields')
+    await block(page).dblclick()
+    const name = inspector(page).getByRole('textbox', { name: /^Name of / })
+    await expectPointsAt(page, 'edit-name', [name])
+    // Clicks go through a bubble that has just moved, until it settles.
+    await expect(bubble(page)).not.toHaveAttribute('data-settling')
+    const button = bubble(page).getByRole('button', { name: 'Next', exact: true })
+    const boxes = async () => ({ field: (await name.boundingBox())!, button: (await button.boundingBox())! })
+    // Pressed on Next, once the name is committed and the page has drawn it.
+    const pressAfterTyping = async (text: string) => {
+      const before = await boxes()
+      await name.fill(text)
+      await page.mouse.move(before.button.x + before.button.width / 2, before.button.y + before.button.height / 2)
+      await page.mouse.down()
+      await expect(inspector(page).locator('.inspector-name')).toHaveText(text)
+      await page.evaluate(() => new Promise((drawn) => requestAnimationFrame(() => requestAnimationFrame(drawn))))
+      const after = await boxes()
+      // The heading takes more or fewer lines, far enough to miss the button.
+      expect(Math.abs(after.field.y - before.field.y)).toBeGreaterThan(before.button.height / 2)
+      expect(after.button).toEqual(before.button)
+    }
+    await pressAfterTyping('The opening shot of the harbour, taken at dawn from the pier')
+    // Let go elsewhere, nothing is pressed, and the bubble goes back beside the field.
+    await page.mouse.move(5, 5)
+    await page.mouse.up()
+    await expectPointsAt(page, 'edit-name', [name])
+    await pressAfterTyping('Dawn')
+    await page.mouse.up()
+    await expectFinish(page, 'a new name, or new words')
+  })
+
   test('Several elements at once: a second clip, both selected, their shared settings; one selected goes back', async ({ page }, testInfo) => {
     await startWalkthrough(page, 'inspector/several-elements-at-once', 'Several elements at once')
     await expectPointsAt(page, 'add-second-clip', [add(page)])
