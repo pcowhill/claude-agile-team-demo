@@ -10,11 +10,13 @@ import {
   ARROW_WALKTHROUGH,
   BADGE_WALKTHROUGH,
   DRAW_ON_WALKTHROUGH,
+  DRAW_SHAPES_WALKTHROUGH,
   GROUP_SHAPES_WALKTHROUGH,
   PROGRESS_BAR_WALKTHROUGH,
   SHAPE_GROUP_WALKTHROUGH,
   SHAPE_STYLE_WALKTHROUGH,
   SHAPE_TIMING_WALKTHROUGH,
+  STYLE_IN_EDITOR_WALKTHROUGH,
 } from './shapesAndAnnotations'
 
 /**
@@ -106,6 +108,37 @@ describe('shape walkthroughs (#1307, batch 9)', () => {
       'badge-centre',
       inList(`Centre X of Badge 2 of ${second} (0 to 1)`),
     ])
+  })
+
+  it('drawing in the editor: done once a group that was there has a shape that was not, and Undo goes back', () => {
+    const tools = [inList(`Add a shape to ${GROUP}`), inList(`Draw the shapes of ${GROUP} visually`), `${LIST} .shape-editor`]
+    const at = (groups: ShapeGroup[], remembered: string[] = [], page = tools) => {
+      const step = currentStep(DRAW_SHAPES_WALKTHROUGH, { ...clipProject({ entries: [entry({ id: 'e1' })], shapeGroups: groups }, page), remembered: new Set(remembered) })
+      return step.kind === 'finish' ? 'finish' : step.step.id
+    }
+    const one = group('g1', [ellipse])
+    expect(at([one], [], tools.slice(0, 2))).toBe('open-editor')
+    expect(at([one])).toBe('pick-tool')
+    expect(at([one], ['g1', 's1'], [...tools, `${LIST} .shape-editor .shape-editor-tools [aria-pressed="true"]:not([aria-label="Select tool"])`])).toBe('draw-shape')
+    expect(at([group('g1', [ellipse, rectangle])], ['g1', 's1'])).toBe('finish')
+    // The first shape deleted afterwards leaves it done.
+    expect(at([group('g1', [rectangle])], ['g1', 's1'])).toBe('finish')
+    // The group undone and another added has nothing drawn in it.
+    expect(at([group('g2', [rectangle])], ['g1', 's1'])).toBe('pick-tool')
+  })
+
+  it('styling in the editor: a second shape only when the group has one, then the selection, the bar and the order', () => {
+    const editor = `${LIST} .shape-editor`
+    const selected = `${editor} [data-selected="true"]`
+    const at = (shapes: Shape[], page: string[], acknowledged: string[] = []) =>
+      shown(STYLE_IN_EDITOR_WALKTHROUGH, { shapeGroups: [group('g1', shapes)] }, page, acknowledged)
+    const two = [ellipse, rectangle]
+    expect(at([ellipse], [editor])[0]).toBe('pick-tool')
+    expect(at(two, [editor])[0]).toBe('select-shape')
+    expect(at(two, [editor, selected])).toEqual(['style-shapes', `${editor} .shape-editor-style`])
+    expect(at(two, [editor, selected], ['style-shapes@'])[0]).toBe('order-shapes')
+    // Passed, the editor may close.
+    expect(at(two, [], ['style-shapes@', 'order-shapes@'])).toBe('finish')
   })
 
   it('the progress bar: Add ▾, then its place and its colours', () => {
