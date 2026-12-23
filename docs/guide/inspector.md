@@ -56,7 +56,7 @@ A **video or image overlay**:
 
 - **Timing**: when it starts, and its In and Out on a video overlay or how long it shows on an image overlay.
 - **Placement**: its **Rect** fields, and **Adjust visually…**.
-- **Audio**: Volume, Mute and the fades, on a video overlay.
+- **Audio**: Volume, Mute, [Clean up voice](audio.md#clean-up-voice) and the fades, on a video overlay.
 - **Picture**: the overlay's Picture ▸ treatments, which add its [shape mask](editing-video.md#shape-mask), [border](editing-video.md#overlay-border) and [shadow](editing-video.md#overlay-shadow).
 - **Effects**: its zooms, [Moves](editing-video.md#overlay-move), speed segments, pauses, picture effects and volume changes, and **+ Effect ▾**.
 
