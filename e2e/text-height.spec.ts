@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import { chooseFromFileMenu } from './fileMenu'
 import { chooseFromFrameMenu } from './frameMenu'
-import { ADD_SLATE, ADD_TEXT, chooseFromAddMenu } from './timelineMenu'
+import { ADD_TEXT, chooseFromAddMenu } from './timelineMenu'
 
 type Page = import('@playwright/test').Page
 
@@ -21,6 +21,8 @@ type Page = import('@playwright/test').Page
 const TEXT = 'text overlay at position 1'
 /** A quarter of the frame's height a line, so a gap is many pixels. */
 const SIZE = 0.25
+/** The saved frame's height, and what the readings are in pixels of. */
+const LINES = 1080
 
 interface Extent {
   /** The letters' top and bottom edges, in fractions of the frame's height. */
@@ -80,13 +82,24 @@ test('a text stands at the same height in a saved frame as in the Preview, in ea
   browserName,
 }) => {
   test.setTimeout(120_000)
-  // Very large, for a Preview frame of about 1050 px: the browser lays its
-  // lines out in whole CSS pixels, up to 2 px from their exact place, and on
-  // a 450 px frame that alone reads as 1.3 px of the saved frame's 360.
+  // Very large, for a Preview frame of about 1050 px. The browser lays its
+  // lines out in whole CSS pixels, up to 2 px from their exact place, and in
+  // a 450 px frame that alone is up to 4 px of 1080.
   await page.setViewportSize({ width: 3200, height: 2200 })
   await page.goto('./')
-  await chooseFromAddMenu(page, ADD_SLATE)
-  await page.getByLabel('Color of Color slate at position 1').fill('#000000')
+  // A black picture gives the frame its size. A canvas reports a font's box
+  // in whole pixels, which on a slate's 360 lines is a coarser reading.
+  const black = await page.evaluate((height) => {
+    const canvas = document.createElement('canvas')
+    canvas.width = (height * 16) / 9
+    canvas.height = height
+    canvas.getContext('2d')!.fillRect(0, 0, canvas.width, height)
+    return canvas.toDataURL('image/png').split(',')[1]
+  }, LINES)
+  await page
+    .getByTestId('clip-file-input')
+    .setInputFiles([{ name: 'black.png', mimeType: 'image/png', buffer: Buffer.from(black, 'base64') }])
+  await page.getByRole('button', { name: 'Add black.png to timeline' }).click()
   await chooseFromAddMenu(page, ADD_TEXT)
   const size = page.getByRole('spinbutton', { name: `Size of ${TEXT} (fraction of frame height)` })
   await size.fill(String(SIZE))
@@ -113,21 +126,21 @@ test('a text stands at the same height in a saved frame as in the Preview, in ea
       await page.evaluate(() => new Promise((resolve) => requestAnimationFrame(() => requestAnimationFrame(resolve))))
       const [preview, saved] = [await lettersInPreview(page), await lettersInSavedFrame(page)]
       // In pixels of the saved frame, down from where the Preview has them.
-      apart[`${font}, ${lines}`] = ((saved.top + saved.bottom - preview.top - preview.bottom) / 2) * 360
+      apart[`${font}, ${lines}`] = ((saved.top + saved.bottom - preview.top - preview.bottom) / 2) * LINES
       // The same letters in both, at one size.
       const heights = [preview, saved].map(({ top, bottom }) => bottom - top)
-      expect(Math.abs(heights[0] - heights[1]) * 360, `${font}, ${lines}: the letters' height`).toBeLessThan(1.5)
+      expect(Math.abs(heights[0] - heights[1]) * LINES, `${font}, ${lines}: the letters' height`).toBeLessThan(5)
     }
   }
   console.log(
-    `[${browserName}] saved frame against the Preview, px of 360: ${Object.entries(apart)
+    `[${browserName}] saved frame against the Preview, px of ${LINES}: ${Object.entries(apart)
       .map(([what, px]) => `${what} ${px.toFixed(2)}`)
       .join('; ')}`,
   )
-  // 0 when the app is right. What is left is the Preview's whole CSS pixels
-  // (2 in 1050) and the canvas's: at 90 px a letter, it reports the font's
-  // box and places the baseline in whole pixels, up to half a pixel each.
+  // 0 when the app is right. Measured under 1. The bound is the Preview's
+  // grid, 2 CSS px of its 1050; the em square's middle, which the export drew
+  // on before, was 18 to 22 px out in all of these but Monospace.
   for (const [what, px] of Object.entries(apart)) {
-    expect(Math.abs(px), `${what}: how far from the Preview's height, in px of 360`).toBeLessThan(1)
+    expect(Math.abs(px), `${what}: how far from the Preview's height, in px of ${LINES}`).toBeLessThan(2)
   }
 })

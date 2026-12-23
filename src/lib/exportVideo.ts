@@ -638,7 +638,7 @@ export function textDraw(
  * A browser centres the font's ascent and descent in a line's height, so
  * the baseline stands half their difference below the line's centre. How
  * far that is differs from font to font: `textBaseline = 'middle'` is the
- * middle of the em square instead, and drew the letters up to 9 % of the
+ * middle of the em square instead, and drew the letters up to 8 % of the
  * type size above where the preview shows them. A browser whose canvas does
  * not report the font's box falls back to that.
  */
