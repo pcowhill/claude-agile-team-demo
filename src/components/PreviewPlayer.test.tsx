@@ -1260,6 +1260,45 @@ describe('PreviewPlayer', () => {
         expect(screen.getByTestId('preview-position')).toHaveTextContent('0:06 / 0:09')
       })
 
+      it('a track, an overlay and an incoming clip whose seek is slow are left to finish it, then brought back in step (#1439)', () => {
+        const source = { clipId: 'c9', name: 'talk.webm', duration: 30, offset: 0, inPoint: 0, outPoint: 9 }
+        const timeline: TimelineState = {
+          entries: [stillEntry, { ...videoEntry, inPoint: 0 }],
+          transitions: [{ beforeId: 's1', afterId: 'v1', type: 'crossfade', duration: 4 }],
+          audioTracks: [{ ...source, id: 't1', url: 'blob:voice' }],
+          videoOverlays: [{ ...source, id: 'o1', url: 'blob:cam', x: 0, y: 0, width: 0.5, height: 0.5 }],
+        }
+        let seeking = false
+        vi.spyOn(HTMLMediaElement.prototype, 'seeking', 'get').mockImplementation(() => seeking)
+        render(<PreviewPlayer timeline={timeline} />)
+        fireEvent.click(screen.getByRole('button', { name: 'Play preview' }))
+        // The seeks they started with are done at once.
+        runTick()
+        // Into the overlap, which starts at 1 s, so all three play.
+        now = 1000
+        runTick()
+        const incoming = screen.getByTestId('preview-video-incoming') as HTMLVideoElement
+        fireEvent(incoming, new Event('loadedmetadata'))
+        const elements = [screen.getByTestId('preview-audio-0'), screen.getByTestId('preview-overlay-0'), incoming] as HTMLMediaElement[]
+        const times = () => elements.map((element) => element.currentTime)
+        runTick()
+
+        // No element's clock runs here, so all three are late, and are seeked.
+        now = 1500
+        runTick()
+        expect(times()).toEqual([1.5, 1.5, 0.5])
+        // Late again before that is done: seeking again would throw it away.
+        seeking = true
+        now = 1900
+        runTick()
+        expect(times()).toEqual([1.5, 1.5, 0.5])
+        // It took 0.6 s, so the next one aims as far ahead.
+        seeking = false
+        now = 2100
+        runTick()
+        times().forEach((time, index) => expect(time).toBeCloseTo([2.7, 2.7, 1.7][index], 10))
+      })
+
       it('pausing freezes the still clock; resuming continues from the same spot', () => {
         render(<PreviewPlayer timeline={{ entries: [stillEntry] }} />)
         fireEvent.click(screen.getByRole('button', { name: 'Play preview' }))
