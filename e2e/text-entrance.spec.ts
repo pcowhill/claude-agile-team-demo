@@ -30,14 +30,12 @@ const BAR_FRACTION = 0.03
 
 /**
  * How far the export's place and size may be from the Preview's, as a
- * fraction of the frame's height. A place is how far a title stands from
- * where it ends up, in its own picture: a still text already sits a little
- * higher in the export than in the Preview (#1437), which is not the
- * entrance's doing. Each edge is read to a whole pixel, 1/360
- * of the height in the export and near that in the Preview, and a place is
- * the middle of two edges less the middle of two more; the bar places the
- * moment to a pixel, 8 ms, in which *Pop* grows under half a pixel. Two
- * pixels of 360 is 0.0056, and the codec blurs an edge by about one more.
+ * fraction of the frame's height; a correct app gives 0. Each edge is read
+ * to a whole pixel, 1/360 of the height in the export and near that in the
+ * Preview, the codec blurs the export's by about one more, and the bar
+ * places the moment to a pixel, 8 ms. Over 70 runs in CI, 40 in Firefox and
+ * 30 in Chromium, the most was 1.3 px of 360 for a place and 1.4 for a size.
+ * The tolerance is 3.6.
  */
 const PLACE_TOLERANCE = 0.01
 /** Two frames' opacity: 8-bit levels through the codec, and the 8 ms, 0.3 %. */
@@ -104,6 +102,15 @@ async function readFrame(page: Page, png: Buffer): Promise<Reading> {
     { base64: png.toString('base64'), bar: BAR_FRACTION, seconds: SECONDS },
   )
 }
+
+/**
+ * Where a title's block stands: its centre, in fractions of the frame's
+ * height. The middle of capital letters is not the middle of their line, by
+ * a share of the type size that the export and the Preview do not agree on
+ * (#1437, a still text's bug). The placed title, whose centre is 0.5, says
+ * what the share is in each picture, so it is taken out at every size.
+ */
+const centreOf = (title: Title, placed: Title) => title.middle - ((placed.middle - 0.5) * title.height) / placed.height
 
 async function setField(page: Page, name: string, value: string) {
   const field = page.getByRole('spinbutton', { name, exact: true })
@@ -200,7 +207,7 @@ test('Slide up rises into place as it fades in, and Pop grows past its size and 
 
     // Slide up: lower and partly see-through halfway, its size unchanged.
     const halfway = read('halfway').left!
-    expect(halfway.middle - placed.left!.middle, `${where}: below its place halfway`).toBeGreaterThan(0.03)
+    expect(centreOf(halfway, placed.left!) - 0.5, `${where}: below its place halfway`).toBeGreaterThan(0.03)
     expect(halfway.opacity, `${where}: see-through halfway`).toBeGreaterThan(0.35)
     expect(halfway.opacity, `${where}: see-through halfway`).toBeLessThan(0.65)
     expect(Math.abs(halfway.height - placed.left!.height), `${where}: Slide up keeps its size`).toBeLessThan(PLACE_TOLERANCE)
@@ -208,15 +215,16 @@ test('Slide up rises into place as it fades in, and Pop grows past its size and 
     // Pop: smaller early, larger for a moment, in its place throughout.
     expect(read('early').right!.height / placed.right!.height, `${where}: small early`).toBeLessThan(0.9)
     expect(read('over').right!.height / placed.right!.height, `${where}: past its size`).toBeGreaterThan(1.03)
-    expect(Math.abs(read('early').right!.middle - placed.right!.middle), `${where}: Pop stays put`).toBeLessThan(
+    expect(Math.abs(centreOf(read('early').right!, placed.right!) - 0.5), `${where}: Pop stays put`).toBeLessThan(
       PLACE_TOLERANCE,
     )
   }
   for (const [moment, { export: fromExport, preview }] of Object.entries(readings)) {
     for (const side of ['left', 'right'] as const) {
       const [a, b] = [fromExport[side]!, preview[side]!]
-      const from = (title: Title, where: 'export' | 'preview') => title.middle - readings.placed[where][side]!.middle
-      expect(Math.abs(from(a, 'export') - from(b, 'preview')), `${moment}, ${side}: the place agrees`).toBeLessThan(PLACE_TOLERANCE)
+      const { placed } = readings
+      const apart = centreOf(a, placed.export[side]!) - centreOf(b, placed.preview[side]!)
+      expect(Math.abs(apart), `${moment}, ${side}: the place agrees`).toBeLessThan(PLACE_TOLERANCE)
       expect(Math.abs(a.height - b.height), `${moment}, ${side}: the size agrees`).toBeLessThan(PLACE_TOLERANCE)
       expect(Math.abs(a.opacity - b.opacity), `${moment}, ${side}: the opacity agrees`).toBeLessThan(OPACITY_TOLERANCE)
     }
