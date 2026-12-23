@@ -134,6 +134,8 @@ worse than no test, because it manufactures false confidence.
     Either it finds a cause, and the issue is fixed as any bug, or it shows
     the test not failing at a stated number of repeats, written on the
     issue with the run, which may then close as `not_planned` citing it.
+    Those repeats are of the whole shard, not of the spec alone (#1447,
+    in the dispatch bullet below).
     #741 and #967 are the worked example, the same Firefox failure in
     `trim-window.spec.ts:65` each time, `"1.5"` where `"0"` was expected.
     #741 closed by count at 14:43 on 2026-11-25. The failure was seen again
@@ -230,6 +232,30 @@ worse than no test, because it manufactures false confidence.
   2. Read the logs of the Firefox jobs. Each one runs all the chosen tests.
   3. Write the fix on the measured numbers. Keep the logging only if a
      later reader needs it.
+
+  **Repeats of one spec are not the suite** (#1447). A failure can need
+  the load of the tests around it. When a flake's spec passes its repeats
+  alone, that says nothing yet: the next measurement is the whole shard it
+  was seen in, dispatched on the branch with the logging:
+
+  ```sh
+  gh api -X POST repos/pcowhill/claude-agile-team-demo/actions/workflows/ci.yml/dispatches \
+    -f ref=<branch> -f 'inputs[playwright]=--shard=1/4'
+  ```
+
+  The shard is the one in the failed job's name, here `(Firefox 1/4)`.
+  Each of the 4 Firefox jobs then runs that quarter of the suite, so one
+  run is four tries; a Chromium shard, such as `2/3`, gets three. It takes
+  as long as the suite, 10 to 13 minutes, and a test that passes on retry
+  leaves its job green, so read the logs. Leave `--project` out, in
+  this and any dispatch: each job adds its own, and one in the arguments
+  makes the Chromium jobs run Firefox too, with no audio output. #1439 is
+  the worked example. Its test passed 160 Firefox repeats alone, 120 of
+  them after it had failed, and was called a one-in-150 flake while it
+  was failing in 3 of 6 runs of the suite. Two dispatches of its shard
+  failed in 5 of 8 Firefox jobs, and their log named the cause: a preview
+  that could seek an overlay for ever, frozen and silent, which users can
+  meet too.
 
   A dispatched run is not a PR and does not count against the WIP limit. It
   never deploys.
