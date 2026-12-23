@@ -434,7 +434,7 @@ describe('title templates (#860, #868)', () => {
             expect(right, where).toBeLessThanOrEqual(frame.width - margin + 0.5)
             expect(top, where).toBeGreaterThanOrEqual(0)
             expect(bottom, where).toBeLessThanOrEqual(frame.height)
-            expect(text.fadeIn).toBeGreaterThan(0)
+            expect(text.entrance?.duration ?? text.fadeIn).toBeGreaterThan(0)
             expect(text.fadeOut).toBeGreaterThan(0)
           }
           for (const group of placed.shapeGroups) {
@@ -451,6 +451,29 @@ describe('title templates (#860, #868)', () => {
       }
     }
   }
+
+  it('a lower third slides its lines up while its shapes fade in, over one length; every other template only fades (#1425)', () => {
+    const sliding = TITLE_TEMPLATES.filter((template) => {
+      const placed = template.build(defaultValues(template), FRAMES['16:9'], stubMeasurer())
+      const slides = placed.texts.filter((text) => text.entrance !== undefined)
+      if (slides.length === 0) return false
+      expect(slides, template.name).toHaveLength(placed.texts.length)
+      expect(placed.shapeGroups, template.name).toHaveLength(1)
+      const [shapes] = placed.shapeGroups
+      for (const text of slides) {
+        expect(text.entrance, template.name).toEqual({ kind: 'slide-up', duration: shapes.fadeIn })
+        expect(text.fadeOut, template.name).toBe(shapes.fadeOut)
+      }
+      expect(shapes.fadeIn, template.name).toBeGreaterThan(0)
+      return true
+    })
+    expect(sliding.map((template) => template.name)).toEqual([
+      'Lower third',
+      'Minimal lower third',
+      'Bold lower third',
+      'Outlined lower third',
+    ])
+  })
 
   it('a long name shrinks to fit a portrait frame, and a short one keeps its size', () => {
     const measure = stubMeasurer()

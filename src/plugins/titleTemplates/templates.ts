@@ -2,7 +2,7 @@ import type { PlacedElements } from '../../lib/addMenu'
 import { textCanvasFont } from '../../lib/exportVideo'
 import { DEFAULT_BADGE_SIZE, DEFAULT_BADGE_STYLE, MAX_BADGE_NUMBER, MIN_SHAPE_SIZE, nextBadgeNumber } from '../../lib/shapes'
 import type { ArrowShape, BadgeShape, BoxShape, Shape, ShapeGroupSpec } from '../../lib/shapes'
-import { MIN_TEXT_SIZE, TEXT_LINE_HEIGHT } from '../../lib/textOverlay'
+import { MIN_TEXT_SIZE, TEXT_LINE_HEIGHT, withTextEntrance } from '../../lib/textOverlay'
 import type { TextOverlaySpec } from '../../lib/textOverlay'
 import type { TextMeasurer } from '../../lib/textMeasure'
 
@@ -63,7 +63,11 @@ export interface TitleTemplate {
   ) => PlacedElements
 }
 
-/** Every template's fade in and out, in seconds. Fades are the only motion (#860). */
+/**
+ * Every template's fade in and out, in seconds. Fades are the only motion
+ * (#860), except that a lower third's lines slide up over the same time
+ * (`arriving`, #1425).
+ */
 export const TEMPLATE_FADE = 0.5
 /** The gap a template keeps from the frame's edges, as a fraction of its shorter side. */
 export const TEMPLATE_MARGIN = 0.05
@@ -129,6 +133,12 @@ const text = (
   fadeIn: TEMPLATE_FADE,
   fadeOut: TEMPLATE_FADE,
 })
+
+/**
+ * A lower third's lines (#1425): each slides up into place while its bar or
+ * rule, still and in place from the start, fades in over the same time.
+ */
+const arriving = (lines: TextOverlaySpec[]) => lines.map((line) => withTextEntrance(line, 'slide-up'))
 
 /** A border for a box: its colour and its thickness as a fraction of the frame's shorter side. */
 interface Border {
@@ -248,7 +258,7 @@ function barLowerThird(look: BarLowerThirdLook): TitleTemplate {
       if (look.accent !== undefined) {
         shapes.push(rectangle('accent', { x: margin / W, width: strip / W, ...box }, look.accent, 1))
       }
-      return { texts, shapeGroups: [group(look.name, duration, shapes)] }
+      return { texts: arriving(texts), shapeGroups: [group(look.name, duration, shapes)] }
     },
   }
 }
@@ -317,7 +327,7 @@ const MINIMAL_LOWER_THIRD: TitleTemplate = {
       )
     }
     return {
-      texts,
+      texts: arriving(texts),
       shapeGroups: [
         group('Minimal lower third', duration, [
           rectangle('rule', { x: margin / W, y: ruleTop / H, width: ruleWidth / W, height: rule / H }, '#f59e0b', 1),

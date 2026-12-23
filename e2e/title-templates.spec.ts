@@ -1,4 +1,4 @@
-import { readFile } from 'node:fs/promises'
+import { readFile, writeFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import { presentedExportedFrame } from './decodedFrame'
 import { chooseFromFileMenu } from './fileMenu'
@@ -623,9 +623,9 @@ test.describe('Before / after in the export (#965)', () => {
   })
 })
 
-test('a placed lower third exports as it previews: the dark bar over the slate, with its white name on it', async ({
+test('a placed lower third exports as it previews: the dark bar over the slate, with its white name on it, slid up into place (#1425)', async ({
   page,
-}) => {
+}, testInfo) => {
   test.setTimeout(90_000)
   await page.goto('./')
   await setTitleTemplates(page, true)
@@ -649,6 +649,43 @@ test('a placed lower third exports as it previews: the dark bar over the slate, 
     expect(Math.abs(channel - expected[index]), `bar colour ${JSON.stringify(mid.rgb)}`).toBeLessThan(30)
   })
   expect(mid.whitish, 'white name pixels on the bar').toBeGreaterThan(200)
+
+  // Once the entrance is over, no line reaches past the bar (#1425): the
+  // frame's lower left, a hundredth clear of the bar on every side, is slate.
+  const around = {
+    above: { left: 0, top: 0.7, right: 0.4, bottom: 0.79 },
+    below: { left: 0, top: 0.96, right: 0.4, bottom: 1 },
+    right: { left: 0.34, top: 0.7, right: 0.4, bottom: 1 },
+  }
+  const outside = await regionStats(page, { video: exported, fromEndSeconds: 2.5 }, around)
+  for (const [where, stats] of Object.entries(outside)) {
+    const what = `${where} the bar: ${JSON.stringify(stats)}`
+    expect(stats.light, `no text ${what}`).toBe(0)
+    ;[255, 0, 0].forEach((channel, index) => {
+      expect(Math.abs(stats.mean[index] - channel), `the slate ${what}`).toBeLessThan(10)
+    })
+  }
+  // One frame during the entrance and one after it, for inspection.
+  for (const [name, fromEndSeconds] of [['during', 4.75], ['after', 2.5]] as const) {
+    const { png } = await presentedExportedFrame(page, exported, { fromEndSeconds })
+    await testInfo.attach(`the export, ${name} the entrance`, { body: png, contentType: 'image/png' })
+    await writeFile(testInfo.outputPath(`lower-third-${name}.png`), png)
+  }
+
+  // At its start the name stands lower, by its own type size: 5.5 % of the
+  // frame's height. The rest of the test reads it where it settles.
+  const nameTop = async () => {
+    const frame = (await page.getByTestId('preview-frame').boundingBox())!
+    return ((await page.locator('.preview-text').first().boundingBox())!.y - frame.y) / frame.height
+  }
+  const seek = page.getByRole('slider', { name: 'Seek within sequence' })
+  await seek.fill('0')
+  await expect(page.locator('.preview-text').first()).toHaveCSS('opacity', '0')
+  const startTop = await nameTop()
+  await seek.fill('2.5')
+  await expect(page.locator('.preview-text').first()).toHaveCSS('opacity', '1')
+  // Measured 0.0550 in Chromium; the bound is a pixel of the 240 the frame is tall.
+  expect(Math.abs(startTop - (await nameTop()) - 0.055), 'how far the name slides up').toBeLessThan(0.005)
 
   // The preview draws the same: the bar, and the name inside it. Its box is
   // the text's line box, half a leading taller than the glyphs the export

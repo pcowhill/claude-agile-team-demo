@@ -106,7 +106,7 @@ Each effect is added from **+ Effect ▾** and set on its own row, its stretch a
 
 **Details.** **Title template…** opens a gallery. Each template is drawn small at the project's own shape, with its example words. The gallery scrolls inside the dialog, so the words and **Place** stay in view below it. Choose a template, type its words, and **Place** it.
 
-The lower thirds take a *Name* and an optional *Role*, left-aligned at the lower left, and show for 5 s. Each bar grows with the longer line.
+The lower thirds take a *Name* and an optional *Role*, left-aligned at the lower left, and show for 5 s. Each bar grows with the longer line. The lines arrive with the [Slide up](text-and-subtitles.md#entrance) entrance over half a second, while the bar or the rule fades in where it stands. To change that, choose another **Entrance** on each text's row.
 - **Lower third**: a dark bar with an amber strip down its edge.
 - **Minimal lower third**: no bar; a thin amber rule between the two lines, as long as the longer one.
 - **Bold lower third**: a solid red bar.
@@ -132,7 +132,7 @@ The last two point at things in a screen recording, and show for 4 s:
 - **Call-out**: a short *Label* in a yellow box, with a yellow arrow pointing down and to the right from under the box. It is placed above the middle of the frame. Move the text and the shapes onto what it points at, in the [visual editors](visual-editors.md#what-each-editor-shows).
 - **Step badge**: a red numbered circle near the upper left, the same [numbered badge](shapes-and-annotations.md#numbered-badges) a shape group can hold, with an optional *Caption* on a dark strip to its right. Its *Number* starts at **one more than the highest badge already on the timeline**, in any shape group, or 1 when there is none, so placing step after step counts up by itself. Change it to any whole number from 0 to 999. Nothing is renumbered when a badge is deleted: with badges 1, 2 and 3, deleting 3 offers 3 again, and deleting 2 still offers 4.
 
-Every template fades in and out over half a second. Its words are sized from the frame's shorter side, so a portrait title is not set at a landscape title's height. A line that would run wider than the frame, less its margins, is made smaller until it fits, because text overlays never wrap. Leaving an optional field empty places no text for it; **Place** stays unavailable while a required one is empty. Placing a template is **one undo step**: one **Undo** takes away all of its text overlays and its shape group.
+Every template fades in and out over half a second; only the lower thirds' lines slide up as they fade in. Its words are sized from the frame's shorter side, so a portrait title is not set at a landscape title's height. A line that would run wider than the frame, less its margins, is made smaller until it fits, because text overlays never wrap. Leaving an optional field empty places no text for it; **Place** stays unavailable while a required one is empty. Placing a template is **one undo step**: one **Undo** takes away all of its text overlays and its shape group.
 
 What is placed is ordinary: the text overlays appear in the Text section and the shape group, named for the template (a step badge's group is named for its step, *Step 3*), in the Shapes section. Edit them, retime them, fade them, move them in the visual editors, and export them like any other. They do not need the plugin. Disabling it removes **Title template…** from Add ▾ and leaves everything it placed on the timeline, and no project depends on it.
 
