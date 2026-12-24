@@ -393,8 +393,8 @@ for (const [what, looks, length, project, step] of [
     // It read each of them, on a slow machine too: one in CI drew 15 frames a second.
     const unread = pieces.filter((_, index) => seen.filter((frame) =>
       isBlue(frame) && frame.time > index * step + 0.1 && frame.time < index * step + length).length < 3)
-    expect(unread.map(({ name }) => name)).toEqual([])
     expect(found(seen, isRed)).toEqual({})
+    expect(unread.map(({ name }) => name)).toEqual([])
   })
 }
 
@@ -426,9 +426,9 @@ for (const [what, timeline] of [
     await open(page, timeline)
     await watch(page)
     const seen = await played(page)
+    expect(found(seen, isGreen)).toEqual({})
     expect(seen.filter(isRed).length).toBeGreaterThan(20)
     expect(seen.filter(isBlue).length).toBeGreaterThan(10)
-    expect(found(seen, isGreen)).toEqual({})
   })
 }
 
