@@ -31,7 +31,7 @@ import { TEXT_LINE_HEIGHT, loadTextFonts, textActiveAt, textFontStack, textMotio
 import { hasRightToLeft, typedStretches } from './typewriter'
 import type { FontRegistry } from './textOverlay'
 import { drawShapeGroups, shorterSidePixels } from './shapes'
-import { outputTimeAtSource, rateAtSourceTime, remapPlaybackAt } from './remap'
+import { outputTimeAtSource, playingPosition, rateAtSourceTime, remapPlaybackAt } from './remap'
 import type { RemapSpec } from './remap'
 import {
   LAST_INSTANT,
@@ -3506,7 +3506,7 @@ export function advanceRemapReplay(
       action: { kind: 'resume', rate: rateAtSourceTime(effects, state.hold.at) },
     }
   }
-  const relSource = elementRelSource
+  const { relSource, outputInto } = playingPosition(trimmed, effects, elementRelSource, state.lastRelSource)
   const sourceDone = relSource >= trimmed - OUT_POINT_EPSILON || elementEnded
   // Crossing a pause instant between frames starts its hold. An
   // end-of-entry pause is reached through `sourceDone` — element clocks
@@ -3528,7 +3528,6 @@ export function advanceRemapReplay(
       action: { kind: 'freeze', relSource: crossed.at },
     }
   }
-  const outputInto = outputTimeAtSource(trimmed, effects, relSource)
   if (sourceDone) {
     return { state: { hold: null, lastRelSource: relSource }, outputInto, action: { kind: 'finished' } }
   }

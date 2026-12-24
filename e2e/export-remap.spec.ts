@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { chooseEffect } from './timelineRowMenu'
 
@@ -208,6 +209,60 @@ test('the clip keeps its sound around a speed segment and in it, and the segment
   // And so does the slowed span (#1434). What it sounds like there is
   // export-speed-sound.spec.ts's to measure.
   expect(await peakBetween(page, exported, 0.4, 1.6), 'audible while slowed').toBeGreaterThan(0.05)
+})
+
+/**
+ * A clip from 1.2 to 2 s, held for 0.5 s at 0.2 s into it. In binary
+ * `(1.2 + 0.2) - 1.2` is under 0.2, so once the Pause was over the clip
+ * stood before it again: in Firefox it was held for ever (#1489).
+ */
+async function addPauseAtRoundingEdge(page: import('@playwright/test').Page) {
+  const name = 'trim-colours.webm'
+  const position = `${name} at position 1`
+  await page.goto('./')
+  await page
+    .getByTestId('clip-file-input')
+    .setInputFiles([{ name, mimeType: 'video/webm', buffer: await readFile(join('e2e', 'fixtures', name)) }])
+  await page.getByRole('button', { name: `Add ${name} to timeline` }).click()
+  const set = async (field: string, value: number) => {
+    const input = page.getByRole('spinbutton', { name: field, exact: true })
+    await input.fill(String(value))
+    await input.blur()
+  }
+  await set(`Trim out point of ${position} in seconds`, 2)
+  await set(`Trim in point of ${position} in seconds`, 1.2)
+  await chooseEffect(page, position, 'Pause')
+  await set(`Pause 1 position of ${position} in seconds`, 0.2)
+  await set(`Pause 1 hold of ${position} in seconds`, 0.5)
+}
+
+test('a pause is held once in the exported file, whatever the In point (#1489)', async ({ page }) => {
+  test.setTimeout(60_000)
+  await addPauseAtRoundingEdge(page)
+  const duration = await probeDuration(page, await exportSequence(page))
+  // 0.8 s of the clip and the Pause: 1.3 s. Held twice it is 1.8 s.
+  expect(duration).toBeGreaterThan(1.1)
+  expect(duration).toBeLessThan(1.6)
+})
+
+test('the Preview holds a pause once and never steps back, whatever the In point (#1489)', async ({ page }) => {
+  await addPauseAtRoundingEdge(page)
+  const seek = page.getByRole('slider', { name: 'Seek within sequence' })
+  await seek.evaluate((slider: HTMLInputElement) => {
+    const seen: number[] = []
+    Object.assign(window, { seen })
+    const look = () => {
+      requestAnimationFrame(look)
+      seen.push(Number(slider.value))
+    }
+    look()
+  })
+  await page.getByRole('button', { name: 'Play preview' }).click()
+  await expect(seek).toHaveValue('1.3', { timeout: 20_000 })
+  await expect(page.getByRole('button', { name: 'Play preview' })).toBeVisible()
+  const seen = await page.evaluate(() => (window as unknown as { seen: number[] }).seen)
+  expect(seen.length).toBeGreaterThan(20)
+  expect(seen.filter((time, index) => index > 0 && time < seen[index - 1])).toEqual([])
 })
 
 test('a pause records as held frames for the configured duration', async ({ page }) => {

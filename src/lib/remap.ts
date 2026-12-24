@@ -404,6 +404,36 @@ export function defaultPauseFor(
 }
 
 /**
+ * How far (seconds) under the last position an element's clock can read and
+ * still stand on it. The clock is absolute and the position is relative to
+ * the In point, and `(1.2 + 0.2) - 1.2` is a hair under 0.2.
+ */
+const CLOCK_ROUNDING = 0.001
+
+/**
+ * Where a playing entry stands (#1489): its element's clock relative to the
+ * In point, and the output time it is at, given the position it was `last`
+ * seen at. A Pause leaves `last` on its own instant once it has been held,
+ * and the clock may not have moved since. It then stands on that instant, not
+ * before it, or the Pause would start again; and at the Pause's end, not at
+ * its start, which is what `outputTimeAtSource` gives for the instant.
+ */
+export function playingPosition(
+  trimmedLength: number,
+  effects: readonly RemapSpec[],
+  clock: number,
+  last: number,
+): { relSource: number; outputInto: number } {
+  const stands = clock <= last && last - clock < CLOCK_ROUNDING
+  const relSource = stands ? last : clock
+  let outputInto = outputTimeAtSource(trimmedLength, effects, relSource)
+  if (stands) {
+    for (const effect of effects) if (effect.kind === 'pause' && effect.at === last) outputInto += effect.hold
+  }
+  return { relSource, outputInto }
+}
+
+/**
  * Maps a source time to the output (playback) time at which it is **first
  * shown** — the inverse of `sourceTimeAtOutput` everywhere the mapping is
  * strictly increasing. At a paused instant the whole plateau shows one
