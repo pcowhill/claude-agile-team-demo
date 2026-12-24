@@ -79,9 +79,10 @@ describe('createPictureSpans (#1460)', () => {
     read(video, 2.05)
     now += 20
     Object.assign(element, { currentTime: 5, seeking: true })
-    const during = [{ from: 1.95, to: expect.closeTo(2.07, 9) }, { from: 5, to: 5.05 }]
+    const during = [{ from: 1.95, to: expect.closeTo(2.07, 9) }, { from: 4.95, to: 5.05 }]
     expect(read(video, Infinity)).toEqual(during)
-    // The picture stands while the seek lasts.
+    // The picture stands while the seek lasts, and the one sought can come on
+    // before it ends, from up to as far before 5 s as after the seek (#1500).
     now += 300
     expect(read(video, Infinity)).toEqual(during)
     element.seeking = false
