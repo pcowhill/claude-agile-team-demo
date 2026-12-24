@@ -53,6 +53,10 @@ import {
   zoomRect,
   zoomRectWithin,
 } from './exportVideo'
+import { TRANSITION_TYPES } from './timeline'
+import { transitionRegistry } from './transitionRender'
+import { activate as activateShapedWipes } from '../plugins/shapedWipes'
+import { activate as activatePatternTransitions } from '../plugins/patternTransitions'
 import type { OverlayReplayElement, RemapReplayState, TrackReplayElement } from './exportVideo'
 import type { AudioTrack, RemapEffect, TextOverlay, VideoOverlay } from './timeline'
 import {
@@ -2156,8 +2160,10 @@ describe('frame composition of background fill (#260)', () => {
   })
 
   /** The real composer over a 320×180 frame, everything else faked. */
-  const composerFor = (timeline: TimelineState, filterSupported = true) => {
+  const composerFor = (timeline: TimelineState, filterSupported = true, canvasNames: string[] = []) => {
     const main = fakeComposerContext(filterSupported)
+    // What a blended card set aside (#1462) copies: the frame itself.
+    Object.assign(main.context, { canvas: { tag: 'frame' } })
     const buffer = fakeComposerContext()
     let bufferCreations = 0
     const bufferCanvas = {
@@ -2173,9 +2179,12 @@ describe('frame composition of background fill (#260)', () => {
       timeline,
       stillSources: new Map(),
       overlayReplays: [],
+      // `canvasNames` names the canvases in the order they are asked for;
+      // without it there is the one backdrop buffer.
       createCanvas: () => {
+        const tag = canvasNames[bufferCreations]
         bufferCreations += 1
-        return bufferCanvas
+        return tag === undefined ? bufferCanvas : ({ ...bufferCanvas, tag } as unknown as HTMLCanvasElement)
       },
     })
     return { composer, main, buffer, bufferCanvas, bufferCreations: () => bufferCreations }
@@ -2319,7 +2328,7 @@ describe('frame composition of background fill (#260)', () => {
         fillEntry('e1'),
         fillEntry('e2', { kind: 'blur' }, { colorAdjustments: { saturation: 50 } }),
       ],
-    })
+    }, true, ['under', 'backdrop-buffer', 'card'])
     composer.drawFrame(
       { source: { tag: 'clip-a' } as unknown as CanvasImageSource, sourceWidth: 640, sourceHeight: 360, time: 0 },
       0,
@@ -2336,19 +2345,24 @@ describe('frame composition of background fill (#260)', () => {
     // apply left to right — the preview's card filter wraps the blurred
     // child), and the media drawn after it still carries the color filter —
     // the backdrop draw must restore it, never reset the context to none.
+    // The card is composed alone, then blended over what was under it (#1462).
     const blur = `blur(${backdropBlurRadius({ width: 320, height: 180 })}px)`
     expect(main.ops).toEqual([
       'fill(#000, 0, 0, 320, 180)',
       'draw(clip-a, [0, 0, 320, 180], none)',
+      'clear(0, 0, 320, 180)',
       `draw(backdrop-buffer, [0, 0, 320, 180], ${blur} saturate(50%))`,
       'draw(clip-b, [115, 0, 90, 180], saturate(50%))',
+      'clear(0, 0, 320, 180)',
+      'draw(under, [0, 0], none)',
+      'draw(card, [0, 0], none)',
     ])
   })
 
   it('an incoming transition layer draws its own fill between the layers', () => {
     const { composer, main } = composerFor({
       entries: [fillEntry('e1'), fillEntry('e2', { kind: 'color', color: '#00cc00' })],
-    })
+    }, true, ['under', 'card'])
     composer.drawFrame(
       { source: { tag: 'clip-a' } as unknown as CanvasImageSource, sourceWidth: 640, sourceHeight: 360, time: 0 },
       0,
@@ -2362,12 +2376,16 @@ describe('frame composition of background fill (#260)', () => {
     )
     // Outgoing (matching aspect, fill-free) draws bare; the incoming card
     // paints its backdrop under its own fitted media — the preview's card
-    // stacking (#259).
+    // stacking (#259) — and is blended in whole (#1462).
     expect(main.ops).toEqual([
       'fill(#000, 0, 0, 320, 180)',
       'draw(clip-a, [0, 0, 320, 180], none)',
+      'clear(0, 0, 320, 180)',
       'fill(#00cc00, 0, 0, 320, 180)',
       'draw(clip-b, [115, 0, 90, 180], none)',
+      'clear(0, 0, 320, 180)',
+      'draw(under, [0, 0], none)',
+      'draw(card, [0, 0], none)',
     ])
   })
 })
@@ -3655,6 +3673,126 @@ describe('an overlay pixelate area and its grid (#999, #872)', () => {
 
   it('is null for a look that does not pixelate', () => {
     expect(pixelateAreaGrid([{ kind: 'blur', radius: 0.01 }], outline, placed)).toBeNull()
+  })
+})
+
+// What a transition leaves of a card, worked out on one pixel that every draw
+// covers: the canvas's own source-over, source-atop and lighter, at the alpha
+// each draw is made at. The lists of draws above cannot tell a redaction that
+// hides from one that is blended away (#1462).
+describe('a transition blends a clip with everything on it, as one picture (#1462)', () => {
+  type Pixel = [number, number, number, number]
+
+  const parse = (style: string): Pixel => {
+    const hex = /^#([0-9a-f]{6}|[0-9a-f]{3})$/i.exec(style)?.[1]
+    if (hex === undefined) throw new Error(`a fill this test cannot read: ${style}`)
+    const six = hex.length === 3 ? [...hex].map((digit) => digit + digit).join('') : hex
+    return [0, 2, 4].map((at) => parseInt(six.slice(at, at + 2), 16)).concat(1) as Pixel
+  }
+
+  /** A canvas of one pixel, premultiplied. */
+  const pixelCanvas = () => {
+    let pixel: Pixel = [0, 0, 0, 0]
+    const paint = ([r, g, b, a]: Pixel) => {
+      const alpha = a * context.globalAlpha
+      const over = context.globalCompositeOperation === 'lighter' ? 1 : 1 - alpha
+      if (!['lighter', 'source-over'].includes(context.globalCompositeOperation)) {
+        throw new Error(`a blend this test cannot do: ${context.globalCompositeOperation}`)
+      }
+      const source = [r * context.globalAlpha, g * context.globalAlpha, b * context.globalAlpha, alpha]
+      pixel = pixel.map((value, index) => Math.min(value * over + source[index], index === 3 ? 1 : 255)) as Pixel
+    }
+    const saved: { alpha: number; blend: string; fill: string }[] = []
+    const context = {
+      globalAlpha: 1,
+      globalCompositeOperation: 'source-over',
+      fillStyle: '#000',
+      filter: 'none',
+      canvas: undefined as unknown,
+      save: () => saved.push({ alpha: context.globalAlpha, blend: context.globalCompositeOperation, fill: context.fillStyle }),
+      restore: () => {
+        const state = saved.pop()!
+        Object.assign(context, { globalAlpha: state.alpha, globalCompositeOperation: state.blend, fillStyle: state.fill })
+      },
+      clearRect: () => { pixel = [0, 0, 0, 0] },
+      fillRect: () => paint(parse(context.fillStyle)),
+      drawImage: (source: { pixel: Pixel }) => paint(source.pixel),
+      ...Object.fromEntries(
+        ['translate', 'rotate', 'scale', 'beginPath', 'closePath', 'moveTo', 'lineTo', 'rect', 'ellipse', 'clip'].map(
+          (name) => [name, () => {}],
+        ),
+      ),
+    }
+    const canvas = { width: 0, height: 0, getContext: () => context, get pixel() { return pixel } }
+    context.canvas = canvas
+    return canvas
+  }
+
+  const BLUE: Pixel = [0, 0, 200, 1]
+  const GREEN: Pixel = [0, 200, 0, 1]
+  const hidden = [
+    { id: 'r', left: 0, top: 0, width: 1, height: 1, start: 0, end: 4, style: 'solid' as const, color: '#000000' },
+  ]
+  type Entry = TimelineState['entries'][number]
+  const entry = (id: string, overrides: Partial<Entry>): Entry => ({
+    id, clipId: id, name: `${id}.webm`, duration: 4, url: `blob:${id}`, inPoint: 0, outPoint: 4, ...overrides,
+  })
+
+  /** The pixel at `progress` of a transition from a blue clip to a green one. */
+  const pixelAt = (type: string, progress: number, outgoing: Partial<Entry>, incoming: Partial<Entry>) => {
+    const frame = pixelCanvas()
+    const picture = (pixel: Pixel, time: number) => ({
+      source: { pixel } as unknown as CanvasImageSource, sourceWidth: 90, sourceHeight: 180, time,
+    })
+    createFrameComposer({
+      context: frame.getContext() as unknown as CanvasRenderingContext2D,
+      width: 320,
+      height: 180,
+      timeline: {
+        entries: [entry('a', outgoing), entry('b', incoming)],
+        transitions: [{ beforeId: 'a', afterId: 'b', type, duration: 1 }],
+      },
+      stillSources: new Map(),
+      overlayReplays: [],
+      createCanvas: () => pixelCanvas() as unknown as HTMLCanvasElement,
+    }).drawFrame(picture(BLUE, 3 + progress), 0, 3 + progress, {
+      layer: picture(GREEN, progress), index: 1, type, progress,
+    })
+    return frame.pixel.slice(0, 3).map((value) => Math.round(value))
+  }
+  const steps = [0.05, 0.25, 0.45, 0.5, 0.55, 0.75, 0.95]
+
+  it('a redaction hides on both sides of every registered transition', () => {
+    const leaveWipes = activateShapedWipes()
+    const leavePatterns = activatePatternTransitions()
+    try {
+      const types = transitionRegistry.list().map(({ id }) => id)
+      expect(types.length).toBeGreaterThan(TRANSITION_TYPES.length)
+      for (const type of types) {
+        for (const progress of steps) {
+          // Black, or a grey where a white veil lies over it: no blue, no green.
+          const [r, g, b] = pixelAt(type, progress, { redactions: hidden }, { redactions: hidden })
+          expect([g, b], `${type} at ${progress}`).toEqual([r, r])
+          if (type !== 'fade-through-white') expect(r, `${type} at ${progress}`).toBe(0)
+        }
+      }
+    } finally {
+      leaveWipes()
+      leavePatterns()
+    }
+  })
+
+  it('a crossfade is the two finished cards in proportion, whatever is on them', () => {
+    const fill = { backgroundFill: { kind: 'color' as const, color: '#c80000' } }
+    for (const progress of steps) {
+      const blue = Math.round(200 * (1 - progress))
+      const green = Math.round(200 * progress)
+      expect(pixelAt('crossfade', progress, {}, {})).toEqual([0, green, blue])
+      expect(pixelAt('crossfade', progress, { redactions: hidden }, {})).toEqual([0, green, 0])
+      expect(pixelAt('crossfade', progress, {}, { redactions: hidden })).toEqual([0, 0, blue])
+      // The clip covers its fill: none of the red shows through it.
+      expect(pixelAt('crossfade', progress, fill, fill)).toEqual([0, green, blue])
+    }
   })
 })
 
