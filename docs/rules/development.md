@@ -202,9 +202,9 @@ does. Do not write ADRs for trivial or easily reversed choices.
   CI then runs every spec in both browsers, and that run is the suite
   evidence the reviewer checks, as it already was. The whole Chromium
   suite took about 19 minutes on a session's 4-core machine (#1178, from
-  #1177's two runs), and CI takes about 10 to 12 since #1189 split it
-  into shards (10.2, 12.1 and 12.5 minutes on that PR's three measured
-  runs). **A change that touches many specs at once, or the shared test
+  #1177's two runs), and CI takes about 11 with the suite split into
+  shards (#1189; 10.3, 10.7 and 12.3 minutes for the slowest job of #1499's
+  three measured runs). **A change that touches many specs at once, or the shared test
   infrastructure** (`playwright.config.ts`, an `e2e/` helper or fixture
   that many specs import, `src/test/`), still runs the whole suite
   locally: no grep can say which specs it reaches. The author decides which case applies and
@@ -228,8 +228,8 @@ does. Do not write ADRs for trivial or easily reversed choices.
     -f ref=<branch> -f 'inputs[playwright]=e2e/export-gif.spec.ts --retries=0 --repeat-each=10'
   ```
 
-  Each of the 7 browser jobs runs all 10, so Firefox runs it 40 times and
-  Chromium 30. The PR body gives the run's link and the counts. A failure
+  Each of the 9 browser jobs runs all 10, so Firefox runs it 50 times and
+  Chromium 40. The PR body gives the run's link and the counts. A failure
   is measured and fixed before the PR opens, not left for a flake watch.
   A PR's own CI runs a new test once in each browser, and a session has
   only Chromium. #1361's stall test is the worked example: 15 local
