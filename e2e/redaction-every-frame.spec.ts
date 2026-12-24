@@ -168,7 +168,8 @@ async function hideTheGreen(page: Page) {
   await chooseClipAction(page, NAME, 'Add as overlay')
   for (const position of [`${NAME} at position 1`, OVERLAY]) {
     await setField(page, `Trim out point of ${position} in seconds`, 4.3)
-    await setField(page, `Trim in point of ${position} in seconds`, 1.7)
+    // 0.8 s of red first: in Firefox the region comes on about 0.1 s early.
+    await setField(page, `Trim in point of ${position} in seconds`, 1.2)
     await cover(page, position, [2, 4], '#000000')
   }
   await setField(page, `Start time of ${OVERLAY} in seconds`, 0.3)
@@ -208,7 +209,7 @@ test('an export covers what appears and goes in the middle of a clip and of an o
     clip: { x: 0.1, y: 0.2, width: 0.3, height: 0.6 },
     overlay: { x: 0.6, y: 0.45, width: 0.3, height: 0.1 },
   }, 1 / 60)
-  expect(scan.duration).toBeGreaterThan(4.8)
+  expect(scan.duration).toBeGreaterThan(5.8)
   for (const part of ['clip', 'overlay'] as const) {
     expectNoGreen(scan.frames.map(({ time, bands }) => ({ time, ...bands[part] })), `the ${part}`)
   }
