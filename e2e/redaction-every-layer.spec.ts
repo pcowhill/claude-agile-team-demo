@@ -1,0 +1,494 @@
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { expect, test } from '@playwright/test'
+import type { TimelineEntry, TimelineState, TimelineTransition } from '../src/lib/timeline'
+import type { VideoOverlay } from '../src/lib/videoOverlay'
+
+type Page = import('@playwright/test').Page
+
+/**
+ * Every layer the Preview draws a redacted picture in, paused and on every
+ * frame while it plays (#1500). It is what `redaction-every-pixel.spec.ts`
+ * and `redaction-every-frame.spec.ts` are for the export (#1468): the
+ * Preview draws with elements of its own, and it is where someone checks
+ * that a thing is hidden.
+ *
+ * **A new way to draw a picture is added here too**: a look goes into
+ * `LOOKS`, `CLIP_LOOKS` or `OVERLAY_LOOKS`.
+ *
+ * The projects are written as files and opened, since setting a hundred
+ * things through the rows would take minutes. There are two kinds:
+ * - **Covered.** Every picture is red and has a blue Solid over all of it
+ *   for all of its time, so anything red is a picture without its
+ *   redaction, whichever moment it is from.
+ * - **Timed.** `trim-colours.webm` is red to 2 s, green to 4 s and blue from
+ *   there, and a region covers exactly the green, so green is what a region
+ *   let go of too early or came to too late.
+ *
+ * Paused, the screen itself is read. While it plays, a screenshot is too
+ * slow, so each layer's elements are drawn over each other right after each
+ * frame of the page. That does not see what CSS does to them, such as a
+ * filter; the paused reading does.
+ */
+
+const VIDEO = 'trim-colours.webm'
+/**
+ * Ten pictures a second, as a webcam in poor light makes: red, green from 2 s and
+ * blue from 3 s. Made with `ffmpeg -f lavfi -i "color=red:s=320x180:r=10:d=2[a];
+ * color=lime:s=320x180:r=10:d=1[b];color=blue:s=320x180:r=10:d=2[c];
+ * [a][b][c]concat=n=3" -c:v libvpx -pix_fmt yuv420p ten-a-second.webm`.
+ */
+const TEN = 'ten-a-second.webm'
+type Kind = 'still' | 'video'
+
+interface Look {
+  /** What the clip or the overlay carries. */
+  has?: Partial<TimelineEntry & VideoOverlay>
+  zoomed?: boolean
+  /** A picture effect, at its strongest. */
+  effect?: string
+}
+const LOOKS: Record<string, Look> = {
+  plain: {},
+  coloured: { has: { colorAdjustments: { brightness: 130, saturation: 60 } } },
+  'with glitch': { effect: 'glitch' },
+  'with blur': { effect: 'blur' },
+  'with chromatic aberration': { effect: 'chromatic-aberration' },
+  'with pixelate': { effect: 'pixelate' },
+  cropped: { has: { crop: { left: 0.13, right: 0.56 } } },
+  'cropped, turned and zoomed, with glitch': {
+    has: { crop: { left: 0.13, top: 0.07, right: 0.26 }, orientation: { rotation: 270 } }, zoomed: true, effect: 'glitch',
+  },
+}
+const CLIP_LOOKS: Record<string, Look> = {
+  ...LOOKS,
+  'with a blurred fill': { has: { crop: { left: 0.13, right: 0.56 }, backgroundFill: { kind: 'blur' } } },
+  'turned, with a blurred fill and pixelate': {
+    has: { orientation: { rotation: 90 }, backgroundFill: { kind: 'blur' } }, effect: 'pixelate',
+  },
+}
+const OVERLAY_LOOKS: Record<string, Look> = {
+  ...LOOKS,
+  'in a circle, zoomed, with blur': {
+    has: { shapeMask: { kind: 'ellipse' } }, zoomed: true, effect: 'blur',
+  },
+}
+/** A zoom for as long as `piece` lasts. */
+const zoomOf = ({ from, to }: Piece) => ({
+  start: 0, rampIn: 0.1, hold: to - from - 0.2, rampOut: 0.1, scale: 1.7, centerX: 0.31, centerY: 0.43,
+})
+/** The picture effect of `piece`, for as long as it lasts. Its strength is `open`'s to fill in. */
+const effectOf = ({ from, to, look }: Piece) => ({ start: 0, end: to - from, type: look.effect!, params: {} })
+
+/** A Solid over all of a picture, from `start` to `end` in its source. */
+const solid = (start: number, end: number, color: string) => ({
+  id: 'r', left: 0, top: 0, width: 1, height: 1, start, end, style: 'solid' as const, color,
+})
+
+/** A piece of a source: which one, from where to where. */
+interface Piece {
+  name: string
+  kind: Kind
+  from: number
+  to: number
+  look: Look
+  region?: ReturnType<typeof solid>
+  /** Pauses, in seconds of the source. */
+  pauses?: { at: number; hold: number }[]
+  source?: string
+}
+
+const pauseSpecs = ({ pauses = [], from }: Piece) => pauses.map(({ at, hold }, index) => ({ id: `p${index}`, kind: 'pause' as const, at: at - from, hold }))
+
+/** What a clip and an overlay of `piece` have in common. */
+const placed = ({ name, kind, from, to, look, region, source = VIDEO }: Piece) => ({
+  name, url: '', ...(kind === 'still'
+    ? { clipId: 'still', kind: 'image' as const, duration: to - from, inPoint: 0, outPoint: to - from }
+    : { clipId: source, duration: source === TEN ? 5 : 6, inPoint: from, outPoint: to }),
+  ...look.has, ...(region === undefined ? {} : { redactions: [region] }),
+})
+
+/** `pieces` one after the other on the Video track, with a crossfade of `overlap` seconds between them. */
+function clips(pieces: readonly Piece[], overlap = 0): TimelineState {
+  const id = (index: number) => `e${index}`
+  return {
+    entries: pieces.map((piece, index) => ({ id: id(index), ...placed(piece) })),
+    transitions: overlap === 0 ? [] : pieces.slice(1).map((_, index): TimelineTransition => (
+      { beforeId: id(index), afterId: id(index + 1), type: 'crossfade', duration: overlap })),
+    zooms: pieces.flatMap((piece, index) => (piece.look.zoomed ? [{ id: `z${index}`, entryId: id(index), ...zoomOf(piece) }] : [])),
+    pictureEffects: pieces.flatMap((piece, index) =>
+      piece.look.effect === undefined ? [] : [{ id: `f${index}`, entryId: id(index), ...effectOf(piece) }]),
+    remaps: pieces.flatMap((piece, index) => pauseSpecs(piece).map((pause) => ({ ...pause, id: `${pause.id}-${index}`, entryId: id(index) }))),
+  }
+}
+
+/** `pieces` one after the other as overlays, each `gap` after the last, over a blue slate. */
+function overlays(pieces: readonly Piece[], gap = 0.1): TimelineState {
+  let offset = gap
+  const videoOverlays = pieces.map((piece, index) => {
+    const { look, from, to, pauses = [] } = piece
+    const at = offset
+    offset += to - from + pauses.reduce((sum, { hold }) => sum + hold, 0) + gap
+    return {
+      id: `o${index}`, offset: at, x: 0.1, y: 0.1, width: 0.8, height: 0.8, ...placed(piece),
+      ...(look.zoomed ? { zooms: [{ id: 'z', ...zoomOf(piece) }] } : {}),
+      ...(look.effect === undefined ? {} : { pictureEffects: [{ id: 'f', ...effectOf(piece) }] }),
+      ...(pauses.length === 0 ? {} : { remaps: pauseSpecs(piece) }),
+    }
+  })
+  return {
+    entries: [{
+      id: 'base', clipId: 'slate', name: 'Color slate', url: '', kind: 'slate', color: '#0000ff',
+      duration: offset, inPoint: 0, outPoint: offset,
+    }],
+    videoOverlays,
+  }
+}
+
+/** Opens a project of `timeline`, with the media it can use, as a saved file of it would open. */
+async function open(page: Page, timeline: TimelineState) {
+  await page.goto('./')
+  const file = await page.evaluate(async ({ timeline, videos }) => {
+    const load = async <T>(path: string) => (await import(/* @vite-ignore */ new URL(path, document.baseURI).href)) as T
+    const { serializeProject } = await load<typeof import('../src/lib/projectFile')>('src/lib/projectFile.ts')
+    const { pictureEffectRegistry } = await load<typeof import('../src/lib/pictureEffect')>('src/lib/pictureEffect.ts')
+    if (!pictureEffectRegistry.list().some(({ id }) => id === 'glitch')) {
+      (await load<{ activate(): void }>('src/plugins/visualEffects/index.ts')).activate()
+    }
+    const strongest = <T extends { type: string }>(effect: T) => ({
+      ...effect,
+      params: Object.fromEntries(pictureEffectRegistry.list().find(({ id }) => id === effect.type)!.params.map(({ key, max }) => [key, max])),
+    })
+    const filled = {
+      ...timeline,
+      pictureEffects: (timeline.pictureEffects ?? []).map(strongest),
+      videoOverlays: (timeline.videoOverlays ?? []).map((overlay) => (
+        overlay.pictureEffects === undefined ? overlay : { ...overlay, pictureEffects: overlay.pictureEffects.map(strongest) })),
+    }
+    const canvas = document.createElement('canvas')
+    canvas.width = 320
+    canvas.height = 180
+    const paint = canvas.getContext('2d')!
+    paint.fillStyle = '#ff0000'
+    paint.fillRect(0, 0, 320, 180)
+    const bytes = (base64: string) => Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))
+    const media = new Map([
+      ['still', { bytes: bytes(canvas.toDataURL().split(',')[1]), mimeType: 'image/png' }],
+      ...Object.entries(videos).map(([name, { base64 }]) => [name, { bytes: bytes(base64), mimeType: 'video/webm' }] as const),
+    ])
+    const clips = [
+      { id: 'still', name: 'red.png', duration: 0, url: '', kind: 'image' as const, width: 320, height: 180 },
+      ...Object.entries(videos).map(([name, { duration }]) => ({ id: name, name, duration, url: '', kind: 'video' as const })),
+    ]
+    const saved = await serializeProject({ clips, failures: [] }, filled, media)
+    return btoa(Array.from(saved, (byte) => String.fromCharCode(byte)).join(''))
+  }, {
+    timeline,
+    videos: Object.fromEntries(await Promise.all([[VIDEO, 6], [TEN, 5]].map(async ([name, duration]) =>
+      [name, { base64: (await readFile(join('e2e', 'fixtures', String(name)))).toString('base64'), duration: Number(duration) }] as const))),
+  })
+  await page.getByTestId('project-file-input').setInputFiles([
+    { name: 'layers.bvep', mimeType: 'application/gzip', buffer: Buffer.from(file, 'base64') },
+  ])
+  await expect(page.getByRole('slider', { name: 'Seek within sequence' })).toBeVisible()
+}
+
+const seek = (page: Page) => page.getByRole('slider', { name: 'Seek within sequence' })
+
+/** Moves the playhead while paused, and waits until the new picture and what lies on it have come on. */
+async function seekTo(page: Page, time: number) {
+  await seek(page).fill(String(Number(time.toFixed(2))))
+  await expect.poll(() => page.evaluate(() =>
+    [...document.querySelectorAll<HTMLVideoElement>('.preview-frame video')].every((video) => !video.seeking && (video.src === '' || video.readyState >= 2)),
+  )).toBe(true)
+  // A `seeked` can come before its picture (#276).
+  await page.waitForTimeout(100)
+}
+
+/**
+ * How much red and green the screen has: the most of each in any pixel of the
+ * Preview, off its border. `thickRed` leaves out a line one pixel wide.
+ */
+async function onScreen(page: Page): Promise<{ red: number; thickRed: number; green: number }> {
+  const png = await page.getByTestId('preview-frame').screenshot()
+  return await page.evaluate(async (base64) => {
+    const image = new Image()
+    image.src = `data:image/png;base64,${base64}`
+    await image.decode()
+    const canvas = document.createElement('canvas')
+    canvas.width = image.naturalWidth - 16
+    canvas.height = image.naturalHeight - 16
+    const context = canvas.getContext('2d')!
+    context.drawImage(image, -8, -8)
+    const { data } = context.getImageData(0, 0, canvas.width, canvas.height)
+    let red = 0
+    let thickRed = 0
+    let green = 0
+    const row = canvas.width * 4
+    for (let at = 0; at < data.length; at += 4) {
+      red = Math.max(red, data[at])
+      green = Math.max(green, data[at + 1])
+      if (at + row + 4 < data.length) thickRed = Math.max(thickRed, Math.min(data[at], data[at + 4], data[at + row], data[at + row + 4]))
+    }
+    return { red, thickRed, green }
+  }, png.toString('base64'))
+}
+
+/** What one frame of the page had on one layer. */
+interface Seen {
+  /** The playhead, in seconds. */
+  time: number
+  /** `picture`, or `backdrop` for the blurred copy behind it. */
+  part: string
+  /** The layer's card. */
+  layer: string
+  r: number
+  g: number
+  b: number
+}
+
+/**
+ * From here on, reads each layer after every frame of the page: its picture
+ * with what lies on it, and the blurred copy behind it.
+ */
+async function watch(page: Page) {
+  await page.evaluate(() => {
+    const seen: Seen[] = []
+    Object.assign(window, { seen })
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 1
+    const context = canvas.getContext('2d', { willReadFrequently: true })!
+    const slider = document.querySelector<HTMLInputElement>('input[aria-label="Seek within sequence"]')!
+    const cards = '.preview-video:not(.preview-video-idle), .preview-overlay-video:not(.preview-overlay-hidden)'
+    const loadedImages = () => new Set([...document.querySelectorAll('img')].filter((image) => image.complete && image.naturalWidth > 0))
+    const frame = () => {
+      requestAnimationFrame(frame)
+      // An image that loads after this was not in this frame.
+      const loaded = loadedImages()
+      setTimeout(() => {
+        for (const card of document.querySelectorAll<HTMLElement>(cards)) {
+          const parts: Record<string, HTMLElement[]> = { backdrop: [], picture: [] }
+          for (const drawn of card.querySelectorAll<HTMLElement>('img, video, canvas')) {
+            const { visibility, opacity } = getComputedStyle(drawn)
+            if (visibility === 'hidden' || opacity === '0') continue
+            parts[drawn.classList.contains('preview-backfill') ? 'backdrop' : 'picture'].push(drawn)
+          }
+          for (const [part, elements] of Object.entries(parts)) {
+            context.clearRect(0, 0, 1, 1)
+            for (const drawn of elements as (HTMLImageElement | HTMLVideoElement | HTMLCanvasElement)[]) {
+              if (drawn instanceof HTMLImageElement && !loaded.has(drawn)) continue
+              const [width, height] = drawn instanceof HTMLVideoElement ? [drawn.videoWidth, drawn.videoHeight]
+                : drawn instanceof HTMLImageElement ? [drawn.naturalWidth, drawn.naturalHeight] : [drawn.width, drawn.height]
+              if (width > 0 && height > 0) context.drawImage(drawn, width * 0.45, height * 0.45, width * 0.1, height * 0.1, 0, 0, 1, 1)
+            }
+            const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data
+            if (a > 0) seen.push({ time: Number(slider.value), part, layer: card.dataset.testid ?? '', r, g, b })
+          }
+        }
+      })
+    }
+    frame()
+  })
+}
+
+/** What `watch` has read since the last time. */
+const seenSince = (page: Page) =>
+  page.evaluate(() => (window as unknown as { seen: Seen[] }).seen.splice(0))
+
+/** Plays from the start to the end, and returns what `watch` read. */
+async function played(page: Page): Promise<Seen[]> {
+  await seekTo(page, 0)
+  await seenSince(page)
+  await page.getByRole('button', { name: 'Play preview' }).click()
+  await expect(page.getByRole('button', { name: 'Pause preview' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Play preview' })).toBeVisible({ timeout: 90_000 })
+  return await seenSince(page)
+}
+
+/** Each look, as a still and as a video, one after the other; the first one as two of each. */
+function covered(looks: Record<string, Look>, length: number): Piece[] {
+  const piece = ([name, look]: [string, Look], kind: Kind): Piece => (
+    { name: `${kind} ${name}`, kind, from: kind === 'still' ? 0 : 0.2, to: (kind === 'still' ? 0 : 0.2) + length, look, region: solid(0, 6, '#0000ff') })
+  const [first, ...rest] = Object.entries(looks)
+  return [piece(first, 'still'), piece(first, 'still'), piece(first, 'video'), piece(first, 'video'),
+    ...rest.flatMap((look) => [piece(look, 'still'), piece(look, 'video')])]
+}
+const bare = (pieces: readonly Piece[]) => pieces.map((piece) => ({ ...piece, region: undefined }))
+
+const LENGTH = 0.9
+const OVERLAP = 0.3
+const GAP = 0.1
+const CASES = {
+  'a clip, in every look and on both sides of a transition': {
+    pieces: covered(CLIP_LOOKS, LENGTH),
+    timeline: (pieces: readonly Piece[]) => clips(pieces, OVERLAP),
+    // Alone, and as the transition out of it starts and ends.
+    moments: (index: number, last: boolean) => (last ? [0.45] : [0.45, 0.65, 0.85]).map((at) => index * (LENGTH - OVERLAP) + at),
+  },
+  'an overlay, in every look': {
+    pieces: covered(OVERLAY_LOOKS, 0.6),
+    timeline: (pieces: readonly Piece[]) => overlays(pieces, GAP),
+    moments: (index: number) => [GAP + index * (0.6 + GAP) + 0.3],
+  },
+}
+
+/** A still that the Preview draws as an `<img>`: a line of it shows at its edge (#1502, a known failure). */
+const showsItsEdge = (piece: Piece | undefined) => piece !== undefined && piece.kind === 'still' && piece.look.effect === undefined
+
+for (const [what, { pieces, timeline, moments }] of Object.entries(CASES)) {
+  test(`the paused Preview shows nothing of the covered picture of ${what} (#1500)`, async ({ page }) => {
+    test.setTimeout(240_000)
+    const read = async (pieces: readonly Piece[]) => {
+      await open(page, timeline(pieces))
+      const reds: Record<string, number> = {}
+      for (const [index, piece] of pieces.entries()) {
+        for (const time of moments(index, index === pieces.length - 1)) {
+          await seekTo(page, time)
+          const { red, thickRed } = await onScreen(page)
+          reds[`${index}: ${piece.name}, at ${time.toFixed(2)} s`] = [piece, pieces[index + 1]].some(showsItsEdge) ? thickRed : red
+        }
+      }
+      return Object.entries(reds)
+    }
+    // The measurement sees every picture where nothing covers it.
+    expect((await read(bare(pieces))).filter(([, red]) => red < 100)).toEqual([])
+    expect((await read(pieces)).filter(([, red]) => red > 10)).toEqual([])
+  })
+}
+
+const isRed = ({ r }: Seen) => r > 60
+const isGreen = ({ g }: Seen) => g > 60
+const isBlue = ({ b }: Seen) => b > 120
+
+/** Where `seen` has a colour that has to be hidden: in how many frames of which layer, and when. */
+function found(seen: readonly Seen[], isBare: (frame: Seen) => boolean): Record<string, string> {
+  const layers: Record<string, number[]> = {}
+  for (const { layer, part, time } of seen.filter(isBare)) (layers[`${layer}, ${part}`] ??= []).push(time)
+  return Object.fromEntries(Object.entries(layers).map(([where, times]) =>
+    [where, `${times.length} frames, from ${times[0]} to ${times.at(-1)} s`]))
+}
+
+for (const [what, timeline, expected] of [
+  ['a clip, over transitions', clips(covered(CLIP_LOOKS, LENGTH), OVERLAP), CLIP_LOOKS],
+  ['a clip, over cuts', clips(covered(CLIP_LOOKS, 0.6)), CLIP_LOOKS],
+  ['an overlay, as it appears and leaves', overlays(covered(OVERLAY_LOOKS, 0.6), GAP), OVERLAY_LOOKS],
+] as const) {
+  test(`no frame of the Preview shows a covered picture of ${what} (#1500)`, async ({ page }) => {
+    test.setTimeout(180_000)
+    // The measurement sees a still and a video where nothing covers them.
+    const four = bare(covered({ plain: {} }, 0.6))
+    await open(page, timeline.videoOverlays === undefined ? clips(four, timeline.transitions!.length === 0 ? 0 : OVERLAP) : overlays(four))
+    await watch(page)
+    const uncovered = await played(page)
+    expect(uncovered.length).toBeGreaterThan(50)
+    expect(uncovered.filter(isRed).length / uncovered.length).toBeGreaterThan(0.9)
+
+    await open(page, timeline)
+    await watch(page)
+    const seen = await played(page)
+    expect(seen.filter(isBlue).length).toBeGreaterThan(Object.keys(expected).length * 30)
+    expect(found(seen, isRed)).toEqual({})
+  })
+}
+
+/** The looks whose picture is drawn in different ways, for what only a video can get wrong. */
+const TIMED: Record<string, Look> = {
+  plain: {},
+  'with glitch': LOOKS['with glitch'],
+  'with pixelate': LOOKS['with pixelate'],
+  cropped: LOOKS.cropped,
+}
+const TIMED_CLIPS = { ...TIMED, 'with a blurred fill': CLIP_LOOKS['with a blurred fill'] }
+
+/**
+ * Red, the covered green and blue, once for each look. The region ends 0.02 s
+ * before the green does, and the picture is held after that, on the last
+ * green one (#1488).
+ */
+const timed = (looks: Record<string, Look>) => Object.entries(looks).map(([name, look]): Piece => ({
+  name, kind: 'video', from: 1.4, to: 4.6, look, region: solid(2, 3.98, '#000000'), pauses: [{ at: 3.99, hold: 0.3 }],
+}))
+
+for (const [what, timeline] of [
+  // The region starts in the transition that brings the clip in, and ends in the one after it.
+  ['a clip, over transitions', clips(timed(TIMED_CLIPS), 0.7)],
+  ['an overlay', overlays(timed(TIMED))],
+] as const) {
+  test(`no frame of the Preview shows what a region covers for a part of ${what} and in a Pause at its end (#1500)`, async ({ page }) => {
+    test.setTimeout(120_000)
+    await open(page, timeline)
+    await watch(page)
+    const seen = await played(page)
+    expect(seen.filter(isRed).length).toBeGreaterThan(50)
+    expect(seen.filter(isBlue).length).toBeGreaterThan(20)
+    expect(found(seen, isGreen)).toEqual({})
+  })
+}
+
+/** The most frames in a row that show what is hidden. */
+function longest(seen: readonly Seen[]): number {
+  let most = 0
+  let run = 0
+  for (const frame of seen) {
+    run = isGreen(frame) ? run + 1 : 0
+    most = Math.max(most, run)
+  }
+  return most
+}
+
+test('a jump of the playhead and a cut leave what a region covers on for no more than the one frame of #1490 (#1500)', async ({ page }) => {
+  test.setTimeout(120_000)
+  // The second clip has no region, and is the same video from where it is blue.
+  await open(page, clips([
+    { name: 'covered', kind: 'video', from: 1.4, to: 3, look: {}, region: solid(2, 4, '#000000') },
+    { name: 'bare', kind: 'video', from: 4.2, to: 5.2, look: {} },
+  ]))
+  await watch(page)
+  const known = 1 // #1490, a known failure: 0 once it is fixed.
+  // Paused, from inside the region to before it, and to the other clip.
+  for (let round = 0; round < 6; round++) {
+    for (const to of [0.2, 2]) {
+      await seekTo(page, 1.2)
+      await seekTo(page, to)
+    }
+  }
+  const paused = await seenSince(page)
+  expect(paused.filter((frame) => isRed(frame) || isBlue(frame)).length).toBeGreaterThan(20)
+  expect(longest(paused), 'paused').toBeLessThanOrEqual(known)
+  // Playing: over the cut, and back from inside the region to before it.
+  for (let round = 0; round < 3; round++) {
+    await seekTo(page, 1)
+    await page.getByRole('button', { name: 'Play preview' }).click()
+    await expect.poll(async () => Number(await seek(page).inputValue())).toBeGreaterThan(1.2)
+    await seek(page).fill('0.1')
+    await expect(page.getByRole('button', { name: 'Play preview' })).toBeVisible({ timeout: 15_000 })
+  }
+  const playing = await seenSince(page)
+  expect(playing.filter(isRed).length).toBeGreaterThan(20)
+  expect(playing.filter(isBlue).length).toBeGreaterThan(20)
+  expect(longest(playing), 'playing').toBeLessThanOrEqual(known)
+})
+
+/** The region ends at 2.92 s. The last green picture, from 2.9 s, is on show to 3 s. */
+for (const [what, timeline] of Object.entries({
+  'a clip': (piece: Piece) => clips([piece]),
+  'an overlay': (piece: Piece) => overlays([piece], 0),
+})) {
+  test(`the Preview covers the last picture of a region of ${what} with ten pictures a second (#1500)`, async ({ page, browserName }) => {
+    test.fail(browserName === 'firefox', 'Firefox does not say which picture it shows, and the region ends too early (#1496)')
+    await open(page, timeline({
+      name: 'ten', kind: 'video', source: TEN, from: 1.5, to: 3.5, look: {}, region: solid(2, 2.92, '#000000'),
+    }))
+    await seekTo(page, 1.3)
+    await seekTo(page, 0.2)
+    expect((await onScreen(page)).red, 'before the region').toBeGreaterThan(120)
+    await seekTo(page, 1.48)
+    // Longer than a picture takes to come on.
+    await page.waitForTimeout(600)
+    expect((await onScreen(page)).green, 'at 2.98 s').toBeLessThanOrEqual(10)
+    await watch(page)
+    const seen = await played(page)
+    expect(seen.filter(isRed).length).toBeGreaterThan(5)
+    expect(found(seen, isGreen)).toEqual({})
+  })
+}
