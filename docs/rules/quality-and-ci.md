@@ -52,8 +52,8 @@ worse than no test, because it manufactures false confidence.
   runs; an issue filed before that
   split under `Browser tests (Playwright)` counts the browser its failure
   output names. Each browser's suite runs as shards: jobs
-  `Browser tests (Chromium 1/3)` to `(Chromium 3/3)`, and
-  `Browser tests (Firefox 1/4)` to `(Firefox 4/4)` (#1182, #1366).
+  `Browser tests (Chromium 1/4)` to `(Chromium 4/4)`, and
+  `Browser tests (Firefox 1/5)` to `(Firefox 5/5)` (#1182, #1499).
   Which shard runs a given test moves as tests are added, so
   the watch is on all of the browser's shard jobs together, and an issue
   filed before the shards under `Browser tests (Chromium)` or
@@ -226,7 +226,7 @@ worse than no test, because it manufactures false confidence.
   1. Dispatch `ci.yml` with the tests to run as its `playwright` input
      (#1391; the command is in `development.md`, "Pull Requests"). It takes
      any arguments of `npx playwright test`, `-g` and `--workers` included,
-     and its jobs are named `Chosen tests (Firefox 1/4)` and so on. When
+     and its jobs are named `Chosen tests (Firefox 1/5)` and so on. When
      the measurement needs code of its own, such as a spec that logs the
      geometry or timing in question, push that to the session's own branch
      and dispatch there. Otherwise dispatch on `main`, with no branch; a
@@ -242,10 +242,10 @@ worse than no test, because it manufactures false confidence.
 
   ```sh
   gh api -X POST repos/pcowhill/claude-agile-team-demo/actions/workflows/ci.yml/dispatches \
-    -f ref=<branch> -f 'inputs[playwright]=--shard=1/4'
+    -f ref=<branch> -f 'inputs[playwright]=--shard=1/5'
   ```
 
-  The shard is the one in the failed job's name, here `(Firefox 1/4)`.
+  The shard is the one in the failed job's name, here `(Firefox 1/5)`.
   Each test added can move a shard's edges, and a green log does not name
   the tests that passed. So first check, on the branch to dispatch, that
   the shard still holds the test; if not, take the one beside it. This
@@ -253,12 +253,12 @@ worse than no test, because it manufactures false confidence.
   Chromium shard):
 
   ```sh
-  E2E_FIREFOX=1 npx playwright test --project=firefox --shard=1/4 --list | grep clean-up-voice.spec.ts:208
+  E2E_FIREFOX=1 npx playwright test --project=firefox --shard=1/5 --list | grep clean-up-voice.spec.ts:213
   ```
 
-  Each of the 4 Firefox jobs then runs that quarter of the suite, so one
-  run is four tries; a Chromium shard, such as `2/3`, gets three. It takes
-  as long as the suite, 10 to 13 minutes, and a test that passes on retry
+  Each of the 5 Firefox jobs then runs that fifth of the suite, so one
+  run is five tries; a Chromium shard, such as `2/4`, gets four. It takes
+  as long as the suite, about 11 minutes, and a test that passes on retry
   leaves its job green, so read the logs. Leave `--project` out, in
   this and any dispatch: each job adds its own, and one in the arguments
   makes the Chromium jobs run Firefox too, with no audio output. #1439 is

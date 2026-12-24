@@ -59,14 +59,16 @@ jobs:
   e2e:
     # One job per browser (#1047), and each browser's suite split into
     # shards that run side by side (#1182, from the customer's answer on
-    # #1178): 3 for Chromium and 4 for Firefox, which is slower (#1366). Before the split by browser both suites ran one after the
-    # other in one job, `Browser tests (Playwright)`: Chromium 19 m and then
-    # Firefox 27 m on #1044's run. Split by browser, CI still waited out the
-    # Firefox suite: a median of 26.9 m over the 30 runs #1178 measured.
+    # #1178): 4 for Chromium and 5 for Firefox, which is slower (#1499).
+    # Before the split by browser both suites ran one after the other in one
+    # job, `Browser tests (Playwright)`: Chromium 19 m and then Firefox 27 m on
+    # #1044's run. Split by browser, CI still waited out the Firefox suite: a
+    # median of 26.9 m over the 30 runs #1178 measured.
     # `fullyParallel` (playwright.config.ts) lets Playwright shard by test,
-    # not by file, so a browser's shards carry nearly equal shares. With 3
-    # shards each, over 22 runs on 2026-12-22, the slowest job was Firefox's
-    # every time: 13.4 m on average, where Chromium's slowest took 9.5. The `main`
+    # not by file, so a browser's shards carry nearly equal shares. The
+    # counts go up as the suite grows: Firefox's slowest shard took 13.4 m on
+    # average with 3 (#1366), and 13.1 with 4 over 20 runs on 2026-12-24,
+    # where Chromium's slowest of 3 took 12.0 (#1499). The `main`
     # ruleset requires no status check by name (#1047 read it; #1182
     # re-read it), and deploy.yml follows the CI workflow's conclusion, not
     # job names, so neither needs a change. The flake-watch rule names these
@@ -87,24 +89,24 @@ jobs:
         # and the Browser tests step read. `shard` lists the most any browser
         # has, and `exclude` drops the ones another does not have: change the
         # three together, or a shard's tests run twice or not at all.
-        shard: [1, 2, 3, 4]
+        shard: [1, 2, 3, 4, 5]
         exclude:
           - project: chromium
-            shard: 4
+            shard: 5
         include:
           - project: chromium
             name: Chromium
-            shards: 3
+            shards: 4
           - project: firefox
             name: Firefox
-            shards: 4
+            shards: 5
     # The browser install has hung silently for over an hour before (#68),
     # hence a bound at all. The bound must cover the worst case the step
     # caps below allow, or a slow mirror that the retry does get through
     # still cancels the job (#714, run 44343576004): the apt steps' caps on
     # the cache-miss path are 2 + 4 + 8 + 6 + 2 + 2 = 24 minutes. The slowest
-    # single shard of #1366's 22 runs, a third of Firefox's suite, took 15.1
-    # minutes, setup included. A quarter of the suite is less, and 24 + 15.1
+    # single shard of #1499's 20 runs, a quarter of Firefox's suite, took 15.4
+    # minutes, setup included. A fifth of the suite is less, and 24 + 15.4
     # rounds up to 40, which leaves the tests room to grow.
     timeout-minutes: 40
     steps:
