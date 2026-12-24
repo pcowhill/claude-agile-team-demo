@@ -4,7 +4,6 @@ import { expect, test } from '@playwright/test'
 import { chooseClipAction } from './clipMenu'
 import { scanExportedFrames } from './decodedFrame'
 import type { BandAverage } from './decodedFrame'
-import { chooseFromFrameMenu } from './frameMenu'
 import { openPicture } from './pictureDisclosure'
 import { ADD_SLATE, chooseFromAddMenu } from './timelineMenu'
 import { chooseEffect, chooseRowAction } from './timelineRowMenu'
@@ -243,6 +242,12 @@ test(`${busy} ms: the Preview covers it too, while it plays (#1460)`, async ({ p
           }
           const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data
           if (a === 255) seen[layer].push({ r, g, b })
+          if (layer === 'overlay') {
+            const v = card.querySelector('video')!
+            const w = window as unknown as { trace: string[] }
+            w.trace ??= []
+            w.trace.push(`${Math.round(performance.now())}:${v.currentTime.toFixed(3)}${v.paused ? 'P' : ''}${v.seeking ? 'S' : ''}r${v.readyState}${a < 255 ? '-' : r > 120 ? 'R' : b > 120 ? 'B' : g > 40 ? 'G' : '#'}`)
+          }
         }
       })
     }
@@ -252,6 +257,9 @@ test(`${busy} ms: the Preview covers it too, while it plays (#1460)`, async ({ p
   await expect(page.getByRole('button', { name: 'Pause preview' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Play preview' })).toBeVisible({ timeout: 15_000 })
   const seen = await page.evaluate(() => (window as unknown as { seen: Record<'clip' | 'overlay', BandAverage[]> }).seen)
+  const trace = await page.evaluate(() => (window as unknown as { trace: string[] }).trace)
+  const firstCover = trace.findIndex((t) => t.endsWith('#'))
+  console.log(`TRACE ${test.info().project.name} ${busy} red ${seen.overlay.filter(({ r }) => r > 120).length} ${trace.slice(Math.max(0, firstCover - 24), firstCover + 2).join(' ')}`)
   expectNoGreen(seen.clip, 'the clip')
   expectNoGreen(seen.overlay, 'the overlay')
 })
