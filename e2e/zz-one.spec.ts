@@ -1,0 +1,531 @@
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { expect, test } from '@playwright/test'
+import { chooseClipAction } from './clipMenu'
+import { scanExportedFrames } from './decodedFrame'
+import type { BandAverage } from './decodedFrame'
+import { chooseFromFrameMenu } from './frameMenu'
+import { openPicture } from './pictureDisclosure'
+import { ADD_SLATE, chooseFromAddMenu } from './timelineMenu'
+import { chooseEffect, chooseRowAction } from './timelineRowMenu'
+
+type Page = import('@playwright/test').Page
+
+/**
+ * Every frame of an exported file, over the moments at which what is on a
+ * picture can come apart from the picture (#1468): cuts, the first and last
+ * frame, a Pause at a clip's start and end, and a range that starts or ends
+ * inside one, for a clip and for an overlay.
+ *
+ * `trim-colours.webm` is red up to 2 s and green from there. It is trimmed
+ * to 1 → 2 s and a blue region covers all of it for exactly that time, so
+ * every frame has to be blue: red is the picture without its redaction, and
+ * green is what was trimmed away.
+ *
+ * The ways a picture can be *drawn* are `redaction-every-pixel.spec.ts`.
+ */
+
+const NAME = 'trim-colours.webm'
+/** Ten pictures a second, green from 2 to 3 s (`redaction-every-layer.spec.ts` says how it was made). */
+const TEN = 'ten-a-second.webm'
+/**
+ * One picture a second, the one from 2 s green: a screen recording can have
+ * pictures that stand this long, while nothing moves. Made with `ffmpeg -f lavfi
+ * -i "color=red:s=320x180:r=1:d=5" -vf "drawbox=t=fill:color=0x00ff00:enable='between(t,1.5,2.5)',
+ * drawbox=t=fill:color=0x0000ff:enable='gt(t,2.5)'" -c:v libvpx -b:v 200k -r 1 one-a-second.webm`.
+ */
+const ONE = 'one-a-second.webm'
+const SLATE = 'Color slate at position 1'
+const OVERLAY = `overlay ${NAME} at position 1`
+
+const isBlue = ({ r, g, b }: BandAverage) => r <= 20 && g <= 20 && b >= 200
+
+async function setField(page: Page, name: string, value: number) {
+  const field = page.getByRole('spinbutton', { name, exact: true })
+  await field.fill(String(value))
+  await field.blur()
+}
+
+/** Trims `position` to its red second, before the colour changes. */
+async function trim(page: Page, position: string) {
+  await setField(page, `Trim out point of ${position} in seconds`, 2)
+  await setField(page, `Trim in point of ${position} in seconds`, 1)
+}
+
+/** Covers all of `position` from `start` to `end`, in blue from its In to its Out if not told. */
+async function cover(page: Page, position: string, [start, end] = [1, 2], colour = '#0000ff') {
+  await openPicture(page, position)
+  await page.getByRole('button', { name: `Add a redaction region on ${position}` }).click()
+  await page.getByRole('combobox', { name: `Redaction region 1 style of ${position}` }).selectOption('Solid')
+  await page.getByLabel(`Redaction region 1 colour of ${position}`).fill(colour)
+  for (const [side, percent] of Object.entries({ left: 0, top: 0, width: 100, height: 100 })) {
+    await setField(page, `Redaction region 1 ${side} of ${position} (percent)`, percent)
+  }
+  await setField(page, `Redaction region 1 end of ${position} in seconds`, end)
+  await setField(page, `Redaction region 1 start of ${position} in seconds`, start)
+}
+
+/** Adds the `index`th Pause, half a second long, `at` seconds into the trimmed picture. */
+async function pause(page: Page, position: string, index: number, at: number) {
+  await chooseEffect(page, position, 'Pause')
+  await setField(page, `Pause ${index} position of ${position} in seconds`, at)
+  await setField(page, `Pause ${index} hold of ${position} in seconds`, 0.5)
+}
+
+async function importClip(page: Page, name = NAME) {
+  await page.goto('./')
+  await page.getByTestId('clip-file-input').setInputFiles([
+    { name, mimeType: 'video/webm', buffer: await readFile(join('e2e', 'fixtures', name)) },
+  ])
+}
+
+/** The frames of an export that are not blue, of the whole video or of `range`. */
+async function uncovered(page: Page, range?: { start: string; end: string }) {
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Export Project…' }).click()
+  if (range !== undefined) {
+    await page.getByTestId('export-range-start').fill(range.start)
+    await page.getByTestId('export-range-end').fill(range.end)
+    await expect(page.getByTestId('export-scope-custom')).toBeChecked()
+    await expect(page.getByTestId('export-range-error')).toHaveCount(0)
+  }
+  await page.getByRole('button', { name: 'Export', exact: true }).click()
+  const exported = await readFile(await (await downloadPromise).path())
+  const scan = await scanExportedFrames(page, exported, { whole: { x: 0, y: 0, width: 1, height: 1 } }, 1 / 60)
+  return {
+    duration: scan.duration,
+    frames: scan.frames
+      .filter(({ bands: { whole } }) => !isBlue(whole))
+      .map(({ time, bands: { whole } }) => ({ time, ...whole })),
+  }
+}
+
+test('a redaction covers a clip in every frame, at cuts, in Pauses at its ends and in a range from one to the other (#1468)', async ({
+  page,
+}) => {
+  test.setTimeout(180_000)
+  await importClip(page)
+  await page.getByRole('button', { name: `Add ${NAME} to timeline` }).click()
+  const first = `${NAME} at position 1`
+  await trim(page, first)
+  await cover(page, first)
+  await pause(page, first, 1, 0)
+  await pause(page, first, 2, 1)
+  await chooseRowAction(page, first, 'Duplicate')
+  await expect(page.getByTestId('timeline-total')).toHaveText('0:04')
+
+  const whole = await uncovered(page)
+  expect(whole.duration).toBeGreaterThan(3.7)
+  expect(whole.frames, 'the whole video').toEqual([])
+  const range = await uncovered(page, { start: '0:00.25', end: '0:03.75' })
+  expect(range.duration).toBeGreaterThan(3.2)
+  expect(range.frames, 'from inside the first Pause to inside the last').toEqual([])
+})
+
+/**
+ * A blue slate, and the clip over all of it from 0.5 s on, covered: the
+ * overlay appears and leaves in the middle of the video.
+ */
+async function addOverlay(page: Page, name = NAME) {
+  const overlay = `overlay ${name} at position 1`
+  await chooseFromAddMenu(page, ADD_SLATE)
+  await setField(page, `Duration of ${SLATE} in seconds`, 3)
+  await page.getByLabel(`Color of ${SLATE}`).fill('#0000ff')
+  await chooseClipAction(page, name, 'Add as overlay')
+  await trim(page, overlay)
+  await setField(page, `Start time of ${overlay} in seconds`, 0.5)
+  for (const [field, percent] of Object.entries({
+    'Left edge': 0, 'Top edge': 0, Width: 100, Height: 100,
+  })) {
+    const of = ['Left edge', 'Width'].includes(field) ? 'width' : 'height'
+    await setField(page, `${field} of ${overlay} (percent of frame ${of})`, percent)
+  }
+}
+
+test('a redaction covers an overlay in every frame, as it appears and leaves and in a range that starts and ends in its Pauses (#1468)', async ({
+  page,
+}) => {
+  test.setTimeout(180_000)
+  await importClip(page)
+  await addOverlay(page)
+  // The measurement sees the overlay where nothing covers it yet.
+  const bare = await uncovered(page, { start: '0:01', end: '0:01.4' })
+  expect(bare.frames.length).toBeGreaterThan(20)
+  await cover(page, OVERLAY)
+  await pause(page, OVERLAY, 1, 0)
+  await pause(page, OVERLAY, 2, 0.5)
+
+  const whole = await uncovered(page)
+  expect(whole.duration).toBeGreaterThan(2.7)
+  expect(whole.frames, 'the whole video').toEqual([])
+  // On screen: held 0.5 to 1 s, playing to 1.5 s, held to 2 s, playing to 2.5 s.
+  const range = await uncovered(page, { start: '0:00.75', end: '0:01.75' })
+  expect(range.duration).toBeGreaterThan(0.8)
+  expect(range.frames, 'from inside the first Pause to inside the second').toEqual([])
+})
+
+/**
+ * A region from where the picture turns green, at 2 s, to where it turns
+ * blue, at 4 s: green is what it hides. Two clips have it, and an overlay
+ * over the right half, from 0.3 s on. The picture a <video> shows runs ahead of
+ * its clock on a busy page, and behind it now and then, so a frame or two of
+ * green stood uncovered at one end or the other (#1460).
+ */
+async function coverTheGreen(page: Page, end = 4, name = NAME) {
+  await importClip(page, name)
+  await page.getByRole('button', { name: `Add ${name} to timeline` }).click()
+  await chooseClipAction(page, name, 'Add as overlay')
+  const overlay = `overlay ${name} at position 1`
+  for (const position of [`${name} at position 1`, overlay]) {
+    await setField(page, `Trim out point of ${position} in seconds`, 4.3)
+    // 0.8 s of red first: in Firefox the region comes on about 0.1 s early.
+    await setField(page, `Trim in point of ${position} in seconds`, 1.2)
+    await cover(page, position, [2, end], '#000000')
+  }
+  await setField(page, `Start time of ${overlay} in seconds`, 0.3)
+  for (const [field, percent] of Object.entries({ 'Left edge': 50, 'Top edge': 0, Width: 50, Height: 100 })) {
+    const of = ['Left edge', 'Width'].includes(field) ? 'width' : 'height'
+    await setField(page, `${field} of ${overlay} (percent of frame ${of})`, percent)
+  }
+}
+
+/** `coverTheGreen`, with the clip twice, on a page kept busy from here on. */
+async function hideTheGreen(page: Page) {
+  await coverTheGreen(page)
+  await chooseRowAction(page, `${NAME} at position 1`, 'Duplicate')
+  await page.evaluate(() => {
+    setInterval(() => {
+      const from = performance.now()
+      while (performance.now() - from < 40);
+    }, 80)
+  })
+}
+
+/** No green, and the picture itself before and after it: the region is not simply always on. */
+function expectNoGreen(colours: BandAverage[], where: string) {
+  expect(colours.filter(({ g }) => g > 40), `green in ${where}`).toEqual([])
+  expect(colours.filter(({ r }) => r > 120).length, `red in ${where}`).toBeGreaterThan(2)
+  expect(colours.filter(({ b }) => b > 120).length, `blue in ${where}`).toBeGreaterThan(2)
+}
+
+test('an export covers what appears and goes in the middle of a clip and of an overlay, on a busy page (#1460)', async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(180_000)
+  await hideTheGreen(page)
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Export Project…' }).click()
+  await page.getByRole('button', { name: 'Export', exact: true }).click()
+  const exported = await readFile(await (await downloadPromise).path())
+
+  // Read on a page of its own: the first one is still busy.
+  const scan = await scanExportedFrames(await context.newPage(), exported, {
+    clip: { x: 0.1, y: 0.2, width: 0.3, height: 0.6 },
+    overlay: { x: 0.6, y: 0.45, width: 0.3, height: 0.1 },
+  }, 1 / 60)
+  expect(scan.duration).toBeGreaterThan(5.8)
+  for (const part of ['clip', 'overlay'] as const) {
+    expectNoGreen(scan.frames.map(({ time, bands }) => ({ time, ...bands[part] })), `the ${part}`)
+  }
+})
+
+test('the Preview covers it too, while it plays (#1460)', async ({ page }) => {
+  await hideTheGreen(page)
+  // What is on the screen: the visible ones of a layer's video and its
+  // canvases, drawn over each other right after each frame of the page.
+  await page.evaluate(() => {
+    type Colour = { r: number; g: number; b: number }
+    const seen: Record<'clip' | 'overlay', Colour[]> = { clip: [], overlay: [] }
+    Object.assign(window, { seen })
+    const canvas = document.createElement('canvas')
+    canvas.width = canvas.height = 1
+    const context = canvas.getContext('2d', { willReadFrequently: true })!
+    const layers = { clip: '.preview-video:not(.preview-video-idle)', overlay: '.preview-overlay-video:not(.preview-overlay-hidden)' }
+    const look = () => {
+      requestAnimationFrame(look)
+      setTimeout(() => {
+        for (const layer of ['clip', 'overlay'] as const) {
+          const card = document.querySelector(layers[layer])
+          if (card === null) continue
+          context.clearRect(0, 0, 1, 1)
+          for (const drawn of card.querySelectorAll<HTMLVideoElement | HTMLCanvasElement>('video, canvas')) {
+            const { visibility, opacity } = getComputedStyle(drawn)
+            if (visibility === 'hidden' || opacity === '0') continue
+            const [width, height] = drawn instanceof HTMLVideoElement ? [drawn.videoWidth, drawn.videoHeight] : [drawn.width, drawn.height]
+            if (width > 0 && height > 0) context.drawImage(drawn, width * 0.45, height * 0.45, width * 0.1, height * 0.1, 0, 0, 1, 1)
+          }
+          const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data
+          if (a === 255) seen[layer].push({ r, g, b })
+        }
+      })
+    }
+    look()
+  })
+  await page.getByRole('button', { name: 'Play preview' }).click()
+  await expect(page.getByRole('button', { name: 'Pause preview' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Play preview' })).toBeVisible({ timeout: 15_000 })
+  const seen = await page.evaluate(() => (window as unknown as { seen: Record<'clip' | 'overlay', BandAverage[]> }).seen)
+  expectNoGreen(seen.clip, 'the clip')
+  expectNoGreen(seen.overlay, 'the overlay')
+})
+
+test('a redaction covers an overlay in a Pause at its end (#1463)', async ({ page }) => {
+  test.setTimeout(120_000)
+  await importClip(page)
+  await addOverlay(page)
+  await cover(page, OVERLAY)
+  await pause(page, OVERLAY, 1, 1)
+  const { duration, frames } = await uncovered(page)
+  expect(duration).toBeGreaterThan(2.7)
+  expect(frames).toEqual([])
+})
+
+/**
+ * A region ends just before its last green picture gives way to the next
+ * one, and the picture is held between the two: it is still the green one,
+ * whose own time is inside. The clock alone said that the region was over,
+ * and the green stood there for the rest of the Pause.
+ */
+for (const { name, end, at, what } of [
+  { name: NAME, end: 3.98, at: 3.99, what: 'thirty pictures a second (#1488)' },
+  // The last green one is from 2.9 s, and stands to 3 s.
+  { name: TEN, end: 2.92, at: 2.98, what: 'ten pictures a second (#1500)' },
+  // The green one stands from 2 to 3 s.
+  { name: ONE, end: 2.2, at: 2.9, what: 'one picture a second (#1506)' },
+]) {
+  test(`a redaction covers a clip and an overlay for a whole Pause just past its end, at ${what}`, async ({ page }) => {
+    test.setTimeout(120_000)
+    await coverTheGreen(page, end, name)
+    const overlay = `overlay ${name} at position 1`
+    // From the start, so that its last pictures are not cut off with the clip's.
+    await setField(page, `Start time of ${overlay} in seconds`, 0)
+    for (const position of [`${name} at position 1`, overlay]) await pause(page, position, 1, Number((at - 1.2).toFixed(2)))
+    const downloadPromise = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Export Project…' }).click()
+    await page.getByRole('button', { name: 'Export', exact: true }).click()
+    const scan = await scanExportedFrames(page, await readFile(await (await downloadPromise).path()), {
+      clip: { x: 0.1, y: 0.2, width: 0.3, height: 0.6 },
+      overlay: { x: 0.6, y: 0.45, width: 0.3, height: 0.1 },
+    }, 1 / 60)
+    expect(scan.duration).toBeGreaterThan(3.4)
+    for (const part of ['clip', 'overlay'] as const) {
+      expectNoGreen(scan.frames.map(({ time, bands }) => ({ time, ...bands[part] })), `the ${part}`)
+    }
+  })
+}
+
+test('a redaction covers the last picture of a clip and of an overlay that play at 8× from its end on (#1508)', async ({ page }) => {
+  test.setTimeout(120_000)
+  await coverTheGreen(page, 2.2, ONE)
+  const overlay = `overlay ${ONE} at position 1`
+  await setField(page, `Start time of ${overlay} in seconds`, 0)
+  for (const position of [`${ONE} at position 1`, overlay]) {
+    await chooseEffect(page, position, 'Speed segment')
+    await setField(page, `Speed segment 1 end of ${position} in seconds`, 3.1)
+    await setField(page, `Speed segment 1 start of ${position} in seconds`, 1)
+    await setField(page, `Speed segment 1 factor of ${position}`, 8)
+  }
+  // 1 s at 1×, and 2.1 s at 8×: 0.1 s of it is the green picture, past its region.
+  await expect(page.getByTestId('timeline-total')).toHaveText('0:01')
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Export Project…' }).click()
+  await page.getByRole('button', { name: 'Export', exact: true }).click()
+  const scan = await scanExportedFrames(page, await readFile(await (await downloadPromise).path()), {
+    clip: { x: 0.1, y: 0.2, width: 0.3, height: 0.6 },
+    overlay: { x: 0.6, y: 0.45, width: 0.3, height: 0.1 },
+  }, 1 / 60)
+  expect(scan.duration).toBeGreaterThan(1.1)
+  for (const part of ['clip', 'overlay'] as const) {
+    expectNoGreen(scan.frames.map(({ time, bands }) => ({ time, ...bands[part] })), `the ${part}`)
+  }
+})
+
+/** The mean colour of the middle of a PNG, off the Preview's rounded border. */
+async function middle(page: Page, png: Buffer): Promise<BandAverage> {
+  return await page.evaluate(async (base64) => {
+    const image = new Image()
+    image.src = `data:image/png;base64,${base64}`
+    await image.decode()
+    const canvas = document.createElement('canvas')
+    const context = canvas.getContext('2d')!
+    context.imageSmoothingQuality = 'high'
+    canvas.width = canvas.height = 1
+    const { naturalWidth: width, naturalHeight: height } = image
+    context.drawImage(image, width * 0.2, height * 0.2, width * 0.6, height * 0.6, 0, 0, 1, 1)
+    const [r, g, b] = context.getImageData(0, 0, 1, 1).data
+    return { r, g, b }
+  }, png.toString('base64'))
+}
+
+/** The Preview and a saved frame, at the playhead's place now, are both blue. */
+async function expectCovered(page: Page) {
+  const shown = async () => middle(page, await page.getByTestId('preview-frame').screenshot())
+  await expect.poll(async () => isBlue(await shown()), { message: 'the Preview' }).toBe(true)
+  const savedPromise = page.waitForEvent('download')
+  await chooseFromFrameMenu(page, 'preview-save-frame')
+  const saved = await middle(page, await readFile(await (await savedPromise).path()))
+  expect(isBlue(saved), 'the saved frame').toBe(true)
+}
+
+test('a redaction covers a clip in a Pause at its end and at the end of the video, in the Preview and a saved frame (#1458)', async ({
+  page,
+}) => {
+  await importClip(page)
+  await page.getByRole('button', { name: `Add ${NAME} to timeline` }).click()
+  const position = `${NAME} at position 1`
+  await trim(page, position)
+  const seek = page.getByRole('slider', { name: 'Seek within sequence' })
+  // The measurement sees the clip there, and the clip itself: at its Out
+  // point the picture is the green that was trimmed away.
+  await seek.fill('1')
+  const shown = async () => middle(page, await page.getByTestId('preview-frame').screenshot())
+  await expect.poll(shown, { message: 'the Preview, uncovered' }).toMatchObject({ g: 0 })
+  expect((await shown()).r).toBeGreaterThan(200)
+  await cover(page, position)
+  await expectCovered(page)
+  await pause(page, position, 1, 1)
+  for (const time of ['1.25', '1.5']) {
+    await seek.fill(time)
+    await expectCovered(page)
+  }
+  // Where the playhead stops by itself, after playing through the Pause.
+  await seek.fill('0.7')
+  await page.getByRole('button', { name: 'Play preview' }).click()
+  await expect(page.getByRole('button', { name: 'Play preview' })).toBeVisible()
+  await expect(seek).toHaveValue('1.5')
+  await expectCovered(page)
+})
+
+for (const { kind, name, end, last, after, what } of (['clip', 'overlay'] as const).flatMap((kind) => [
+  { kind, name: NAME, end: 3.98, last: 3.99, after: 4.05, what: '(#1488)' },
+  // The last green picture is from 2.9 s, and stands to 3 s.
+  { kind, name: TEN, end: 2.92, last: 2.98, after: 3.1, what: 'at ten pictures a second (#1496)' },
+  { kind, name: ONE, end: 2.2, last: 2.9, after: 3.1, what: 'at one picture a second (#1506)' },
+])) {
+  test(`the paused Preview and a saved frame hide the same picture of a redacted ${kind}, just past the region ${what}`, async ({
+    page,
+  }) => {
+    await importClip(page, name)
+    const position = kind === 'clip' ? `${name} at position 1` : `overlay ${name} at position 1`
+    if (kind === 'clip') {
+      await page.getByRole('button', { name: `Add ${name} to timeline` }).click()
+    } else {
+      await addOverlay(page, name)
+      await setField(page, `Duration of ${SLATE} in seconds`, 4)
+    }
+    await setField(page, `Trim out point of ${position} in seconds`, 4.3)
+    await setField(page, `Trim in point of ${position} in seconds`, 1.2)
+    await cover(page, position, [2, end], '#000000')
+    const appears = kind === 'clip' ? 0 : 0.5
+    /** The Preview and a saved frame at `time` seconds into the source. */
+    const both = async (time: number) => {
+      // From far off: a paused overlay does not follow a step under 0.25 s.
+      await page.getByRole('slider', { name: 'Seek within sequence' }).fill('0')
+      await page.getByRole('slider', { name: 'Seek within sequence' }).fill(String(Number((appears + time - 1.2).toFixed(2))))
+      // Longer than a picture takes to come on, and than #1460's fix covered.
+      await page.waitForTimeout(600)
+      const preview = await middle(page, await page.getByTestId('preview-frame').screenshot())
+      const savedPromise = page.waitForEvent('download')
+      await chooseFromFrameMenu(page, 'preview-save-frame')
+      const saved = await middle(page, await readFile(await (await savedPromise).path()))
+      return [preview, saved].map(({ r, g, b }) => (g > 40 ? 'green' : b > 120 ? 'blue' : r > 120 ? 'red' : 'covered'))
+    }
+    expect(await both(1.9), 'before the region').toEqual(['red', 'red'])
+    expect(await both(last), 'on its last picture').toEqual(['covered', 'covered'])
+    expect(await both(after), 'on the pictures after it').toEqual(['blue', 'blue'])
+  })
+}
+
+test('a redaction covers an overlay in a Pause at its end and at the end of the video, in the Preview and a saved frame (#1458)', async ({
+  page,
+}) => {
+  await importClip(page)
+  await addOverlay(page)
+  // Black under it, so that blue is the overlay there and covered.
+  await page.getByLabel(`Color of ${SLATE}`).fill('#000000')
+  await cover(page, OVERLAY)
+  await pause(page, OVERLAY, 1, 1)
+  const seek = page.getByRole('slider', { name: 'Seek within sequence' })
+  // On screen from 0.5 to 2 s, held from 1.5 s on.
+  await seek.fill('1.75')
+  await expectCovered(page)
+  // The slate now ends with the overlay, which stays on to the last moment.
+  await setField(page, `Duration of ${SLATE} in seconds`, 2)
+  await seek.fill('2')
+  await expectCovered(page)
+})
+
+/** Not for merging: what an export of the one-a-second file does in time. */
+async function probe(page: Page, name: string, setUp: () => Promise<void>) {
+  await page.addInitScript(() => {
+    const made: HTMLVideoElement[] = []
+    const log: string[] = []
+    Object.assign(window, { probeLog: log })
+    const create = document.createElement.bind(document)
+    document.createElement = ((tag: string, options?: ElementCreationOptions) => {
+      const element = create(tag, options)
+      if (tag === 'video') made.push(element as HTMLVideoElement)
+      return element
+    }) as typeof document.createElement
+    const canvas = create('canvas') as HTMLCanvasElement
+    canvas.width = canvas.height = 1
+    const context = canvas.getContext('2d', { willReadFrequently: true })!
+    let last = ''
+    const colour = (video: HTMLVideoElement) => {
+      if (video.readyState < 2) return '-'
+      context.drawImage(video, 100, 60, 10, 10, 0, 0, 1, 1)
+      const [r, g, b] = context.getImageData(0, 0, 1, 1).data
+      return g > 60 ? 'G' : b > 120 ? 'B' : r > 120 ? 'R' : '?'
+    }
+    const tick = () => {
+      requestAnimationFrame(tick)
+      const line = made.map((v, i) => (v.src === '' || v.isConnected ? '' : `${i}:${v.currentTime.toFixed(2)}${colour(v)}x${v.playbackRate}${v.paused ? 'P' : ''}${v.seeking ? 'S' : ''}${v.ended ? 'E' : ''}r${v.readyState}`)).filter(Boolean).join(' ')
+      if (line !== last && line !== '') log.push(`${performance.now().toFixed(0)} ${line}`)
+      last = line
+    }
+    tick()
+  })
+  await setUp()
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Export Project…' }).click()
+  await page.evaluate(() => (window as unknown as { probeLog: string[] }).probeLog.splice(0))
+  await page.getByRole('button', { name: 'Export', exact: true }).click()
+  const file = await readFile(await (await downloadPromise).path())
+  const log = await page.evaluate(() => (window as unknown as { probeLog: string[] }).probeLog.splice(0))
+  const scan = await scanExportedFrames(page, file, {
+    clip: { x: 0.1, y: 0.2, width: 0.3, height: 0.6 },
+    overlay: { x: 0.6, y: 0.45, width: 0.3, height: 0.1 },
+  }, 1 / 60)
+  const letter = ({ r, g, b }: BandAverage) => (g > 60 ? 'G' : b > 120 ? 'B' : r > 120 ? 'R' : 'k')
+  const runs: string[] = []
+  for (const { time, bands: { clip, overlay } } of scan.frames) {
+    const at = letter(clip) + letter(overlay)
+    if (!runs.at(-1)?.startsWith(at)) runs.push(`${at}@${time.toFixed(2)}`)
+  }
+  console.log(`P|${name} duration ${scan.duration} frames ${scan.frames.length} runs ${runs.join(' ')}`)
+  for (const line of log) console.log(`P|${name} | ${line}`)
+}
+test('PROBE pause', async ({ page }) => {
+  test.setTimeout(120_000)
+  await probe(page, 'pause', async () => {
+    await coverTheGreen(page, 2.2, ONE)
+    const overlay = `overlay ${ONE} at position 1`
+    await setField(page, `Start time of ${overlay} in seconds`, 0)
+    for (const position of [`${ONE} at position 1`, overlay]) await pause(page, position, 1, 1.7)
+  })
+})
+test('PROBE fast', async ({ page }) => {
+  test.setTimeout(120_000)
+  await probe(page, 'fast', async () => {
+    await coverTheGreen(page, 2.2, ONE)
+    const overlay = `overlay ${ONE} at position 1`
+    await setField(page, `Start time of ${overlay} in seconds`, 0)
+    for (const position of [`${ONE} at position 1`, overlay]) {
+      await chooseEffect(page, position, 'Speed segment')
+      await setField(page, `Speed segment 1 end of ${position} in seconds`, 3.1)
+      await setField(page, `Speed segment 1 start of ${position} in seconds`, 1)
+      await setField(page, `Speed segment 1 factor of ${position}`, 8)
+    }
+  })
+})
