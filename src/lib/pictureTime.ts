@@ -108,7 +108,7 @@ export function createPictureSpans(): PictureSpanReader {
       // It went on playing from the last read until, at the latest, now.
       last.played ??= ((now - last.at) / 1000) * (element.playbackRate || 1)
       const { played } = last
-      return [...last.spans.map(({ from, to }) => ({ from, to: to + played })), { from: time, to: time + PICTURE_LEAD }]
+      return [...last.spans.map(({ from, to }) => ({ from, to: to + played })), { from: time - PICTURE_LEAD, to: time + PICTURE_LEAD }]
     }
     const latest = element.seeking ? time + PICTURE_LEAD : element.paused ? time + PICTURE_STANDS : clock
     const spans = says
