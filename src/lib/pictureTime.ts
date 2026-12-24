@@ -87,7 +87,9 @@ export type PictureSpanReader = (element: HTMLVideoElement, clock: number, draw?
  * is asked both before and after.
  *
  * Elsewhere it is the time around the clock. While a seek is under way the
- * element still shows the picture from before it, so that one's is kept.
+ * element still shows the picture from before it, so that one's is kept, or
+ * already the one it is going to, which can be from before the moment sought
+ * (#1500).
  *
  * An element that stands still goes by the same rule (#1488), so that a
  * redaction covers the same pictures in a Pause, in the paused Preview and in
@@ -108,7 +110,7 @@ export function createPictureSpans(): PictureSpanReader {
       // It went on playing from the last read until, at the latest, now.
       last.played ??= ((now - last.at) / 1000) * (element.playbackRate || 1)
       const { played } = last
-      return [...last.spans.map(({ from, to }) => ({ from, to: to + played })), { from: time, to: time + PICTURE_LEAD }]
+      return [...last.spans.map(({ from, to }) => ({ from, to: to + played })), { from: time - PICTURE_LEAD, to: time + PICTURE_LEAD }]
     }
     const latest = element.seeking ? time + PICTURE_LEAD : element.paused ? time + PICTURE_STANDS : clock
     const spans = says

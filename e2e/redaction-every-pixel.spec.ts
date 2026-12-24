@@ -24,7 +24,8 @@ type Page = import('@playwright/test').Page
  *   with a see-through picture too (#1475).
  *
  * The *moments* are `redaction-every-frame.spec.ts`: which regions are on
- * at a cut, in a Pause, or on the last frame.
+ * at a cut, in a Pause, or on the last frame. The Preview draws with its own
+ * elements: `redaction-every-layer.spec.ts`.
  */
 
 interface Measured {
