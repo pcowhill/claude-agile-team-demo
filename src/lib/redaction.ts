@@ -36,7 +36,6 @@
 import { createBlockAverager } from './blockAverage'
 import type { Crop } from './crop'
 import { cropSourceRect } from './crop'
-import type { PictureSpan } from './pictureTime'
 
 /**
  * How a region hides what is under it.
@@ -354,23 +353,13 @@ export function redactionsEqual(
  * The regions covering a given moment of the element's own source, in paint
  * order. The window is half-open at the end (`start <= t < end`) so two
  * regions that abut at a second never both paint on the boundary frame.
- *
- * `shown` is when a playing video's picture is from, which is not when its
- * clock says (`pictureTime.ts`, #1460). A region that covers any of it is on
- * too, so near a boundary two abutting regions can both be: better a frame
- * covered twice than one not at all.
  */
 export function activeRedactions(
   regions: readonly RedactionRegion[] | undefined,
   sourceTime: number,
-  shown: readonly PictureSpan[] = [],
 ): RedactionRegion[] {
   if (regions === undefined || regions.length === 0) return []
-  return regions.filter(
-    ({ start, end }) =>
-      (sourceTime >= start && sourceTime < end) ||
-      shown.some(({ from, to }) => to >= start && from < end),
-  )
+  return regions.filter((region) => sourceTime >= region.start && sourceTime < region.end)
 }
 
 /** Whether any region in the list blurs — the canvas-`filter` condition (#492). */
@@ -437,8 +426,6 @@ export interface DrawRedactionsOptions {
   regions: readonly RedactionRegion[] | undefined
   /** The moment of the element's own source this frame shows. */
   sourceTime: number
-  /** The source times the picture itself can be from, for a playing video (`activeRedactions`). */
-  shown?: readonly PictureSpan[]
   crop: Crop | undefined
   sourceWidth: number
   sourceHeight: number
@@ -497,7 +484,7 @@ export function drawRedactions(options: DrawRedactionsOptions): void {
     drawRect,
     blurSupported = true,
   } = options
-  const active = activeRedactions(regions, sourceTime, options.shown)
+  const active = activeRedactions(regions, sourceTime)
   if (active.length === 0) return
   const createCanvas = options.createCanvas ?? (() => document.createElement('canvas'))
   let buffer: Buffer | null = null
@@ -628,13 +615,13 @@ export function createSourceRedactor(
   createCanvas: () => HTMLCanvasElement = () => document.createElement('canvas'),
 ): (
   picture: RedactablePicture,
-  options: Pick<DrawRedactionsOptions, 'regions' | 'sourceTime' | 'shown' | 'blurSupported'>,
+  options: Pick<DrawRedactionsOptions, 'regions' | 'sourceTime' | 'blurSupported'>,
 ) => RedactablePicture {
   let canvas: HTMLCanvasElement | null = null
   return (picture, options) => {
     const { source, width: sourceWidth, height: sourceHeight } = picture
     if (!(sourceWidth > 0) || !(sourceHeight > 0)) return picture
-    if (activeRedactions(options.regions, options.sourceTime, options.shown).length === 0) return picture
+    if (activeRedactions(options.regions, options.sourceTime).length === 0) return picture
     const scale = Math.min(1, REDACTED_COPY_SIDE / Math.max(sourceWidth, sourceHeight))
     const width = Math.max(1, Math.round(sourceWidth * scale))
     const height = Math.max(1, Math.round(sourceHeight * scale))

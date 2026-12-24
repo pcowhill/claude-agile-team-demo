@@ -55,8 +55,6 @@ import type { Orientation } from './orientation'
 import { croppedDimensions, cropSourceRect } from './crop'
 import type { RedactablePicture, RedactionRegion } from './redaction'
 import { createSourceRedactor, drawRedactions, hasBlurRedaction } from './redaction'
-import { createPictureClock, createPictureSpans, shownTime } from './pictureTime'
-import type { PictureSpan } from './pictureTime'
 import { drawSpotlights } from './spotlight'
 import type { Crop } from './crop'
 import { createBlockAverager } from './blockAverage'
@@ -1201,8 +1199,6 @@ export interface LayerFrame {
   sourceWidth: number
   sourceHeight: number
   time: number
-  /** The source times its picture can be from, for its redactions (#1460). Left out for a still. */
-  shown?: readonly PictureSpan[]
 }
 
 /** The incoming clip's frame to composite over the outgoing one, if any. */
@@ -1258,10 +1254,9 @@ export interface FrameComposer {
    * `videoFrame`, holding the last good picture across a stall (#635), and
    * from `end` on (source seconds): once the element shows a picture from
    * there or after it, the last one from before is drawn, at the source time
-   * that one was taken (#1457). `redacted` says that the layer has
-   * redactions, so that the picture's own time is needed too (#1460).
+   * that one was taken (#1457).
    */
-  heldVideoFrame: (element: HTMLVideoElement, end?: number, redacted?: boolean) => LayerFrame
+  heldVideoFrame: (element: HTMLVideoElement, end?: number) => LayerFrame
   stillFrame: (entry: TimelineEntry, time: number) => LayerFrame
   /**
    * Copies each overlay replay element's current picture into its stand-in
@@ -1277,8 +1272,6 @@ interface StandIn {
   context: CanvasRenderingContext2D
   src: string
   time: number
-  /** The source times the picture can be from (#1460). */
-  shown: readonly PictureSpan[]
 }
 
 /** What to draw for a video layer, its intrinsic size and its source time. */
@@ -1287,8 +1280,6 @@ interface ReplayPicture {
   width: number
   height: number
   time: number
-  /** The source times the picture can be from (#1460). */
-  shown: readonly PictureSpan[]
   /** The element shows a picture from past its end; this is the last one from before (#1457). */
   pastEnd?: boolean
 }
@@ -1301,6 +1292,55 @@ const NEAR_END = 1
 
 /** A source with no more than this (seconds) after an end has no picture that starts there. */
 const SOURCE_TAIL = 0.01
+
+/**
+ * How far (seconds) a picture can be ahead of the clock `createPictureClock`
+ * reads. Firefox moves `currentTime` in steps of about 40 ms, and its
+ * picture was first seen past a boundary at up to 48 ms before the clock got
+ * there (#1457, CI run 51487990794).
+ */
+const PICTURE_LEAD = 0.05
+
+/**
+ * The source time of the picture the element shows now, or null where the
+ * browser does not say (#1457). Chromium says exactly, for the same picture
+ * `drawImage` paints. Firefox gives 0 for every picture. So 0 is no answer,
+ * and nor is a time far from the clock's.
+ */
+function shownTime(element: HTMLVideoElement): number | null {
+  if (typeof VideoFrame === 'undefined') return null
+  try {
+    const frame = new VideoFrame(element)
+    const time = (frame.timestamp ?? 0) / 1_000_000
+    frame.close()
+    const believable = Math.abs(time - element.currentTime) <= 0.5 * Math.max(1, element.playbackRate)
+    return time > 0 && believable ? time : null
+  } catch {
+    return null
+  }
+}
+
+/**
+ * Reads the latest source time an element's picture can have, for a browser
+ * that does not say which picture it shows (#1457). A playing element's
+ * `currentTime` stands still between its steps, and through a busy page,
+ * while its picture moves on, so the wall time since it last moved is added,
+ * and `PICTURE_LEAD`. A paused element shows what its clock says, once a
+ * seek has landed.
+ */
+export function createPictureClock(): (element: HTMLVideoElement) => number {
+  const seen = new Map<HTMLVideoElement, { time: number; at: number }>()
+  return (element) => {
+    const time = element.currentTime
+    const now = performance.now()
+    const last = seen.get(element)
+    if (last === undefined || last.time !== time || element.paused) seen.set(element, { time, at: now })
+    if (element.seeking) return Infinity
+    if (element.paused) return time
+    const since = (now - (seen.get(element)?.at ?? now)) / 1000
+    return time + (since + PICTURE_LEAD) * (element.playbackRate || 1)
+  }
+}
 
 /**
  * The source time, relative to the in-point, at which a clip's picture must
@@ -1384,15 +1424,14 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
    * stand-in; it is drawn as before, and paints nothing, since there is
    * nothing truthful to hold.
    */
-  const heldVideoFrame = (element: HTMLVideoElement, end = Infinity, redacted = false): LayerFrame => {
-    const picture = replayPicture(element, end, redacted)
+  const heldVideoFrame = (element: HTMLVideoElement, end = Infinity): LayerFrame => {
+    const picture = replayPicture(element, end)
     if (picture === null) return videoFrame(element)
     return {
       source: picture.source,
       sourceWidth: picture.width,
       sourceHeight: picture.height,
       time: Math.min(picture.pastEnd ? picture.time : element.currentTime, end),
-      shown: picture.shown,
     }
   }
 
@@ -1548,11 +1587,10 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
     picture: RedactablePicture,
     regions: readonly RedactionRegion[] | undefined,
     sourceTime: number,
-    shown: readonly PictureSpan[] | undefined,
   ): RedactablePicture =>
     look.filters.length === 0
       ? picture
-      : redactSource(picture, { regions, sourceTime, shown, blurSupported: redactionBlurSupported() })
+      : redactSource(picture, { regions, sourceTime, blurSupported: redactionBlurSupported() })
 
   /**
    * An entry's background-fill backdrop (#260): what the preview renders as
@@ -1632,7 +1670,6 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
         source: layer.source,
         regions: redactions,
         sourceTime: layer.time,
-        shown: layer.shown,
         crop,
         sourceWidth: layer.sourceWidth,
         sourceHeight: layer.sourceHeight,
@@ -1711,7 +1748,6 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
   /** A second canvas per element, for `pictureNearEnd`'s copies (#1457). */
   const spares = new Map<HTMLVideoElement, StandIn>()
   const readClock = createPictureClock()
-  const readSpans = createPictureSpans()
 
   /** Where each overlay's picture stops, in its source's seconds (#1457). */
   const overlayEnds = new Map<string, number>(
@@ -1762,7 +1798,7 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
   const heldPicture = (element: HTMLVideoElement): ReplayPicture | null => {
     const standIn = standIns.get(element)
     if (standIn === undefined || standIn.src !== element.currentSrc) return null
-    return { source: standIn.canvas, width: standIn.canvas.width, height: standIn.canvas.height, time: standIn.time, shown: standIn.shown }
+    return { source: standIn.canvas, width: standIn.canvas.width, height: standIn.canvas.height, time: standIn.time }
   }
 
   /**
@@ -1770,12 +1806,7 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
    * is made anew when the picture's size changes. Null when the browser
    * refuses the canvas a context.
    */
-  const copyPicture = (
-    copies: Map<HTMLVideoElement, StandIn>,
-    element: HTMLVideoElement,
-    clock: number,
-    redacted: boolean,
-  ): StandIn | null => {
+  const copyPicture = (copies: Map<HTMLVideoElement, StandIn>, element: HTMLVideoElement): StandIn | null => {
     let copy = copies.get(element)
     if (
       copy === undefined ||
@@ -1787,17 +1818,10 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
       canvas.height = element.videoHeight
       const copyContext = canvas.getContext('2d')
       if (copyContext === null) return null
-      copy = { canvas, context: copyContext, src: '', time: 0, shown: [] }
+      copy = { canvas, context: copyContext, src: '', time: 0 }
       copies.set(element, copy)
     }
-    const { canvas, context: onto } = copy
-    const draw = () => onto.drawImage(element, 0, 0, canvas.width, canvas.height)
-    // Asking a browser for its picture's time costs a little, so only then.
-    if (redacted) copy.shown = readSpans(element, clock, draw)
-    else {
-      draw()
-      copy.shown = []
-    }
+    copy.context.drawImage(element, 0, 0, copy.canvas.width, copy.canvas.height)
     copy.src = element.currentSrc
     copy.time = element.currentTime
     return copy
@@ -1809,18 +1833,13 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
    * supply a picture, otherwise the last one it did. Given an `end`, never a
    * picture from there or after it (`pictureNearEnd`).
    *
-   * A `redacted` layer that plays is drawn from the copy (#1460): the copy is
-   * what `shown` was read of, and the element can be a picture further on by
-   * the time it is drawn. A paused one is drawn itself, as in
-   * `pictureNearEnd`.
-   *
    * Null only for an element that has never decoded a frame. That case is
    * the one where `drawImage` really does paint nothing (measured: alpha 0),
    * so there is nothing truthful to draw and skipping remains right.
    */
-  const replayPicture = (element: HTMLVideoElement, end = Infinity, redacted = false): ReplayPicture | null => {
+  const replayPicture = (element: HTMLVideoElement, end = Infinity): ReplayPicture | null => {
     // Read on every frame, since it learns from how the clock moves.
-    const clock = readClock(element)
+    const clock = end === Infinity ? 0 : readClock(element)
     if (
       element.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
       element.videoWidth > 0 &&
@@ -1828,31 +1847,24 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
     ) {
       // A source that ends here too has no later picture to keep out.
       const checked = element.currentTime > end - NEAR_END && !(element.duration <= end + SOURCE_TAIL)
-      if (checked) return pictureNearEnd(element, end, clock, redacted)
+      if (checked) return pictureNearEnd(element, end, clock)
       // Refresh the stand-in from the frame about to be drawn, so the next
       // frame the element cannot supply one has the true previous picture
       // rather than a stale or empty one. A browser that granted the output
       // canvas a 2d context and refuses another is not a real case; the live
       // element is drawn and carries no stand-in rather than failing an
       // export over the fallback path.
-      const copy = copyPicture(standIns, element, clock, redacted)
-      const live = livePicture(element, copy, clock, redacted)
-      return redacted && !element.paused ? (heldPicture(element) ?? live) : live
+      copyPicture(standIns, element)
+      return livePicture(element)
     }
     return heldPicture(element)
   }
 
-  const livePicture = (
-    element: HTMLVideoElement,
-    copy: StandIn | null,
-    clock: number,
-    redacted: boolean,
-  ): ReplayPicture => ({
+  const livePicture = (element: HTMLVideoElement): ReplayPicture => ({
     source: element,
     width: element.videoWidth,
     height: element.videoHeight,
     time: element.currentTime,
-    shown: copy?.shown ?? (redacted ? readSpans(element, clock) : []),
   })
 
   /**
@@ -1870,26 +1882,20 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
    * that way it is not also the only draw. The same goes for an element
    * nothing was held of yet.
    */
-  const pictureNearEnd = (
-    element: HTMLVideoElement,
-    end: number,
-    clock: number,
-    redacted: boolean,
-  ): ReplayPicture => {
+  const pictureNearEnd = (element: HTMLVideoElement, end: number, clock: number): ReplayPicture => {
     const held = heldPicture(element)
     const pastEnd = () => (shownTime(element) ?? clock) >= end
     // Nothing held means nothing of this source was drawn yet: the picture
     // it was cued to is the only one there is.
     if (held !== null && pastEnd()) return { ...held, pastEnd: true }
-    const copy = copyPicture(spares, element, clock, redacted)
-    const live = livePicture(element, copy, clock, redacted)
-    if (copy === null) return live
+    const copy = copyPicture(spares, element)
+    if (copy === null) return livePicture(element)
     if (held !== null && pastEnd()) return { ...held, pastEnd: true }
     const previous = standIns.get(element)
     standIns.set(element, copy)
     if (previous === undefined) spares.delete(element)
     else spares.set(element, previous)
-    return element.paused || (held === null && !redacted) ? live : (heldPicture(element) ?? live)
+    return held === null || element.paused ? livePicture(element) : (heldPicture(element) ?? livePicture(element))
   }
 
   /**
@@ -1922,9 +1928,7 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
   const holdOverlayFrames = (sequenceTime: number) => {
     for (const { overlay, element } of overlayReplays) {
       const due = videoOverlayPlaybackAt(overlay, sequenceTime).sourceTime
-      if (Math.abs(element.currentTime - due) <= AUDIO_DRIFT_EPSILON) {
-        replayPicture(element, Infinity, (overlay.redactions ?? []).length > 0)
-      }
+      if (Math.abs(element.currentTime - due) <= AUDIO_DRIFT_EPSILON) replayPicture(element)
     }
   }
 
@@ -2034,7 +2038,6 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
             { source: layer.source, width: layer.sourceWidth, height: layer.sourceHeight },
             timeline.entries[entryIndex]?.redactions,
             layer.time,
-            layer.shown,
           )
           withPictureFilters(outgoingContext, outgoingLook.filters, outgoingCard, (target) => {
             drawLayerSource(target, picture.source, outgoingCrop, picture.width, picture.height, drawRect)
@@ -2055,7 +2058,6 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
             source: layer.source,
             regions: timeline.entries[entryIndex]?.redactions,
             sourceTime: layer.time,
-            shown: layer.shown,
             crop: outgoingCrop,
             sourceWidth: layer.sourceWidth,
             sourceHeight: layer.sourceHeight,
@@ -2284,7 +2286,6 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
               },
               timeline.entries[overlay.index]?.redactions,
               overlay.layer.time,
-              overlay.layer.shown,
             )
             withPictureFilters(incomingContext, incomingLook.filters, incomingCard, (target) => {
               drawLayerSource(target, picture.source, incomingCrop, picture.width, picture.height, drawRect)
@@ -2294,7 +2295,6 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
               source: overlay.layer.source,
               regions: timeline.entries[overlay.index]?.redactions,
               sourceTime: overlay.layer.time,
-              shown: overlay.layer.shown,
               crop: incomingCrop,
               sourceWidth: overlay.layer.sourceWidth,
               sourceHeight: overlay.layer.sourceHeight,
@@ -2358,13 +2358,12 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
         // this replaced is what caused #317; see `standIns` above for what
         // is and is not true about `drawImage` here (#324).
         const element = isImageOverlay(layer) ? null : replayElementFor(layer)
-        const picture: (RedactablePicture & { shown?: readonly PictureSpan[] }) | null = isImageOverlay(layer)
+        const picture = isImageOverlay(layer)
           ? overlayStillPicture(layer)
           : element === null
             ? null
-            : replayPicture(element, overlayEnds.get(layer.id), (layer.redactions ?? []).length > 0)
+            : replayPicture(element, overlayEnds.get(layer.id))
         if (picture === null) continue
-        const { shown } = picture
         // The overlay's orientation (#233): the oriented shape letterboxes
         // within the placement rectangle — the preview's swapped media box
         // at rectangle scale — and the draw rotates/flips into that box.
@@ -2417,7 +2416,7 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
               // The look's filters (#872) on the source draw alone, as on a
               // sequence entry: the redactions and spotlights drawn after
               // it stay sharp under a blur.
-              const drawn = pictureForLook(look, picture, layer.redactions, layerTime, shown)
+              const drawn = pictureForLook(look, picture, layer.redactions, layerTime)
               withPictureFilters(
                 target,
                 look.filters,
@@ -2435,7 +2434,6 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
                 source: picture.source,
                 regions: layer.redactions,
                 sourceTime: layerTime,
-                shown,
                 crop: layer.crop,
                 sourceWidth: picture.width,
                 sourceHeight: picture.height,
@@ -4170,7 +4168,6 @@ export async function exportTimeline(
       const outDuration = entryOutputDuration(entry, remapsOf(timeline))
       // Where the entry's picture stops, and the incoming one's (#1457).
       const end = pictureEnd(index)
-      const redacted = (entry.redactions ?? []).length > 0
       const incomingEnd = next === undefined ? Infinity : pictureEnd(index + 1)
       // A still has no element clock (#140): the export's own wall clock
       // stands in for it, starting where the entry starts (or however far
@@ -4203,7 +4200,7 @@ export async function exportTimeline(
           entry.cleanUpHz,
         )
         // The cue point is `startInto` output seconds into the entry.
-        drawFrame(heldVideoFrame(primary, end, redacted), index, startTime + startInto)
+        drawFrame(heldVideoFrame(primary, end), index, startTime + startInto)
         sink?.frame(canvas, startTime + startInto)
         if (replayState.hold === null) {
           // The rate at the cue point (#144): 1 for an unremapped entry,
@@ -4390,7 +4387,7 @@ export async function exportTimeline(
                   next.cleanUpHz,
                 )
                 overlayFrame = {
-                  layer: heldVideoFrame(secondary, incomingEnd, (next.redactions ?? []).length > 0),
+                  layer: heldVideoFrame(secondary, incomingEnd),
                   index: index + 1,
                   type: overlap.type,
                   progress,
@@ -4411,7 +4408,7 @@ export async function exportTimeline(
           // Neither is drawn from past the end (`lastInto`).
           const drawnInto = Math.min(outputInto, lastInto)
           drawFrame(
-            still ? stillFrame(entry, entry.inPoint + drawnInto) : heldVideoFrame(primary, end, redacted),
+            still ? stillFrame(entry, entry.inPoint + drawnInto) : heldVideoFrame(primary, end),
             index,
             startTime + drawnInto,
             overlayFrame,

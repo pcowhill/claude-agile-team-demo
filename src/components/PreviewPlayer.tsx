@@ -94,9 +94,8 @@ import type { FitRect } from '../lib/exportVideo'
 import type { OverlayBorder } from '../lib/overlayBorder'
 import type { OverlayShadow } from '../lib/overlayShadow'
 import type { VideoOverlay } from '../lib/videoOverlay'
-import type { RedactablePicture, RedactionRegion } from '../lib/redaction'
+import type { RedactionRegion } from '../lib/redaction'
 import { createSourceRedactor, drawRedactions } from '../lib/redaction'
-import { createPictureClock, createPictureSpans } from '../lib/pictureTime'
 import type { SpotlightRegion } from '../lib/spotlight'
 import { drawSpotlights } from '../lib/spotlight'
 import {
@@ -481,7 +480,7 @@ interface PreviewFilterMedia {
 
 /**
  * A media element's style under a canvas that draws its picture (a
- * pixelate's, #871, #872, or `RedactedPicture`'s, #1479, #1460): hidden, and
+ * pixelate's, #871, #872, or `RedactedPicture`'s, #1479): hidden, and
  * unfiltered, since the canvas draws the picture with its colour
  * adjustments and the look's other filters. It still plays, and the canvas
  * and the region overlays sample it.
@@ -679,18 +678,16 @@ function TextureLayerCanvas({ layer, aspect }: { layer: TextureLayer; aspect: nu
 }
 
 /**
- * Whether a layer's picture is drawn by `RedactedPicture`: it has a redaction,
- * and it is a video (#1460) or has a look that filters it (#1479). While a
- * pixelate canvas draws the picture (`pixelated`), that one redacts what it
- * samples.
+ * Whether a layer's picture is drawn by `RedactedPicture` (#1479): it has a
+ * redaction and a look that filters it. While a pixelate canvas draws the
+ * picture (`pixelated`), that one redacts what it samples.
  */
-function needsRedactedPicture(
+function redactsUnderLook(
   look: PictureLook,
   regions: readonly RedactionRegion[] | undefined,
   pixelated: boolean,
-  still: boolean,
 ): boolean {
-  return (!still || look.filters.length > 0) && !pixelated && (regions ?? []).length > 0
+  return look.filters.length > 0 && !pixelated && (regions ?? []).length > 0
 }
 
 /**
@@ -705,73 +702,14 @@ function pictureTime(source: HTMLVideoElement | HTMLImageElement, sourceTime: nu
   return source instanceof HTMLVideoElement ? insideEnd(source.currentTime, { outPoint }) : sourceTime
 }
 
-/** When the picture a video shows is from (`pictureTime.ts`, #1460): one reader for every layer. */
-const readPictureClock = createPictureClock()
-const readPictureSpans = createPictureSpans()
-
 /**
- * The longest side a playing video's picture is copied at for its
- * redactions. A larger one is copied smaller, since the copies are what costs:
- * at 3840 × 2160, in Chromium without a GPU, the page made 22 frames a second
- * so, 16 with whole copies, and 60 without any. A paused one is copied whole.
- */
-const PLAYING_COPY_SIDE = 1920
-
-/** What `createPreviewRedactor` needs to know of a layer. */
-interface PreviewRedactions {
-  regions: readonly RedactionRegion[] | undefined
-  sourceTime: number
-  outPoint: number
-}
-
-/**
- * A layer's picture with its redactions on it (`createSourceRedactor`), read
- * off its media element. A video's picture is copied first and its regions
- * chosen by when that copy is from (#1460), since the element can show the
- * next picture at any moment, and not when its clock says.
- */
-function createPreviewRedactor() {
-  const redact = createSourceRedactor()
-  let copy: HTMLCanvasElement | null = null
-  return (
-    source: HTMLVideoElement | HTMLImageElement,
-    { width, height }: SourceDimensions,
-    { regions, sourceTime, outPoint }: PreviewRedactions,
-  ): RedactablePicture => {
-    const at = pictureTime(source, sourceTime, outPoint)
-    if (!(source instanceof HTMLVideoElement) || (regions ?? []).length === 0) {
-      return redact({ source, width, height }, { regions, sourceTime: at })
-    }
-    const scale = source.paused ? 1 : Math.min(1, PLAYING_COPY_SIDE / Math.max(width, height))
-    const picture = { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) }
-    copy ??= document.createElement('canvas')
-    const canvas = copy
-    if (canvas.width !== picture.width) canvas.width = picture.width
-    if (canvas.height !== picture.height) canvas.height = picture.height
-    const context = canvas.getContext('2d')
-    // Without a context the copy is empty: no picture is better than a bare one.
-    const shown = readPictureSpans(source, readPictureClock(source), () => {
-      context?.clearRect(0, 0, picture.width, picture.height)
-      context?.drawImage(source, 0, 0, picture.width, picture.height)
-    })
-    return redact({ source: canvas, ...picture }, { regions, sourceTime: at, shown })
-  }
-}
-
-/**
- * A media element's picture with its redactions already on it, as a canvas
- * in the hidden element's place, with the element's own box, transforms and
- * `filter`. Two things need it, and `RegionOverlay` still draws above it, so
- * the region itself stays sharp:
- *
- * - **A playing video** (#1460). The browser puts its next picture on the
- *   screen whenever it is due, and a canvas over it only follows on the
- *   page's next frame. So what a region hides stood uncovered for two to
- *   four frames where it appeared, each time it was played. Here the picture
- *   and its redactions come on together.
- * - **The look's filters** (#1479). A filter can move what a region hides
- *   out beside it, as Glitch's tears do, and `RegionOverlay` only covers
- *   where the region lies. The export gives its filters the same copy.
+ * A media element's picture with its redactions already on it (#1479), for
+ * the look's filters: a canvas in the hidden element's place, with the
+ * element's own box, transforms and `filter`. A filter can move what a
+ * region hides out beside it, as Glitch's tears do, and `RegionOverlay`
+ * only covers where the region lies. The export gives its filters the same
+ * copy (`createSourceRedactor`). `RegionOverlay` still draws above it, so
+ * the region itself stays sharp.
  *
  * Painted before it is first shown, so that no frame lacks the picture.
  */
@@ -794,7 +732,7 @@ function RedactedPicture({
   testId: string
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
-  const redactRef = useRef<ReturnType<typeof createPreviewRedactor> | null>(null)
+  const redactRef = useRef<ReturnType<typeof createSourceRedactor> | null>(null)
   const drawRef = useRef({ regions, sourceTime, outPoint })
   drawRef.current = { regions, sourceTime, outPoint }
   useLayoutEffect(() => {
@@ -812,8 +750,11 @@ function RedactedPicture({
       const context = canvas.getContext('2d')
       if (context === null) return
       const { regions, sourceTime, outPoint } = drawRef.current
-      redactRef.current ??= createPreviewRedactor()
-      const picture = redactRef.current(source, { width, height }, { regions, sourceTime, outPoint })
+      redactRef.current ??= createSourceRedactor()
+      const picture = redactRef.current(
+        { source, width, height },
+        { regions, sourceTime: pictureTime(source, sourceTime, outPoint) },
+      )
       if (canvas.width !== picture.width) canvas.width = picture.width
       if (canvas.height !== picture.height) canvas.height = picture.height
       context.clearRect(0, 0, picture.width, picture.height)
@@ -891,7 +832,7 @@ function PixelateLayer({
   testId: string
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
-  const redactRef = useRef<ReturnType<typeof createPreviewRedactor> | null>(null)
+  const redactRef = useRef<ReturnType<typeof createSourceRedactor> | null>(null)
   const grid = previewPixelateGrid(look, frame)
   // The loop reads the current values without re-subscribing every frame:
   // the look and the zoom are rebuilt on every render.
@@ -920,11 +861,10 @@ function PixelateLayer({
       )
       const rect = fitRect(dims.width, dims.height, card.width, card.height)
       const dest = zoom.scale === 1 ? rect : zoomRect(rect, zoom, card.width, card.height)
-      redactRef.current ??= createPreviewRedactor()
+      redactRef.current ??= createSourceRedactor()
       const picture = redactRef.current(
-        source,
-        { width: sourceWidth, height: sourceHeight },
-        { regions, sourceTime, outPoint },
+        { source, width: sourceWidth, height: sourceHeight },
+        { regions, sourceTime: pictureTime(source, sourceTime, outPoint) },
       )
       const small = pixelatedCard(
         card,
@@ -1075,7 +1015,7 @@ function OverlayPixelateLayer({
   testId: string
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
-  const redactRef = useRef<ReturnType<typeof createPreviewRedactor> | null>(null)
+  const redactRef = useRef<ReturnType<typeof createSourceRedactor> | null>(null)
   const drawRef = useRef({ crop, orientation, colorAdjustments, regions, sourceTime, outPoint, look, geometry })
   drawRef.current = { crop, orientation, colorAdjustments, regions, sourceTime, outPoint, look, geometry }
   useEffect(() => {
@@ -1093,11 +1033,10 @@ function OverlayPixelateLayer({
       const sourceHeight = isVideo ? source.videoHeight : source.naturalHeight
       if (sourceWidth <= 0 || sourceHeight <= 0) return
       const { outline, dest, area, grid } = geometry
-      redactRef.current ??= createPreviewRedactor()
+      redactRef.current ??= createSourceRedactor()
       const picture = redactRef.current(
-        source,
-        { width: sourceWidth, height: sourceHeight },
-        { regions, sourceTime, outPoint },
+        { source, width: sourceWidth, height: sourceHeight },
+        { regions, sourceTime: pictureTime(source, sourceTime, outPoint) },
       )
       const small = pixelatedCard(
         area,
@@ -1380,7 +1319,6 @@ function RegionOverlay({
       const rect = fitRect(dims.width, dims.height, width, height)
       withLayerOrientation(context, orientation, rect, (drawRect) => {
         const at = pictureTime(source, timeRef.current, outPoint)
-        const shown = isVideo ? readPictureSpans(source, readPictureClock(source)) : undefined
         // Redaction first, spotlight second — the export's order (#663).
         // The redaction paints its masked pixels onto the canvas, then the
         // dim lands on them as it lands on the canvas's own transparency
@@ -1391,7 +1329,6 @@ function RegionOverlay({
           source,
           regions,
           sourceTime: at,
-          shown,
           crop,
           sourceWidth,
           sourceHeight,
@@ -3825,9 +3762,7 @@ export function PreviewPlayer({
   /** That style on the entry's media element, which hides where a `RedactedPicture` draws it (#1479). */
   const entryMediaStyle = (entry: TimelineEntry | undefined, look: PictureLook, zoom: ZoomState) => {
     const style = entryPictureStyle(entry, look, zoom)
-    return needsRedactedPicture(
-      look, entry?.redactions, previewPixelateGrid(look, frame) !== null, entry !== undefined && isStillEntry(entry),
-    ) ? hiddenUnderCanvas(style) : style
+    return redactsUnderLook(look, entry?.redactions, previewPixelateGrid(look, frame) !== null) ? hiddenUnderCanvas(style) : style
   }
   const entryRedactedPicture = (
     entry: TimelineEntry,
@@ -3837,7 +3772,7 @@ export function PreviewPlayer({
     sourceTime: number,
     testId: string,
   ) =>
-    needsRedactedPicture(look, entry.redactions, previewPixelateGrid(look, frame) !== null, isStillEntry(entry)) ? (
+    redactsUnderLook(look, entry.redactions, previewPixelateGrid(look, frame) !== null) ? (
       <RedactedPicture
         sourceRef={sourceRef}
         regions={entry.redactions}
@@ -4268,7 +4203,7 @@ export function PreviewPlayer({
                 )
                 // With a redaction under a filter, `RedactedPicture` draws
                 // the picture (#1479), as an entry's.
-                const redacted = active && needsRedactedPicture(look, overlay.redactions, pixelate !== null, isImageOverlay(overlay))
+                const redacted = active && redactsUnderLook(look, overlay.redactions, pixelate !== null)
                 const mediaStyle =
                   pixelate !== null || redacted
                     ? hiddenUnderCanvas(pictureStyle)

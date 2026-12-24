@@ -225,21 +225,6 @@ describe('activeRedactions', () => {
     expect(activeRedactions(only, 3)).toHaveLength(0)
   })
 
-  it('covers a picture from inside its window, whatever the clock says (#1460)', () => {
-    const only = [region({ start: 1, end: 3 })]
-    const on = (time: number, ...spans: [number, number][]) =>
-      activeRedactions(only, time, spans.map(([from, to]) => ({ from, to }))).length === 1
-    // Ahead of its clock at the start, and behind it at the end.
-    expect(on(0.95, [0.96, 0.99])).toBe(false)
-    expect(on(0.95, [0.97, 1])).toBe(true)
-    expect(on(3.1, [2.99, 3.02])).toBe(true)
-    expect(on(3.1, [3, 3.03])).toBe(false)
-    // Two pictures it may be, neither from inside: not what lies between them.
-    expect(on(3.4, [3.4, 3.43], [0.5, 0.53])).toBe(false)
-    // The clock's own moment is covered as ever.
-    expect(on(2, [3.1, 3.13])).toBe(true)
-  })
-
   it('returns overlapping regions in paint order', () => {
     const regions = [region({ id: 'a', start: 0, end: 10 }), region({ id: 'b', start: 1, end: 2 })]
     expect(activeRedactions(regions, 1.5).map((each) => each.id)).toEqual(['a', 'b'])
