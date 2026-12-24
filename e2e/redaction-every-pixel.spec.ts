@@ -273,10 +273,11 @@ async function measure(page: Page, how: 'whole' | 'part'): Promise<Measured> {
           for (const [style, look] of Object.entries(styles)) {
             const most = drawn([{ id: 'r', start: 0, end: 20, ...place, ...size, ...look }])
             // Nothing under a colour. A blur and a block show the average of
-            // what they cover, and that of the checks, as the browser takes
-            // it, came out up to 2 from the grey, and up to 3 for a block
-            // under Old film, whose sepia multiplies a grey by up to 1.35.
-            if (most > { solid: 0, blur: 2, pixelate: 3 }[style as keyof typeof styles]) shown[`${name}, ${kind}, ${style}`] = most
+            // what they cover, and that of the checks, which the browser
+            // rounds, came out up to 2 from the grey. Old film multiplies a
+            // block's difference: its sepia takes a grey by up to 1.35, and
+            // its flicker brightens. That gave 3 in Chromium and 4 in Firefox.
+            if (most > { solid: 0, blur: 2, pixelate: 4 }[style as keyof typeof styles]) shown[`${name}, ${kind}, ${style}`] = most
           }
           bare[`${name}, ${kind}`] = drawn(undefined)
         }
