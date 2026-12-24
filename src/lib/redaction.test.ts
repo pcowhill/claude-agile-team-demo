@@ -347,14 +347,19 @@ function bufferCanvas() {
   const made: { width: number; height: number }[] = []
   /** The numbers of every draw into a buffer: from, then to. */
   const draws: number[][] = []
+  /** Every fill of a buffer, and how many draws came before it. */
+  const fills: { style: string; at: number[]; before: number }[] = []
   const createCanvas = () => {
     const canvas = {
       width: 0,
       height: 0,
       getContext: () => ({
         filter: 'none',
+        fillStyle: '',
         imageSmoothingEnabled: true,
-        clearRect: () => {},
+        fillRect(...at: number[]) {
+          fills.push({ style: this.fillStyle, at, before: draws.length })
+        },
         setTransform: () => {},
         drawImage: (_source: unknown, ...at: number[]) => draws.push(at.map((value) => Math.round(value * 1e6) / 1e6)),
       }),
@@ -362,7 +367,7 @@ function bufferCanvas() {
     made.push(canvas as unknown as { width: number; height: number })
     return canvas as unknown as HTMLCanvasElement
   }
-  return { createCanvas, made, draws }
+  return { createCanvas, made, draws, fills }
 }
 
 describe('drawRedactions', () => {
@@ -529,6 +534,17 @@ describe('drawRedactions', () => {
       regions: [region({ left: 0.2, top: 0.5, width: 0.2, height: 0.1, style: 'blur', color: undefined, strength: 10 })],
     })
     expect(draws[0].slice(0, 4)).toEqual([200, 220, 230, 110])
+  })
+
+  // The blur or the blocks go over the picture, so where a still with a
+  // transparent background left them see-through, it could be read (#1475).
+  it('makes the blur and the blocks opaque, whatever the picture is, before drawing it', () => {
+    for (const style of ['blur', 'pixelate'] as const) {
+      const { context } = recordingContext()
+      const { createCanvas, made, fills } = bufferCanvas()
+      drawRedactions({ ...base, context, createCanvas, regions: [region({ style, color: undefined })] })
+      expect(fills).toEqual([{ style: DEFAULT_REDACTION_COLOR, at: [0, 0, made[0].width, made[0].height], before: 0 }])
+    }
   })
 
   it('fills a blur or pixelate region solid when there is no canvas to sample through', () => {
