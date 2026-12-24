@@ -55,7 +55,7 @@ import type { Orientation } from './orientation'
 import { croppedDimensions, cropSourceRect } from './crop'
 import type { RedactablePicture, RedactionRegion } from './redaction'
 import { createSourceRedactor, drawRedactions, hasBlurRedaction } from './redaction'
-import { createPictureClock, createPictureSpans, shownTime } from './pictureTime'
+import { createPictureClock, createPictureSpans, loadPictureTimes, shownTime } from './pictureTime'
 import type { PictureSpan } from './pictureTime'
 import { drawSpotlights } from './spotlight'
 import type { Crop } from './crop'
@@ -741,6 +741,16 @@ export function activeTextDraws(
   return textsOf(timeline)
     .filter((text) => textActiveAt(text, sequenceTime))
     .map((text) => textDraw(text, frameWidth, frameHeight, sequenceTime))
+}
+
+/** The videos that have a redaction, whose pictures' times must be known to place it (#1496). */
+export function redactedVideoUrls(timeline: TimelineState): Set<string> {
+  return new Set(
+    [
+      ...timeline.entries.filter((entry) => !isStillEntry(entry)),
+      ...videoOverlaysOf(timeline).filter((overlay) => !isImageOverlay(overlay)),
+    ].filter(({ redactions }) => (redactions ?? []).length > 0).map(({ url }) => url),
+  )
 }
 
 /**
@@ -3601,6 +3611,7 @@ export async function exportTimeline(
       ),
       signal,
     )
+    await unlessAborted(loadPictureTimes(redactedVideoUrls(timeline)), signal)
   }
   const boundaries = boundaryTransitions(timeline)
   const createVideo = options.createVideo ?? (() => document.createElement('video'))

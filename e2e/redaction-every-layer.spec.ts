@@ -485,8 +485,7 @@ for (const [what, timeline] of Object.entries({
   'a clip': (piece: Piece) => clips([piece]),
   'an overlay': (piece: Piece) => overlays([piece], 0),
 })) {
-  test(`the Preview covers the last picture of a region of ${what} with ten pictures a second (#1500)`, async ({ page, browserName }) => {
-    test.fail(browserName === 'firefox', 'Firefox does not say which picture it shows, and the region ends too early (#1496)')
+  test(`the Preview covers the last picture of a region of ${what} with ten pictures a second (#1500)`, async ({ page }) => {
     await open(page, timeline({
       name: 'ten', kind: 'video', source: TEN, from: 1.5, to: 3.5, look: {}, region: solid(2, 2.92, '#000000'),
     }))

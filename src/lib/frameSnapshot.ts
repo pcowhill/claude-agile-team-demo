@@ -5,12 +5,14 @@ import {
   createFrameComposer,
   timelineHasBlurRedaction,
   timelineHasColorAdjustments,
+  redactedVideoUrls,
 } from './exportVideo'
 import { timelineHasPictureFilters } from './pictureLook'
 import type { LayerFrame, OverlayFrame } from './exportVideo'
 import { automaticExportFrame, probeSourceDimensions } from './exportSettings'
 import { drawnLocation, drawnMoment, insideEnd, locateInSequence, videoOverlayPlaybackAt } from './playback'
 import { isImageOverlay, isStillEntry, textsOf } from './timeline'
+import { loadPictureTimes } from './pictureTime'
 import { loadTextFonts } from './textOverlay'
 import type { TimelineState } from './timeline'
 import type { SourceDimensions } from './frameSize'
@@ -226,6 +228,7 @@ async function renderFrame(
   // the same reason. A Font pack face loads when the preview first shows
   // it, so this rarely waits; a frame the preview has not shown can (#867).
   await loadTextFonts(textsOf(timeline).map((text) => text.font))
+  await loadPictureTimes(redactedVideoUrls(timeline))
   const createVideo = options.createVideo ?? (() => document.createElement('video'))
   const createImage = options.createImage ?? (() => new Image())
   const createCanvas = options.createCanvas ?? (() => document.createElement('canvas'))
