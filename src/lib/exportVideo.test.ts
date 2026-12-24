@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   activeTextDraws,
   drawTextLines,
@@ -27,6 +27,8 @@ import {
   initialRemapReplay,
   markedExportRange,
   OUT_POINT_EPSILON,
+  createPictureClock,
+  lastSourceInstant,
   ExportUnsupportedError,
   resolveExportRange,
   overlayDestRect,
@@ -3963,6 +3965,12 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
     duration: 6, inPoint: 0, outPoint: seconds, redactions: redactedFor(seconds),
   })
 
+  /** Every place a replay element was stood, in source seconds. */
+  const stoodAt: number[] = []
+  beforeEach(() => {
+    stoodAt.length = 0
+  })
+
   /** A replay element that plays on the test's clock, named by the second it shows. */
   const fakeClip = (now: () => number) => {
     const element = document.createElement('video')
@@ -3973,6 +3981,7 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
     const later = (name: string) => queueMicrotask(() => element.dispatchEvent(new Event(name)))
     Object.defineProperties(element, {
       readyState: { get: () => HTMLMediaElement.HAVE_ENOUGH_DATA },
+      duration: { get: () => 6 },
       videoWidth: { get: () => 320 },
       videoHeight: { get: () => 180 },
       paused: { get: () => since === null },
@@ -3980,7 +3989,12 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
       currentSrc: { get: () => src },
       currentTime: {
         get: time,
-        set: (value: number) => { from = value; if (since !== null) since = now(); later('seeked') },
+        set: (value: number) => {
+          stoodAt.push(value)
+          from = value
+          if (since !== null) since = now()
+          later('seeked')
+        },
       },
       play: { value: () => { since ??= now(); return Promise.resolve() } },
       pause: { value: () => { from = time(); since = null } },
@@ -4005,6 +4019,13 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
       if (!contexts.has(this)) {
         const made = fakeComposerContext()
         made.context.fillText = (text: string) => made.ops.push(`text(${text})`)
+        // A canvas is named by what was last drawn on it, so a copy of a
+        // clip's picture still says which second it is of.
+        const draw = made.context.drawImage as (...args: unknown[]) => void
+        made.context.drawImage = (source: unknown, ...args: unknown[]) => {
+          Object.assign(this, { tag: (source as { tag?: string }).tag })
+          return draw(source, ...args)
+        }
         contexts.set(this, made)
       }
       return contexts.get(this)!.context as never
@@ -4047,7 +4068,7 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
     return frames
   }
   const covered = (frame: { ops: string[] }) => frame.ops.some((op) => op.startsWith(`fill(${REDACTION}`))
-  /** The second of the clip a frame shows, from the live element or, held, the one before it. */
+  /** The second of the clip a frame shows, from the element or a copy of its picture. */
   const live = (frame: { ops: string[] }) => frame.ops.find((op) => op.startsWith('draw(live at'))?.slice(13, 17)
 
   const sequence = (entries: TimelineState['entries']): TimelineState => ({ entries, transitions: [], zooms: [], texts: [] })
@@ -4062,7 +4083,40 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
     const frames = await framesAt(sequence([clip('a', 1), clip('b', 1)]), [500, 900, 1150])
     // Each entry is drawn once as it is cued, then on its three ticks.
     expect(frames.map(covered)).toEqual(Array(8).fill(true))
-    expect(frames.map(live)).toEqual(['0.00', '0.50', '0.90', undefined, '0.00', '0.50', '0.90', undefined])
+    expect(frames.map(live)).toEqual(['0.00', '0.50', '0.90', '0.90', '0.00', '0.50', '0.90', '0.90'])
+  })
+
+  it('a clip whose picture runs ahead of its clock shows none from its Out point (Chromium)', async () => {
+    // Chromium's VideoFrame says which picture an element shows; here, always
+    // the one 40 ms on from its clock.
+    vi.stubGlobal('VideoFrame', class {
+      timestamp: number
+      constructor(element: HTMLVideoElement) {
+        this.timestamp = (element.currentTime + (element.paused ? 0 : 0.04)) * 1_000_000
+      }
+      close() {}
+    })
+    const frames = await framesAt(sequence([clip('a', 1), clip('b', 1)]), [500, 950, 970, 990])
+    // At 0.95 s it shows 0.99 s, inside; at 0.97 s it shows 1.01 s, trimmed away.
+    const each = ['0.00', '0.50', '0.95', '0.95', '0.95']
+    expect(frames.map(live)).toEqual([...each, ...each])
+    expect(frames.map(covered)).toEqual(Array(10).fill(true))
+  })
+
+  it('a browser that does not say what it shows is held to the latest it could be (Firefox)', async () => {
+    vi.stubGlobal('VideoFrame', class {
+      timestamp = 0
+      close() {}
+    })
+    const frames = await framesAt(sequence([clip('a', 1)]), [500, 940, 960, 990])
+    // 50 ms is allowed for the picture's lead, so 0.96 s may show 1.01 s.
+    expect(frames.map(live)).toEqual(['0.00', '0.50', '0.94', '0.94', '0.94'])
+  })
+
+  it('a clip that is not trimmed at its end plays to its last picture', async () => {
+    const whole = { ...clip('a', 6), duration: 6 }
+    const frames = await framesAt(sequence([whole]), [5000, 5960, 5990])
+    expect(frames.map(live)).toEqual(['0.00', '5.00', '5.96', '5.99'])
   })
 
   it('a clip held on its own end keeps its redaction for the whole pause', async () => {
@@ -4070,11 +4124,22 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
     const frames = await framesAt(paused as unknown as TimelineState, [500, 1000, 1300, 1700, 2300])
     expect(frames.length).toBeGreaterThan(4)
     expect(frames.map(covered)).toEqual(frames.map(() => true))
+    // It stands just inside the end: the picture at 1.00 s is trimmed away.
+    expect(Number(live(frames[frames.length - 1]))).toBeLessThanOrEqual(1)
+    expect(stoodAt[stoodAt.length - 1]).toBeCloseTo(0.999, 6)
+  })
+
+  it('a range that starts inside that pause opens covered, on the last picture before the end', async () => {
+    const paused = { ...sequence([clip('a', 1)]), remaps: [{ id: 'p', entryId: 'a', kind: 'pause', at: 1, hold: 1 }] }
+    const frames = await framesAt(paused as unknown as TimelineState, [100, 300, 500], { start: 1.4, end: 1.8 })
+    expect(frames[0].time).toBeCloseTo(1.4, 6)
+    expect(frames.map(covered)).toEqual(frames.map(() => true))
+    expect(stoodAt[stoodAt.length - 1]).toBeCloseTo(0.999, 6)
   })
 
   it('a range that ends inside a clip shows nothing from after it', async () => {
     const frames = await framesAt(sequence([clip('a', 4)]), [500, 900, 1150], { start: 0, end: 1 })
-    expect(frames.map(live)).toEqual(['0.00', '0.50', '0.90', undefined])
+    expect(frames.map(live)).toEqual(['0.00', '0.50', '0.90', '0.90'])
   })
 
   it('an overlay and a text that last to the end are on the last frame', async () => {
@@ -4089,15 +4154,51 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
       ],
     } as unknown as TimelineState
     const frames = await framesAt(timeline, [500, 900, 1150])
-    // The photo, then the overlay: the element itself while it is inside its
-    // trim, and its last picture (a canvas, read as `source`) after.
+    // The photo, then the overlay, which keeps its last picture past its trim.
     const draws = frames.map(({ ops }) => ops.filter((op) => op.startsWith('draw(')).map((op) => op.split(',')[0]))
     expect(draws).toEqual([
       ['draw(photo', 'draw(live at 0.50'],
       ['draw(photo', 'draw(live at 0.90'],
-      ['draw(photo', 'draw(source'],
+      ['draw(photo', 'draw(live at 0.90'],
     ])
     expect(frames.map(({ ops }) => ops.some((op) => op === 'text(Bye)'))).toEqual([true, true, true])
+  })
+})
+
+describe('where a picture stops (#1457)', () => {
+  const pause = (at: number, hold: number) => ({ kind: 'pause' as const, at, hold })
+
+  it('is the last instant inside what is shown of the clip', () => {
+    expect(lastSourceInstant(4, [], 4)).toBeCloseTo(3.999, 9)
+    expect(lastSourceInstant(4, [], 1.5)).toBeCloseTo(1.499, 9)
+    // At 2x, a millisecond of the video is two of the clip.
+    expect(lastSourceInstant(4, [{ kind: 'speed', start: 0, end: 4, factor: 2 }], 2)).toBeCloseTo(3.998, 9)
+  })
+
+  it('lets a Pause show the instant it stands on, unless that is the end', () => {
+    expect(lastSourceInstant(4, [pause(2, 1)], 2.5)).toBeCloseTo(2.001, 9)
+    expect(lastSourceInstant(4, [pause(4, 1)], 5)).toBeCloseTo(3.999, 9)
+  })
+
+  it('reads a clock that stands still as one that may be behind the picture', () => {
+    let now = 1000
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+    const element = { currentTime: 2, paused: false, seeking: false, playbackRate: 1 }
+    const read = createPictureClock()
+    const at = () => read(element as unknown as HTMLVideoElement)
+    expect(at()).toBeCloseTo(2.05, 9)
+    now += 150
+    expect(at()).toBeCloseTo(2.2, 9)
+    element.currentTime = 2.16
+    expect(at()).toBeCloseTo(2.21, 9)
+    element.playbackRate = 2
+    now += 10
+    expect(at()).toBeCloseTo(2.28, 9)
+    element.paused = true
+    expect(at()).toBe(2.16)
+    element.seeking = true
+    expect(at()).toBe(Infinity)
+    vi.restoreAllMocks()
   })
 })
 
