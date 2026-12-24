@@ -308,14 +308,15 @@ for (const { name, end, at, what } of [
       clip: { x: 0.1, y: 0.2, width: 0.3, height: 0.6 },
       overlay: { x: 0.6, y: 0.45, width: 0.3, height: 0.1 },
     }, 1 / 60)
-    expect(scan.duration).toBeGreaterThan(3.4)
+    // Firefox can skip half a second of the one-a-second clip after the Pause (#1510).
+    expect(scan.duration).toBeGreaterThan(name === ONE ? 3 : 3.4)
     for (const part of ['clip', 'overlay'] as const) {
       expectNoGreen(scan.frames.map(({ time, bands }) => ({ time, ...bands[part] })), `the ${part}`)
     }
   })
 }
 
-test('a redaction covers the last picture of a clip and of an overlay that play at 8× from its end on (#1508)', async ({ page }) => {
+test('a redaction covers the last picture of a clip and of an overlay that play at 8× from its end on (#1508)', async ({ page, browserName }) => {
   test.setTimeout(120_000)
   await coverTheGreen(page, 2.2, ONE)
   const overlay = `overlay ${ONE} at position 1`
@@ -337,7 +338,11 @@ test('a redaction covers the last picture of a clip and of an overlay that play 
   }, 1 / 60)
   expect(scan.duration).toBeGreaterThan(1.1)
   for (const part of ['clip', 'overlay'] as const) {
-    expectNoGreen(scan.frames.map(({ time, bands }) => ({ time, ...bands[part] })), `the ${part}`)
+    const colours = scan.frames.map(({ time, bands }) => ({ time, ...bands[part] }))
+    // In Firefox the green picture stays on to the end of the clip (#1511), so all of that is covered.
+    if (browserName === 'chromium') expectNoGreen(colours, `the ${part}`)
+    expect(colours.filter(({ g }) => g > 40), `green in the ${part}`).toEqual([])
+    expect(colours.filter(({ r }) => r > 120).length, `red in the ${part}`).toBeGreaterThan(20)
   }
 })
 
