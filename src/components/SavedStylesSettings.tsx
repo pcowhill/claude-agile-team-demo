@@ -1,4 +1,5 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react'
+import type { MouseEvent } from 'react'
 import { createPortal } from 'react-dom'
 import { MAX_STYLE_NAME_LENGTH, settingsGroupLabel } from '../lib/savedStyles'
 import type { ChangeStyleResult, SavedStyle } from '../lib/savedStyles'
@@ -41,6 +42,8 @@ export function SavedStylesSettings({ styles, change, onAsking, onRemoved }: Sav
   const listRef = useRef<HTMLUListElement>(null)
   /** Puts the focus back, once the page no longer has the field or the question that held it. */
   const focusNext = useRef<(() => void) | null>(null)
+  /** What the style last in the name field is called since. */
+  const nameSince = useRef('')
   const headingId = useId()
 
   useEffect(() => {
@@ -72,11 +75,33 @@ export function SavedStylesSettings({ styles, change, onAsking, onRemoved }: Sav
     if (result === 'exists') {
       setProblem({ name, text: `Another style is already named ${to}, so this one keeps its name.` })
     } else if (result === 'refused') setProblem({ name, text: NOT_STORED })
+    nameSince.current = result === 'changed' ? to : name
     // Enter leaves the focus nowhere, and it goes to the style wherever its
     // new name sorts. A click elsewhere has already put it where it belongs.
     if (listRef.current?.contains(document.activeElement)) {
-      focusNext.current = () => focusButton(result === 'changed' ? to : name, 'rename')
+      focusNext.current = () => focusButton(nameSince.current, 'rename')
     }
+  }
+
+  /**
+   * Leaves an open name field, which keeps its name, and says what the style
+   * `name` is called then. The new name can replace and move the style's row,
+   * so whatever leaves the field for a button of the list goes through here
+   * rather than by the browser, which would look for a button that has gone
+   * (#1455).
+   */
+  const leaveField = (name: string): string => {
+    if (renaming === null) return name
+    if (document.activeElement instanceof HTMLElement) document.activeElement.blur()
+    return name === renaming ? nameSince.current : name
+  }
+  const leaveForOwnButton = (name: string) => {
+    const now = leaveField(name)
+    focusNext.current = () => focusButton(now, 'rename')
+  }
+  /** Keeps the field, and so the rows, where they are until the press on a button is a click. */
+  const holdField = (event: MouseEvent) => {
+    if (renaming !== null) event.preventDefault()
   }
 
   const remove = (name: string) => {
@@ -99,7 +124,15 @@ export function SavedStylesSettings({ styles, change, onAsking, onRemoved }: Sav
           : 'Looks you saved from a row’s ⋯ menu, to use again under Apply style there. Renaming or removing one changes no row it was used on.'}
       </p>
       {styles.length > 0 && (
-        <ul ref={listRef} aria-labelledby={headingId}>
+        <ul
+          ref={listRef}
+          aria-labelledby={headingId}
+          onKeyDown={(event) => {
+            if (event.key !== 'Tab' || event.shiftKey || renaming === null) return
+            event.preventDefault()
+            leaveForOwnButton(renaming)
+          }}
+        >
           {styles.map(({ name, settings }) => (
             <li key={name} data-style={name}>
               <div className="saved-style-row">
@@ -119,14 +152,18 @@ export function SavedStylesSettings({ styles, change, onAsking, onRemoved }: Sav
                     {copiedSettingsGroups(settings).map(settingsGroupLabel).join(', ')}
                   </span>
                 </div>
-                <div className="saved-style-actions">
+                <div className="saved-style-actions" onMouseDown={holdField}>
                   <button
                     type="button"
                     data-action="rename"
                     aria-label={`Rename style ${name}`}
                     onClick={() => {
                       setProblem(null)
-                      setRenaming(name)
+                      if (renaming === name) leaveForOwnButton(name)
+                      else {
+                        leaveField(name)
+                        setRenaming(name)
+                      }
                     }}
                   >
                     Rename
@@ -137,7 +174,7 @@ export function SavedStylesSettings({ styles, change, onAsking, onRemoved }: Sav
                     aria-label={`Remove style ${name}`}
                     onClick={() => {
                       setProblem(null)
-                      ask(name)
+                      ask(leaveField(name))
                     }}
                   >
                     Remove

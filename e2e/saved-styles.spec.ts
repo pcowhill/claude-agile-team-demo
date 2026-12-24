@@ -136,6 +136,72 @@ async function storeManyStyles(page: Page, longest: string): Promise<void> {
   await page.reload()
 }
 
+test('leaving the name field in Settings renames, and does what left it (#1455)', async ({ page }) => {
+  await page.setViewportSize({ width: 1280, height: 720 })
+  await page.goto('./')
+  await storeManyStyles(page, LONGEST)
+  await chooseFromFileMenu(page, 'Settings…')
+  const section = page.getByRole('region', { name: 'Saved styles' })
+  const button = (action: 'Rename' | 'Remove', name: string) =>
+    section.getByRole('button', { name: `${action} style ${name}`, exact: true })
+  const field = section.getByRole('textbox')
+  const message = section.getByRole('alert')
+  const type = async (from: string, to: string) => {
+    await button('Rename', from).click()
+    await expect(field).toBeFocused()
+    await field.fill(to)
+  }
+  /** The question for a style is up; Cancel goes back to its Remove button. */
+  const expectAsked = async (name: string) => {
+    const question = page.getByRole('dialog', { name: `Remove the style ${name}?`, exact: true })
+    await question.getByRole('button', { name: 'Cancel' }).click()
+    await expect(question).toHaveCount(0)
+    await expect(button('Remove', name)).toBeFocused()
+  }
+
+  // Tab, for a style that keeps its place and for one that moves down the list.
+  await type('Style 1', 'Style 1b')
+  await page.keyboard.press('Tab')
+  await expect(button('Rename', 'Style 1b')).toBeFocused()
+  await type('Style 1b', 'Style 5b')
+  await page.keyboard.press('Tab')
+  await expect(button('Rename', 'Style 5b')).toBeFocused()
+  await page.keyboard.press('Tab')
+  await expect(button('Remove', 'Style 5b')).toBeFocused()
+
+  // Shift+Tab goes back, to the button before the field.
+  await type('Style 3', 'Style 3b')
+  await page.keyboard.press('Shift+Tab')
+  await expect(button('Remove', 'Style 2')).toBeFocused()
+  await expect(button('Rename', 'Style 3b')).toBeVisible()
+
+  // One click on another style's button, though the rename moves the rows under it.
+  await type('Style 2', 'Style 8b')
+  await button('Remove', 'Style 4').click()
+  await expectAsked('Style 4')
+  await expect(button('Rename', 'Style 8b')).toBeVisible()
+  await type('Style 4', 'Style 8c')
+  await button('Rename', 'Style 5').click()
+  await expect(section.getByRole('textbox', { name: 'Name of style Style 5', exact: true })).toBeFocused()
+  await page.keyboard.press('Escape')
+  await expect(button('Rename', 'Style 8c')).toBeVisible()
+
+  // A refusal says so, above the row that is clicked, and the click still counts.
+  await type('Style 5', 'style 6')
+  await button('Remove', 'Style 7').click()
+  await expectAsked('Style 7')
+  await expect(message).toHaveText('Another style is already named style 6, so this one keeps its name.')
+
+  // The style's own buttons: Remove asks under the new name, Rename is done renaming.
+  await type('Style 5', 'Style 9b')
+  await button('Remove', 'Style 5').click()
+  await expectAsked('Style 9b')
+  await type('Style 9b', 'Style 9c')
+  await button('Rename', 'Style 9b').click()
+  await expect(field).toHaveCount(0)
+  await expect(button('Rename', 'Style 9c')).toBeFocused()
+})
+
 for (const [width, height] of [
   [1280, 720],
   [360, 640],
