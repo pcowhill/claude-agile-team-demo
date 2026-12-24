@@ -161,6 +161,26 @@ does. Do not write ADRs for trivial or easily reversed choices.
   that. During a capture the card showed a black square. The
   review found it with that grep, and the fix made the reviewer a
   co-author, which cost one more reviewing session.
+- **A PR that changes how or when a picture is drawn runs the two redaction
+  tests** (#1468). That is any change to what the export, Save frame or the
+  Preview draws of a clip or an overlay, or to which moment of it they draw:
+
+  ```sh
+  npx playwright test e2e/redaction-every-pixel.spec.ts e2e/redaction-every-frame.spec.ts --project=chromium
+  ```
+
+  The first draws a redacted picture in every way the export can, and the
+  second reads every frame of a file over the moments where a redaction can
+  come loose. **A PR that adds a way to draw a picture adds it to them**: a
+  look goes into the first one's `clipLooks` or `overlayLooks`, and a moment
+  into the second. Transitions and picture effects come in by themselves.
+  They do not cover the Preview's own drawing, which has its own specs
+  (`redaction-effects.spec.ts`, `redaction-edge.spec.ts`). A redaction hides
+  names and keys, so one frame or one line of pixels is a leak. Ten ways it
+  failed were found on 2026-12-24, most of them months old, each by a
+  session looking at something else (#1457 to #1480). The first test found
+  an eleventh the day it was written: on a cropped clip, Glitch showed a
+  line of the hidden picture, up to 102 of 255.
 - Never state that tests passed unless they were actually run (locally or in
   CI). Report failures honestly.
 - **The author runs the browser specs the change touches; CI runs the

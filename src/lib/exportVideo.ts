@@ -1577,11 +1577,10 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
     picture: RedactablePicture,
     regions: readonly RedactionRegion[] | undefined,
     sourceTime: number,
-    crop: Crop | undefined,
   ): RedactablePicture =>
     look.filters.length === 0
       ? picture
-      : redactSource(picture, { regions, sourceTime, crop, blurSupported: redactionBlurSupported() })
+      : redactSource(picture, { regions, sourceTime, blurSupported: redactionBlurSupported() })
 
   /**
    * An entry's background-fill backdrop (#260): what the preview renders as
@@ -2029,7 +2028,6 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
             { source: layer.source, width: layer.sourceWidth, height: layer.sourceHeight },
             timeline.entries[entryIndex]?.redactions,
             layer.time,
-            outgoingCrop,
           )
           withPictureFilters(outgoingContext, outgoingLook.filters, outgoingCard, (target) => {
             drawLayerSource(target, picture.source, outgoingCrop, picture.width, picture.height, drawRect)
@@ -2278,7 +2276,6 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
               },
               timeline.entries[overlay.index]?.redactions,
               overlay.layer.time,
-              incomingCrop,
             )
             withPictureFilters(incomingContext, incomingLook.filters, incomingCard, (target) => {
               drawLayerSource(target, picture.source, incomingCrop, picture.width, picture.height, drawRect)
@@ -2407,7 +2404,7 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
               // The look's filters (#872) on the source draw alone, as on a
               // sequence entry: the redactions and spotlights drawn after
               // it stay sharp under a blur.
-              const drawn = pictureForLook(look, picture, layer.redactions, layerTime, layer.crop)
+              const drawn = pictureForLook(look, picture, layer.redactions, layerTime)
               withPictureFilters(
                 target,
                 look.filters,
