@@ -43,8 +43,14 @@ const PICTURE_STANDS = 0.03
 const PICTURE_BELIEVED = 0.5
 const believed = (element: HTMLVideoElement) => PICTURE_BELIEVED * Math.max(1, element.playbackRate || 1)
 
-/** Whether this browser has once said which picture an element shows. */
+/**
+ * Whether this browser has once said which picture an element shows.
+ * Firefox's number for a picture is its time in whole seconds, not in
+ * microseconds (measured in #1496: 2 for the one from 2.9 s). So it comes to
+ * `BROWSER_SAYS` seconds only for a picture 28 hours into a video.
+ */
 let browserSays = false
+const BROWSER_SAYS = 0.1
 
 /** When the pictures of each source begin, by its URL; null while that is read, and where it cannot be. */
 const pictureTimes = new Map<string, number[][] | null>()
@@ -100,8 +106,10 @@ function lastAt(times: readonly number[], time: number): number {
 /**
  * The source time of the picture the element shows now, or null where the
  * browser does not say (#1457). Chromium says exactly, for the same picture
- * `drawImage` paints. Firefox gives 0 for every picture. So 0 is no answer,
- * and nor is a time far from the clock's.
+ * `drawImage` paints. Firefox gives next to 0 for every picture
+ * (`browserSays`). So 0 is no answer, and nor is a time far from the clock's.
+ * And until the browser is known to say, nor is one given during a seek: to
+ * the video's start, next to 0 is near the clock, and the picture is not.
  */
 export function shownTime(element: HTMLVideoElement): number | null {
   if (typeof VideoFrame === 'undefined') return null
@@ -109,8 +117,9 @@ export function shownTime(element: HTMLVideoElement): number | null {
     const frame = new VideoFrame(element)
     const time = (frame.timestamp ?? 0) / 1_000_000
     frame.close()
-    if (time > 0) browserSays = true
-    return time > 0 && Math.abs(time - element.currentTime) <= believed(element) ? time : null
+    if (time <= 0 || Math.abs(time - element.currentTime) > believed(element)) return null
+    if (time >= BROWSER_SAYS) browserSays = true
+    return browserSays || !element.seeking ? time : null
   } catch {
     return null
   }
