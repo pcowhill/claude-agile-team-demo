@@ -304,7 +304,7 @@ describe('redactionRects', () => {
 })
 
 /** A recording 2D context: every call the draw path makes, in order. */
-function recordingContext() {
+function recordingContext(transform = { a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }) {
   const calls: string[] = []
   const state = { filter: 'none', fillStyle: '', imageSmoothingEnabled: true }
   const context = {
@@ -329,6 +329,7 @@ function recordingContext() {
       state.imageSmoothingEnabled = value
       calls.push(`smoothing=${value}`)
     },
+    getTransform: () => transform,
     save: () => calls.push('save'),
     restore: () => calls.push('restore'),
     beginPath: () => calls.push('beginPath'),
@@ -344,6 +345,8 @@ function recordingContext() {
 
 function bufferCanvas() {
   const made: { width: number; height: number }[] = []
+  /** The numbers of every draw into a buffer: from, then to. */
+  const draws: number[][] = []
   const createCanvas = () => {
     const canvas = {
       width: 0,
@@ -352,13 +355,14 @@ function bufferCanvas() {
         filter: 'none',
         imageSmoothingEnabled: true,
         clearRect: () => {},
-        drawImage: () => {},
+        setTransform: () => {},
+        drawImage: (_source: unknown, ...at: number[]) => draws.push(at.map((value) => Math.round(value * 1e6) / 1e6)),
       }),
     }
     made.push(canvas as unknown as { width: number; height: number })
     return canvas as unknown as HTMLCanvasElement
   }
-  return { createCanvas, made }
+  return { createCanvas, made, draws }
 }
 
 describe('drawRedactions', () => {
@@ -458,9 +462,11 @@ describe('drawRedactions', () => {
 
   it('blurs clipped to the region, scaling the source-pixel radius to the drawn size', () => {
     const { context, calls } = recordingContext()
+    const { createCanvas } = bufferCanvas()
     drawRedactions({
       ...base,
       context,
+      createCanvas,
       // The layer is drawn at half its source size, so a 20 px source blur
       // must land as 10 px on the canvas.
       drawRect: { x: 0, y: 0, width: 500, height: 250 },
@@ -471,6 +477,81 @@ describe('drawRedactions', () => {
     expect(calls).toContain('clip')
     expect(calls).toContain('filter=blur(10px)')
     expect(calls.indexOf('clip')).toBeLessThan(calls.indexOf('filter=blur(10px)'))
+  })
+
+  // A blur mixes in whatever lies past what it is given. Where that was
+  // nothing, at the picture's own edge, the sharp picture showed (#1472).
+  it('blurs from a picture that goes on past its own edge, three radii past the region', () => {
+    const { context } = recordingContext()
+    const { createCanvas, made, draws } = bufferCanvas()
+    drawRedactions({
+      ...base,
+      context,
+      createCanvas,
+      // The top 100 of 500 rows, all the way across.
+      regions: [region({ left: 0, top: 0, width: 1, height: 0.2, style: 'blur', color: undefined, strength: 10 })],
+    })
+    // 30 px past the region on every side, and past the picture on three.
+    expect(made).toMatchObject([{ width: 1060, height: 160 }])
+    expect(draws).toEqual([
+      // The picture itself, down to the margin under the region.
+      [0, 0, 1000, 130, 30, 30, 1000, 130],
+      // Its first 30 rows, mirrored about its top edge; then its first and
+      // last 30 columns, about its sides. Where each lands is under a flip.
+      [0, 30, 1060, 30, 0, 30, 1060, 30],
+      [30, 0, 30, 160, 30, 0, 30, 160],
+      [1000, 0, 30, 160, 1000, 0, 30, 160],
+    ])
+  })
+
+  it('keeps that margin round a region thinner than the blur is wide', () => {
+    const { context } = recordingContext()
+    const { createCanvas, draws } = bufferCanvas()
+    drawRedactions({
+      ...base,
+      context,
+      createCanvas,
+      regions: [region({ left: 0.4, top: 0.5, width: 0.2, height: 0.02, style: 'blur', color: undefined, strength: 10 })],
+    })
+    // 10 rows high, and still 30 more above and below.
+    expect(draws).toEqual([[370, 220, 260, 70, 0, 0, 260, 70]])
+  })
+
+  it('does not blur in what was cropped away', () => {
+    const { context } = recordingContext()
+    const { createCanvas, draws } = bufferCanvas()
+    drawRedactions({
+      ...base,
+      context,
+      createCanvas,
+      crop: { left: 0.2 },
+      drawRect: { x: 0, y: 0, width: 800, height: 500 },
+      regions: [region({ left: 0.2, top: 0.5, width: 0.2, height: 0.1, style: 'blur', color: undefined, strength: 10 })],
+    })
+    expect(draws[0].slice(0, 4)).toEqual([200, 220, 230, 110])
+  })
+
+  it('fills a blur or pixelate region solid when there is no canvas to sample through', () => {
+    for (const style of ['blur', 'pixelate'] as const) {
+      const { context, calls } = recordingContext()
+      const createCanvas = () => ({ getContext: () => null }) as unknown as HTMLCanvasElement
+      drawRedactions({ ...base, context, createCanvas, regions: [region({ style, color: undefined })] })
+      expect(calls).toContain(`fillStyle=${DEFAULT_REDACTION_COLOR}`)
+    }
+  })
+
+  it('covers the whole of a pixel that the picture’s own edge shares, and no side inside it (#1472)', () => {
+    const drawRect = { x: 100.4, y: 0, width: 300.2, height: 200 }
+    const left = region({ left: 0, top: 0, width: 0.5, height: 1 })
+    const { context, calls } = recordingContext()
+    drawRedactions({ ...base, context, drawRect, regions: [left] })
+    // From 100.4 out to 100; the side at 250.5, inside the picture, stays.
+    expect(calls).toContain('fillRect(100,0,150.5,200)')
+
+    // The same under a quarter turn, whose first column is a row of the canvas.
+    const turned = recordingContext({ a: 0, b: 1, c: -1, d: 0, e: 200, f: 0 })
+    drawRedactions({ ...base, context: turned.context, drawRect, regions: [left] })
+    expect(turned.calls).toContain('fillRect(100,0,150.5,200)')
   })
 
   it('fills a blur region solid rather than leaving it readable when the context cannot blur', () => {

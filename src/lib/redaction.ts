@@ -455,6 +455,11 @@ export interface DrawRedactionsOptions {
  *   `filter`, clipped to the destination rectangle so the blur cannot bleed
  *   past the region's edge and smear what it was meant to leave alone. The
  *   radius is given in source pixels and scaled to the destination here.
+ *   What is blurred reaches `BLUR_MARGIN` radii past the region on every
+ *   side, over the picture's own edge too (`blurSource`, #1472).
+ *
+ * Where a region reaches the picture's own edge, it is painted out to whole
+ * pixels there (`coverPictureEdge`, #1472).
  *
  * Every style re-draws from the *source* rather than reading the canvas
  * back, which is what makes this correct under a rotation, a flip, a zoom
@@ -476,13 +481,19 @@ export function drawRedactions(options: DrawRedactionsOptions): void {
   const active = activeRedactions(regions, sourceTime)
   if (active.length === 0) return
   const createCanvas = options.createCanvas ?? (() => document.createElement('canvas'))
-  let buffer: { canvas: HTMLCanvasElement; context: CanvasRenderingContext2D } | null = null
+  let buffer: Buffer | null = null
   for (const region of active) {
     const rects = redactionRects(region, crop, sourceWidth, sourceHeight, drawRect)
     if (rects === undefined) continue
-    const { source: src, dest } = rects
+    const { source: src } = rects
+    const kept = cropSourceRect(crop, { width: sourceWidth, height: sourceHeight })
+    const dest = coverPictureEdge(context, rects.dest, drawRect)
     if (!(Math.abs(dest.width) > 0) || !(Math.abs(dest.height) > 0)) continue
-    if (region.style === 'solid' || (region.style === 'blur' && !blurSupported)) {
+    const samples = region.style === 'pixelate' || (region.style === 'blur' && blurSupported)
+    if (samples && buffer === null) buffer = makeBuffer(createCanvas)
+    // Without a canvas to sample through, a region is filled rather than
+    // left readable, as a blur is where the context cannot blur.
+    if (!samples || buffer === null) {
       const previousFilter = context.filter
       context.save()
       try {
@@ -508,8 +519,6 @@ export function drawRedactions(options: DrawRedactionsOptions): void {
       const blocks = (extent: number) => Math.max(1, Math.ceil(extent / blockSize - BLOCK_EPSILON))
       const columns = blocks(src.width)
       const rows = blocks(src.height)
-      if (buffer === null) buffer = makeBuffer(createCanvas)
-      if (buffer === null) continue
       const { canvas, context: bufferContext } = buffer
       if (canvas.width !== columns) canvas.width = columns
       if (canvas.height !== rows) canvas.height = rows
@@ -539,8 +548,11 @@ export function drawRedactions(options: DrawRedactionsOptions): void {
     // dest.width / src.width on its way to the frame, so the drawn radius
     // scales with it — a 12 px blur means the same amount of hiding
     // whatever the export's resolution is.
-    const scale = src.width > 0 ? Math.abs(dest.width) / src.width : 1
+    const scale = Math.abs(rects.dest.width) / src.width
     const drawnRadius = radius * scale
+    const place = blurSource(buffer, source, src, kept, radius, scale)
+    const scaleX = rects.dest.width / src.width
+    const scaleY = rects.dest.height / src.height
     const previousFilter = context.filter
     context.save()
     try {
@@ -548,26 +560,12 @@ export function drawRedactions(options: DrawRedactionsOptions): void {
       context.rect(dest.x, dest.y, dest.width, dest.height)
       context.clip()
       context.filter = drawnRadius > 0 ? `blur(${drawnRadius}px)` : 'none'
-      // Sampling a margin of source around the region keeps the blur from
-      // pulling in the canvas's transparent edge at the rectangle's border,
-      // which would otherwise fade the mask out exactly where it matters.
-      const margin = Math.min(radius * 2, src.width, src.height)
-      const sx = Math.max(0, src.x - margin)
-      const sy = Math.max(0, src.y - margin)
-      const sw = Math.min(sourceWidth - sx, src.width + margin * 2)
-      const sh = Math.min(sourceHeight - sy, src.height + margin * 2)
-      const scaleX = src.width > 0 ? dest.width / src.width : 1
-      const scaleY = src.height > 0 ? dest.height / src.height : 1
       context.drawImage(
-        source,
-        sx,
-        sy,
-        sw,
-        sh,
-        dest.x + (sx - src.x) * scaleX,
-        dest.y + (sy - src.y) * scaleY,
-        sw * scaleX,
-        sh * scaleY,
+        buffer.canvas,
+        rects.dest.x + (place.x - src.x) * scaleX,
+        rects.dest.y + (place.y - src.y) * scaleY,
+        place.width * scaleX,
+        place.height * scaleY,
       )
     } finally {
       context.restore()
@@ -576,9 +574,144 @@ export function drawRedactions(options: DrawRedactionsOptions): void {
   }
 }
 
-function makeBuffer(
-  createCanvas: () => HTMLCanvasElement,
-): { canvas: HTMLCanvasElement; context: CanvasRenderingContext2D } | null {
+/**
+ * How far past a region the picture given to its blur reaches, in radii.
+ * A blur mixes in the transparent pixels past the end of what it is given,
+ * so near that end its result lets the sharp picture under it show. Three
+ * radii (a canvas blur's radius is its standard deviation) leave 0.1 % of it.
+ */
+const BLUR_MARGIN = 3
+
+/** A drawn radius above this is blurred from a smaller copy: nobody can tell, and it is no larger than it need be. */
+const BLUR_DETAIL_RADIUS = 16
+
+/**
+ * Fills `buffer` with what a blur region is blurred from (#1472): the source
+ * around `region`, `BLUR_MARGIN` radii further on every side, opaque all
+ * over. The picture often ends sooner, since what people hide is so often at
+ * the top of a recording. From there on its mirror image continues it.
+ * It ends at the crop: what was cropped away is not brought back, blurred.
+ *
+ * Returns the source rectangle the whole buffer stands for, which reaches
+ * past the source where the picture was continued.
+ */
+function blurSource(
+  { canvas, context }: Buffer,
+  source: CanvasImageSource,
+  region: RedactionRect,
+  kept: RedactionRect,
+  radius: number,
+  scale: number,
+): RedactionRect {
+  const margin = radius * BLUR_MARGIN
+  const left = Math.max(kept.x, region.x - margin)
+  const top = Math.max(kept.y, region.y - margin)
+  const right = Math.min(kept.x + kept.width, region.x + region.width + margin)
+  const bottom = Math.min(kept.y + kept.height, region.y + region.height + margin)
+  const detail = scale * Math.min(1, BLUR_DETAIL_RADIUS / Math.max(radius * scale, BLUR_DETAIL_RADIUS))
+  // Whole buffer pixels for the picture, so that its last row is opaque.
+  const columns = Math.max(1, Math.round((right - left) * detail))
+  const rows = Math.max(1, Math.round((bottom - top) * detail))
+  const perColumn = (right - left) / columns
+  const perRow = (bottom - top) / rows
+  const pad = (missing: number, per: number) => Math.max(0, Math.ceil(missing / per - BLOCK_EPSILON))
+  const padLeft = pad(left - (region.x - margin), perColumn)
+  const padTop = pad(top - (region.y - margin), perRow)
+  const padRight = pad(region.x + region.width + margin - right, perColumn)
+  const padBottom = pad(region.y + region.height + margin - bottom, perRow)
+  const width = padLeft + columns + padRight
+  const height = padTop + rows + padBottom
+  if (canvas.width !== width) canvas.width = width
+  if (canvas.height !== height) canvas.height = height
+  context.filter = 'none'
+  context.clearRect(0, 0, width, height)
+  context.imageSmoothingEnabled = true
+  context.drawImage(source, left, top, right - left, bottom - top, padLeft, padTop, columns, rows)
+  // Rows first, then columns over the full height, so corners are filled too.
+  context.imageSmoothingEnabled = false
+  mirrorOutwards(padTop, rows, height, (from, onto, count, turn) => {
+    context.setTransform(1, 0, 0, -1, 0, turn)
+    context.drawImage(canvas, 0, from, width, count, 0, turn - onto - count, width, count)
+  })
+  mirrorOutwards(padLeft, columns, width, (from, onto, count, turn) => {
+    context.setTransform(-1, 0, 0, 1, turn, 0)
+    context.drawImage(canvas, from, 0, count, height, turn - onto - count, 0, count, height)
+  })
+  context.setTransform(1, 0, 0, 1, 0, 0)
+  return {
+    x: left - padLeft * perColumn,
+    y: top - padTop * perRow,
+    width: width * perColumn,
+    height: height * perRow,
+  }
+}
+
+/**
+ * Calls `copy` until the `extent` pixels from `start` on have been mirrored
+ * out to 0 and to `size`: each time `count` pixels at `from` go to `onto`,
+ * turned about the line at `turn / 2`. What is copied doubles, so a picture
+ * much smaller than its margin takes a few calls.
+ */
+function mirrorOutwards(
+  start: number,
+  extent: number,
+  size: number,
+  copy: (from: number, onto: number, count: number, turn: number) => void,
+): void {
+  let end = start + extent
+  while (start > 0) {
+    const count = Math.min(start, end - start)
+    copy(start, start - count, count, 2 * start)
+    start -= count
+  }
+  while (end < size) {
+    const count = Math.min(size - end, end)
+    copy(end - count, end, count, 2 * end)
+    end += count
+  }
+}
+
+/**
+ * `dest` with each side that lies on the picture's own edge moved out to the
+ * next whole pixel of the canvas (#1472). An edge between two pixels covers
+ * a share `c` of a pixel: the picture is drawn there at `c`, and a redaction
+ * at `c` over it leaves `c × (1 − c)` of the picture. A side inside the
+ * picture stays where it is, so it still moves smoothly under a zoom.
+ */
+function coverPictureEdge(
+  context: CanvasRenderingContext2D,
+  dest: RedactionRect,
+  picture: RedactionRect,
+): RedactionRect {
+  const { a, b, c, d, e, f } = context.getTransform()
+  // Which canvas axis each side lies along: a layer turns by quarters only.
+  const turned = Math.abs(a) < Math.abs(b)
+  const outward = (at: number, along: number, offset: number, side: -1 | 1) => {
+    const pixel = at * along + offset
+    const out = side * Math.sign(along) < 0 ? Math.floor(pixel + PIXEL_EPSILON) : Math.ceil(pixel - PIXEL_EPSILON)
+    return (out - offset) / along
+  }
+  const [xAlong, xOffset, yAlong, yOffset] = turned ? [b, f, c, e] : [a, e, d, f]
+  if (xAlong === 0 || yAlong === 0) return dest
+  const near = (one: number, other: number) => Math.abs(one - other) < PIXEL_EPSILON
+  const right = dest.x + dest.width
+  const bottom = dest.y + dest.height
+  const x0 = near(dest.x, picture.x) ? outward(dest.x, xAlong, xOffset, -1) : dest.x
+  const y0 = near(dest.y, picture.y) ? outward(dest.y, yAlong, yOffset, -1) : dest.y
+  const x1 = near(right, picture.x + picture.width) ? outward(right, xAlong, xOffset, 1) : right
+  const y1 = near(bottom, picture.y + picture.height) ? outward(bottom, yAlong, yOffset, 1) : bottom
+  return { x: x0, y: y0, width: x1 - x0, height: y1 - y0 }
+}
+
+/** Slack for a side that arithmetic put a hair off a whole pixel. */
+const PIXEL_EPSILON = 1e-3
+
+interface Buffer {
+  canvas: HTMLCanvasElement
+  context: CanvasRenderingContext2D
+}
+
+function makeBuffer(createCanvas: () => HTMLCanvasElement): Buffer | null {
   const canvas = createCanvas()
   const context = canvas.getContext('2d')
   if (context === null) return null
