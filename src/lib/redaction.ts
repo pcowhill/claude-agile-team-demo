@@ -577,6 +577,64 @@ export function drawRedactions(options: DrawRedactionsOptions): void {
   }
 }
 
+/** A layer's picture and its size, as a draw takes them. */
+export interface RedactablePicture {
+  source: CanvasImageSource
+  width: number
+  height: number
+}
+
+/** The longest side of the copy `createSourceRedactor` draws: a larger picture is copied smaller. */
+const REDACTED_COPY_SIDE = 4096
+
+/**
+ * Puts a layer's regions on a copy of its picture, for a picture effect to
+ * filter (#1479). An effect can move pixels: Glitch tears bands of the
+ * picture sideways, and a pixelate's blocks and a blur reach past a
+ * region's edge. Given the picture itself, it would bring what a region
+ * hides out beside it, where `drawRedactions`, which paints the region
+ * where it lies, does not cover it. The caller still calls that after the
+ * effect, so the region itself stays sharp.
+ *
+ * The returned function gives the picture back as it is when no region
+ * covers it now. The copy is one canvas, valid until the next call.
+ */
+export function createSourceRedactor(
+  createCanvas: () => HTMLCanvasElement = () => document.createElement('canvas'),
+): (
+  picture: RedactablePicture,
+  options: Pick<DrawRedactionsOptions, 'regions' | 'sourceTime' | 'crop' | 'blurSupported'>,
+) => RedactablePicture {
+  let canvas: HTMLCanvasElement | null = null
+  return (picture, options) => {
+    const { source, width: sourceWidth, height: sourceHeight } = picture
+    if (!(sourceWidth > 0) || !(sourceHeight > 0)) return picture
+    if (activeRedactions(options.regions, options.sourceTime).length === 0) return picture
+    const scale = Math.min(1, REDACTED_COPY_SIDE / Math.max(sourceWidth, sourceHeight))
+    const width = Math.max(1, Math.round(sourceWidth * scale))
+    const height = Math.max(1, Math.round(sourceHeight * scale))
+    canvas ??= createCanvas()
+    if (canvas.width !== width) canvas.width = width
+    if (canvas.height !== height) canvas.height = height
+    const copy = { source: canvas, width, height }
+    const context = canvas.getContext('2d')
+    // Left empty then: no picture is better than one with its regions gone.
+    if (context === null) return copy
+    context.clearRect(0, 0, width, height)
+    context.drawImage(source, 0, 0, width, height)
+    drawRedactions({
+      ...options,
+      context,
+      source,
+      sourceWidth,
+      sourceHeight,
+      drawRect: cropSourceRect(options.crop, { width, height }),
+      createCanvas,
+    })
+    return copy
+  }
+}
+
 /**
  * How far past a region the picture given to its blur reaches, in radii.
  * A blur mixes in the transparent pixels past the end of what it is given,

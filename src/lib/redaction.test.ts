@@ -3,6 +3,7 @@ import {
   activeRedactions,
   areAcceptableRedactionInputs,
   areValidRedactions,
+  createSourceRedactor,
   isAcceptableRedactionInput,
   DEFAULT_BLUR_STRENGTH,
   DEFAULT_PIXELATE_BLOCK,
@@ -369,6 +370,63 @@ function bufferCanvas() {
   }
   return { createCanvas, made, draws, fills }
 }
+
+describe('createSourceRedactor (#1479)', () => {
+  /** Canvases whose every draw is recorded, in the order they are made. */
+  const recordingCanvases = () => {
+    const made: { width: number; height: number; calls: string[] }[] = []
+    const createCanvas = () => {
+      const { context, calls } = recordingContext()
+      const canvas = { width: 0, height: 0, calls, getContext: () => context }
+      made.push(canvas)
+      return canvas as unknown as HTMLCanvasElement
+    }
+    return { made, createCanvas }
+  }
+  const picture = { source: {} as CanvasImageSource, width: 1000, height: 500 }
+  const now = { sourceTime: 2, crop: undefined, blurSupported: true }
+
+  it('gives the picture itself back when no region covers it now, and makes no canvas', () => {
+    const { made, createCanvas } = recordingCanvases()
+    const redact = createSourceRedactor(createCanvas)
+    expect(redact(picture, { ...now, regions: undefined })).toBe(picture)
+    expect(redact(picture, { ...now, regions: [region({ start: 5, end: 6 })] })).toBe(picture)
+    expect(made).toEqual([])
+  })
+
+  it('gives a copy its size with the region drawn after the picture, on one canvas for every call', () => {
+    const { made, createCanvas } = recordingCanvases()
+    const redact = createSourceRedactor(createCanvas)
+    const first = redact(picture, { ...now, regions: [region()] })
+    expect(first).toEqual({ source: made[0], width: 1000, height: 500 })
+    expect([made[0].width, made[0].height]).toEqual([1000, 500])
+    const { calls } = made[0]
+    expect(calls.indexOf('clearRect')).toBeLessThan(calls.indexOf('drawImage(4 args)'))
+    expect(calls.indexOf('drawImage(4 args)')).toBeLessThan(calls.indexOf('fillRect(250,125,500,250)'))
+    expect(calls).toContain('fillRect(250,125,500,250)')
+    expect(redact(picture, { ...now, regions: [region()] }).source).toBe(first.source)
+    expect(made).toHaveLength(1)
+  })
+
+  it('keeps a region on its own pixels under a crop, cut to what the crop keeps', () => {
+    const { made, createCanvas } = recordingCanvases()
+    createSourceRedactor(createCanvas)(picture, { ...now, crop: { left: 0.5 }, regions: [region()] })
+    expect(made[0].calls).toContain('fillRect(500,125,250,250)')
+  })
+
+  it('copies a very large picture smaller, its regions with it', () => {
+    const { made, createCanvas } = recordingCanvases()
+    const copy = createSourceRedactor(createCanvas)({ ...picture, width: 8192, height: 4096 }, { ...now, regions: [region()] })
+    expect(copy).toMatchObject({ width: 4096, height: 2048 })
+    expect(made[0].calls).toContain('fillRect(1024,512,2048,1024)')
+  })
+
+  it('gives an empty copy, never the bare picture, when the copy cannot be drawn', () => {
+    const canvas = { width: 0, height: 0, getContext: () => null } as unknown as HTMLCanvasElement
+    const copy = createSourceRedactor(() => canvas)(picture, { ...now, regions: [region()] })
+    expect(copy.source).toBe(canvas)
+  })
+})
 
 describe('drawRedactions', () => {
   const base = {
