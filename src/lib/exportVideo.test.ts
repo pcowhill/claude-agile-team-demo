@@ -27,7 +27,6 @@ import {
   initialRemapReplay,
   markedExportRange,
   OUT_POINT_EPSILON,
-  createPictureClock,
   lastSourceInstant,
   ExportUnsupportedError,
   resolveExportRange,
@@ -4128,6 +4127,15 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
   const stoodAt: number[] = []
   beforeEach(() => {
     stoodAt.length = 0
+    // A browser that says which picture an element shows: the clock's own.
+    // The tests below that need another answer stub their own.
+    vi.stubGlobal('VideoFrame', class {
+      timestamp: number
+      constructor(element: HTMLVideoElement) {
+        this.timestamp = element.currentTime * 1_000_000
+      }
+      close() {}
+    })
   })
 
   /** A replay element that plays on the test's clock, named by the second it shows. */
@@ -4267,9 +4275,68 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
       timestamp = 0
       close() {}
     })
-    const frames = await framesAt(sequence([clip('a', 1)]), [500, 940, 960, 990])
-    // 50 ms is allowed for the picture's lead, so 0.96 s may show 1.01 s.
-    expect(frames.map(live)).toEqual(['0.00', '0.50', '0.94', '0.94', '0.94'])
+    const frames = await framesAt(sequence([clip('a', 1)]), [300, 500, 700, 800, 860, 900, 920, 940, 960, 990])
+    // It may be up to 50 ms past the clock and the time since the read before
+    // (20 ms here), so the one at 0.94 s may show 1.01 s.
+    expect(frames.map(live)).toEqual(['0.00', '0.30', '0.50', '0.70', '0.80', '0.86', '0.90', '0.92', '0.92', '0.92', '0.92'])
+  })
+
+  describe('a redaction goes by the picture, not by the clock (#1460)', () => {
+    const during = (start: number, end: number) => [{ ...redactedFor(end)[0], start }]
+    /** The element shows the picture `ahead` seconds from its clock while it plays. */
+    const shows = (ahead: number) =>
+      vi.stubGlobal('VideoFrame', class {
+        timestamp: number
+        constructor(element: HTMLVideoElement) {
+          this.timestamp = (element.currentTime + (element.paused ? 0 : ahead)) * 1_000_000
+        }
+        close() {}
+      })
+    /** Which of `ticks` (ms) are covered, on a 3 s clip or on an overlay over a photo. */
+    const coveredAt = async (kind: 'clip' | 'overlay', start: number, end: number, ticks: number[]) => {
+      const take = { ...clip('a', 3), redactions: during(start, end) }
+      const timeline = kind === 'clip'
+        ? sequence([take])
+        : { ...sequence([{ ...still('b', 3), redactions: undefined }]), videoOverlays: [
+            { ...take, offset: 0, x: 0, y: 0, width: 0.5, height: 0.5, volume: 1, muted: true },
+          ] } as unknown as TimelineState
+      const frames = await framesAt(timeline, [...ticks, 3100])
+      // The clip is drawn once more, as it is cued.
+      const drawn = frames.slice(kind === 'clip' ? 1 : 0)
+      return ticks.filter((_, index) => covered(drawn[index]))
+    }
+
+    for (const kind of ['clip', 'overlay'] as const) {
+      it(`starts with the first picture inside its window, on ${kind === 'clip' ? 'a clip' : 'an overlay'} ahead of its clock`, async () => {
+        shows(0.04)
+        // At 0.92 s the picture is from 0.96 s, at 0.97 s from 1.01 s.
+        expect(await coveredAt(kind, 1, 2, [900, 920, 970, 990, 1010, 1500, 1970, 1990, 2010])).toEqual([970, 990, 1010, 1500, 1970, 1990])
+      })
+
+      it(`stays with the last picture inside its window, on ${kind === 'clip' ? 'a clip' : 'an overlay'} behind its clock`, async () => {
+        shows(-0.1)
+        // At 2.09 s the picture is from 1.99 s, at 2.11 s from 2.01 s.
+        expect(await coveredAt(kind, 1, 2, [900, 990, 1010, 1500, 2010, 2090, 2110])).toEqual([1010, 1500, 2010, 2090])
+      })
+    }
+
+    it('starts early and ends late by what the picture can be off, where the browser does not say (Firefox)', async () => {
+      vi.stubGlobal('VideoFrame', class {
+        timestamp = 0
+        close() {}
+      })
+      // 50 ms either way, and ahead also the time since the read before it:
+      // the picture at 0.93 s, 20 ms after the last, can be from 1.00 s.
+      const before = [300, 500, 700, 800, 860, 890, 910]
+      const inside = [930, 960, 1500, 1990, 2010, 2040]
+      expect(await coveredAt('clip', 1, 2, [...before, ...inside, 2060])).toEqual(inside)
+    })
+
+    it('starts on the picture that stands at its start, not on the one after it', async () => {
+      shows(0)
+      // Set at 0.99 s, where the picture on show is the one from 0.967 s.
+      expect(await coveredAt('clip', 0.99, 2, [900, 933, 967, 1000])).toEqual([967, 1000])
+    })
   })
 
   it('a clip that is not trimmed at its end plays to its last picture', async () => {
@@ -4355,27 +4422,6 @@ describe('where a picture stops (#1457)', () => {
   it('lets a Pause show the instant it stands on, unless that is the end', () => {
     expect(lastSourceInstant(4, [pause(2, 1)], 2.5)).toBeCloseTo(2.001, 9)
     expect(lastSourceInstant(4, [pause(4, 1)], 5)).toBeCloseTo(3.999, 9)
-  })
-
-  it('reads a clock that stands still as one that may be behind the picture', () => {
-    let now = 1000
-    vi.spyOn(performance, 'now').mockImplementation(() => now)
-    const element = { currentTime: 2, paused: false, seeking: false, playbackRate: 1 }
-    const read = createPictureClock()
-    const at = () => read(element as unknown as HTMLVideoElement)
-    expect(at()).toBeCloseTo(2.05, 9)
-    now += 150
-    expect(at()).toBeCloseTo(2.2, 9)
-    element.currentTime = 2.16
-    expect(at()).toBeCloseTo(2.21, 9)
-    element.playbackRate = 2
-    now += 10
-    expect(at()).toBeCloseTo(2.28, 9)
-    element.paused = true
-    expect(at()).toBe(2.16)
-    element.seeking = true
-    expect(at()).toBe(Infinity)
-    vi.restoreAllMocks()
   })
 })
 
