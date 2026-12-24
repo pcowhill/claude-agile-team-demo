@@ -39,6 +39,8 @@ const VIDEO = 'trim-colours.webm'
  * [a][b][c]concat=n=3" -c:v libvpx -pix_fmt yuv420p ten-a-second.webm`.
  */
 const TEN = 'ten-a-second.webm'
+/** One picture a second, the one from 2 s green (`redaction-every-frame.spec.ts` says how it was made). */
+const ONE = 'one-a-second.webm'
 type Kind = 'still' | 'video'
 
 interface Look {
@@ -95,16 +97,21 @@ interface Piece {
   region?: ReturnType<typeof solid>
   /** Pauses, in seconds of the source. */
   pauses?: { at: number; hold: number }[]
+  /** From when in the source it plays faster, and by how much. */
+  fast?: { after: number; factor: number }
   source?: string
 }
 
-const pauseSpecs = ({ pauses = [], from }: Piece) => pauses.map(({ at, hold }, index) => ({ id: `p${index}`, kind: 'pause' as const, at: at - from, hold }))
+const remapSpecs = ({ pauses = [], fast, from, to }: Piece) => [
+  ...pauses.map(({ at, hold }, index) => ({ id: `p${index}`, kind: 'pause' as const, at: at - from, hold })),
+  ...(fast === undefined ? [] : [{ id: 's', kind: 'speed' as const, start: fast.after - from, end: to - from, factor: fast.factor }]),
+]
 
 /** What a clip and an overlay of `piece` have in common. */
 const placed = ({ name, kind, from, to, look, region, source = VIDEO }: Piece) => ({
   name, url: '', ...(kind === 'still'
     ? { clipId: 'still', kind: 'image' as const, duration: to - from, inPoint: 0, outPoint: to - from }
-    : { clipId: source, duration: source === TEN ? 5 : 6, inPoint: from, outPoint: to }),
+    : { clipId: source, duration: source === VIDEO ? 6 : 5, inPoint: from, outPoint: to }),
   ...look.has, ...(region === undefined ? {} : { redactions: [region] }),
 })
 
@@ -118,7 +125,7 @@ function clips(pieces: readonly Piece[], overlap = 0): TimelineState {
     zooms: pieces.flatMap((piece, index) => (piece.look.zoomed ? [{ id: `z${index}`, entryId: id(index), ...zoomOf(piece) }] : [])),
     pictureEffects: pieces.flatMap((piece, index) =>
       piece.look.effect === undefined ? [] : [{ id: `f${index}`, entryId: id(index), ...effectOf(piece) }]),
-    remaps: pieces.flatMap((piece, index) => pauseSpecs(piece).map((pause) => ({ ...pause, id: `${pause.id}-${index}`, entryId: id(index) }))),
+    remaps: pieces.flatMap((piece, index) => remapSpecs(piece).map((remap) => ({ ...remap, id: `${remap.id}-${index}`, entryId: id(index) }))),
   }
 }
 
@@ -133,7 +140,7 @@ function overlays(pieces: readonly Piece[], gap = 0.1): TimelineState {
       id: `o${index}`, offset: at, x: 0.1, y: 0.1, width: 0.8, height: 0.8, ...placed(piece),
       ...(look.zoomed ? { zooms: [{ id: 'z', ...zoomOf(piece) }] } : {}),
       ...(look.effect === undefined ? {} : { pictureEffects: [{ id: 'f', ...effectOf(piece) }] }),
-      ...(pauses.length === 0 ? {} : { remaps: pauseSpecs(piece) }),
+      ...(remapSpecs(piece).length === 0 ? {} : { remaps: remapSpecs(piece) }),
     }
   })
   return {
@@ -184,7 +191,7 @@ async function open(page: Page, timeline: TimelineState) {
     return btoa(Array.from(saved, (byte) => String.fromCharCode(byte)).join(''))
   }, {
     timeline,
-    videos: Object.fromEntries(await Promise.all([[VIDEO, 6], [TEN, 5]].map(async ([name, duration]) =>
+    videos: Object.fromEntries(await Promise.all([[VIDEO, 6], [TEN, 5], [ONE, 5]].map(async ([name, duration]) =>
       [name, { base64: (await readFile(join('e2e', 'fixtures', String(name)))).toString('base64'), duration: Number(duration) }] as const))),
   })
   await page.getByTestId('project-file-input').setInputFiles([
@@ -480,25 +487,44 @@ test('a jump of the playhead and a cut leave what a region covers on for no more
   expect(longest(playing), 'playing').toBeLessThanOrEqual(known)
 })
 
-/** The region ends at 2.92 s. The last green picture, from 2.9 s, is on show to 3 s. */
-for (const [what, timeline] of Object.entries({
-  'a clip': (piece: Piece) => clips([piece]),
-  'an overlay': (piece: Piece) => overlays([piece], 0),
-})) {
-  test(`the Preview covers the last picture of a region of ${what} with ten pictures a second (#1500)`, async ({ page }) => {
-    await open(page, timeline({
-      name: 'ten', kind: 'video', source: TEN, from: 1.5, to: 3.5, look: {}, region: solid(2, 2.92, '#000000'),
-    }))
-    await seekTo(page, 1.3)
-    await seekTo(page, 0.2)
-    expect((await onScreen(page)).red, 'before the region').toBeGreaterThan(120)
-    await seekTo(page, 1.48)
-    // Longer than a picture takes to come on.
-    await page.waitForTimeout(600)
-    expect((await onScreen(page)).green, 'at 2.98 s').toBeLessThanOrEqual(10)
-    await watch(page)
-    const seen = await played(page)
-    expect(seen.filter(isRed).length).toBeGreaterThan(5)
-    expect(found(seen, isGreen)).toEqual({})
-  })
+/** The last green picture, from 2.9 s or from 2 s, is on show to 3 s, for longer than its region. */
+for (const { rate, source, end } of [
+  { rate: 'ten pictures a second (#1500)', source: TEN, end: 2.92 },
+  { rate: 'one picture a second (#1506)', source: ONE, end: 2.2 },
+]) {
+  for (const [what, timeline] of Object.entries({
+    'a clip': (piece: Piece) => clips([piece]),
+    'an overlay': (piece: Piece) => overlays([piece], 0),
+  })) {
+    const piece: Piece = { name: 'few', kind: 'video', source, from: 1.5, to: 3.5, look: {}, region: solid(2, end, '#000000') }
+    test(`the Preview covers the last picture of a region of ${what} with ${rate}`, async ({ page }) => {
+      await open(page, timeline(piece))
+      await seekTo(page, 1.3)
+      await seekTo(page, 0.2)
+      expect((await onScreen(page)).red, 'before the region').toBeGreaterThan(120)
+      await seekTo(page, 1.48)
+      // Longer than a picture takes to come on.
+      await page.waitForTimeout(600)
+      expect((await onScreen(page)).green, 'at 2.98 s').toBeLessThanOrEqual(10)
+      await watch(page)
+      const seen = await played(page)
+      expect(seen.filter(isRed).length).toBeGreaterThan(5)
+      expect(found(seen, isGreen)).toEqual({})
+    })
+
+    if (source === TEN) continue
+    // Above 2×, Firefox's number for a picture was taken for its time.
+    test(`the Preview covers the last picture of a region of ${what} that plays at 8× (#1508)`, async ({ page }) => {
+      const fast = { ...piece, to: 4.8, fast: { after: end, factor: 8 } }
+      await open(page, timeline({ ...fast, region: undefined }))
+      await watch(page)
+      // The measurement sees that picture at 8×, where nothing covers it.
+      expect((await played(page)).filter((frame) => isGreen(frame) && frame.time > end - 1.5).length).toBeGreaterThan(0)
+      await open(page, timeline(fast))
+      await watch(page)
+      const seen = await played(page)
+      expect(seen.filter(isRed).length).toBeGreaterThan(5)
+      expect(found(seen, isGreen)).toEqual({})
+    })
+  }
 }
