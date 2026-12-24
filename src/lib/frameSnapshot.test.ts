@@ -38,6 +38,8 @@ class FakeVideo {
   videoHeight = 180
   muted = false
   playsInline = false
+  paused = true
+  playbackRate = 1
   preload = ''
   loaded = false
   private urlValue = ''
@@ -495,6 +497,24 @@ describe('a frame at an end is the last moment before it (#1458)', () => {
     const { options, fills } = snapshotOptions()
     await snapshotTimelineFrame({ entries: [entry({ id: 'a', outPoint: 4, redactions: covering(0, 3.9) })] }, 4, options)
     expect(covered(fills)).toBe(false)
+  })
+
+  it('a redaction covers a picture from inside its window, saved a moment past it (#1488)', async () => {
+    // Chromium: the picture at 3.99 s is the one from 3.967 s.
+    vi.stubGlobal('VideoFrame', class {
+      timestamp: number
+      constructor(element: HTMLVideoElement) {
+        this.timestamp = Math.floor(element.currentTime * 30) / 30 * 1_000_000
+      }
+      close() {}
+    })
+    const saved = async (time: number) => {
+      const { options, fills } = snapshotOptions()
+      await snapshotTimelineFrame({ entries: [entry({ id: 'a', redactions: covering(2, 3.98) })] }, time, options)
+      return covered(fills)
+    }
+    expect([await saved(3.99), await saved(4.01)]).toEqual([true, false])
+    vi.unstubAllGlobals()
   })
 
   it.each([['at the end of the video', 4, 1], ['in a Pause at its own end', 2.5, 0]])(

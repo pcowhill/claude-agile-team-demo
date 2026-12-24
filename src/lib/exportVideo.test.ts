@@ -4375,6 +4375,27 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
       expect(await coveredAt('clip', 1, 2, [...before, ...inside, 2060])).toEqual(inside)
     })
 
+    it('covers a picture from inside its window for a whole Pause past it (#1488)', async () => {
+      // The clock stands at 2.00 s and the picture is the one before it.
+      vi.stubGlobal('VideoFrame', class {
+        timestamp: number
+        constructor(element: HTMLVideoElement) {
+          this.timestamp = (element.currentTime - (element.paused ? 0.033 : 0)) * 1_000_000
+        }
+        close() {}
+      })
+      const held = {
+        ...sequence([{ ...clip('a', 3), redactions: during(1, 2) }]),
+        remaps: [{ id: 'p', entryId: 'a', kind: 'pause', at: 2, hold: 1 }],
+      } as unknown as TimelineState
+      const frames = await framesAt(held, [500, 1500, 2010, 2200, 2500, 2900, 3100, 3300, 4100])
+      const at = (from: number, to: number) => frames.filter(({ time }) => time > from && time < to).map(covered)
+      expect(at(1.9, 2.95)).toEqual([true, true, true, true])
+      // Playing on from there, it is off.
+      expect(at(3.05, 4)).not.toContain(true)
+      expect(at(3.05, 4).length).toBeGreaterThan(0)
+    })
+
     it('starts on the picture that stands at its start, not on the one after it', async () => {
       shows(0)
       // Set at 0.99 s, where the picture on show is the one from 0.967 s.

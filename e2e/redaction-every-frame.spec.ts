@@ -159,10 +159,9 @@ test('a redaction covers an overlay in every frame, as it appears and leaves and
  * blue, at 4 s: green is what it hides. Two clips have it, and an overlay
  * over the right half, from 0.3 s on. The picture a <video> shows runs ahead of
  * its clock on a busy page, and behind it now and then, so a frame or two of
- * green stood uncovered at one end or the other (#1460). The page is kept
- * busy from here on.
+ * green stood uncovered at one end or the other (#1460).
  */
-async function hideTheGreen(page: Page) {
+async function coverTheGreen(page: Page, end = 4) {
   await importClip(page)
   await page.getByRole('button', { name: `Add ${NAME} to timeline` }).click()
   await chooseClipAction(page, NAME, 'Add as overlay')
@@ -170,13 +169,18 @@ async function hideTheGreen(page: Page) {
     await setField(page, `Trim out point of ${position} in seconds`, 4.3)
     // 0.8 s of red first: in Firefox the region comes on about 0.1 s early.
     await setField(page, `Trim in point of ${position} in seconds`, 1.2)
-    await cover(page, position, [2, 4], '#000000')
+    await cover(page, position, [2, end], '#000000')
   }
   await setField(page, `Start time of ${OVERLAY} in seconds`, 0.3)
   for (const [field, percent] of Object.entries({ 'Left edge': 50, 'Top edge': 0, Width: 50, Height: 100 })) {
     const of = ['Left edge', 'Width'].includes(field) ? 'width' : 'height'
     await setField(page, `${field} of ${OVERLAY} (percent of frame ${of})`, percent)
   }
+}
+
+/** `coverTheGreen`, with the clip twice, on a page kept busy from here on. */
+async function hideTheGreen(page: Page) {
+  await coverTheGreen(page)
   await chooseRowAction(page, `${NAME} at position 1`, 'Duplicate')
   await page.evaluate(() => {
     setInterval(() => {
@@ -266,6 +270,30 @@ test('a redaction covers an overlay in a Pause at its end (#1463)', async ({ pag
   expect(frames).toEqual([])
 })
 
+/**
+ * A region ends at 3.98 s and the picture stands at 3.99 s: it is still the
+ * green one, from 3.967 s, which is inside. The clock alone said that the
+ * region was over, and the green stood there for the rest of the Pause.
+ */
+test('a redaction covers a clip and an overlay for a whole Pause just past its end (#1488)', async ({ page }) => {
+  test.setTimeout(120_000)
+  await coverTheGreen(page, 3.98)
+  // From the start, so that its last pictures are not cut off with the clip's.
+  await setField(page, `Start time of ${OVERLAY} in seconds`, 0)
+  for (const position of [`${NAME} at position 1`, OVERLAY]) await pause(page, position, 1, 2.79)
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Export Project…' }).click()
+  await page.getByRole('button', { name: 'Export', exact: true }).click()
+  const scan = await scanExportedFrames(page, await readFile(await (await downloadPromise).path()), {
+    clip: { x: 0.1, y: 0.2, width: 0.3, height: 0.6 },
+    overlay: { x: 0.6, y: 0.45, width: 0.3, height: 0.1 },
+  }, 1 / 60)
+  expect(scan.duration).toBeGreaterThan(3.4)
+  for (const part of ['clip', 'overlay'] as const) {
+    expectNoGreen(scan.frames.map(({ time, bands }) => ({ time, ...bands[part] })), `the ${part}`)
+  }
+})
+
 /** The mean colour of the middle of a PNG, off the Preview's rounded border. */
 async function middle(page: Page, png: Buffer): Promise<BandAverage> {
   return await page.evaluate(async (base64) => {
@@ -321,6 +349,41 @@ test('a redaction covers a clip in a Pause at its end and at the end of the vide
   await expect(seek).toHaveValue('1.5')
   await expectCovered(page)
 })
+
+for (const kind of ['clip', 'overlay'] as const) {
+  test(`the paused Preview and a saved frame hide the same picture of a redacted ${kind}, just past the region (#1488)`, async ({
+    page,
+  }) => {
+    await importClip(page)
+    const position = kind === 'clip' ? `${NAME} at position 1` : OVERLAY
+    if (kind === 'clip') {
+      await page.getByRole('button', { name: `Add ${NAME} to timeline` }).click()
+    } else {
+      await addOverlay(page)
+      await setField(page, `Duration of ${SLATE} in seconds`, 4)
+    }
+    await setField(page, `Trim out point of ${position} in seconds`, 4.3)
+    await setField(page, `Trim in point of ${position} in seconds`, 1.2)
+    await cover(page, position, [2, 3.98], '#000000')
+    const appears = kind === 'clip' ? 0 : 0.5
+    /** The Preview and a saved frame at `time` seconds into the source. */
+    const both = async (time: number) => {
+      // From far off: a paused overlay does not follow a step under 0.25 s.
+      await page.getByRole('slider', { name: 'Seek within sequence' }).fill('0')
+      await page.getByRole('slider', { name: 'Seek within sequence' }).fill(String(Number((appears + time - 1.2).toFixed(2))))
+      // Longer than a picture takes to come on, and than #1460's fix covered.
+      await page.waitForTimeout(600)
+      const preview = await middle(page, await page.getByTestId('preview-frame').screenshot())
+      const savedPromise = page.waitForEvent('download')
+      await chooseFromFrameMenu(page, 'preview-save-frame')
+      const saved = await middle(page, await readFile(await (await savedPromise).path()))
+      return [preview, saved].map(({ r, g, b }) => (g > 40 ? 'green' : b > 120 ? 'blue' : r > 120 ? 'red' : 'covered'))
+    }
+    expect(await both(1.9), 'before the region').toEqual(['red', 'red'])
+    expect(await both(3.99), 'on its last picture').toEqual(['covered', 'covered'])
+    expect(await both(4.05), 'on the pictures after it').toEqual(['blue', 'blue'])
+  })
+}
 
 test('a redaction covers an overlay in a Pause at its end and at the end of the video, in the Preview and a saved frame (#1458)', async ({
   page,
