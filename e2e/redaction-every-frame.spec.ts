@@ -119,18 +119,19 @@ test('a redaction covers a clip in every frame, at cuts, in Pauses at its ends a
  * A blue slate, and the clip over all of it from 0.5 s on, covered: the
  * overlay appears and leaves in the middle of the video.
  */
-async function addOverlay(page: Page) {
+async function addOverlay(page: Page, name = NAME) {
+  const overlay = `overlay ${name} at position 1`
   await chooseFromAddMenu(page, ADD_SLATE)
   await setField(page, `Duration of ${SLATE} in seconds`, 3)
   await page.getByLabel(`Color of ${SLATE}`).fill('#0000ff')
-  await chooseClipAction(page, NAME, 'Add as overlay')
-  await trim(page, OVERLAY)
-  await setField(page, `Start time of ${OVERLAY} in seconds`, 0.5)
+  await chooseClipAction(page, name, 'Add as overlay')
+  await trim(page, overlay)
+  await setField(page, `Start time of ${overlay} in seconds`, 0.5)
   for (const [field, percent] of Object.entries({
     'Left edge': 0, 'Top edge': 0, Width: 100, Height: 100,
   })) {
     const of = ['Left edge', 'Width'].includes(field) ? 'width' : 'height'
-    await setField(page, `${field} of ${OVERLAY} (percent of frame ${of})`, percent)
+    await setField(page, `${field} of ${overlay} (percent of frame ${of})`, percent)
   }
 }
 
@@ -284,8 +285,7 @@ for (const { name, end, at, what } of [
   // The last green one is from 2.9 s, and stands to 3 s.
   { name: TEN, end: 2.92, at: 2.98, what: 'ten pictures a second (#1500)' },
 ]) {
-  test(`a redaction covers a clip and an overlay for a whole Pause just past its end, at ${what}`, async ({ page, browserName }) => {
-    test.fail(browserName === 'firefox' && name === TEN, 'Firefox does not say which picture it shows, and the region ends too early (#1496)')
+  test(`a redaction covers a clip and an overlay for a whole Pause just past its end, at ${what}`, async ({ page }) => {
     test.setTimeout(120_000)
     await coverTheGreen(page, end, name)
     const overlay = `overlay ${name} at position 1`
@@ -362,21 +362,25 @@ test('a redaction covers a clip in a Pause at its end and at the end of the vide
   await expectCovered(page)
 })
 
-for (const kind of ['clip', 'overlay'] as const) {
-  test(`the paused Preview and a saved frame hide the same picture of a redacted ${kind}, just past the region (#1488)`, async ({
+for (const { kind, name, end, last, after, what } of (['clip', 'overlay'] as const).flatMap((kind) => [
+  { kind, name: NAME, end: 3.98, last: 3.99, after: 4.05, what: '(#1488)' },
+  // The last green picture is from 2.9 s, and stands to 3 s.
+  { kind, name: TEN, end: 2.92, last: 2.98, after: 3.1, what: 'at ten pictures a second (#1496)' },
+])) {
+  test(`the paused Preview and a saved frame hide the same picture of a redacted ${kind}, just past the region ${what}`, async ({
     page,
   }) => {
-    await importClip(page)
-    const position = kind === 'clip' ? `${NAME} at position 1` : OVERLAY
+    await importClip(page, name)
+    const position = kind === 'clip' ? `${name} at position 1` : `overlay ${name} at position 1`
     if (kind === 'clip') {
-      await page.getByRole('button', { name: `Add ${NAME} to timeline` }).click()
+      await page.getByRole('button', { name: `Add ${name} to timeline` }).click()
     } else {
-      await addOverlay(page)
+      await addOverlay(page, name)
       await setField(page, `Duration of ${SLATE} in seconds`, 4)
     }
     await setField(page, `Trim out point of ${position} in seconds`, 4.3)
     await setField(page, `Trim in point of ${position} in seconds`, 1.2)
-    await cover(page, position, [2, 3.98], '#000000')
+    await cover(page, position, [2, end], '#000000')
     const appears = kind === 'clip' ? 0 : 0.5
     /** The Preview and a saved frame at `time` seconds into the source. */
     const both = async (time: number) => {
@@ -392,8 +396,8 @@ for (const kind of ['clip', 'overlay'] as const) {
       return [preview, saved].map(({ r, g, b }) => (g > 40 ? 'green' : b > 120 ? 'blue' : r > 120 ? 'red' : 'covered'))
     }
     expect(await both(1.9), 'before the region').toEqual(['red', 'red'])
-    expect(await both(3.99), 'on its last picture').toEqual(['covered', 'covered'])
-    expect(await both(4.05), 'on the pictures after it').toEqual(['blue', 'blue'])
+    expect(await both(last), 'on its last picture').toEqual(['covered', 'covered'])
+    expect(await both(after), 'on the pictures after it').toEqual(['blue', 'blue'])
   })
 }
 

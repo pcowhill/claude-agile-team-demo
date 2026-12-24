@@ -1,3 +1,5 @@
+import { readUrlPictureTimes } from './filePictureTimes'
+
 /**
  * Which moment of its source the picture of a <video> is from (#1460).
  *
@@ -35,6 +37,67 @@ const PICTURE_LEAD = 0.05
 const PICTURE_STANDS = 0.03
 
 /**
+ * How far (seconds, at 1×) from the clock a picture is still believed to be
+ * the one on show. Past that, what the browser says is about another moment.
+ */
+const PICTURE_BELIEVED = 0.5
+const believed = (element: HTMLVideoElement) => PICTURE_BELIEVED * Math.max(1, element.playbackRate || 1)
+
+/** Whether this browser has once said which picture an element shows. */
+let browserSays = false
+
+/** When the pictures of each source begin, by its URL; null while that is read, and where it cannot be. */
+const pictureTimes = new Map<string, number[][] | null>()
+const beingRead = new Map<string, Promise<void>>()
+
+/**
+ * Reads when the pictures of these sources begin (`filePictureTimes.ts`), for
+ * a browser that does not say which one it shows (#1496). An export and a
+ * saved frame wait for it. Never rejects.
+ */
+export async function loadPictureTimes(urls: Iterable<string>): Promise<void> {
+  if (browserSays) return
+  await Promise.all([...urls].map((url) => {
+    let reading = beingRead.get(url)
+    if (reading === undefined) {
+      reading = readUrlPictureTimes(url).then((times) => void pictureTimes.set(url, times))
+      beingRead.set(url, reading)
+    }
+    return reading
+  }))
+}
+
+/**
+ * The earliest moment that the picture on show can be from, when the clock is
+ * at `time` and the browser does not say. `PICTURE_LEAD` before it another
+ * picture can have been due, and that one began when the file says (#1496):
+ * a tenth of a second earlier, at ten pictures a second. Where the file has
+ * not been read, any picture that would be believed.
+ */
+function earliestPicture(element: HTMLVideoElement, time: number): number {
+  const due = time - PICTURE_LEAD
+  const src = element.currentSrc
+  if (browserSays || !src) return due
+  if (!beingRead.has(src)) void loadPictureTimes([src])
+  const furthest = time - believed(element)
+  const readings = pictureTimes.get(src) ?? null
+  if (readings === null) return furthest
+  return Math.max(furthest, Math.min(due, ...readings.map((times) => lastAt(times, due))))
+}
+
+/** The last of `times`, which ascend, at or before `time`; `time` itself if there is none. */
+function lastAt(times: readonly number[], time: number): number {
+  let low = 0
+  let high = times.length
+  while (low < high) {
+    const middle = (low + high) >> 1
+    if (times[middle] <= time) low = middle + 1
+    else high = middle
+  }
+  return low === 0 ? time : times[low - 1]
+}
+
+/**
  * The source time of the picture the element shows now, or null where the
  * browser does not say (#1457). Chromium says exactly, for the same picture
  * `drawImage` paints. Firefox gives 0 for every picture. So 0 is no answer,
@@ -46,8 +109,8 @@ export function shownTime(element: HTMLVideoElement): number | null {
     const frame = new VideoFrame(element)
     const time = (frame.timestamp ?? 0) / 1_000_000
     frame.close()
-    const believable = Math.abs(time - element.currentTime) <= 0.5 * Math.max(1, element.playbackRate)
-    return time > 0 && believable ? time : null
+    if (time > 0) browserSays = true
+    return time > 0 && Math.abs(time - element.currentTime) <= believed(element) ? time : null
   } catch {
     return null
   }
@@ -86,7 +149,8 @@ export type PictureSpanReader = (element: HTMLVideoElement, clock: number, draw?
  * then about what it drew: the picture can change at any moment, so Chromium
  * is asked both before and after.
  *
- * Elsewhere it is the time around the clock. While a seek is under way the
+ * Elsewhere it is the time around the clock, from where the picture due then
+ * begins in the file (#1496). While a seek is under way the
  * element still shows the picture from before it, so that one's is kept, or
  * already the one it is going to, which can be from before the moment sought
  * (#1500).
@@ -110,14 +174,14 @@ export function createPictureSpans(): PictureSpanReader {
       // It went on playing from the last read until, at the latest, now.
       last.played ??= ((now - last.at) / 1000) * (element.playbackRate || 1)
       const { played } = last
-      return [...last.spans.map(({ from, to }) => ({ from, to: to + played })), { from: time - PICTURE_LEAD, to: time + PICTURE_LEAD }]
+      return [...last.spans.map(({ from, to }) => ({ from, to: to + played })), { from: earliestPicture(element, time), to: time + PICTURE_LEAD }]
     }
     const latest = element.seeking ? time + PICTURE_LEAD : element.paused ? time + PICTURE_STANDS : clock
     const spans = says
       ? before <= after
         ? [{ from: before, to: after + PICTURE_STANDS }]
         : [before, after].map((shown) => ({ from: shown, to: shown + PICTURE_STANDS }))
-      : [{ from: time - PICTURE_LEAD, to: latest }]
+      : [{ from: earliestPicture(element, time), to: latest }]
     seen.set(element, { src: element.currentSrc, at: now, spans })
     return spans
   }
