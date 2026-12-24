@@ -242,6 +242,8 @@ interface Seen {
   part: string
   /** The layer's card. */
   layer: string
+  /** Its video's clock then, for whoever reads a failure. */
+  clock: string
   r: number
   g: number
   b: number
@@ -273,6 +275,8 @@ async function watch(page: Page) {
             if (visibility === 'hidden' || opacity === '0') continue
             parts[drawn.classList.contains('preview-backfill') ? 'backdrop' : 'picture'].push(drawn)
           }
+          const video = parts.picture.length === 0 ? null : card.querySelector('video')
+          const clock = video === null ? '' : `, ${video.seeking ? 'seeking' : video.paused ? 'paused' : 'playing'} at ${video.currentTime.toFixed(3)}`
           for (const [part, elements] of Object.entries(parts)) {
             context.clearRect(0, 0, 1, 1)
             for (const drawn of elements as (HTMLImageElement | HTMLVideoElement | HTMLCanvasElement)[]) {
@@ -282,7 +286,7 @@ async function watch(page: Page) {
               if (width > 0 && height > 0) context.drawImage(drawn, width * 0.45, height * 0.45, width * 0.1, height * 0.1, 0, 0, 1, 1)
             }
             const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data
-            if (a > 0) seen.push({ time: Number(slider.value), part, layer: card.dataset.testid ?? '', r, g, b })
+            if (a > 0) seen.push({ time: Number(slider.value), part, layer: card.dataset.testid ?? '', clock, r, g, b })
           }
         }
       })
@@ -360,12 +364,12 @@ const isRed = ({ r }: Seen) => r > 60
 const isGreen = ({ g }: Seen) => g > 60
 const isBlue = ({ b }: Seen) => b > 120
 
-/** Where `seen` has a colour that has to be hidden: in how many frames of which layer, and when. */
+/** Where `seen` has a colour that has to be hidden: in which frames of which layer, up to ten of each. */
 function found(seen: readonly Seen[], isBare: (frame: Seen) => boolean): Record<string, string> {
-  const layers: Record<string, number[]> = {}
-  for (const { layer, part, time } of seen.filter(isBare)) (layers[`${layer}, ${part}`] ??= []).push(time)
-  return Object.fromEntries(Object.entries(layers).map(([where, times]) =>
-    [where, `${times.length} frames, from ${times[0]} to ${times.at(-1)} s`]))
+  const layers: Record<string, string[]> = {}
+  for (const { layer, part, time, clock } of seen.filter(isBare)) (layers[`${layer}, ${part}`] ??= []).push(`${time} s${clock}`)
+  return Object.fromEntries(Object.entries(layers).map(([where, frames]) =>
+    [where, `${frames.length} frames: ${frames.slice(0, 10).join('; ')}`]))
 }
 
 for (const [what, timeline, expected] of [
