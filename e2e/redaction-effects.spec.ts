@@ -225,13 +225,19 @@ async function enableVisualEffects(page: Page) {
   await dialog.getByRole('button', { name: 'Close' }).click()
 }
 
-/** Covers the block with a white Solid region, 10 px of the page larger on each side. */
+/**
+ * Covers the block with a white Solid region, 20 px of the page larger on
+ * each side: 4 px on the screen, on the overlay. Firefox shrinks an image
+ * with a filter that reaches 2 to 3 px of the screen past an edge, so with
+ * 10 px the block left a ring of 253 round the region, with no effect at
+ * all (#1479 has the measurement). With 20 it reads 255.
+ */
 async function hideBlock(page: Page, position: string) {
   await openPicture(page, position)
   await page.getByRole('button', { name: `Add a redaction region on ${position}` }).click()
   await page.getByRole('combobox', { name: `Redaction region 1 style of ${position}` }).selectOption('Solid')
   await page.getByLabel(`Redaction region 1 colour of ${position}`).fill('#ffffff')
-  for (const [side, percent] of Object.entries({ left: 46.7, top: 45.5, width: 6.6, height: 9 })) {
+  for (const [side, percent] of Object.entries({ left: 45.9, top: 44.2, width: 8.1, height: 11.7 })) {
     await fill(page, `Redaction region 1 ${side} of ${position} (percent)`, percent)
   }
 }
@@ -239,7 +245,7 @@ async function hideBlock(page: Page, position: string) {
 for (const kind of ['a clip', 'an overlay'] as const) {
   test(`the Preview and a saved frame show nothing of it either, on ${kind} (#1479)`, async ({ page }) => {
     test.setTimeout(120_000)
-    // Large, so that those 10 px are more than one on the screen, on an overlay too.
+    // Large, so that the region's margin is 4 px on the screen on an overlay too.
     await page.setViewportSize({ width: 1600, height: 1000 })
     await page.goto('./')
     await page.getByTestId('clip-file-input').setInputFiles([
@@ -269,13 +275,13 @@ for (const kind of ['a clip', 'an overlay'] as const) {
         await seek.fill(time)
         // Two frames, so that what the seek changed is on the screen.
         await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))))
-        expect(await preview(), `the Preview, ${effect}, ${time} s`).toBeGreaterThanOrEqual(253)
+        expect(await preview(), `the Preview, ${effect}, ${time} s`).toBe(255)
       }
       if (kind === 'a clip') {
         const savedPromise = page.waitForEvent('download')
         await chooseFromFrameMenu(page, 'preview-save-frame')
         const saved = await readFile(await (await savedPromise).path())
-        expect(await darkest(page, saved), `the saved frame, ${effect}`).toBeGreaterThanOrEqual(253)
+        expect(await darkest(page, saved), `the saved frame, ${effect}`).toBe(255)
       }
       await page.getByRole('button', { name: `Remove ${effect.toLowerCase()} 1 from ${position}` }).click()
     }
