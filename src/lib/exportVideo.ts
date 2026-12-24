@@ -10,7 +10,6 @@ import type {
 } from './timeline'
 import { colorFilterFor } from './colorAdjustments'
 import { overlayPlacedAt } from './overlayMove'
-import { overlayOutputDuration } from './videoOverlay'
 import {
   audioTracksOf,
   boundaryTransitions,
@@ -32,7 +31,6 @@ import { hasRightToLeft, typedStretches } from './typewriter'
 import type { FontRegistry } from './textOverlay'
 import { drawShapeGroups, shorterSidePixels } from './shapes'
 import { outputTimeAtSource, rateAtSourceTime, remapPlaybackAt } from './remap'
-import type { RemapSpec } from './remap'
 import { audioTrackPlaybackAt, entryStartTime, locateInSequence, videoOverlayPlaybackAt } from './playback'
 import {
   audioTrackGainAt,
@@ -1252,13 +1250,6 @@ export interface FrameComposerOptions {
   stillSources: ReadonlyMap<string, HTMLImageElement>
   /** One replay element per overlay video layer (#146), in add order. */
   overlayReplays: readonly { overlay: VideoOverlay; element: HTMLVideoElement }[]
-  /**
-   * Where the exported window ends, in sequence seconds, for the real-time
-   * loop: no video overlay then shows a picture from after it, or from after
-   * its own Out point (#1457). Left out by the single-instant snapshot,
-   * whose elements stand still where they were sought.
-   */
-  windowEnd?: number
   /** Injectable for tests (jsdom has no canvas rendering) — creates the
    * composition's off-screen buffers: the blur backdrop's downscaled buffer
    * (#260) and an overlay layer's last-frame stand-in (#319). */
@@ -1271,15 +1262,19 @@ export interface FrameComposer {
     entryIndex: number,
     sequenceTime: number,
     overlay?: OverlayFrame | null,
+    /** Draw every video overlay's last picture, not what its element shows by now (#1457). */
+    holdOverlays?: boolean,
   ) => void
   videoFrame: (element: HTMLVideoElement) => LayerFrame
+  /** `videoFrame`, holding the last good picture across a stall (#635). */
+  heldVideoFrame: (element: HTMLVideoElement) => LayerFrame
   /**
-   * `videoFrame`, holding the last good picture across a stall (#635), and
-   * from `end` on (source seconds): once the element shows a picture from
-   * there or after it, the last one from before is drawn, at the source time
-   * that one was taken (#1457).
+   * The picture `heldVideoFrame` last drew from the element's current
+   * source, at the source time it was taken, whatever the element shows by
+   * now; null when it has drawn none. For a tick that lands past a clip's
+   * end (#1457).
    */
-  heldVideoFrame: (element: HTMLVideoElement, end?: number) => LayerFrame
+  lastVideoFrame: (element: HTMLVideoElement) => LayerFrame | null
   stillFrame: (entry: TimelineEntry, time: number) => LayerFrame
   /**
    * Copies each overlay replay element's current picture into its stand-in
@@ -1287,95 +1282,6 @@ export interface FrameComposer {
    * Call it once the overlays are cued and before the first frame is drawn.
    */
   holdOverlayFrames: (sequenceTime: number) => void
-}
-
-/** A canvas holding a copy of an element's picture, and what it was copied from. */
-interface StandIn {
-  canvas: HTMLCanvasElement
-  context: CanvasRenderingContext2D
-  src: string
-  time: number
-}
-
-/** What to draw for a video layer, its intrinsic size and its source time. */
-interface ReplayPicture {
-  source: CanvasImageSource
-  width: number
-  height: number
-  time: number
-  /** The element shows a picture from past its end; this is the last one from before (#1457). */
-  pastEnd?: boolean
-}
-
-/**
- * How close to its end (source seconds) an element's picture is checked
- * (#1457). Far more than a picture was ever seen to run ahead of its clock.
- */
-const NEAR_END = 1
-
-/** A source with no more than this (seconds) after an end has no picture that starts there. */
-const SOURCE_TAIL = 0.01
-
-/**
- * How far (seconds) a picture can be ahead of the clock `createPictureClock`
- * reads. Firefox moves `currentTime` in steps of about 40 ms, and its
- * picture was first seen past a boundary at up to 48 ms before the clock got
- * there (#1457, CI run 51487990794).
- */
-const PICTURE_LEAD = 0.05
-
-/**
- * The source time of the picture the element shows now, or null where the
- * browser does not say (#1457). Chromium says exactly, for the same picture
- * `drawImage` paints. Firefox gives 0 for every picture. So 0 is no answer,
- * and nor is a time far from the clock's.
- */
-function shownTime(element: HTMLVideoElement): number | null {
-  if (typeof VideoFrame === 'undefined') return null
-  try {
-    const frame = new VideoFrame(element)
-    const time = (frame.timestamp ?? 0) / 1_000_000
-    frame.close()
-    const believable = Math.abs(time - element.currentTime) <= 0.5 * Math.max(1, element.playbackRate)
-    return time > 0 && believable ? time : null
-  } catch {
-    return null
-  }
-}
-
-/**
- * Reads the latest source time an element's picture can have, for a browser
- * that does not say which picture it shows (#1457). A playing element's
- * `currentTime` stands still between its steps, and through a busy page,
- * while its picture moves on, so the wall time since it last moved is added,
- * and `PICTURE_LEAD`. A paused element shows what its clock says, once a
- * seek has landed.
- */
-export function createPictureClock(): (element: HTMLVideoElement) => number {
-  const seen = new Map<HTMLVideoElement, { time: number; at: number }>()
-  return (element) => {
-    const time = element.currentTime
-    const now = performance.now()
-    const last = seen.get(element)
-    if (last === undefined || last.time !== time || element.paused) seen.set(element, { time, at: now })
-    if (element.seeking) return Infinity
-    if (element.paused) return time
-    const since = (now - (seen.get(element)?.at ?? now)) / 1000
-    return time + (since + PICTURE_LEAD) * (element.playbackRate || 1)
-  }
-}
-
-/**
- * The source time, relative to the in-point, at which a clip's picture must
- * stop when `into` output seconds of it are shown (#1457): the last instant
- * inside, since a frame that starts at the end itself is trimmed away. In a
- * Pause the picture stands on the paused instant, so that one still shows,
- * unless it is the end.
- */
-export function lastSourceInstant(trimmed: number, effects: readonly RemapSpec[], into: number): number {
-  const last = remapPlaybackAt(trimmed, effects, into - LAST_INSTANT)
-  if (last.hold === null) return last.sourceTime
-  return Math.min(last.sourceTime + LAST_INSTANT, trimmed - LAST_INSTANT)
 }
 
 export function createFrameComposer(options: FrameComposerOptions): FrameComposer {
@@ -1430,15 +1336,21 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
    * stand-in; it is drawn as before, and paints nothing, since there is
    * nothing truthful to hold.
    */
-  const heldVideoFrame = (element: HTMLVideoElement, end = Infinity): LayerFrame => {
-    const picture = replayPicture(element, end)
+  const heldVideoFrame = (element: HTMLVideoElement): LayerFrame => {
+    const picture = replayPicture(element)
     if (picture === null) return videoFrame(element)
     return {
       source: picture.source,
       sourceWidth: picture.width,
       sourceHeight: picture.height,
-      time: Math.min(picture.pastEnd ? picture.time : element.currentTime, end),
+      time: element.currentTime,
     }
+  }
+
+  const lastVideoFrame = (element: HTMLVideoElement): LayerFrame | null => {
+    const held = heldPicture(element)
+    if (held === null) return null
+    return { source: held.source, sourceWidth: held.width, sourceHeight: held.height, time: held.time }
   }
 
   /**
@@ -1729,25 +1641,10 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
    * a stand-in also records the source it was copied from and stands in only
    * for that one: a held frame of the previous clip is not this clip's frame.
    */
-  const standIns = new Map<HTMLVideoElement, StandIn>()
-  /** A second canvas per element, for `pictureNearEnd`'s copies (#1457). */
-  const spares = new Map<HTMLVideoElement, StandIn>()
-  const readClock = createPictureClock()
-
-  /** Where each overlay's picture stops, in its source's seconds (#1457). */
-  const overlayEnds = new Map<string, number>(
-    options.windowEnd === undefined
-      ? []
-      : overlayReplays.map(({ overlay }) => [
-          overlay.id,
-          overlay.inPoint +
-            lastSourceInstant(
-              overlay.outPoint - overlay.inPoint,
-              overlay.remaps ?? [],
-              Math.min(overlayOutputDuration(overlay), options.windowEnd! - overlay.offset),
-            ),
-        ]),
-  )
+  const standIns = new Map<
+    HTMLVideoElement,
+    { canvas: HTMLCanvasElement; context: CanvasRenderingContext2D; src: string; time: number }
+  >()
 
   /**
    * The replay element for a video overlay layer. Absent only if a caller
@@ -1780,107 +1677,63 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
   }
 
   /** The last picture `replayPicture` drew from the element's current source, and its source time. */
-  const heldPicture = (element: HTMLVideoElement): ReplayPicture | null => {
+  const heldPicture = (
+    element: HTMLVideoElement,
+  ): { source: CanvasImageSource; width: number; height: number; time: number } | null => {
     const standIn = standIns.get(element)
     if (standIn === undefined || standIn.src !== element.currentSrc) return null
     return { source: standIn.canvas, width: standIn.canvas.width, height: standIn.canvas.height, time: standIn.time }
   }
 
   /**
-   * Copies the element's current picture into its canvas in `copies`, which
-   * is made anew when the picture's size changes. Null when the browser
-   * refuses the canvas a context.
-   */
-  const copyPicture = (copies: Map<HTMLVideoElement, StandIn>, element: HTMLVideoElement): StandIn | null => {
-    let copy = copies.get(element)
-    if (
-      copy === undefined ||
-      copy.canvas.width !== element.videoWidth ||
-      copy.canvas.height !== element.videoHeight
-    ) {
-      const canvas = createCanvas()
-      canvas.width = element.videoWidth
-      canvas.height = element.videoHeight
-      const copyContext = canvas.getContext('2d')
-      if (copyContext === null) return null
-      copy = { canvas, context: copyContext, src: '', time: 0 }
-      copies.set(element, copy)
-    }
-    copy.context.drawImage(element, 0, 0, copy.canvas.width, copy.canvas.height)
-    copy.src = element.currentSrc
-    copy.time = element.currentTime
-    return copy
-  }
-
-  /**
    * What to draw for a video layer this frame, with the intrinsic size to
    * measure its crop and placement against: the element itself while it can
-   * supply a picture, otherwise the last one it did. Given an `end`, never a
-   * picture from there or after it (`pictureNearEnd`).
+   * supply a picture, otherwise the last one it did.
    *
    * Null only for an element that has never decoded a frame. That case is
    * the one where `drawImage` really does paint nothing (measured: alpha 0),
    * so there is nothing truthful to draw and skipping remains right.
    */
-  const replayPicture = (element: HTMLVideoElement, end = Infinity): ReplayPicture | null => {
-    // Read on every frame, since it learns from how the clock moves.
-    const clock = end === Infinity ? 0 : readClock(element)
+  const replayPicture = (
+    element: HTMLVideoElement,
+  ): { source: CanvasImageSource; width: number; height: number } | null => {
     if (
       element.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA &&
       element.videoWidth > 0 &&
       element.videoHeight > 0
     ) {
-      // A source that ends here too has no later picture to keep out.
-      const checked = element.currentTime > end - NEAR_END && !(element.duration <= end + SOURCE_TAIL)
-      if (checked) return pictureNearEnd(element, end, clock)
       // Refresh the stand-in from the frame about to be drawn, so the next
       // frame the element cannot supply one has the true previous picture
-      // rather than a stale or empty one. A browser that granted the output
-      // canvas a 2d context and refuses another is not a real case; the live
-      // element is drawn and carries no stand-in rather than failing an
-      // export over the fallback path.
-      copyPicture(standIns, element)
-      return livePicture(element)
+      // rather than a stale or empty one.
+      let standIn = standIns.get(element)
+      if (
+        standIn === undefined ||
+        standIn.canvas.width !== element.videoWidth ||
+        standIn.canvas.height !== element.videoHeight
+      ) {
+        const canvas = createCanvas()
+        canvas.width = element.videoWidth
+        canvas.height = element.videoHeight
+        const standInContext = canvas.getContext('2d')
+        // A browser that granted the output canvas a 2d context and refuses
+        // another is not a real case; draw the live element and carry no
+        // stand-in rather than failing an export over the fallback path.
+        if (standInContext === null) {
+          return {
+            source: element,
+            width: element.videoWidth,
+            height: element.videoHeight,
+          }
+        }
+        standIn = { canvas, context: standInContext, src: element.currentSrc, time: element.currentTime }
+        standIns.set(element, standIn)
+      }
+      standIn.context.drawImage(element, 0, 0, standIn.canvas.width, standIn.canvas.height)
+      standIn.src = element.currentSrc
+      standIn.time = element.currentTime
+      return { source: element, width: element.videoWidth, height: element.videoHeight }
     }
     return heldPicture(element)
-  }
-
-  const livePicture = (element: HTMLVideoElement): ReplayPicture => ({
-    source: element,
-    width: element.videoWidth,
-    height: element.videoHeight,
-    time: element.currentTime,
-  })
-
-  /**
-   * `replayPicture` close to where the element's picture must stop (#1457).
-   * The picture an element shows runs ahead of its `currentTime`: up to
-   * 48 ms, measured in both browsers, so the clock alone lets a trimmed-away
-   * picture through. It can also change between two calls. So the picture is
-   * copied first and asked for its time after: a playing element only goes
-   * forward, so when the answer is before the end, the copy is too, and the
-   * copy is what is drawn.
-   *
-   * A paused element's picture does not move on, so it is drawn itself, as
-   * away from the end. It has just been cued, and the first draw after a
-   * seek can still paint black or the picture from before it (#276, #1131);
-   * that way it is not also the only draw. The same goes for an element
-   * nothing was held of yet.
-   */
-  const pictureNearEnd = (element: HTMLVideoElement, end: number, clock: number): ReplayPicture => {
-    const held = heldPicture(element)
-    const pastEnd = () => (shownTime(element) ?? clock) >= end
-    // Nothing held means nothing of this source was drawn yet: the picture
-    // it was cued to is the only one there is.
-    if (held !== null && pastEnd()) return { ...held, pastEnd: true }
-    const copy = copyPicture(spares, element)
-    if (copy === null) return livePicture(element)
-    if (held !== null && pastEnd()) return { ...held, pastEnd: true }
-    const previous = standIns.get(element)
-    standIns.set(element, copy)
-    if (previous === undefined) spares.delete(element)
-    else spares.set(element, previous)
-    return held === null || element.paused ? livePicture(element) : (heldPicture(element) ?? livePicture(element))
   }
 
   /**
@@ -1922,6 +1775,7 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
     entryIndex: number,
     sequenceTime: number,
     overlay: OverlayFrame | null = null,
+    holdOverlays = false,
   ) => {
     context.fillStyle = '#000'
     context.fillRect(0, 0, width, height)
@@ -2344,7 +2198,11 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
           ? overlayStillPicture(layer)
           : element === null
             ? null
-            : replayPicture(element, overlayEnds.get(layer.id))
+            : // Past its Out point, or the exported window's end, an
+              // element shows picture that is not in the video: the last
+              // one from before is drawn instead (#1457).
+              ((holdOverlays || element.currentTime > layer.outPoint ? heldPicture(element) : null) ??
+              replayPicture(element))
         if (picture === null) continue
         // The overlay's orientation (#233): the oriented shape letterboxes
         // within the placement rectangle — the preview's swapped media box
@@ -2565,7 +2423,7 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
     drawSequenceFade(context, sequenceFadeAlphaAt(timeline, sequenceTime, sequenceTotal), width, height)
   }
 
-  return { drawFrame, videoFrame, heldVideoFrame, stillFrame, holdOverlayFrames }
+  return { drawFrame, videoFrame, heldVideoFrame, lastVideoFrame, stillFrame, holdOverlayFrames }
 }
 
 /**
@@ -3183,8 +3041,7 @@ export function syncOverlayReplay(
   sequenceTime: number,
   duckFactor = 1,
 ): void {
-  const { shouldPlay, sourceTime: due, rate, holding } = videoOverlayPlaybackAt(overlay, sequenceTime)
-  const sourceTime = holding ? insideEnd(due, overlay) : due
+  const { shouldPlay, sourceTime, rate, holding } = videoOverlayPlaybackAt(overlay, sequenceTime)
   setMediaGain(element, videoOverlayGainAt(overlay, sequenceTime) * duckFactor, overlay.cleanUpHz)
   const playing = shouldPlay && !holding
   if (playing && (element.playbackRate ?? 1) !== rate) element.playbackRate = rate
@@ -3318,15 +3175,6 @@ export const OUT_POINT_EPSILON = 0.02
  * lasts to it is already gone. A millisecond is far less than a frame.
  */
 export const LAST_INSTANT = 0.001
-
-/**
- * Where to stand an element that a Pause freezes on `sourceTime`: there,
- * but never on the Out point itself, where the picture is the first one that
- * is trimmed away (#1457).
- */
-function insideEnd(sourceTime: number, { outPoint }: Pick<TimelineEntry, 'outPoint'>): number {
-  return Math.min(sourceTime, outPoint - LAST_INSTANT)
-}
 
 /**
  * Tolerance (seconds) between the incoming replay element's clock and the
@@ -3903,8 +3751,7 @@ export async function exportTimeline(
     // placement is fractional (#145).
     for (const { overlay, element } of overlayReplays) {
       throwIfAborted()
-      const { sourceTime, holding } = videoOverlayPlaybackAt(overlay, windowStart)
-      await cueTo(element, overlay.url, holding ? insideEnd(sourceTime, overlay) : sourceTime)
+      await cueTo(element, overlay.url, videoOverlayPlaybackAt(overlay, windowStart).sourceTime)
     }
   } catch (error) {
     await releaseAll()
@@ -3986,11 +3833,10 @@ export async function exportTimeline(
     }
   }
 
-  const { drawFrame, heldVideoFrame, stillFrame, holdOverlayFrames } = createFrameComposer({
+  const { drawFrame, heldVideoFrame, lastVideoFrame, stillFrame, holdOverlayFrames } = createFrameComposer({
     context,
     width,
     height,
-    windowEnd,
     timeline,
     stillSources,
     overlayReplays,
@@ -4002,19 +3848,6 @@ export async function exportTimeline(
   // loop does, so the recording ducks and fades identically to what the
   // preview played.
   const mixing = mixFactors(timeline)
-
-  /**
-   * Where entry `index`'s picture stops, in its source's seconds (#1457):
-   * its Out point, or the exported window's end where that comes first.
-   */
-  const pictureEnd = (index: number): number => {
-    const entry = entries[index]
-    const shown = Math.min(
-      entryOutputDuration(entry, remapsOf(timeline)),
-      windowEnd - entryStartTime(timeline, index),
-    )
-    return entry.inPoint + lastSourceInstant(effectiveDuration(entry), remapsForEntry(timeline, entry.id), shown)
-  }
 
   /**
    * Starts the incoming clip mid-overlap without blocking the draw loop. The
@@ -4039,7 +3872,7 @@ export async function exportTimeline(
         remapsForEntry(timeline, next.id),
         Math.max(0, elapsedInOverlap()),
       )
-      cueInStep(element, insideEnd(next.inPoint + into.sourceTime, next))
+      cueInStep(element, next.inPoint + into.sourceTime)
       if (into.hold === null) {
         element.playbackRate = into.rate
         playReplay(element).catch(() => {})
@@ -4161,9 +3994,6 @@ export async function exportTimeline(
       // entry occupies — both remap-aware since #150.
       const startTime = entryStartTime(timeline, index)
       const outDuration = entryOutputDuration(entry, remapsOf(timeline))
-      // Where the entry's picture stops, and the incoming one's (#1457).
-      const end = pictureEnd(index)
-      const incomingEnd = next === undefined ? Infinity : pictureEnd(index + 1)
       // A still has no element clock (#140): the export's own wall clock
       // stands in for it, starting where the entry starts (or however far
       // into it the previous overlap already showed it). The recording is
@@ -4183,7 +4013,7 @@ export async function exportTimeline(
         // transition handover uses, so remaps map exactly as playback does.
         const initial = initialRemapReplay(trimmed, effects, startInto)
         replayState = initial.state
-        await cueTo(primary, entry.url, insideEnd(entry.inPoint + initial.relSource, entry))
+        await cueTo(primary, entry.url, entry.inPoint + initial.relSource)
         throwIfAborted()
         // The entry's gain at its start (#104/#220): volume × mute × fade
         // envelope at the cue point, no ramp outside a transition. The draw
@@ -4195,7 +4025,7 @@ export async function exportTimeline(
           entry.cleanUpHz,
         )
         // The cue point is `startInto` output seconds into the entry.
-        drawFrame(heldVideoFrame(primary, end), index, startTime + startInto)
+        drawFrame(heldVideoFrame(primary), index, startTime + startInto)
         sink?.frame(canvas, startTime + startInto)
         if (replayState.hold === null) {
           // The rate at the cue point (#144): 1 for an unremapped entry,
@@ -4238,8 +4068,14 @@ export async function exportTimeline(
       // first. Ticks run on the wall clock, so the one that ends the entry
       // can land past that end, where the picture is trimmed away and every
       // redaction, text and overlay that lasts to the end is already gone.
-      // A clip's own picture stops at `end`, in source seconds.
       const lastInto = Math.min(outDuration, windowEnd - startTime) - LAST_INSTANT
+      // The same for a clip, whose picture follows its element's own clock:
+      // past its Out point or the window's end, the last picture from before.
+      const clipFrame = (element: HTMLVideoElement, clip: TimelineEntry, pastWindow: boolean): LayerFrame => {
+        const past = pastWindow || element.currentTime > clip.outPoint
+        const frame = (past ? lastVideoFrame(element) : null) ?? heldVideoFrame(element)
+        return { ...frame, time: Math.min(frame.time, clip.outPoint - LAST_INSTANT) }
+      }
       // The frame loop's latest output position into the entry, read by the
       // engage closure below (it fires on a later metadata load).
       let lastOutputInto = 0
@@ -4291,7 +4127,7 @@ export async function exportTimeline(
                 // the exact configured instant. Setting currentTime reflects
                 // synchronously, so this seeks once, not every frame.
                 if (!primary.paused) primary.pause()
-                const at = insideEnd(entry.inPoint + frame.action.relSource, entry)
+                const at = entry.inPoint + frame.action.relSource
                 if (Math.abs(primary.currentTime - at) > 0.001) primary.currentTime = at
                 break
               }
@@ -4303,6 +4139,7 @@ export async function exportTimeline(
           }
           lastOutputInto = outputInto
           const sequenceTime = startTime + outputInto
+          const pastWindow = sequenceTime > windowEnd
           // The shared mix factor at this frame — ducking (#241) and the end
           // fades' sound (#1234): every gain set in this tick — entry audio,
           // the transition's incoming side, overlay layers — rides it, and
@@ -4382,7 +4219,7 @@ export async function exportTimeline(
                   next.cleanUpHz,
                 )
                 overlayFrame = {
-                  layer: heldVideoFrame(secondary, incomingEnd),
+                  layer: clipFrame(secondary, next, pastWindow),
                   index: index + 1,
                   type: overlap.type,
                   progress,
@@ -4403,10 +4240,11 @@ export async function exportTimeline(
           // Neither is drawn from past the end (`lastInto`).
           const drawnInto = Math.min(outputInto, lastInto)
           drawFrame(
-            still ? stillFrame(entry, entry.inPoint + drawnInto) : heldVideoFrame(primary, end),
+            still ? stillFrame(entry, entry.inPoint + drawnInto) : clipFrame(primary, entry, pastWindow),
             index,
             startTime + drawnInto,
             overlayFrame,
+            pastWindow,
           )
           // A frame sink (#198) sees exactly what the recorder would have:
           // the same canvas, right after the same composition.
@@ -4494,7 +4332,7 @@ export async function exportTimeline(
         if (!engaged) {
           // The overlap was shorter than a frame: cue the incoming clip
           // directly to where the handover lands.
-          await cueTo(primary, next.url, insideEnd(next.inPoint + landing.relSource, next))
+          await cueTo(primary, next.url, next.inPoint + landing.relSource)
           if (landing.state.hold === null) {
             primary.playbackRate = landing.rate
             await playReplay(primary)
