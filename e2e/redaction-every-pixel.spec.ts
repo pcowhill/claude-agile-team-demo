@@ -225,7 +225,7 @@ async function measure(page: Page, how: 'whole' | 'part'): Promise<Measured> {
         solid: { style: 'solid', color: '#20a020' },
         // Wide enough that the checks below read as plain grey under it.
         blur: { style: 'blur', strength: 24 },
-        // One block, whose colour is taken from grey among the checks.
+        // One block, the average of all it covers (#1476).
         pixelate: { style: 'pixelate', blockSize: 500 },
       }
       /**
@@ -257,18 +257,6 @@ async function measure(page: Page, how: 'whole' | 'part'): Promise<Measured> {
                 paint.fillRect(x, y, 8, 8)
               }
             }
-            // Grey where a block takes its colour: the middle of what is
-            // left of the region, uncropped and under each crop. Firefox
-            // reads the pixel there and not the block's average (#1476).
-            // Whole pairs of checks give way, so the rest still average to it.
-            paint.fillStyle = '#808080'
-            for (const cut of [{ left: 0, top: 0, right: 0, bottom: 0 }, crop, fillCrop]) {
-              const x = Math.max(under.left, cut.left) + Math.min(under.left + size.width, 1 - cut.right)
-              const y = Math.max(under.top, cut.top) + Math.min(under.top + size.height, 1 - cut.bottom)
-              const column = left + Math.floor(((x * width) / 2 - 16 - left) / 16) * 16
-              const row = top + Math.floor(((y * height) / 2 - 16 - top) / 16) * 16
-              paint.fillRect(column, row, 48, 48)
-            }
           }
         }
         return await imageOf(canvas)
@@ -286,8 +274,9 @@ async function measure(page: Page, how: 'whole' | 'part'): Promise<Measured> {
             const most = drawn([{ id: 'r', start: 0, end: 20, ...place, ...size, ...look }])
             // Nothing under a colour. A blur and a block show the average of
             // what they cover, and that of the checks, as the browser takes
-            // it, came out up to 2 from the grey.
-            if (most > (style === 'solid' ? 0 : 2)) shown[`${name}, ${kind}, ${style}`] = most
+            // it, came out up to 2 from the grey, and up to 3 for a block
+            // under Old film, whose sepia multiplies a grey by up to 1.35.
+            if (most > { solid: 0, blur: 2, pixelate: 3 }[style as keyof typeof styles]) shown[`${name}, ${kind}, ${style}`] = most
           }
           bare[`${name}, ${kind}`] = drawn(undefined)
         }
@@ -326,13 +315,18 @@ test('nothing of what a redaction hides is anywhere in the frame, in every style
   test.setTimeout(240_000)
   const { shown, bare } = await measure(page, 'part')
   // Each way shows the two pictures apart where nothing is redacted. The
-  // widest blur leaves nothing of the checks; the see-through letters, on an
-  // overlay, it does not hide.
+  // widest blur and the largest blocks leave nothing of the checks; the
+  // see-through letters, on an overlay, they do not hide.
   const seen = new Map<string, number>()
   for (const [name, most] of Object.entries(bare)) {
     const way = name.replace(/, (opaque|see-through), .*$/, '')
     seen.set(way, Math.max(seen.get(way) ?? 0, most))
   }
-  expect([...seen].filter(([, most]) => most < 20).map(([way]) => way)).toEqual(['clip with blur', 'clip with blur, crossfade'])
+  expect([...seen].filter(([, most]) => most < 20).map(([way]) => way)).toEqual([
+    'clip with blur',
+    'clip with blur, crossfade',
+    'clip with pixelate',
+    'clip with pixelate, crossfade',
+  ])
   expect(shown).toEqual({})
 })

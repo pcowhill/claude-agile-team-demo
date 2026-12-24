@@ -2301,7 +2301,8 @@ function RedactionControls({
               )}
             </div>
             <p className="timeline-hint">
-              Blur can be partly reversed on small text; Pixelate and Solid cannot.
+              Text that must stay secret needs Solid: a Blur can be partly reversed, and a Pixelate’s
+              blocks can be compared with guesses.
             </p>
             {visualEditors && editingId === region.id && (
               <RedactionEditor

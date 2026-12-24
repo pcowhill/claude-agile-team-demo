@@ -2916,7 +2916,9 @@ describe('frame composition of overlay shape masks (#267)', () => {
           'restore',
         ])
         // The picture went into an outline-sized scratch, its corner the
-        // scratch's origin, and that was downscaled into the grid.
+        // scratch's origin, and that was halved twice into the grid, so that
+        // every pixel counts in its block (#1476), on canvases of the default
+        // 300×150, which these sizes fit.
         expect(scratch).toEqual([
           'scratch 80x45: setTransform(1, 0, 0, 1, 0, 0)',
           'scratch 80x45: clear(0, 0, 80, 45)',
@@ -2924,7 +2926,11 @@ describe('frame composition of overlay shape masks (#267)', () => {
           'scratch 20x11: clear(0, 0, 20, 11)',
           'scratch 80x45: setTransform(1, 0, 0, 1, -160, -90)',
           'scratch 80x45: draw(over-element, [160, 90, 80, 45], none)',
-          'scratch 20x11: draw(scratch 80x45, [0, 0, 80, 45, 0, 0, 20, 11], none)',
+          'scratch 300x150: clear(0, 0, 80, 44)',
+          'scratch 300x150: draw(scratch 80x45, [0, 0, 80, 45, 0, 0, 80, 44], none)',
+          'scratch 300x150: clear(0, 0, 40, 22)',
+          'scratch 300x150: draw(scratch 300x150, [0, 0, 80, 44, 0, 0, 40, 22], none)',
+          'scratch 20x11: draw(scratch 300x150, [0, 0, 40, 22, 0, 0, 20, 11], none)',
         ])
       })
 
@@ -2958,7 +2964,11 @@ describe('frame composition of overlay shape masks (#267)', () => {
           'scratch 20x23: clear(0, 0, 20, 23)',
           'scratch 80x90: setTransform(1, 0, 0, 1, -160, -90)',
           'scratch 80x90: draw(over-element, [120, 90, 160, 90], none)',
-          'scratch 20x23: draw(scratch 80x90, [0, 0, 80, 90, 0, 0, 20, 23], none)',
+          'scratch 300x150: clear(0, 0, 80, 46)',
+          'scratch 300x150: draw(scratch 80x90, [0, 0, 80, 90, 0, 0, 80, 46], none)',
+          'scratch 300x150: clear(0, 0, 40, 23)',
+          'scratch 300x150: draw(scratch 300x150, [0, 0, 80, 46, 0, 0, 40, 23], none)',
+          'scratch 20x23: draw(scratch 300x150, [0, 0, 40, 23, 0, 0, 20, 23], none)',
         ])
       })
     })

@@ -35,7 +35,7 @@ const EFFECT_NAME = 'Test pixelate'
  * - `uniform`: blocks whose interior, one px in from each of the grid's
  *   edges, is a single colour, of `blocks`;
  * - `matching`: blocks whose interior is within `LEVELS` of the source
- *   downscaled to the same grid in the page, of `blocks`; and the worst
+ *   averaged over the same grid in the page, of `blocks`; and the worst
  *   channel difference seen, `worst`.
  */
 interface BlockReading {
@@ -47,8 +47,12 @@ interface BlockReading {
   worst: number
 }
 
-/** A channel difference allowed against the page's own downscale: colour handling between the two canvases. */
-const LEVELS = 3
+/**
+ * A channel difference allowed against the page's own averages: the browser
+ * rounds down at each step, about half a level, and 50 px blocks take six
+ * (3.1 measured).
+ */
+const LEVELS = 4
 
 async function makeRamp(page: Page): Promise<Buffer> {
   const base64 = await page.evaluate((source) => {
@@ -119,8 +123,8 @@ async function savedFrameAt(page: Page, seconds: number, label: string): Promise
 
 /**
  * Reads `frame` as a `columns` × `rows` grid of blocks over its whole
- * width and height, against `expected`, a PNG downscaled in the page to
- * the same grid the way the export does (`drawImage` with smoothing on).
+ * width and height, against `expected`, a PNG whose pixels are averaged in
+ * the page over the same grid (#1476).
  */
 async function readBlocks(
   page: Page,
@@ -140,17 +144,38 @@ async function readBlocks(
         ctx.drawImage(bitmap, 0, 0)
         const image = ctx.getImageData(0, 0, bitmap.width, bitmap.height)
         // ImageData's fields are getters, which a spread would not copy.
-        return { canvas, data: image.data, width: image.width, height: image.height }
+        return { data: image.data, width: image.width, height: image.height }
       }
       const saved = await pixels(frame)
       const source = await pixels(expected)
-      const small = document.createElement('canvas')
-      small.width = grid.columns
-      small.height = grid.rows
-      const smallCtx = small.getContext('2d')!
-      smallCtx.imageSmoothingEnabled = true
-      smallCtx.drawImage(source.canvas, 0, 0, source.width, source.height, 0, 0, grid.columns, grid.rows)
-      const buffer = smallCtx.getImageData(0, 0, grid.columns, grid.rows).data
+      // Each pixel counts by how much of it lies in the block. (A `drawImage`
+      // straight into the grid reads only the pixels at a block's middle.)
+      const sums = new Float64Array(grid.columns * grid.rows * 4)
+      /** The blocks a pixel lies in, one or two each way, and its share in each. */
+      const shares = (at: number, size: number, blocks: number) => {
+        const from = (at * blocks) / size
+        const to = ((at + 1) * blocks) / size
+        const first = Math.min(blocks - 1, Math.floor(from))
+        const inFirst = Math.min(to, first + 1) - from
+        return to - from - inFirst > 1e-9 && first + 1 < blocks
+          ? [[first, inFirst], [first + 1, to - from - inFirst]]
+          : [[first, to - from]]
+      }
+      const acrossShares = Array.from({ length: source.width }, (_, x) => shares(x, source.width, grid.columns))
+      for (let y = 0; y < source.height; y++) {
+        for (const [row, high] of shares(y, source.height, grid.rows)) {
+          for (let x = 0; x < source.width; x++) {
+            for (const [column, wide] of acrossShares[x]) {
+              for (let channel = 0; channel < 3; channel++) {
+                sums[(row * grid.columns + column) * 4 + channel] +=
+                  high * wide * source.data[(y * source.width + x) * 4 + channel]
+              }
+            }
+          }
+        }
+      }
+      // A block's shares add up to one, so the sums are the averages.
+      const buffer = sums
       const { data, width, height } = saved
       const blockWidth = width / grid.columns
       const blockHeight = height / grid.rows
@@ -474,7 +499,7 @@ test.describe('Pixelate, the Visual effects plugin\'s effect (#871, step 3c)', (
 
     for (const [label, reading] of Object.entries({ saved20, saved50 })) {
       expect(reading.uniform, `${label}: blocks of one colour`).toBe(reading.blocks)
-      expect(reading.matching, `${label}: blocks within ${LEVELS} levels of the page's downscale`).toBe(reading.blocks)
+      expect(reading.matching, `${label}: blocks within ${LEVELS} levels of the page's averages`).toBe(reading.blocks)
     }
     for (const [label, reading] of Object.entries({ preview20, preview50 })) {
       expect(reading.uniform, `${label}: blocks of one colour`).toBe(reading.blocks)
@@ -626,7 +651,7 @@ test.describe('Pixelate picture filter in the export (#871, step 3b(i))', () => 
 
     expect(inside.width).toBe(SOURCE.width)
     expect(inside.uniform, 'blocks of one colour').toBe(inside.blocks)
-    expect(inside.matching, `blocks within ${LEVELS} levels of the page's downscale`).toBe(inside.blocks)
+    expect(inside.matching, `blocks within ${LEVELS} levels of the page's averages`).toBe(inside.blocks)
     // After the window the ripple runs through every block: none is one colour.
     expect(after.uniform, 'blocks of one colour after the window').toBe(0)
   })
@@ -642,7 +667,7 @@ test.describe('Pixelate picture filter in the export (#871, step 3b(i))', () => 
     const inside = await readBlocks(page, await savedFrameAt(page, 1, 'inside the window'), ramp, grid)
     console.log(`[${testInfo.project.name}] pixelate, 50 px blocks: ${JSON.stringify(inside)}`)
     expect(inside.uniform, 'blocks of one colour').toBe(inside.blocks)
-    expect(inside.matching, `blocks within ${LEVELS} levels of the page's downscale`).toBe(inside.blocks)
+    expect(inside.matching, `blocks within ${LEVELS} levels of the page's averages`).toBe(inside.blocks)
   })
 
   test('on a still turned a quarter and flipped, the blocks are the turned picture downscaled, on the turned frame\'s grid', async ({
@@ -668,7 +693,7 @@ test.describe('Pixelate picture filter in the export (#871, step 3b(i))', () => 
     const againstUnturned = await readBlocks(page, await savedFrameAt(page, 1, 'turned and flipped, again'), ramp, grid)
     console.log(`[${testInfo.project.name}] pixelate, turned and flipped: ${JSON.stringify({ turned, againstUnturned })}`)
     expect(turned.uniform, 'blocks of one colour').toBe(turned.blocks)
-    expect(turned.matching, `blocks within ${LEVELS} levels of the turned picture's downscale`).toBe(turned.blocks)
+    expect(turned.matching, `blocks within ${LEVELS} levels of the turned picture's averages`).toBe(turned.blocks)
     // And not the un-turned source's: the turn reached the pixelated draw.
     expect(againstUnturned.matching, 'blocks matching the un-turned source').toBeLessThan(turned.blocks / 2)
   })

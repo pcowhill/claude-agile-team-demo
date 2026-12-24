@@ -361,7 +361,7 @@ With the plugin disabled, the items leave the menu, and an effect already on an 
 
 A clip can hold any number of regions, and they may overlap. Every change is one undo step.
 
-**Which style to use.** Blur can be partly reversed on small text, so it is the one to avoid for anything that matters; Pixelate and Solid cannot be. Blur starts at {{DEFAULT_BLUR_STRENGTH}} source pixels of radius.
+**Which style to use.** For text that must stay secret, such as a password or an address, use Solid: it leaves nothing of what is under it. Blur can be partly reversed on small text. Each block of a Pixelate is the average colour of what it covers, which cannot be read, but someone set on it can compare the blocks with those of a guess, the more so with small blocks or where the picture moves under them. Blur starts at {{DEFAULT_BLUR_STRENGTH}} source pixels of radius.
 
 **On a picture with a transparent background**, such as a logo or an exported label, a Blur or Pixelate region is opaque all over. It is drawn as if the picture lay on black, so what it covers cannot be read through the empty parts. To hide it in another colour, use Solid.
 

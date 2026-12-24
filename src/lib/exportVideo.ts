@@ -50,6 +50,7 @@ import type { RedactablePicture, RedactionRegion } from './redaction'
 import { createSourceRedactor, drawRedactions, hasBlurRedaction } from './redaction'
 import { drawSpotlights } from './spotlight'
 import type { Crop } from './crop'
+import { createBlockAverager } from './blockAverage'
 import { BACKDROP_BUFFER_WIDTH, backdropBlurRadius, backdropRect } from './backgroundFill'
 import type { BackgroundFill } from './backgroundFill'
 import { inscribedEllipse, roundedCornerRadius } from './shapeMask'
@@ -938,6 +939,9 @@ export function withFilterFunctions(
  */
 const pixelateScratch: { card?: HTMLCanvasElement; grid?: HTMLCanvasElement } = {}
 
+/** Shrinks the card into the grid, on two more canvases kept the same way (#1476). */
+const averageBlocks = createBlockAverager()
+
 function sizedScratch(slot: 'card' | 'grid', width: number, height: number): CanvasRenderingContext2D | null {
   const canvas = pixelateScratch[slot] ?? document.createElement('canvas')
   pixelateScratch[slot] = canvas
@@ -953,8 +957,8 @@ function sizedScratch(slot: 'card' | 'grid', width: number, height: number): Can
 /**
  * Draws `draw`'s source pixelated (#871, step 3b) over `card`: into a
  * card-sized scratch under the context's transform moved to the card's
- * corner and under `filter`, then down into the `grid` buffer with
- * smoothing on, then back over the card with smoothing off. A card that
+ * corner and under `filter`, then averaged into the `grid` buffer, then
+ * back over the card with smoothing off. A card that
  * reaches past the frame (a push, a cross-zoom) is drawn whole, so its
  * edge blocks average only its own picture. Where the picture does not
  * cover the card (a letterboxed source), the blocks along its edge are
@@ -1003,8 +1007,8 @@ function drawPixelated(
  * `drawPixelated` and the preview's pixelate canvas so that both average
  * the same pixels the same way: `draw` draws the source into a scratch
  * `card` in size, under `transform` (the card's top-left at its origin),
- * `filter` and the given smoothing, and that scratch is downscaled into
- * `grid`'s columns × rows with smoothing on. Returns the grid's canvas,
+ * `filter` and the given smoothing, and that scratch is averaged into
+ * `grid`'s columns × rows (`blockAverage.ts`). Returns the grid's canvas,
  * one pixel per block, valid until the next call; null without a 2D
  * context.
  */
@@ -1025,9 +1029,8 @@ export function pixelatedCard(
   full.filter = filter === '' ? 'none' : filter
   draw(full)
   full.filter = 'none'
-  small.imageSmoothingEnabled = true
-  small.drawImage(full.canvas, 0, 0, card.width, card.height, 0, 0, grid.columns, grid.rows)
-  return small.canvas
+  const all = { x: 0, y: 0, width: card.width, height: card.height }
+  return averageBlocks(small, full.canvas, all, grid) ? small.canvas : null
 }
 
 /**
