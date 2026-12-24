@@ -40,8 +40,10 @@ for (const file of files) {
         await audio.close()
         blob = await withWebmCues(new File(parts, 'a.webm', { type: 'video/webm' }))
       } else blob = new Blob([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))])
-      const times = (await readPictureTimes(blobSource(blob))) as number[] | null
-      if (times === null) return { file, times: null }
+      const lists = (await readPictureTimes(blobSource(blob))) as number[][] | null
+      if (lists === null) return { file, times: null }
+      const times = lists.at(-1)!
+      // zz-vp9-late-picture.mp4 has its first picture twice.
       const first = recorded ? 0 : total - times.length
       const canvas = document.createElement('canvas')
       canvas.width = 320; canvas.height = 1
@@ -81,6 +83,7 @@ for (const file of files) {
         else seeks.wrong.push([Math.round(video.currentTime * 1000), shown, at + first])
       }
       const perTime = Object.fromEntries([...seen].map(([at, shown]) => [times[at].toFixed(3), [...shown].join('/')]))
+      const union = { n: 0, missed: 0 }
       const play = { n: 0, right: 0, older: 0, olderThanLead: 0, newer: 0, aheadMs: 0 }
       if (!recorded) {
         video.currentTime = start
@@ -92,13 +95,17 @@ for (const file of files) {
           const shown = picture()
           if (shown === null) continue
           play.n++
+          // The rule: no picture on show begins before the earliest of the readings' at 0.05 s before the clock.
+          const earliest = Math.min(clock - 0.05, ...lists.map((list) => list.findLast((time) => time <= clock - 0.05) ?? clock))
+          union.n++
+          if (times[shown - first] < earliest - 0.0005) union.missed++
           const by = shown - first - due(clock)
           if (by === 0) play.right++
           else if (by < 0) { play.older++; if (shown - first < due(clock - 0.05)) play.olderThanLead++ }
           else { play.newer++; play.aheadMs = Math.max(play.aheadMs, Math.round((times[shown - first] - clock) * 1000)) }
         }
       }
-      return { file, pictures: times.length, zero: times[0], duration: video.duration, seeks, play, ...(recorded ? { times: times.map((t) => Number(t.toFixed(3))), perTime } : {}) }
+      return { file, readings: lists.length, union, pictures: times.length, zero: times[0], duration: video.duration, seeks, play, ...(recorded ? { times: times.map((t) => Number(t.toFixed(3))), perTime } : {}) }
     }, { base64, file, total: TOTAL[file] ?? 60 })
     console.log(`T|${JSON.stringify(result)}`)
   })

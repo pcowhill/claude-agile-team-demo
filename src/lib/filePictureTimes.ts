@@ -8,7 +8,7 @@ import { readHeader } from './webmCues'
  * Firefox does not, and its `requestVideoFrameCallback` gives the moment
  * sought after a seek, not the picture's time (measured in #1496). What
  * holds there: the picture on show is the last one that begins at or before
- * the element's clock.
+ * the element's clock, or one or two past it while it plays.
  *
  * Only element and box headers are read, and the bytes between are stepped
  * over. Nothing is decoded.
@@ -39,16 +39,26 @@ function chunked(source: ByteSource): (offset: number, length?: number) => Promi
 /**
  * The times (seconds, ascending) at which the file's pictures begin, on the
  * clock of the element that plays it: zero is where its first picture or its
- * first sound is, whichever comes first.
+ * first sound is, whichever comes first. That is Firefox's clock, measured in
+ * #1496 for sound or pictures that start late, and for its own recordings.
+ *
+ * More than one list where browsers read the file differently, which they do
+ * an MP4's edit list (`mp4Times`).
  */
-export async function readPictureTimes(source: ByteSource): Promise<number[] | null> {
+export async function readPictureTimes(source: ByteSource): Promise<number[][] | null> {
   const head = await source.read(0, 8)
   if (head.length < 8) return null
-  const tracks = u32(head, 0) === EBML.Header ? await matroskaTimes(source) : await mp4Times(source)
-  if (tracks === null || tracks.pictures.length === 0) return null
-  const pictures = tracks.pictures.sort((a, b) => a - b)
-  const start = Math.min(pictures[0], tracks.sound ?? Infinity)
-  return pictures.map((time) => time - start)
+  const readings = u32(head, 0) === EBML.Header ? await matroskaTimes(source) : await mp4Times(source)
+  if (readings === null || readings.some(({ pictures }) => pictures.length === 0)) return null
+  const lists = readings.map(({ pictures, sound }) => {
+    const times = [...pictures].sort((a, b) => a - b)
+    const start = Math.min(times[0], sound ?? Infinity)
+    return times.map((time) => time - start)
+  })
+  const [first, ...others] = lists
+  const same = (list: readonly number[]) =>
+    list.length === first.length && list.every((time, index) => Math.abs(time - first[index]) < 0.001)
+  return [first, ...others.filter((list) => !same(list))]
 }
 
 interface TrackTimes {
@@ -76,7 +86,7 @@ const EBML = {
 /** Elements whose children are read in turn, as if they stood beside it. A live recording's have no size. */
 const ENTERED = new Set<number>([EBML.Segment, EBML.Info, EBML.Tracks, EBML.TrackEntry, EBML.Cluster, EBML.BlockGroup])
 
-async function matroskaTimes(source: ByteSource): Promise<TrackTimes | null> {
+async function matroskaTimes(source: ByteSource): Promise<TrackTimes[] | null> {
   const read = chunked(source)
   const pictures: number[] = []
   let sound: number | null = null
@@ -115,7 +125,7 @@ async function matroskaTimes(source: ByteSource): Promise<TrackTimes | null> {
     }
     pos += header.data + size
   }
-  return { pictures, sound }
+  return [{ pictures, sound }]
 }
 
 /** One track of an MP4, as its samples are timed. */
@@ -123,21 +133,38 @@ interface Mp4Track {
   id: number
   kind: string
   timescale: number
-  /** Seconds that the edit list moves its samples by. */
-  shift: number
+  /** The edit list: how long the track waits, in the movie's time scale, and where in itself it then begins, in its own. */
+  wait: number
+  begin: number
   /** A sample's duration where a fragment does not say (`trex`). */
   defaultDuration: number
   /** Where the next fragment's samples begin, if it does not say. */
   next: number
+  /** When its samples are shown, in seconds, before the edit list. */
   times: number[]
 }
 
 /** The largest box read whole: the tables of an hour at 60 pictures a second are a few MB. */
 const MAX_TABLES = 64 * 1024 * 1024
 
-async function mp4Times(source: ByteSource): Promise<TrackTimes | null> {
+/** An AAC frame. The first is the encoder's run-up, which an edit list skips. */
+const AAC_FRAME = 1024
+
+/**
+ * An MP4 is timed in two ways, which differ only by its edit list:
+ *
+ * - **As the format says**: a track waits for as long as its empty edits
+ *   last, and what lies before the place it begins at is not shown.
+ * - **As Firefox does** (measured in #1496, CI run 51670723319): it shows
+ *   what lies before too, and starts the clock there. And it takes the wait,
+ *   which is in the movie's time scale, to be in the track's.
+ *
+ * Both are given, so that a redaction holds in either, and still does when
+ * Firefox comes to follow the format.
+ */
+async function mp4Times(source: ByteSource): Promise<TrackTimes[] | null> {
   const read = chunked(source)
-  let tracks: Mp4Track[] | null = null
+  let movie: { scale: number; tracks: Mp4Track[] } | null = null
   for (let pos = 0; pos + 8 <= source.size; ) {
     const box = boxAt(await read(pos), 0, source.size - pos)
     if (box === null) return null
@@ -145,25 +172,37 @@ async function mp4Times(source: ByteSource): Promise<TrackTimes | null> {
       if (box.end > MAX_TABLES) return null
       const bytes = await read(pos, box.end)
       if (bytes.length < box.end) return null
-      if (box.type === 'moov') tracks = movieTracks(bytes, box)
-      else if (tracks !== null) readFragment(bytes, box, tracks)
+      if (box.type === 'moov') movie = readMovie(bytes, box)
+      else if (movie !== null) readFragment(bytes, box, movie.tracks)
     } else if (pos === 0 && !['ftyp', 'mdat', 'wide', 'free', 'skip'].includes(box.type)) return null
     pos += box.end
   }
-  const first = (kind: string) => tracks?.find((track) => track.kind === kind)
-  const video = first('vide')
-  if (video === undefined) return null
-  const sound = first('soun')?.times.reduce((least, time) => Math.min(least, time), Infinity)
-  // An edit list can cut the start of a track away. The picture on show at
-  // zero is then the last one from before it.
-  const pictures = video.times.filter((time) => time > 0)
-  if (pictures.length < video.times.length) pictures.push(0)
-  return { pictures, sound: sound === undefined || sound === Infinity ? null : Math.max(0, sound) }
+  const video = movie?.tracks.find(({ kind }) => kind === 'vide')
+  if (movie === null || video === undefined) return null
+  const sound = movie.tracks.find(({ kind, times }) => kind === 'soun' && times.length > 0)
+  const { scale } = movie
+  const shifted = ({ times, wait, begin, timescale }: Mp4Track, waitScale: number) => {
+    const shift = (wait === 0 ? 0 : wait / waitScale) - begin / timescale
+    return times.map((time) => time + shift)
+  }
+  const first = (times: readonly number[]) => times.reduce((least, time) => Math.min(least, time), Infinity)
+  const all = shifted(video, scale)
+  // The picture on show at zero is the last one from before it.
+  const pictures = all.filter((time) => time > 0)
+  if (pictures.length < all.length) pictures.push(0)
+  return [
+    { pictures, sound: sound === undefined ? null : Math.max(0, first(shifted(sound, scale))) },
+    {
+      pictures: shifted(video, video.timescale),
+      sound: sound === undefined ? null
+        : first(shifted(sound, sound.timescale)) + Math.min(AAC_FRAME, sound.begin) / sound.timescale,
+    },
+  ]
 }
 
-function movieTracks(bytes: Uint8Array, moov: Box): Mp4Track[] {
+function readMovie(bytes: Uint8Array, moov: Box): { scale: number; tracks: Mp4Track[] } {
   const movieHeader = child(bytes, moov, 'mvhd')
-  const movieScale = movieHeader === undefined ? 0 : u32(bytes, movieHeader.data + (bytes[movieHeader.data] === 1 ? 20 : 12))
+  const scale = movieHeader === undefined ? 1 : u32(bytes, movieHeader.data + (bytes[movieHeader.data] === 1 ? 20 : 12))
   const defaults = new Map<number, number>()
   const extended = child(bytes, moov, 'mvex')
   for (const box of extended === undefined ? [] : mp4Children(bytes, extended.data, extended.end)) {
@@ -182,32 +221,31 @@ function movieTracks(bytes: Uint8Array, moov: Box): Mp4Track[] {
     if (timescale === 0) continue
     const track: Mp4Track = {
       id, timescale, kind: String.fromCharCode(...bytes.subarray(hdlr.data + 8, hdlr.data + 12)),
-      shift: editShift(bytes, child(bytes, child(bytes, trak, 'edts'), 'elst'), movieScale, timescale),
+      ...readEdits(bytes, child(bytes, child(bytes, trak, 'edts'), 'elst')),
       defaultDuration: defaults.get(id) ?? 0, next: 0, times: [],
     }
     readSampleTable(bytes, child(bytes, child(bytes, mdia, 'minf'), 'stbl'), track)
     tracks.push(track)
   }
-  return tracks
+  return { scale, tracks }
 }
 
 const i32 = (bytes: Uint8Array, at: number) => u32(bytes, at) | 0
 const u64 = (bytes: Uint8Array, at: number) => u32(bytes, at) * 2 ** 32 + u32(bytes, at + 4)
 
-/** An edit list's empty edits delay a track, and its first other one says where in the track to begin. */
-function editShift(bytes: Uint8Array, elst: Box | undefined, movieScale: number, timescale: number): number {
-  if (elst === undefined || movieScale === 0) return 0
+/** An edit list's empty edits make a track wait, and its first other one says where in the track to begin. */
+function readEdits(bytes: Uint8Array, elst: Box | undefined): { wait: number; begin: number } {
+  let wait = 0
+  if (elst === undefined) return { wait, begin: 0 }
   const wide = bytes[elst.data] === 1
-  let delay = 0
-  for (let k = 0; k < u32(bytes, elst.data + 4); k++) {
-    const at = elst.data + 8 + k * (wide ? 20 : 12)
-    if (at + 12 > elst.end) break
-    const duration = wide ? u64(bytes, at) : u32(bytes, at)
-    const empty = wide ? i32(bytes, at + 8) === -1 : i32(bytes, at + 4) === -1
-    if (!empty) return delay - (wide ? u64(bytes, at + 8) : u32(bytes, at + 4)) / timescale
-    delay += duration / movieScale
+  for (let at = elst.data + 8, k = u32(bytes, elst.data + 4); k > 0 && at + (wide ? 20 : 12) <= elst.end; k--) {
+    const begin = wide ? u64(bytes, at + 8) : u32(bytes, at + 4)
+    // An empty edit begins at -1.
+    if (begin < (wide ? 2 ** 63 : 2 ** 31)) return { wait, begin }
+    wait += wide ? u64(bytes, at) : u32(bytes, at)
+    at += wide ? 20 : 12
   }
-  return delay
+  return { wait, begin: 0 }
 }
 
 function readSampleTable(bytes: Uint8Array, stbl: Box | undefined, track: Mp4Track) {
@@ -221,7 +259,7 @@ function readSampleTable(bytes: Uint8Array, stbl: Box | undefined, track: Mp4Tra
     for (let k = 0; k < count; k++) {
       if (left === 0) [left, offset] = offsets.next().value ?? [Infinity, 0]
       left--
-      track.times.push((track.next + offset) / track.timescale + track.shift)
+      track.times.push((track.next + offset) / track.timescale)
       track.next += duration
     }
   }
@@ -258,7 +296,7 @@ function readFragment(bytes: Uint8Array, moof: Box, tracks: Mp4Track[]) {
         if (has & 0x400) at += 4
         let offset = 0
         if (has & 0x800) { offset = i32(bytes, at); at += 4 }
-        track.times.push((track.next + offset) / track.timescale + track.shift)
+        track.times.push((track.next + offset) / track.timescale)
         track.next += duration
       }
     }
@@ -266,7 +304,7 @@ function readFragment(bytes: Uint8Array, moof: Box, tracks: Mp4Track[]) {
 }
 
 /** The picture times of the file behind an object URL, or null when they cannot be read. */
-export async function readUrlPictureTimes(url: string): Promise<number[] | null> {
+export async function readUrlPictureTimes(url: string): Promise<number[][] | null> {
   try {
     const response = await fetch(url)
     return response.ok ? await readPictureTimes(blobSource(await response.blob())) : null
