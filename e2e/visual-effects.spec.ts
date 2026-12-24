@@ -2404,6 +2404,7 @@ test.describe("VHS's tracking band (#870)", () => {
       bursts.push([centre, centre + 11 * TRACKING_ROLL])
     }
 
+    await page.evaluate(() => { setInterval(() => { const t = performance.now(); while (performance.now() - t < 40); }, 80) })
     const downloadPromise = page.waitForEvent('download')
     await page.getByRole('button', { name: 'Export Project…' }).click()
     await page.getByRole('button', { name: 'Export', exact: true }).click()
@@ -2418,7 +2419,7 @@ test.describe("VHS's tracking band (#870)", () => {
     }
     // Every frame of the file: the export is a real-time recording at 30
     // frames a second, so a 1/60 s grid visits each one (#370).
-    const scan = await scanExportedFrames(page, exported, strips, 1 / 60)
+    const scan = await scanExportedFrames(await page.context().newPage(), exported, strips, 1 / 60)
     const frames = scan.frames.map((frame) => {
       const rows = Object.entries(frame.bands).map(([row, { r, g, b }]) => ({ row: Number(row) + 1, value: (r + g + b) / 3 }))
       const median = rows.map(({ value }) => value).sort((a, b) => a - b)[Math.floor(rows.length / 2)]
