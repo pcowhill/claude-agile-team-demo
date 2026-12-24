@@ -2162,8 +2162,6 @@ describe('frame composition of background fill (#260)', () => {
   /** The real composer over a 320×180 frame, everything else faked. */
   const composerFor = (timeline: TimelineState, filterSupported = true, canvasNames: string[] = []) => {
     const main = fakeComposerContext(filterSupported)
-    // What a blended card set aside (#1462) copies: the frame itself.
-    Object.assign(main.context, { canvas: { tag: 'frame' } })
     const buffer = fakeComposerContext()
     let bufferCreations = 0
     const bufferCanvas = {
@@ -2172,6 +2170,8 @@ describe('frame composition of background fill (#260)', () => {
       height: 0,
       getContext: () => buffer.context,
     } as unknown as HTMLCanvasElement
+    /** What is drawn on each named canvas. */
+    const named: Record<string, string[]> = {}
     const composer = createFrameComposer({
       context: main.context,
       width: 320,
@@ -2184,10 +2184,15 @@ describe('frame composition of background fill (#260)', () => {
       createCanvas: () => {
         const tag = canvasNames[bufferCreations]
         bufferCreations += 1
-        return tag === undefined ? bufferCanvas : ({ ...bufferCanvas, tag } as unknown as HTMLCanvasElement)
+        if (tag === undefined) return bufferCanvas
+        const { context, ops } = fakeComposerContext(filterSupported)
+        const canvas = { tag, width: 0, height: 0, getContext: () => context } as unknown as HTMLCanvasElement
+        Object.assign(context, { canvas })
+        named[tag] = ops
+        return canvas
       },
     })
-    return { composer, main, buffer, bufferCanvas, bufferCreations: () => bufferCreations }
+    return { composer, main, buffer, named, bufferCanvas, bufferCreations: () => bufferCreations }
   }
 
   /** A portrait 90×180 source: pillarboxes in the 320×180 frame. */
@@ -2323,12 +2328,12 @@ describe('frame composition of background fill (#260)', () => {
   })
 
   it('an incoming blur fill composes inside the entry color filter without wiping it', () => {
-    const { composer, main } = composerFor({
+    const { composer, main, named } = composerFor({
       entries: [
         fillEntry('e1'),
         fillEntry('e2', { kind: 'blur' }, { colorAdjustments: { saturation: 50 } }),
       ],
-    }, true, ['under', 'backdrop-buffer', 'card'])
+    }, true, ['card', 'backdrop-buffer'])
     composer.drawFrame(
       { source: { tag: 'clip-a' } as unknown as CanvasImageSource, sourceWidth: 640, sourceHeight: 360, time: 0 },
       0,
@@ -2345,24 +2350,24 @@ describe('frame composition of background fill (#260)', () => {
     // apply left to right — the preview's card filter wraps the blurred
     // child), and the media drawn after it still carries the color filter —
     // the backdrop draw must restore it, never reset the context to none.
-    // The card is composed alone, then blended over what was under it (#1462).
+    // The card is composed on a canvas of its own, then blended in (#1462).
     const blur = `blur(${backdropBlurRadius({ width: 320, height: 180 })}px)`
-    expect(main.ops).toEqual([
-      'fill(#000, 0, 0, 320, 180)',
-      'draw(clip-a, [0, 0, 320, 180], none)',
+    expect(named.card).toEqual([
       'clear(0, 0, 320, 180)',
       `draw(backdrop-buffer, [0, 0, 320, 180], ${blur} saturate(50%))`,
       'draw(clip-b, [115, 0, 90, 180], saturate(50%))',
-      'clear(0, 0, 320, 180)',
-      'draw(under, [0, 0], none)',
+    ])
+    expect(main.ops).toEqual([
+      'fill(#000, 0, 0, 320, 180)',
+      'draw(clip-a, [0, 0, 320, 180], none)',
       'draw(card, [0, 0], none)',
     ])
   })
 
   it('an incoming transition layer draws its own fill between the layers', () => {
-    const { composer, main } = composerFor({
+    const { composer, main, named } = composerFor({
       entries: [fillEntry('e1'), fillEntry('e2', { kind: 'color', color: '#00cc00' })],
-    }, true, ['under', 'card'])
+    }, true, ['card'])
     composer.drawFrame(
       { source: { tag: 'clip-a' } as unknown as CanvasImageSource, sourceWidth: 640, sourceHeight: 360, time: 0 },
       0,
@@ -2377,14 +2382,14 @@ describe('frame composition of background fill (#260)', () => {
     // Outgoing (matching aspect, fill-free) draws bare; the incoming card
     // paints its backdrop under its own fitted media — the preview's card
     // stacking (#259) — and is blended in whole (#1462).
-    expect(main.ops).toEqual([
-      'fill(#000, 0, 0, 320, 180)',
-      'draw(clip-a, [0, 0, 320, 180], none)',
+    expect(named.card).toEqual([
       'clear(0, 0, 320, 180)',
       'fill(#00cc00, 0, 0, 320, 180)',
       'draw(clip-b, [115, 0, 90, 180], none)',
-      'clear(0, 0, 320, 180)',
-      'draw(under, [0, 0], none)',
+    ])
+    expect(main.ops).toEqual([
+      'fill(#000, 0, 0, 320, 180)',
+      'draw(clip-a, [0, 0, 320, 180], none)',
       'draw(card, [0, 0], none)',
     ])
   })
@@ -3677,7 +3682,7 @@ describe('an overlay pixelate area and its grid (#999, #872)', () => {
 })
 
 // What a transition leaves of a card, worked out on one pixel that every draw
-// covers: the canvas's own source-over, source-atop and lighter, at the alpha
+// covers, and that lies on the edge of every clip, which covers half of it: the canvas's own source-over, source-atop and lighter, at the alpha
 // each draw is made at. The lists of draws above cannot tell a redaction that
 // hides from one that is blended away (#1462).
 describe('a transition blends a clip with everything on it, as one picture (#1462)', () => {
@@ -3693,32 +3698,36 @@ describe('a transition blends a clip with everything on it, as one picture (#146
   /** A canvas of one pixel, premultiplied. */
   const pixelCanvas = () => {
     let pixel: Pixel = [0, 0, 0, 0]
+    let cover = 1
     const paint = ([r, g, b, a]: Pixel) => {
-      const alpha = a * context.globalAlpha
+      const strength = context.globalAlpha * cover
+      const alpha = a * strength
       const over = context.globalCompositeOperation === 'lighter' ? 1 : 1 - alpha
       if (!['lighter', 'source-over'].includes(context.globalCompositeOperation)) {
         throw new Error(`a blend this test cannot do: ${context.globalCompositeOperation}`)
       }
-      const source = [r * context.globalAlpha, g * context.globalAlpha, b * context.globalAlpha, alpha]
+      const source = [r * strength, g * strength, b * strength, alpha]
       pixel = pixel.map((value, index) => Math.min(value * over + source[index], index === 3 ? 1 : 255)) as Pixel
     }
-    const saved: { alpha: number; blend: string; fill: string }[] = []
+    const saved: { alpha: number; blend: string; fill: string; cover: number }[] = []
     const context = {
       globalAlpha: 1,
       globalCompositeOperation: 'source-over',
       fillStyle: '#000',
       filter: 'none',
       canvas: undefined as unknown,
-      save: () => saved.push({ alpha: context.globalAlpha, blend: context.globalCompositeOperation, fill: context.fillStyle }),
+      save: () => saved.push({ alpha: context.globalAlpha, blend: context.globalCompositeOperation, fill: context.fillStyle, cover }),
       restore: () => {
         const state = saved.pop()!
+        cover = state.cover
         Object.assign(context, { globalAlpha: state.alpha, globalCompositeOperation: state.blend, fillStyle: state.fill })
       },
+      clip: () => { cover /= 2 },
       clearRect: () => { pixel = [0, 0, 0, 0] },
       fillRect: () => paint(parse(context.fillStyle)),
       drawImage: (source: { pixel: Pixel }) => paint(source.pixel),
       ...Object.fromEntries(
-        ['translate', 'rotate', 'scale', 'beginPath', 'closePath', 'moveTo', 'lineTo', 'rect', 'ellipse', 'clip'].map(
+        ['translate', 'rotate', 'scale', 'beginPath', 'closePath', 'moveTo', 'lineTo', 'rect', 'ellipse'].map(
           (name) => [name, () => {}],
         ),
       ),
@@ -3762,7 +3771,7 @@ describe('a transition blends a clip with everything on it, as one picture (#146
   }
   const steps = [0.05, 0.25, 0.45, 0.5, 0.55, 0.75, 0.95]
 
-  it('a redaction hides on both sides of every registered transition', () => {
+  it('a redaction hides on both sides of every registered transition, at the edge of a reveal too (#1467)', () => {
     const leaveWipes = activateShapedWipes()
     const leavePatterns = activatePatternTransitions()
     try {

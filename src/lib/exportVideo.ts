@@ -1348,7 +1348,10 @@ export function lastSourceInstant(trimmed: number, effects: readonly RemapSpec[]
 /**
  * Whether anything is drawn over or under an entry's picture as part of its
  * card. Such a card has to be composed whole before it fades or blends
- * (#1462); a picture alone can be drawn at the blend's alpha directly.
+ * (#1462), and before it is cut or moved: at an edge that covers a share `c`
+ * of a pixel, a picture drawn at `c` and then a redaction at `c` leave
+ * `c × (1 − c)` of the picture (#1467). A picture alone can be drawn at the
+ * blend's alpha, or through the cut, directly.
  */
 function coversPicture(entry: TimelineEntry | undefined, look: Pick<PictureLook, 'layers'>): boolean {
   return (
@@ -1423,30 +1426,33 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
   }
 
   /**
+   * A cleared frame-size scratch canvas, made on first use, on which a card
+   * with more than its picture on it is composed whole (`coversPicture`)
+   * before it is faded, blended, moved or cut (#862, #1462, #1467). One is
+   * enough: each card is drawn onto the frame before the next is composed.
+   */
+  let cardScratchContext: CanvasRenderingContext2D | null = null
+  const cardScratch = (): CanvasRenderingContext2D => {
+    if (cardScratchContext === null) {
+      cardScratchContext = createCanvas().getContext('2d')
+      if (cardScratchContext === null) {
+        // As for the slates below: never draw nothing silently.
+        throw new ExportUnsupportedError('This browser cannot draw canvas graphics.')
+      }
+    }
+    const { canvas } = cardScratchContext
+    if (canvas.width !== width) canvas.width = width
+    if (canvas.height !== height) canvas.height = height
+    cardScratchContext.clearRect(0, 0, width, height)
+    return cardScratchContext
+  }
+
+  /**
    * A full-frame canvas per slate color (#143), created on first use. Sized
    * to the output frame so fitRect fills it edge to edge — a slate is the
    * whole picture, never letterboxed — while flowing through the same
    * LayerFrame draw path (transitions, slides, zooms) as every other source.
    */
-  /**
-   * Two frame-size scratch canvases (#862), created on first use: where an
-   * incoming card with more than its picture on it is composed alone before
-   * it blends (`blendedApart` in `drawFrame`). Cleared by each use's full
-   * overwrite.
-   */
-  const lookScratchCanvases: HTMLCanvasElement[] = []
-  const lookScratch = (index: 0 | 1): HTMLCanvasElement => {
-    let scratch = lookScratchCanvases[index]
-    if (scratch === undefined) {
-      scratch = createCanvas()
-      lookScratchCanvases[index] = scratch
-    }
-    if (scratch.width !== width) scratch.width = width
-    if (scratch.height !== height) scratch.height = height
-    const scratchContext = scratch.getContext('2d')
-    scratchContext?.clearRect(0, 0, width, height)
-    return scratch
-  }
   const slateSources = new Map<string, HTMLCanvasElement>()
   const slateSource = (color: string): HTMLCanvasElement => {
     const existing = slateSources.get(color)
@@ -1571,6 +1577,7 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
    * all, keeping their frames byte-identical to fill-free ones.
    */
   const drawLayerBackdrop = (
+    target: CanvasRenderingContext2D,
     fill: BackgroundFill | undefined,
     layer: LayerFrame,
     crop: Crop | undefined,
@@ -1589,8 +1596,8 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
     const card = scaleRectAboutCenter(zoomedCard, transitionScale, width, height)
     const dest = { x: card.x + offsetX, y: card.y + offsetY, width: card.width, height: card.height }
     if (fill.kind === 'color') {
-      context.fillStyle = fill.color
-      context.fillRect(dest.x, dest.y, dest.width, dest.height)
+      target.fillStyle = fill.color
+      target.fillRect(dest.x, dest.y, dest.width, dest.height)
       return
     }
     // A source with no decodable dimensions has no picture to blur; the
@@ -1658,16 +1665,16 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
       // preview's card filter wraps the already-blurred backdrop child),
       // and the active filter is restored afterwards, never wiped — the
       // media drawn next still carries its color adjustments.
-      const previous = context.filter
+      const previous = target.filter
       const blur = `blur(${backdropBlurRadius({ width: dest.width, height: dest.height })}px)`
-      context.filter = previous === 'none' || previous === '' ? blur : `${blur} ${previous}`
+      target.filter = previous === 'none' || previous === '' ? blur : `${blur} ${previous}`
       try {
-        context.drawImage(buffer, dest.x, dest.y, dest.width, dest.height)
+        target.drawImage(buffer, dest.x, dest.y, dest.width, dest.height)
       } finally {
-        context.filter = previous
+        target.filter = previous
       }
     } else {
-      context.drawImage(buffer, dest.x, dest.y, dest.width, dest.height)
+      target.drawImage(buffer, dest.x, dest.y, dest.width, dest.height)
     }
   }
 
@@ -1944,10 +1951,23 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
     // offset, where the preview's card lies once its transform applies. Its
     // picture effect's filters size from it, and its layers draw over it.
     const scaledCard = scaleRectAboutCenter({ x: 0, y: 0, width, height }, spec?.outgoingScale ?? 1, width, height)
+    // Pushes (#181) move the outgoing layer off the frame; every other type
+    // has zero outgoing offsets.
+    const outgoingOffset = {
+      x: (spec?.outgoingOffsetXFraction ?? 0) * width,
+      y: (spec?.outgoingOffsetYFraction ?? 0) * height,
+    }
+    // A clip with something on it moves as one picture: it is composed where
+    // it stands and then drawn at its offset, so that an edge that lands
+    // between two pixels shows nothing of what a redaction hides (#1467).
+    const outgoingCovered = coversPicture(timeline.entries[entryIndex], outgoingLook)
+    const outgoingApart = outgoingCovered && (outgoingOffset.x !== 0 || outgoingOffset.y !== 0)
+    const outgoingContext = outgoingApart ? cardScratch() : context
+    const outgoingShift = outgoingApart ? { x: 0, y: 0 } : outgoingOffset
     const outgoingCard = {
       ...scaledCard,
-      x: scaledCard.x + (spec?.outgoingOffsetXFraction ?? 0) * width,
-      y: scaledCard.y + (spec?.outgoingOffsetYFraction ?? 0) * height,
+      x: scaledCard.x + outgoingShift.x,
+      y: scaledCard.y + outgoingShift.y,
     }
     // A clip that fades is faded with everything on it, as one picture. Drawn
     // at the fade's alpha one after another, a redaction would leave some of
@@ -1955,12 +1975,13 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
     // over the black stage, so it is drawn in full and black is then drawn
     // over it at the rest of the fade: the same `alpha × card`.
     const outgoingAlpha = spec?.outgoingAlpha ?? 1
-    const fadedAfter = outgoingAlpha < 1 && coversPicture(timeline.entries[entryIndex], outgoingLook)
+    const fadedAfter = outgoingAlpha < 1 && outgoingCovered
     context.globalAlpha = fadedAfter ? 1 : outgoingAlpha
     // The entry's background fill (#260) draws under its fitted media,
     // outside the color filter below — the preview's base-layer filter
     // applies to the media element alone, not its backdrop sibling (#259).
     drawLayerBackdrop(
+      outgoingContext,
       timeline.entries[entryIndex]?.backgroundFill,
       layer,
       outgoingCrop,
@@ -1968,27 +1989,25 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
       rect,
       zoom,
       spec?.outgoingScale ?? 1,
-      (spec?.outgoingOffsetXFraction ?? 0) * width,
-      (spec?.outgoingOffsetYFraction ?? 0) * height,
+      outgoingShift.x,
+      outgoingShift.y,
       timeline.entries[entryIndex]?.redactions,
     )
-    // Pushes (#181) move the outgoing layer off the frame; every other type
-    // has zero outgoing offsets, drawing exactly as before.
     // The entry's color adjustments (#195): the same canonical filter string
     // the preview sets as the element's CSS filter (#192), applied to
     // exactly this layer's draw.
-    withLayerColorFilter(context, timeline.entries[entryIndex]?.colorAdjustments, () => {
+    withLayerColorFilter(outgoingContext, timeline.entries[entryIndex]?.colorAdjustments, () => {
       withLayerOrientation(
-        context,
+        outgoingContext,
         outgoingOrientation,
         {
-          x: dest.x + (spec?.outgoingOffsetXFraction ?? 0) * width,
-          y: dest.y + (spec?.outgoingOffsetYFraction ?? 0) * height,
+          x: dest.x + outgoingShift.x,
+          y: dest.y + outgoingShift.y,
           width: dest.width,
           height: dest.height,
         },
         (drawRect) => {
-          withPictureFilters(context, outgoingLook.filters, outgoingCard, (target) => {
+          withPictureFilters(outgoingContext, outgoingLook.filters, outgoingCard, (target) => {
             drawLayerSource(
               target,
               layer.source,
@@ -2010,7 +2029,7 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
           // dim cannot re-reveal what a redaction hides. Every layer path
           // below, and the preview's `RegionOverlay`, keeps this order.
           drawRedactions({
-            context,
+            context: outgoingContext,
             source: layer.source,
             regions: timeline.entries[entryIndex]?.redactions,
             sourceTime: layer.time,
@@ -2022,7 +2041,7 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
             blurSupported: redactionBlurSupported(),
           })
           drawSpotlights({
-            context,
+            context: outgoingContext,
             regions: timeline.entries[entryIndex]?.spotlights,
             sourceTime: layer.time,
             crop: outgoingCrop,
@@ -2039,8 +2058,9 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
       // The outgoing entry's effect layers (#862) over its card: the frame
       // after the transition's scale and offset, which is where the
       // preview's layer element sits once the card's transform applies.
-      drawPictureLayers(context, outgoingLook.layers, outgoingCard)
+      drawPictureLayers(outgoingContext, outgoingLook.layers, outgoingCard)
     }
+    if (outgoingApart) context.drawImage(outgoingContext.canvas, outgoingOffset.x, outgoingOffset.y)
     if (fadedAfter) {
       context.globalAlpha = 1 - outgoingAlpha
       context.fillStyle = '#000'
@@ -2076,13 +2096,7 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
         width,
         height,
       )
-      // The card once its offset applies too (#862): where its picture
-      // effect's filters size from and its layers draw.
-      const incomingCard = {
-        ...card,
-        x: card.x + spec.incomingOffsetXFraction * width,
-        y: card.y + spec.incomingOffsetYFraction * height,
-      }
+      const incomingOffset = { x: spec.incomingOffsetXFraction * width, y: spec.incomingOffsetYFraction * height }
       context.globalAlpha = spec.incomingAlpha
       // `lighter` sums the two layers, making the crossfade a true dissolve
       // over the black stage (see transitionLayerSpec).
@@ -2107,8 +2121,8 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
       if (clipToCard) {
         context.beginPath()
         context.rect(
-          card.x + spec.incomingOffsetXFraction * width,
-          card.y + spec.incomingOffsetYFraction * height,
+          card.x + incomingOffset.x,
+          card.y + incomingOffset.y,
           card.width,
           card.height,
         )
@@ -2180,45 +2194,43 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
         context.clip('nonzero')
       }
       // What is on the incoming card (its redactions, spotlights, background
-      // fill and effect layers, #862) belongs to it before it blends. While
-      // it blends (a crossfade's sum, a cross-zoom's fade-in), a redaction
-      // drawn straight over the canvas would blend too: black added to the
-      // picture it covers hides nothing (#1462), and a darkening would
-      // darken the outgoing clip under it. So the card is composed alone
-      // first: the canvas under the clip region is set aside, the card drawn
-      // at full alpha onto a cleared region, and then blended back over what
-      // was set aside, as the preview composes its card element before
-      // blending it.
-      const blendedApart =
-        (spec.incomingAlpha < 1 || spec.additive) &&
-        coversPicture(timeline.entries[overlay.index], incomingLook)
-      const under = blendedApart ? lookScratch(0) : null
-      if (under !== null) {
-        under.getContext('2d')?.drawImage(context.canvas, 0, 0)
-        context.globalAlpha = 1
-        context.globalCompositeOperation = 'source-over'
-        context.clearRect(0, 0, width, height)
-      }
+      // fill and effect layers, #862) belongs to it before it blends, moves
+      // or is cut. While it blends (a crossfade's sum, a cross-zoom's
+      // fade-in), a redaction drawn straight over the canvas would blend too:
+      // black added to the picture it covers hides nothing (#1462), and a
+      // darkening would darken the outgoing clip under it. Along the edge of
+      // a reveal, or of a card between two pixels, picture and redaction
+      // would each cover a share of the pixel and leave some of the picture
+      // showing, a line that sweeps over all of it as the edge moves (#1467).
+      // So the card is composed alone first, at full alpha, where it stands,
+      // and then drawn once: at its offset, through the clips above, at the
+      // transition's alpha and blend, as the preview composes its card
+      // element before it masks, moves and blends it.
+      const cut = clipToCard || clipToReveal || clipToEllipse || clipToPolygons
+      const incomingApart =
+        coversPicture(timeline.entries[overlay.index], incomingLook) &&
+        (spec.incomingAlpha < 1 || spec.additive || cut || incomingOffset.x !== 0 || incomingOffset.y !== 0)
+      const incomingContext = incomingApart ? cardScratch() : context
+      const incomingShift = incomingApart ? { x: 0, y: 0 } : incomingOffset
+      // The card once its offset applies too (#862): where its picture
+      // effect's filters size from and its layers draw.
+      const incomingCard = { ...card, x: card.x + incomingShift.x, y: card.y + incomingShift.y }
       // The incoming entry's own color adjustments (#195) cover its whole
       // card — backing included — exactly as the preview's CSS filter covers
       // the element's background along with its pixels (#192/#218).
-      withLayerColorFilter(context, timeline.entries[overlay.index]?.colorAdjustments, () => {
+      withLayerColorFilter(incomingContext, timeline.entries[overlay.index]?.colorAdjustments, () => {
         if (spec.incomingBacking) {
           // The incoming layer is a full-frame card (#74): black backing the
           // size of the whole frame, moving with the clip fitted inside it.
-          context.fillStyle = '#000'
-          context.fillRect(
-            card.x + spec.incomingOffsetXFraction * width,
-            card.y + spec.incomingOffsetYFraction * height,
-            card.width,
-            card.height,
-          )
+          incomingContext.fillStyle = '#000'
+          incomingContext.fillRect(incomingCard.x, incomingCard.y, incomingCard.width, incomingCard.height)
         }
         // The incoming entry's background fill (#260), over the backing and
         // under the fitted media — the preview's card stacking (#259). It
         // sits inside this color filter because the preview's incoming
         // filter covers the whole card, children included (#218).
         drawLayerBackdrop(
+          incomingContext,
           timeline.entries[overlay.index]?.backgroundFill,
           overlay.layer,
           incomingCrop,
@@ -2226,21 +2238,21 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
           incoming,
           incomingZoom,
           incomingScale,
-          spec.incomingOffsetXFraction * width,
-          spec.incomingOffsetYFraction * height,
+          incomingShift.x,
+          incomingShift.y,
           timeline.entries[overlay.index]?.redactions,
         )
         withLayerOrientation(
-          context,
+          incomingContext,
           incomingOrientation,
           {
-            x: incomingDest.x + spec.incomingOffsetXFraction * width,
-            y: incomingDest.y + spec.incomingOffsetYFraction * height,
+            x: incomingDest.x + incomingShift.x,
+            y: incomingDest.y + incomingShift.y,
             width: incomingDest.width,
             height: incomingDest.height,
           },
           (drawRect) => {
-            withPictureFilters(context, incomingLook.filters, incomingCard, (target) => {
+            withPictureFilters(incomingContext, incomingLook.filters, incomingCard, (target) => {
               drawLayerSource(
                 target,
                 overlay.layer.source,
@@ -2251,7 +2263,7 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
               )
             })
             drawRedactions({
-              context,
+              context: incomingContext,
               source: overlay.layer.source,
               regions: timeline.entries[overlay.index]?.redactions,
               sourceTime: overlay.layer.time,
@@ -2263,7 +2275,7 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
               blurSupported: redactionBlurSupported(),
             })
             drawSpotlights({
-              context,
+              context: incomingContext,
               regions: timeline.entries[overlay.index]?.spotlights,
               sourceTime: overlay.layer.time,
               crop: incomingCrop,
@@ -2277,23 +2289,10 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
         )
       })
       if (incomingLook.layers.length > 0) {
-        drawPictureLayers(context, incomingLook.layers, incomingCard)
+        drawPictureLayers(incomingContext, incomingLook.layers, incomingCard)
       }
-      if (under !== null) {
-        // The composed card, set aside in turn; then what was under it put
-        // back, and the card blended over it at the transition's alpha and
-        // blend. Every draw stays inside the clip region, as the plain path's.
-        const composed = lookScratch(1)
-        composed.getContext('2d')?.drawImage(context.canvas, 0, 0)
-        context.clearRect(0, 0, width, height)
-        context.globalAlpha = 1
-        context.globalCompositeOperation = 'source-over'
-        context.drawImage(under, 0, 0)
-        context.globalAlpha = spec.incomingAlpha
-        context.globalCompositeOperation = spec.additive ? 'lighter' : 'source-over'
-        context.drawImage(composed, 0, 0)
-      }
-      if (clipToCard || clipToReveal || clipToEllipse || clipToPolygons) context.restore()
+      if (incomingApart) context.drawImage(incomingContext.canvas, incomingOffset.x, incomingOffset.y)
+      if (cut) context.restore()
       context.globalCompositeOperation = 'source-over'
     }
     if (spec !== null && spec.veil !== null) {
@@ -2451,7 +2450,15 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
             target.beginPath()
             target.rect(clip.x, clip.y, clip.width, clip.height)
             target.clip()
-            paintPicture(target)
+            // A zoom moves the picture under this edge, so with a redaction
+            // on it the picture is composed whole and cut once (#1467).
+            if ((layer.redactions ?? []).length > 0 || (layer.spotlights ?? []).length > 0) {
+              const apart = cardScratch()
+              paintPicture(apart)
+              target.drawImage(apart.canvas, 0, 0)
+            } else {
+              paintPicture(target)
+            }
             target.restore()
           }
           // The look's layers (#872) over the outline, after the picture
