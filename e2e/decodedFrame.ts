@@ -475,7 +475,7 @@ export async function scanExportedFrames(
   bands: Record<string, SampleRect>,
   stepSeconds = 1 / 30,
 ): Promise<ExportScan> {
-  const { strays, ...result } = await page.evaluate(
+  const { strays, late, ...result } = await page.evaluate(
     async ({ base64, bands, stepSeconds }) => {
       const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))
       const url = URL.createObjectURL(new Blob([bytes], { type: 'video/webm' }))
@@ -504,9 +504,12 @@ export async function scanExportedFrames(
         // The presentation counter (#276: registered before any seek below).
         let presentations = 0
         let lastMedia = -1
+        let settledFrom = 0
+        const seen: [number, number][] = []
         const onFrame = (_now: number, metadata: { mediaTime: number }) => {
           presentations += 1
           lastMedia = metadata.mediaTime
+          if (seen.length < 5) seen.push([performance.now(), metadata.mediaTime])
           video.requestVideoFrameCallback(onFrame)
         }
         video.requestVideoFrameCallback(onFrame)
@@ -520,6 +523,7 @@ export async function scanExportedFrames(
           const check = () => {
             if (!video.seeking && video.readyState >= 2) {
               settledAt ??= performance.now()
+              settledFrom = settledAt
               if (performance.now() - settledAt > 200) {
                 resolve()
                 return
@@ -602,14 +606,14 @@ export async function scanExportedFrames(
           for (const [name, rect] of Object.entries(bands)) sampled[name] = sampleBand(rect)
           frames.push({ time, bands: sampled })
         }
-        return { duration, width: video.videoWidth, height: video.videoHeight, frames, strays }
+        return { duration, width: video.videoWidth, height: video.videoHeight, frames, strays, late: seen.map(([at, media]) => [Math.round(at - settledFrom), media]) }
       } finally {
         URL.revokeObjectURL(url)
       }
     },
     { base64: webm.toString('base64'), bands, stepSeconds },
   )
-  console.log(`scan-strays (#991) ${JSON.stringify({ duration: result.duration, steps: result.frames.length, strays })}`)
+  console.log(`scan-strays (#991) ${JSON.stringify({ duration: result.duration, steps: result.frames.length, strays, late })}`)
   return result
 }
 
