@@ -152,6 +152,7 @@ function fakeContext(filterSupported: boolean) {
     translate: () => {},
     rotate: () => {},
     scale: () => {},
+    getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }),
     beginPath: () => {},
     rect: () => {},
     ellipse: () => {},
@@ -466,6 +467,52 @@ describe('snapshotTimelineFrame (#237)', () => {
     expect(videos).toHaveLength(2)
     expect(videos.every((video) => video.loaded)).toBe(true)
   })
+})
+
+describe('a frame at an end is the last moment before it (#1458)', () => {
+  const RED = '#ff0000'
+  const covering = (start: number, end: number) => [
+    { id: `r${start}`, left: 0, top: 0, width: 1, height: 1, start, end, style: 'solid' as const, color: RED },
+  ]
+  const covered = (fills: { style: string }[]) => fills.some(({ style }) => style === RED)
+
+  it.each([
+    ['at the end of the video', {}, 4],
+    ['in a Pause at the end of the clip', { remaps: [{ id: 'p', entryId: 'a', kind: 'pause', at: 4, hold: 2 }] }, 5],
+  ] as const)('%s', async (_where, more, time) => {
+    const { options, videos, fills } = snapshotOptions()
+    const timeline = {
+      entries: [entry({ id: 'a', inPoint: 2, outPoint: 6, redactions: covering(2, 6) })],
+      ...more,
+    } as unknown as TimelineState
+    await snapshotTimelineFrame(timeline, time, options)
+    expect(videos[0].seeks).toHaveLength(1)
+    expect(videos[0].seeks[0]).toBeCloseTo(5.999, 9)
+    expect(covered(fills)).toBe(true)
+  })
+
+  it('a redaction that ends before the clip has still ended there', async () => {
+    const { options, fills } = snapshotOptions()
+    await snapshotTimelineFrame({ entries: [entry({ id: 'a', outPoint: 4, redactions: covering(0, 3.9) })] }, 4, options)
+    expect(covered(fills)).toBe(false)
+  })
+
+  it.each([['at the end of the video', 4, 1], ['in a Pause at its own end', 2.5, 0]])(
+    'an overlay is there with its redaction, %s',
+    async (_where, time, offset) => {
+      const { options, videos, fills } = snapshotOptions()
+      const overlay = {
+        id: 'ov', clipId: 'clip-ov', name: 'ov.webm', duration: 8, url: 'blob:ov', offset, inPoint: 1, outPoint: 3,
+        x: 0, y: 0, width: 1, height: 1, redactions: covering(1, 3),
+        remaps: [{ id: 'p', kind: 'pause' as const, at: 2, hold: 1 }],
+      }
+      await snapshotTimelineFrame({ entries: [entry({ id: 'a', outPoint: 4 })], videoOverlays: [overlay] }, time, options)
+      const seeks = videos.find(({ urls }) => urls.includes('blob:ov'))?.seeks ?? []
+      expect(seeks).toHaveLength(1)
+      expect(seeks[0]).toBeCloseTo(2.999, 9)
+      expect(covered(fills)).toBe(true)
+    },
+  )
 })
 
 describe('snapshot sessions (#458)', () => {

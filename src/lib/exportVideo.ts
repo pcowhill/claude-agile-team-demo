@@ -33,7 +33,14 @@ import type { FontRegistry } from './textOverlay'
 import { drawShapeGroups, shorterSidePixels } from './shapes'
 import { outputTimeAtSource, rateAtSourceTime, remapPlaybackAt } from './remap'
 import type { RemapSpec } from './remap'
-import { audioTrackPlaybackAt, entryStartTime, locateInSequence, videoOverlayPlaybackAt } from './playback'
+import {
+  LAST_INSTANT,
+  audioTrackPlaybackAt,
+  entryStartTime,
+  insideEnd,
+  locateInSequence,
+  videoOverlayPlaybackAt,
+} from './playback'
 import {
   audioTrackGainAt,
   mixFactorAt,
@@ -2372,8 +2379,10 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
           height: at.height * height,
         }
         // The overlay's own source clock, through its speed segments and
-        // pauses (#700) — the instant its replay element is driven to.
-        const layerTime = videoOverlayPlaybackAt(layer, sequenceTime).sourceTime
+        // pauses (#700) — the instant its replay element is driven to. In
+        // a Pause at its end that is its last moment, with everything that
+        // is on it then (#1463), not the Out point, where that has closed.
+        const layerTime = insideEnd(videoOverlayPlaybackAt(layer, sequenceTime).sourceTime, layer)
         // The overlay's own zoom (#699) magnifies its picture inside the
         // placed rectangle: the letterboxed picture box is mapped through
         // the zoom about the rectangle, and everything drawn against it —
@@ -3320,23 +3329,6 @@ export function syncAudioTwin(replay: AudioTwinSource, twin: AudioTwinElement): 
  * past the trim.
  */
 export const OUT_POINT_EPSILON = 0.02
-
-/**
- * How far inside an entry's end, or the exported window's, the export draws
- * a tick that lands on or past it (#1457). Every window in the model leaves
- * its end out, so at the end itself a redaction, a text or an overlay that
- * lasts to it is already gone. A millisecond is far less than a frame.
- */
-export const LAST_INSTANT = 0.001
-
-/**
- * Where to stand an element that a Pause freezes on `sourceTime`: there,
- * but never on the Out point itself, where the picture is the first one that
- * is trimmed away (#1457).
- */
-function insideEnd(sourceTime: number, { outPoint }: Pick<TimelineEntry, 'outPoint'>): number {
-  return Math.min(sourceTime, outPoint - LAST_INSTANT)
-}
 
 /**
  * Tolerance (seconds) between the incoming replay element's clock and the

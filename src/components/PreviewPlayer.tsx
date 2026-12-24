@@ -40,6 +40,9 @@ import {
 } from '../lib/reviewSpeed'
 import {
   audioTrackPlaybackAt,
+  drawnLocation,
+  drawnMoment,
+  insideEnd,
   videoOverlayPlaybackAt,
   entryStartTime,
   frontedLocation,
@@ -688,6 +691,18 @@ function redactsUnderLook(
 }
 
 /**
+ * The source time by which what is on a layer's picture is drawn: a video's
+ * own clock, since the frame on screen is the one being judged, or for a
+ * still the time it is given. Never the Out point or later (#1458). A
+ * video's clock stands there at the video's end and in a Pause at a clip's
+ * end, and a playing one runs a little past it before the player acts;
+ * there, a redaction that lasts to the end would be gone.
+ */
+function pictureTime(source: HTMLVideoElement | HTMLImageElement, sourceTime: number, outPoint: number): number {
+  return source instanceof HTMLVideoElement ? insideEnd(source.currentTime, { outPoint }) : sourceTime
+}
+
+/**
  * A media element's picture with its redactions already on it (#1479), for
  * the look's filters: a canvas in the hidden element's place, with the
  * element's own box, transforms and `filter`. A filter can move what a
@@ -702,6 +717,7 @@ function RedactedPicture({
   sourceRef,
   regions,
   sourceTime,
+  outPoint,
   style,
   testId,
 }: {
@@ -709,14 +725,16 @@ function RedactedPicture({
   regions: readonly RedactionRegion[] | undefined
   /** The element's own source time, for sources that do not clock themselves. */
   sourceTime: number
+  /** Where the clip or the overlay ends in its source (`pictureTime`). */
+  outPoint: number
   /** The style the media element would have: its placement and its filter. */
   style: CSSProperties | undefined
   testId: string
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const redactRef = useRef<ReturnType<typeof createSourceRedactor> | null>(null)
-  const drawRef = useRef({ regions, sourceTime })
-  drawRef.current = { regions, sourceTime }
+  const drawRef = useRef({ regions, sourceTime, outPoint })
+  drawRef.current = { regions, sourceTime, outPoint }
   useLayoutEffect(() => {
     let paintFrame = 0
     const paint = () => {
@@ -731,11 +749,11 @@ function RedactedPicture({
       if (width <= 0 || height <= 0) return
       const context = canvas.getContext('2d')
       if (context === null) return
-      const { regions, sourceTime } = drawRef.current
+      const { regions, sourceTime, outPoint } = drawRef.current
       redactRef.current ??= createSourceRedactor()
       const picture = redactRef.current(
         { source, width, height },
-        { regions, sourceTime: isVideo ? source.currentTime : sourceTime },
+        { regions, sourceTime: pictureTime(source, sourceTime, outPoint) },
       )
       if (canvas.width !== picture.width) canvas.width = picture.width
       if (canvas.height !== picture.height) canvas.height = picture.height
@@ -791,6 +809,7 @@ function PixelateLayer({
   colorAdjustments,
   regions,
   sourceTime,
+  outPoint,
   look,
   zoom,
   frame,
@@ -804,6 +823,8 @@ function PixelateLayer({
   regions: readonly RedactionRegion[] | undefined
   /** The element's own source time, for sources that do not clock themselves. */
   sourceTime: number
+  /** Where the clip or the overlay ends in its source (`pictureTime`). */
+  outPoint: number
   look: PictureLook
   zoom: ZoomState
   /** The output frame's size: the export's card, which the scratch matches. */
@@ -815,8 +836,8 @@ function PixelateLayer({
   const grid = previewPixelateGrid(look, frame)
   // The loop reads the current values without re-subscribing every frame:
   // the look and the zoom are rebuilt on every render.
-  const drawRef = useRef({ crop, orientation, colorAdjustments, regions, sourceTime, look, zoom, frame, grid })
-  drawRef.current = { crop, orientation, colorAdjustments, regions, sourceTime, look, zoom, frame, grid }
+  const drawRef = useRef({ crop, orientation, colorAdjustments, regions, sourceTime, outPoint, look, zoom, frame, grid })
+  drawRef.current = { crop, orientation, colorAdjustments, regions, sourceTime, outPoint, look, zoom, frame, grid }
   const active = grid !== null
   useEffect(() => {
     if (!active) return
@@ -825,7 +846,7 @@ function PixelateLayer({
       paintFrame = requestAnimationFrame(paint)
       const canvas = canvasRef.current
       const source = sourceRef.current
-      const { crop, orientation, colorAdjustments, regions, sourceTime, look, zoom, frame, grid } = drawRef.current
+      const { crop, orientation, colorAdjustments, regions, sourceTime, outPoint, look, zoom, frame, grid } = drawRef.current
       if (canvas === null || source === null || grid === null) return
       const isVideo = source instanceof HTMLVideoElement
       if (isVideo && source.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return
@@ -843,7 +864,7 @@ function PixelateLayer({
       redactRef.current ??= createSourceRedactor()
       const picture = redactRef.current(
         { source, width: sourceWidth, height: sourceHeight },
-        { regions, sourceTime: isVideo ? source.currentTime : sourceTime },
+        { regions, sourceTime: pictureTime(source, sourceTime, outPoint) },
       )
       const small = pixelatedCard(
         card,
@@ -972,6 +993,7 @@ function OverlayPixelateLayer({
   colorAdjustments,
   regions,
   sourceTime,
+  outPoint,
   look,
   geometry,
   zoom,
@@ -985,6 +1007,8 @@ function OverlayPixelateLayer({
   regions: readonly RedactionRegion[] | undefined
   /** The element's own source time, for sources that do not clock themselves. */
   sourceTime: number
+  /** Where the clip or the overlay ends in its source (`pictureTime`). */
+  outPoint: number
   look: PictureLook
   geometry: OverlayPixelateGeometry
   zoom: ZoomState
@@ -992,15 +1016,15 @@ function OverlayPixelateLayer({
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const redactRef = useRef<ReturnType<typeof createSourceRedactor> | null>(null)
-  const drawRef = useRef({ crop, orientation, colorAdjustments, regions, sourceTime, look, geometry })
-  drawRef.current = { crop, orientation, colorAdjustments, regions, sourceTime, look, geometry }
+  const drawRef = useRef({ crop, orientation, colorAdjustments, regions, sourceTime, outPoint, look, geometry })
+  drawRef.current = { crop, orientation, colorAdjustments, regions, sourceTime, outPoint, look, geometry }
   useEffect(() => {
     let paintFrame = 0
     const paint = () => {
       paintFrame = requestAnimationFrame(paint)
       const canvas = canvasRef.current
       const source = sourceRef.current
-      const { crop, orientation, colorAdjustments, regions, sourceTime, look, geometry } = drawRef.current
+      const { crop, orientation, colorAdjustments, regions, sourceTime, outPoint, look, geometry } = drawRef.current
       if (canvas === null || source === null) return
       const isVideo = source instanceof HTMLVideoElement
       if (isVideo && source.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) return
@@ -1012,7 +1036,7 @@ function OverlayPixelateLayer({
       redactRef.current ??= createSourceRedactor()
       const picture = redactRef.current(
         { source, width: sourceWidth, height: sourceHeight },
-        { regions, sourceTime: isVideo ? source.currentTime : sourceTime },
+        { regions, sourceTime: pictureTime(source, sourceTime, outPoint) },
       )
       const small = pixelatedCard(
         area,
@@ -1244,6 +1268,7 @@ function RegionOverlay({
   regions,
   spotlights,
   sourceTime,
+  outPoint,
   testId,
 }: {
   sourceRef: RefObject<HTMLVideoElement | HTMLImageElement | null>
@@ -1253,6 +1278,8 @@ function RegionOverlay({
   spotlights: readonly SpotlightRegion[] | undefined
   /** The element's own source time, for sources that do not clock themselves. */
   sourceTime: number
+  /** Where the clip or the overlay ends in its source (`pictureTime`). */
+  outPoint: number
   testId: string
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
@@ -1291,7 +1318,7 @@ function RegionOverlay({
       )
       const rect = fitRect(dims.width, dims.height, width, height)
       withLayerOrientation(context, orientation, rect, (drawRect) => {
-        const at = isVideo ? source.currentTime : timeRef.current
+        const at = pictureTime(source, timeRef.current, outPoint)
         // Redaction first, spotlight second — the export's order (#663).
         // The redaction paints its masked pixels onto the canvas, then the
         // dim lands on them as it lands on the canvas's own transparency
@@ -1320,7 +1347,7 @@ function RegionOverlay({
     }
     frame = requestAnimationFrame(paint)
     return () => cancelAnimationFrame(frame)
-  }, [sourceRef, crop, orientation, regions, spotlights, nothingToDraw])
+  }, [sourceRef, crop, orientation, regions, spotlights, outPoint, nothingToDraw])
   if (nothingToDraw) return null
   return (
     <canvas
@@ -2362,7 +2389,7 @@ export function PreviewPlayer({
         const element = overlayRefs.current.get(overlay.id)
         if (!element) continue
         const playback = videoOverlayPlaybackAt(overlay, sequenceTime)
-        const { sourceTime } = playback
+        const sourceTime = insideEnd(playback.sourceTime, overlay)
         // A pause plateau (#700) holds the frame: the element stays paused
         // on it, exactly as outside the window.
         const shouldPlay = playback.shouldPlay && !playback.holding
@@ -2397,7 +2424,9 @@ export function PreviewPlayer({
           // Keep the paused element cued to the position (its in-point while
           // the position is before the window) so resuming starts aligned —
           // and so a paused scrub through the window shows the right frame.
-          if (Math.abs(element.currentTime - sourceTime) > drift) {
+          // On its Out point or past it, however little, the element shows a
+          // picture that was trimmed away (#1458).
+          if (Math.abs(element.currentTime - sourceTime) > drift || element.currentTime >= overlay.outPoint) {
             element.currentTime = sourceTime
           }
         }
@@ -2510,12 +2539,12 @@ export function PreviewPlayer({
           lastNow: performance.now(),
         }
         if (!video.paused) video.pause()
-        cueElement(video, location.entry.url, location.entry.inPoint + state.sourceTime, false)
+        cueElement(video, location.entry.url, insideEnd(location.entry.inPoint + state.sourceTime, location.entry), false)
       } else {
         cueElement(
           video,
           location.entry.url,
-          location.entry.inPoint + state.sourceTime,
+          insideEnd(location.entry.inPoint + state.sourceTime, location.entry),
           thenPlay,
           state.rate,
         )
@@ -2582,7 +2611,7 @@ export function PreviewPlayer({
           cueElement(
             secondary,
             overlap.entry.url,
-            overlap.sourceTime,
+            insideEnd(overlap.sourceTime, overlap.entry),
             thenPlay && inState.hold === null,
             inState.hold === null ? inState.rate : 1,
           )
@@ -2812,7 +2841,7 @@ export function PreviewPlayer({
       )
       if (crossed !== undefined && crossed.kind === 'pause') {
         video.pause()
-        video.currentTime = entry.inPoint + crossed.at
+        video.currentTime = insideEnd(entry.inPoint + crossed.at, entry)
         const outputStart = outputTimeAtSource(trimmed, effects, crossed.at)
         holdRef.current = {
           at: crossed.at,
@@ -2927,9 +2956,11 @@ export function PreviewPlayer({
         setPlaying(false)
         setSequenceTime(totalDuration(timeline))
         // End of the video sequence ends the mix: any track still inside its
-        // window (a silent tail per #102) pauses with everything else.
+        // window (a silent tail per #102) pauses with everything else. An
+        // overlay that lasts to the end stays on screen, so one whose clock
+        // ran past its Out point is brought back inside it (#1458).
         pauseAudioTracks()
-        pauseVideoOverlays()
+        syncVideoOverlays(totalDuration(timeline), false)
         return
       }
     } else {
@@ -2989,7 +3020,7 @@ export function PreviewPlayer({
                 remapsForEntry(timeline, next.id),
                 outputInto - overlapStartOut,
               )
-              const expected = next.inPoint + inState.sourceTime
+              const expected = insideEnd(next.inPoint + inState.sourceTime, next)
               if (engagedForRef.current !== index) {
                 setEngaged(index)
                 leaveStep(secondary)
@@ -3044,7 +3075,7 @@ export function PreviewPlayer({
     // Last, so a frame that engaged an overlap above leaves the element to it.
     if (loopRef.current) preCueLoopTarget()
     frameRef.current = requestAnimationFrame(tick)
-  }, [timeline, total, cueElement, cuePrimary, setEngaged, setIndex, syncAudioTracks, syncVideoOverlays, pauseAudioTracks, pauseVideoOverlays, mixing, playedRate, preCueLoopTarget, wrapToLoopCue])
+  }, [timeline, total, cueElement, cuePrimary, setEngaged, setIndex, syncAudioTracks, syncVideoOverlays, pauseAudioTracks, mixing, playedRate, preCueLoopTarget, wrapToLoopCue])
 
   const play = useCallback(() => {
     // Play from the end restarts the sequence; with Loop on (#459), Play
@@ -3462,14 +3493,21 @@ export function PreviewPlayer({
     cuePrimary(location, time - entryStartTime(timeline, location.index), false)
   }, [playing, timeline, cuePrimary])
 
+  // What is drawn is the last moment inside an end, never the end itself
+  // (#1458): the export's frames there, and Save frame's. At the end of the
+  // video or in a Pause at a clip's end, a redaction, a text or an overlay
+  // that lasts to it is still on. The readouts and the controls below keep
+  // the playhead's own time.
+  const drawnTime = drawnMoment(timeline, sequenceTime)
   // Never front an entry the player has already left (#318): at a handover
   // the published time comes off the incoming element's lagging clock, so the
   // raw location can still name the entry whose transition just ended.
-  const location = frontedLocation(timeline, locateInSequence(timeline, sequenceTime), playedIndex)
+  const fronted = frontedLocation(timeline, locateInSequence(timeline, drawnTime), playedIndex)
+  const location = fronted === null ? null : drawnLocation(fronted)
   // The end fades (#1232), read from the published time like the text
   // overlays' opacity, so playing, pausing and scrubbing all show the
   // instant's fade.
-  const sequenceFadeAlpha = sequenceFadeAlphaAt(timeline, Math.min(sequenceTime, total), total)
+  const sequenceFadeAlpha = sequenceFadeAlphaAt(timeline, drawnTime, total)
   // What the Split control would cut at the playhead (#190), or null where
   // splitting is disabled. Clamped like the seek slider's value, so a
   // published time past the end reads as the end (not splittable).
@@ -3739,6 +3777,7 @@ export function PreviewPlayer({
         sourceRef={sourceRef}
         regions={entry.redactions}
         sourceTime={sourceTime}
+        outPoint={entry.outPoint}
         style={entryPictureStyle(entry, look, zoom)}
         testId={testId}
       />
@@ -3798,6 +3837,7 @@ export function PreviewPlayer({
               colorAdjustments={location.entry.colorAdjustments}
               regions={location.entry.redactions}
               sourceTime={location.sourceTime}
+              outPoint={location.entry.outPoint}
               look={primaryLook}
               zoom={primaryZoom}
               frame={frame}
@@ -3813,6 +3853,7 @@ export function PreviewPlayer({
               regions={location.entry.redactions}
               spotlights={location.entry.spotlights}
               sourceTime={location.sourceTime}
+              outPoint={location.entry.outPoint}
               testId="preview-redactions"
             />
           ),
@@ -3853,6 +3894,7 @@ export function PreviewPlayer({
           colorAdjustments={overlap.entry.colorAdjustments}
           regions={overlap.entry.redactions}
           sourceTime={overlap.sourceTime}
+          outPoint={overlap.entry.outPoint}
           look={incomingLook}
           zoom={incomingZoom}
           frame={frame}
@@ -3868,6 +3910,7 @@ export function PreviewPlayer({
             regions={overlap.entry.redactions}
             spotlights={overlap.entry.spotlights}
             sourceTime={overlap.sourceTime}
+            outPoint={overlap.entry.outPoint}
             testId="preview-redactions-incoming"
           />
         ) : null,
@@ -3987,6 +4030,7 @@ export function PreviewPlayer({
                       colorAdjustments={location.entry.colorAdjustments}
                       regions={location.entry.redactions}
                       sourceTime={location.sourceTime}
+                      outPoint={location.entry.outPoint}
                       look={primaryLook}
                       zoom={primaryZoom}
                       frame={frame}
@@ -3999,6 +4043,7 @@ export function PreviewPlayer({
                       regions={location.entry.redactions}
                       spotlights={location.entry.spotlights}
                       sourceTime={location.sourceTime}
+                      outPoint={location.entry.outPoint}
                       testId="preview-redactions-still"
                     />
                     <PictureLayers look={primaryLook} zoom={primaryZoom} aspect={previewAspect} testId="preview-picture-layers" />
@@ -4054,6 +4099,7 @@ export function PreviewPlayer({
                       colorAdjustments={overlap.entry.colorAdjustments}
                       regions={overlap.entry.redactions}
                       sourceTime={overlap.sourceTime}
+                      outPoint={overlap.entry.outPoint}
                       look={incomingLook}
                       zoom={incomingZoom}
                       frame={frame}
@@ -4089,12 +4135,12 @@ export function PreviewPlayer({
                   published time (hidden outside the window); playback and
                   audio follow via syncVideoOverlays each frame. */}
               {videoOverlays.map((stored, index) => {
-                const active = videoOverlayPlaybackAt(stored, Math.min(sequenceTime, total)).shouldPlay
+                const active = videoOverlayPlaybackAt(stored, drawnTime).shouldPlay
                 // Its Moves (#834): the placement at this moment of its
                 // window, the export's `overlayPlacedAt`. The card, outline,
                 // mask, border and shadow below all read it; with no Moves
                 // it is the stored overlay itself.
-                const overlay = overlayPlacedAt(stored, Math.min(sequenceTime, total))
+                const overlay = overlayPlacedAt(stored, drawnTime)
                 // The overlay's card is its fractional rectangle; the media
                 // element inside carries the clip's own looks (filter,
                 // orientation) — the base slots' split, at rectangle scale.
@@ -4114,7 +4160,7 @@ export function PreviewPlayer({
                 // it — after crop/orientation shaped the picture. Mask-free
                 // overlays get no clipPath key at all (the #255 discipline).
                 const clipPath = maskClipPath(overlay.shapeMask, overlay, outline)
-                const overlayTime = videoOverlayPlaybackAt(overlay, sequenceTime).sourceTime
+                const overlayTime = insideEnd(videoOverlayPlaybackAt(overlay, drawnTime).sourceTime, overlay)
                 // The overlay's own zoom (#699), the export's
                 // `zoomRectWithin`: the picture and its regions magnify
                 // inside the card, which clips them while it zooms.
@@ -4123,7 +4169,7 @@ export function PreviewPlayer({
                 // time, as the export reads them (`overlayPictureLookAt`).
                 // Their card is the outline: `overlayLookStyles` says how
                 // the preview draws them on it.
-                const look = overlayPictureLookAt(overlay, Math.min(sequenceTime, total), overlayTime)
+                const look = overlayPictureLookAt(overlay, drawnTime, overlayTime)
                 const overlayCrop = cropPlacementFor(
                   overlay.crop,
                   overlay.orientation,
@@ -4231,6 +4277,7 @@ export function PreviewPlayer({
                           sourceRef={overlayMediaRef(overlay.id)}
                           regions={overlay.redactions}
                           sourceTime={overlayTime}
+                          outPoint={overlay.outPoint}
                           style={withLookFilter(pictureStyle, lookStyles.filter)}
                           testId={`preview-overlay-redacted-picture-${index}`}
                         />
@@ -4243,6 +4290,7 @@ export function PreviewPlayer({
                           colorAdjustments={overlay.colorAdjustments}
                           regions={overlay.redactions}
                           sourceTime={overlayTime}
+                          outPoint={overlay.outPoint}
                           look={look}
                           geometry={pixelate}
                           zoom={overlayZoom}
@@ -4256,6 +4304,7 @@ export function PreviewPlayer({
                         regions={overlay.redactions}
                         spotlights={overlay.spotlights}
                         sourceTime={overlayTime}
+                        outPoint={overlay.outPoint}
                         testId={`preview-overlay-redactions-${index}`}
                       />
                     </div>
@@ -4284,14 +4333,14 @@ export function PreviewPlayer({
               })}
               <ShapeLayer
                 groups={shapeGroupsOf(timeline)}
-                time={Math.min(sequenceTime, total)}
+                time={drawnTime}
               />
               {/* The progress bar (#1292): above the shapes, below text. */}
               {timeline.progressBar !== undefined && (
                 <ProgressBarLayer
                   bar={timeline.progressBar}
                   markerTimes={progressBarMarkerTimes}
-                  time={Math.min(sequenceTime, total)}
+                  time={drawnTime}
                   total={total}
                 />
               )}
@@ -4308,12 +4357,11 @@ export function PreviewPlayer({
                   exactly the overlays for the current instant. */}
               {textsOf(timeline).map(
                 (text, index) => {
-                  const time = Math.min(sequenceTime, total)
-                  if (!textActiveAt(text, time)) return null
+                  if (!textActiveAt(text, drawnTime)) return null
                   // The entrance and the fades (#177, #1422), from the one
                   // function the export's canvas draws from. A text in its
                   // place keeps the stylesheet's centring transform.
-                  const { offsetY, scale, opacity, typed } = textMotionAt(text, time)
+                  const { offsetY, scale, opacity, typed } = textMotionAt(text, drawnTime)
                   return (
                     <p
                       key={text.id}

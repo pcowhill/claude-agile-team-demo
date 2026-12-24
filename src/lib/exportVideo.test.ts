@@ -4291,6 +4291,24 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
     expect(frames.map(live)).toEqual(['0.00', '0.50', '0.90', '0.90'])
   })
 
+  it('an overlay held on its own end keeps its redaction for the whole pause (#1463)', async () => {
+    const overlay = (seconds: number) => ({
+      id: 'o', clipId: 'take', name: 'take.webm', url: 'blob:take', duration: 6, inPoint: 0, outPoint: 1,
+      offset: 0, x: 0, y: 0, width: 0.5, height: 0.5, volume: 1, muted: true, redactions: redactedFor(seconds),
+      remaps: [{ id: 'p', kind: 'pause', at: 1, hold: 1 }],
+    })
+    const timeline = (seconds: number) => ({
+      ...sequence([{ ...still('a', 3), redactions: undefined }]),
+      videoOverlays: [overlay(seconds)],
+    }) as unknown as TimelineState
+    const ticks = [500, 990, 1000, 1300, 1700, 1990, 2010, 3100]
+    // Gone from 2 s on, with the overlay itself.
+    const shown = [true, true, true, true, true, true, false, false]
+    expect((await framesAt(timeline(1), ticks)).map(covered)).toEqual(shown)
+    // One that ends before the overlay does still ends there.
+    expect((await framesAt(timeline(0.95), ticks)).map(covered)).toEqual([true, ...Array(7).fill(false)])
+  })
+
   it('an overlay and a text that last to the end are on the last frame', async () => {
     const timeline = {
       ...sequence([{ ...still('a', 1), redactions: undefined }]),

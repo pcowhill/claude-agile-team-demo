@@ -1633,9 +1633,37 @@ describe('overlay video layers (#145)', () => {
   })
 
   it('an overlay whose window lies past the sequence end never shows', () => {
-    render(<PreviewPlayer timeline={withOverlays} />)
+    render(<PreviewPlayer timeline={{ entries: [baseEntry], videoOverlays: [{ ...pip, offset: 10 }] }} />)
     seekTo('10')
-    expect(overlayCard(1).className).toContain('preview-overlay-hidden')
+    expect(overlayCard(0).className).toContain('preview-overlay-hidden')
+  })
+
+  it('at the end of the video, what lasts to it is still on, on the last picture before its Out point (#1458)', () => {
+    const text = {
+      id: 't1', content: 'Bye', offset: 8, duration: 2, x: 0.5, y: 0.5, font: 'sans' as const, size: 0.1,
+      color: '#ffffff', bold: false, italic: false,
+    }
+    render(<PreviewPlayer timeline={{ ...withOverlays, texts: [text] }} />)
+    seekTo('10')
+    expect(overlayCard(1).className).not.toContain('preview-overlay-hidden')
+    expect(overlayElement(1).currentTime).toBeCloseTo(2.999, 9)
+    expect(screen.getByTestId('preview-text-0')).toBeInTheDocument()
+    // The one that ended at 4 s has ended, and the readout is the playhead's.
+    expect(overlayCard(0).className).toContain('preview-overlay-hidden')
+    expect(screen.getByRole('slider', { name: 'Seek within sequence' })).toHaveValue('10')
+    // A clock that ran past the Out point, however little, is brought back.
+    overlayElement(1).currentTime = 3.02
+    seekTo('9.99')
+    seekTo('10')
+    expect(overlayElement(1).currentTime).toBeLessThan(3)
+  })
+
+  it('an overlay in a Pause at its own end stands just inside its Out point (#1458)', () => {
+    const held = { ...pip, remaps: [{ id: 'p', kind: 'pause' as const, at: 2, hold: 1 }] }
+    render(<PreviewPlayer timeline={{ entries: [baseEntry], videoOverlays: [held] }} />)
+    seekTo('4.5')
+    expect(overlayCard(0).className).not.toContain('preview-overlay-hidden')
+    expect(overlayElement(0).currentTime).toBeCloseTo(2.999, 9)
   })
 })
 

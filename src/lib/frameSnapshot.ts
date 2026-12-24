@@ -9,7 +9,7 @@ import {
 import { timelineHasPictureFilters } from './pictureLook'
 import type { LayerFrame, OverlayFrame } from './exportVideo'
 import { automaticExportFrame, probeSourceDimensions } from './exportSettings'
-import { locateInSequence, videoOverlayPlaybackAt } from './playback'
+import { drawnLocation, drawnMoment, insideEnd, locateInSequence, videoOverlayPlaybackAt } from './playback'
 import { isImageOverlay, isStillEntry, textsOf } from './timeline'
 import { loadTextFonts } from './textOverlay'
 import type { TimelineState } from './timeline'
@@ -30,7 +30,10 @@ import { armPresentedFrame } from './presentedFrame'
  * elements, the snapshot *cues* them: each visible source is loaded and
  * seeked to the source time the shared playback rule (`locateInSequence`,
  * remap-aware) resolves for the requested sequence time, and the draw waits
- * for the seek to settle — never a stale or black frame.
+ * for the seek to settle — never a stale or black frame. At the video's end
+ * and in a Pause at a clip's end it draws the last moment inside (#1458), as
+ * the export's frames there do: at the end itself the redactions that last
+ * to it have closed, and the picture is one that was trimmed away.
  *
  * The refusal rules are the export's too: an empty timeline has no frame,
  * and a browser whose canvas cannot apply filters refuses to snapshot a
@@ -208,14 +211,16 @@ export function snapshotTimelineFrame(
 
 async function renderFrame(
   timeline: TimelineState,
-  sequenceTime: number,
+  playhead: number,
   options: SnapshotOptions,
   state: SessionState | null,
 ): Promise<Blob> {
-  const location = locateInSequence(timeline, sequenceTime)
-  if (location === null) {
+  const sequenceTime = drawnMoment(timeline, playhead)
+  const located = locateInSequence(timeline, sequenceTime)
+  if (located === null) {
     throw new Error('The timeline is empty — add clips before saving a frame.')
   }
+  const location = drawnLocation(located)
   // A plugin's webfont must have loaded before the canvas draws with it,
   // or `fillText` draws the stack's fallback (#859): the export waits for
   // the same reason. A Font pack face loads when the preview first shows
@@ -412,7 +417,7 @@ async function renderFrame(
       }
       overlayReplays.push({
         overlay,
-        element: await cueVideo(overlay.url, videoOverlayPlaybackAt(overlay, sequenceTime).sourceTime),
+        element: await cueVideo(overlay.url, insideEnd(videoOverlayPlaybackAt(overlay, sequenceTime).sourceTime, overlay)),
       })
     }
 
