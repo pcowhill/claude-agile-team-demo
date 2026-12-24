@@ -238,6 +238,18 @@ does. Do not write ADRs for trivial or easily reversed choices.
   carried a "1 failed" that each reader had to take on trust or
   re-derive, which wears down the honest-evidence invariant and would
   hide a new failure in the same spec (#887).
+- **A fault a PR leaves in place is measured or filed** (#1469). When the
+  PR body says that a remaining fault does no harm (nobody can see it,
+  read it or reach it), it gives the measurement that shows so. The
+  measurement tries the harm itself: whether the text can be read, not how
+  small the fault is. Without one, the body says "not measured", and the
+  fault is filed as a `bug` before the PR opens. #1465 is the worked
+  example. It left a line one pixel wide at the edge of a shaped
+  transition, which showed up to a quarter of what a redaction hides
+  there, and said that "nothing can be read from it". Its review laid the
+  frames of an ordinary 1 s Blinds export over each other and could read
+  all of the hidden text (#1467, P0). The sentence was reasoned, not
+  measured, and nothing in it said so.
 - **Evidence for a criterion is measured at the parameters the criterion
   names.** A criterion that says 30 s, 1280×720, a screen recording, or ten
   repeats is asking for that measurement because the number depends on it.

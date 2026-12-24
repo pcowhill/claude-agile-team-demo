@@ -184,8 +184,10 @@ worse than no test, because it manufactures false confidence.
   It then explains each measured reading that differs from it, in one of
   two ways: a limit of the measurement, with its size, or a defect in the
   product. A reading nobody can explain is filed as a `bug` before the PR
-  opens. That a reading falls inside the bound explains nothing: the bound
-  may be hiding the defect. #1341 is the worked example. Two export specs
+  opens. This is one case of "A fault a PR leaves in place is measured or
+  filed" (`development.md`, "Pull Requests", #1469). That a
+  reading falls inside the bound explains nothing: the bound may be hiding
+  the defect. #1341 is the worked example. Two export specs
   failed because a busy machine skipped frames, so it relied on the
   frames' total time instead, 1900 to 2100 ms for a 2 s video. In the
   lightest-loaded round of the measurement on #1274, 7 of 16 exports read
