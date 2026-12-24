@@ -461,6 +461,9 @@ export interface DrawRedactionsOptions {
  * Where a region reaches the picture's own edge, it is painted out to whole
  * pixels there (`coverPictureEdge`, #1472).
  *
+ * What a blur or the blocks are made of is opaque, also where the picture
+ * is see-through (`fillBacking`, #1475).
+ *
  * Every style re-draws from the *source* rather than reading the canvas
  * back, which is what makes this correct under a rotation, a flip, a zoom
  * or a transition: the pixels sampled are the ones the region names, no
@@ -524,7 +527,7 @@ export function drawRedactions(options: DrawRedactionsOptions): void {
       if (canvas.height !== rows) canvas.height = rows
       bufferContext.filter = 'none'
       bufferContext.imageSmoothingEnabled = true
-      bufferContext.clearRect(0, 0, columns, rows)
+      fillBacking(bufferContext, columns, rows)
       // One buffer pixel per block: the downscale averages each block, and
       // the un-smoothed upscale paints it back as a flat square.
       bufferContext.drawImage(source, src.x, src.y, src.width, src.height, 0, 0, columns, rows)
@@ -624,7 +627,7 @@ function blurSource(
   if (canvas.width !== width) canvas.width = width
   if (canvas.height !== height) canvas.height = height
   context.filter = 'none'
-  context.clearRect(0, 0, width, height)
+  fillBacking(context, width, height)
   context.imageSmoothingEnabled = true
   context.drawImage(source, left, top, right - left, bottom - top, padLeft, padTop, columns, rows)
   // Rows first, then columns over the full height, so corners are filled too.
@@ -709,6 +712,19 @@ const PIXEL_EPSILON = 1e-3
 interface Buffer {
   canvas: HTMLCanvasElement
   context: CanvasRenderingContext2D
+}
+
+/**
+ * Fills a buffer that a blur or the blocks are sampled into with the default
+ * mask colour, before the picture is drawn there (#1475). Those are painted
+ * over the picture, so where a still with a transparent background made them
+ * see-through, its sharp letters stayed readable under them. The backing is
+ * in the buffer and not on the frame, so an opaque picture's region is drawn
+ * exactly as it would be without one, along its edges too.
+ */
+function fillBacking(context: CanvasRenderingContext2D, width: number, height: number): void {
+  context.fillStyle = DEFAULT_REDACTION_COLOR
+  context.fillRect(0, 0, width, height)
 }
 
 function makeBuffer(createCanvas: () => HTMLCanvasElement): Buffer | null {

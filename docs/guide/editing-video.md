@@ -363,6 +363,8 @@ A clip can hold any number of regions, and they may overlap. Every change is one
 
 **Which style to use.** Blur can be partly reversed on small text, so it is the one to avoid for anything that matters; Pixelate and Solid cannot be. Blur starts at {{DEFAULT_BLUR_STRENGTH}} source pixels of radius.
 
+**On a picture with a transparent background**, such as a logo or an exported label, a Blur or Pixelate region is opaque all over. It is drawn as if the picture lay on black, so what it covers cannot be read through the empty parts. To hide it in another colour, use Solid.
+
 The region shows in the preview as you play, and is drawn into the export, a [saved frame](preview-and-playback.md#the-frame-menu), an [Animated GIF](plugins.md#gif-export), an [Animated WebP](plugins.md#more-export-formats) and an [Animated PNG](plugins.md#more-export-formats) alike — including behind a [blurred background fill](#background-fill), which is a copy of the same picture. There are no soft edges: a mask that faded in would show what it hides while it faded.
 
 **If a blurred region cannot be drawn.** A browser without canvas filters refuses the export and the saved frame outright, naming the redaction, rather than writing out the thing you meant to hide — the same rule [colour adjustments](#colour-adjustments) follow. Switching that region to Pixelate or Solid exports anywhere, since neither needs the filter.
