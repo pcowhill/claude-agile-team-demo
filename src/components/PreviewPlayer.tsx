@@ -97,6 +97,7 @@ import type { VideoOverlay } from '../lib/videoOverlay'
 import type { RedactablePicture, RedactionRegion } from '../lib/redaction'
 import { createSourceRedactor, drawRedactions } from '../lib/redaction'
 import { createPictureClock, createPictureSpans } from '../lib/pictureTime'
+import type { PictureSpan } from '../lib/pictureTime'
 import type { SpotlightRegion } from '../lib/spotlight'
 import { drawSpotlights } from '../lib/spotlight'
 import {
@@ -1238,17 +1239,31 @@ function croppedOrientedMediaStyle(
  * on the element, `BACKDROP_BLUR_FRACTION` of the frame's shorter side in
  * cq units (the frame is the size container), so the strength matches the
  * export's frame-relative radius at any rendered size.
+ *
+ * It is a copy of the entry's own picture, so the entry's redactions go on
+ * it too, as in the export (#1480): softened, a face or a logo would still
+ * be there to see.
  */
 function BlurBackdrop({
   sourceRef,
   crop,
   orientation,
+  regions,
+  sourceTime,
+  outPoint,
 }: {
   sourceRef: RefObject<HTMLVideoElement | HTMLImageElement | null>
   crop: Crop | undefined
   orientation: Orientation | undefined
+  regions: readonly RedactionRegion[] | undefined
+  /** The element's own source time, for sources that do not clock themselves. */
+  sourceTime: number
+  /** Where the clip ends in its source (`pictureTime`). */
+  outPoint: number
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
+  const drawRef = useRef({ regions, sourceTime, outPoint })
+  drawRef.current = { regions, sourceTime, outPoint }
   useEffect(() => {
     let frame = 0
     const paint = () => {
@@ -1277,7 +1292,18 @@ function BlurBackdrop({
       )
       const rect = backdropRect(dims, { width, height })
       withLayerOrientation(context, orientation, rect, (drawRect) => {
-        drawLayerSource(context, source, crop, sourceWidth, sourceHeight, drawRect)
+        const { regions, sourceTime, outPoint } = drawRef.current
+        const draw = () => drawLayerSource(context, source, crop, sourceWidth, sourceHeight, drawRect)
+        if ((regions ?? []).length === 0) {
+          draw()
+          return
+        }
+        const at = pictureTime(source, sourceTime, outPoint)
+        // Chosen by when the drawn picture is from, as in `createPreviewRedactor`.
+        let shown: PictureSpan[] | undefined
+        if (isVideo) shown = readPictureSpans(source, readPictureClock(source), draw)
+        else draw()
+        drawRedactions({ context, source, regions, sourceTime: at, shown, crop, sourceWidth, sourceHeight, drawRect })
       })
     }
     frame = requestAnimationFrame(paint)
@@ -1321,6 +1347,10 @@ function BlurBackdrop({
  * frame being judged — while a still takes the entry's source time as a
  * prop, kept in a ref so the loop reads the current value without
  * re-subscribing every frame.
+ *
+ * Painted before it is first shown (#1480): a still comes on in the frame
+ * that puts it there, and stood bare for a frame or two while its regions
+ * waited for the loop.
  */
 function RegionOverlay({
   sourceRef,
@@ -1349,7 +1379,7 @@ function RegionOverlay({
   const nothingToDraw =
     (regions === undefined || regions.length === 0) &&
     (spotlights === undefined || spotlights.length === 0)
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (nothingToDraw) return
     let frame = 0
     const paint = () => {
@@ -1408,7 +1438,7 @@ function RegionOverlay({
         })
       })
     }
-    frame = requestAnimationFrame(paint)
+    paint()
     return () => cancelAnimationFrame(frame)
   }, [sourceRef, crop, orientation, regions, spotlights, outPoint, nothingToDraw])
   if (nothingToDraw) return null
@@ -1827,6 +1857,7 @@ function OverlayBorderLayer({
 function entryBackdrop(
   entry: TimelineEntry | undefined,
   sourceRef: RefObject<HTMLVideoElement | HTMLImageElement | null>,
+  sourceTime = 0,
 ) {
   const fill = entry?.backgroundFill
   if (entry === undefined || fill === undefined) return null
@@ -1839,7 +1870,16 @@ function entryBackdrop(
       />
     )
   }
-  return <BlurBackdrop sourceRef={sourceRef} crop={entry.crop} orientation={entry.orientation} />
+  return (
+    <BlurBackdrop
+      sourceRef={sourceRef}
+      crop={entry.crop}
+      orientation={entry.orientation}
+      regions={entry.redactions}
+      sourceTime={sourceTime}
+      outPoint={entry.outPoint}
+    />
+  )
 }
 
 /**
@@ -3887,7 +3927,7 @@ export function PreviewPlayer({
         layers: (
           <PictureLayers look={primaryLook} zoom={primaryZoom} aspect={previewAspect} testId="preview-picture-layers" />
         ),
-        backdrop: entryBackdrop(location?.entry, slotVideoRef),
+        backdrop: entryBackdrop(location?.entry, slotVideoRef, location?.sourceTime),
         redactedPicture:
           location === null
             ? null
@@ -3946,7 +3986,7 @@ export function PreviewPlayer({
           testId="preview-picture-layers-incoming"
         />
       ) : null,
-      backdrop: videoOverlap ? entryBackdrop(overlap.entry, slotVideoRef) : null,
+      backdrop: videoOverlap ? entryBackdrop(overlap.entry, slotVideoRef, overlap.sourceTime) : null,
       redactedPicture: videoOverlap
         ? entryRedactedPicture(
             overlap.entry, incomingLook, incomingZoom, slotVideoRef, overlap.sourceTime, 'preview-redacted-picture-incoming',
@@ -4077,7 +4117,7 @@ export function PreviewPlayer({
                     data-testid="preview-image-card"
                     style={withZoom(layerStyles?.outgoing, primaryZoom)}
                   >
-                    {entryBackdrop(location.entry, stillImageRef)}
+                    {entryBackdrop(location.entry, stillImageRef, location.sourceTime)}
                     <img
                       ref={stillImageRef}
                       className="preview-media"
@@ -4145,7 +4185,7 @@ export function PreviewPlayer({
                     data-testid="preview-image-incoming-card"
                     style={withZoom(layerStyles?.incoming, incomingZoom, layerStyles?.incomingClip ?? null, layerStyles?.incomingEllipse ?? null, incomingFramePolygons)}
                   >
-                    {entryBackdrop(overlap.entry, stillIncomingImageRef)}
+                    {entryBackdrop(overlap.entry, stillIncomingImageRef, overlap.sourceTime)}
                     <img
                       ref={stillIncomingImageRef}
                       className="preview-media"
@@ -4170,6 +4210,16 @@ export function PreviewPlayer({
                       zoom={incomingZoom}
                       frame={frame}
                       testId="preview-pixelate-incoming"
+                    />
+                    <RegionOverlay
+                      sourceRef={stillIncomingImageRef}
+                      crop={overlap.entry.crop}
+                      orientation={overlap.entry.orientation}
+                      regions={overlap.entry.redactions}
+                      spotlights={overlap.entry.spotlights}
+                      sourceTime={overlap.sourceTime}
+                      outPoint={overlap.entry.outPoint}
+                      testId="preview-redactions-still-incoming"
                     />
                     <PictureLayers
                       look={incomingLook}
