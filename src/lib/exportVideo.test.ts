@@ -2109,6 +2109,7 @@ function fakeComposerContext(filterSupported = true) {
       ops.push('restore')
     },
     translate: (x: number, y: number) => ops.push(`translate(${num(x)}, ${num(y)})`),
+    getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }),
     rotate: (angle: number) => ops.push(`rotate(${num((angle * 180) / Math.PI)})`),
     scale: (x: number, y: number) => ops.push(`scale(${x}, ${y})`),
     beginPath: () => {},
@@ -3717,6 +3718,7 @@ describe('a transition blends a clip with everything on it, as one picture (#146
       clearRect: () => { pixel = [0, 0, 0, 0] },
       fillRect: () => paint(parse(context.fillStyle)),
       drawImage: (source: { pixel: Pixel }) => paint(source.pixel),
+      getTransform: () => ({ a: 1, b: 0, c: 0, d: 1, e: 0, f: 0 }),
       ...Object.fromEntries(
         ['translate', 'rotate', 'scale', 'beginPath', 'closePath', 'moveTo', 'lineTo', 'rect', 'ellipse', 'clip'].map(
           (name) => [name, () => {}],
