@@ -6,8 +6,10 @@
  * its steps and through a busy page, and it can be behind, since a decoder
  * catches up after a seek or a start. Measured on a page kept busy for 40 to
  * 100 ms at a time, at 0.5× to 2×: up to 0.19 s ahead and 0.2 s behind in
- * Chromium, up to 0.24 s ahead in Firefox. A redaction read by the clock
- * alone then leaves a frame that it should cover.
+ * Chromium, up to 0.24 s ahead in Firefox. While it stands still the picture
+ * is behind too (#1488): it began before the moment the clock is at, and
+ * Chromium can hold the picture before that one for a whole Pause. A
+ * redaction read by the clock alone then leaves a frame that it should cover.
  */
 
 /** A stretch of source seconds that a picture is from or stands for, both ends included. */
@@ -74,12 +76,6 @@ export function createPictureClock(): (element: HTMLVideoElement) => number {
   }
 }
 
-/**
- * How long (seconds) after it stops or a seek lands an element may still show
- * an earlier picture: `seeked` fires before the new one is on (#276).
- */
-const SETTLE_TIME = 0.25
-
 /** Reads `PictureSpan`s off elements; see `createPictureSpans`. */
 export type PictureSpanReader = (element: HTMLVideoElement, clock: number, draw?: () => void) => PictureSpan[]
 
@@ -93,22 +89,17 @@ export type PictureSpanReader = (element: HTMLVideoElement, clock: number, draw?
  * Elsewhere it is the time around the clock. While a seek is under way the
  * element still shows the picture from before it, so that one's is kept.
  *
- * An element that stands still is on the moment its clock says, in every
- * browser: that is where the playhead was put, and what the user sees there.
+ * An element that stands still goes by the same rule (#1488), so that a
+ * redaction covers the same pictures in a Pause, in the paused Preview and in
+ * a saved frame as it does while the video plays.
  */
 export function createPictureSpans(): PictureSpanReader {
-  const seen = new WeakMap<HTMLVideoElement, { src: string; moving: number; at: number; spans: PictureSpan[]; played?: number }>()
+  const seen = new WeakMap<HTMLVideoElement, { src: string; at: number; spans: PictureSpan[]; played?: number }>()
   return (element, clock, draw) => {
     const now = performance.now()
     const time = element.currentTime
     const known = seen.get(element)
     const last = known !== undefined && known.src === element.currentSrc ? known : undefined
-    const still = element.paused && !element.seeking
-    const moving = still && last !== undefined ? last.moving : now
-    if (now - moving > SETTLE_TIME * 1000) {
-      draw?.()
-      return [{ from: time, to: time }]
-    }
     const before = shownTime(element)
     draw?.()
     const after = shownTime(element)
@@ -116,16 +107,16 @@ export function createPictureSpans(): PictureSpanReader {
     if (last !== undefined && element.seeking && !says) {
       // It went on playing from the last read until, at the latest, now.
       last.played ??= ((now - last.at) / 1000) * (element.playbackRate || 1)
-      last.moving = now
       const { played } = last
       return [...last.spans.map(({ from, to }) => ({ from, to: to + played })), { from: time, to: time + PICTURE_LEAD }]
     }
+    const latest = element.seeking ? time + PICTURE_LEAD : element.paused ? time + PICTURE_STANDS : clock
     const spans = says
       ? before <= after
         ? [{ from: before, to: after + PICTURE_STANDS }]
         : [before, after].map((shown) => ({ from: shown, to: shown + PICTURE_STANDS }))
-      : [still ? { from: time, to: time } : { from: time - PICTURE_LEAD, to: element.seeking ? time + PICTURE_LEAD : clock }]
-    seen.set(element, { src: element.currentSrc, moving, at: now, spans })
+      : [{ from: time - PICTURE_LEAD, to: latest }]
+    seen.set(element, { src: element.currentSrc, at: now, spans })
     return spans
   }
 }

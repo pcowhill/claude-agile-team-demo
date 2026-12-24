@@ -1348,13 +1348,15 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
    * it waits for its sought frame to be presented (#276) and re-seeks one
    * element across renders of different instants, so a held frame from an
    * earlier render would be the wrong picture there. The real-time export
-   * loop uses `heldVideoFrame` below.
+   * loop uses `heldVideoFrame` below. A redaction goes by the picture here
+   * too (#1488), so that a saved frame hides what the Preview hides there.
    */
   const videoFrame = (element: HTMLVideoElement): LayerFrame => ({
     source: element,
     sourceWidth: element.videoWidth,
     sourceHeight: element.videoHeight,
     time: element.currentTime,
+    shown: readSpans(element, readClock(element)),
   })
 
   /**

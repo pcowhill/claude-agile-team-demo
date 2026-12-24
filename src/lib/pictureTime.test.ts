@@ -91,15 +91,26 @@ describe('createPictureSpans (#1460)', () => {
     expect(read(video, Infinity)).toEqual([{ from: 0.95, to: 1.05 }])
   })
 
-  it('takes an element that stands still for a while at its word, and still draws', () => {
+  it('gives the picture an element stands on, however long it has stood there (#1488)', () => {
     const { video } = fake({ paused: true })
-    // The picture it stands on began before the moment it stands at.
+    // It can be the one before the moment the clock is at.
     showing(1.967)
     const read = createPictureSpans()
-    expect(read(video, 2)).toEqual([{ from: 1.967, to: expect.closeTo(1.997, 9) }])
-    now += 300
+    const standing = [{ from: 1.967, to: expect.closeTo(1.997, 9) }]
+    expect(read(video, 2)).toEqual(standing)
+    now += 5000
     let drawn = 0
-    expect(read(video, 2, () => drawn++)).toEqual([{ from: 2, to: 2 }])
+    expect(read(video, 2, () => drawn++)).toEqual(standing)
     expect(drawn).toBe(1)
+  })
+
+  it('counts a picture back from a clock that stands still, where the browser does not say (Firefox, #1488)', () => {
+    const { video } = fake({ paused: true })
+    showing(0)
+    const read = createPictureSpans()
+    for (const wait of [0, 5000]) {
+      now += wait
+      expect(read(video, 2)).toEqual([{ from: 1.95, to: 2.03 }])
+    }
   })
 })
