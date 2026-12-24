@@ -3939,6 +3939,168 @@ describe('a Cancel during the export\'s setup takes effect at once (#1223)', () 
   })
 })
 
+// The whole frame loop, on a clock the test holds: what it draws on a tick
+// that lands past a clip's end or the video's, as a busy page's does.
+describe('a tick past the end draws the last moment before it (#1457)', () => {
+  /** A colour nothing else in these frames is drawn in. */
+  const REDACTION = '#ff0000'
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+    vi.unstubAllGlobals()
+  })
+
+  const redactedFor = (seconds: number) => [
+    { id: 'r', left: 0, top: 0, width: 100, height: 100, start: 0, end: seconds, style: 'solid', color: REDACTION },
+  ] as unknown as NonNullable<TimelineState['entries'][number]['redactions']>
+
+  const still = (id: string, seconds: number): TimelineState['entries'][number] => ({
+    id, clipId: 'photo', name: 'photo.png', kind: 'image', url: 'blob:photo',
+    duration: seconds, inPoint: 0, outPoint: seconds, redactions: redactedFor(seconds),
+  })
+  const clip = (id: string, seconds: number): TimelineState['entries'][number] => ({
+    id, clipId: 'take', name: 'take.webm', url: 'blob:take',
+    duration: 6, inPoint: 0, outPoint: seconds, redactions: redactedFor(seconds),
+  })
+
+  /** A replay element that plays on the test's clock, named by the second it shows. */
+  const fakeClip = (now: () => number) => {
+    const element = document.createElement('video')
+    let from = 0
+    let since: number | null = null
+    let src = ''
+    const time = () => from + (since === null ? 0 : (now() - since) / 1000)
+    const later = (name: string) => queueMicrotask(() => element.dispatchEvent(new Event(name)))
+    Object.defineProperties(element, {
+      readyState: { get: () => HTMLMediaElement.HAVE_ENOUGH_DATA },
+      videoWidth: { get: () => 320 },
+      videoHeight: { get: () => 180 },
+      paused: { get: () => since === null },
+      src: { get: () => src, set: (value: string) => { src = value; from = 0; since = null; later('loadedmetadata') } },
+      currentSrc: { get: () => src },
+      currentTime: {
+        get: time,
+        set: (value: number) => { from = value; if (since !== null) since = now(); later('seeked') },
+      },
+      play: { value: () => { since ??= now(); return Promise.resolve() } },
+      pause: { value: () => { from = time(); since = null } },
+      load: { value: () => {} },
+      tag: { get: () => `live at ${time().toFixed(2)}` },
+    })
+    return element
+  }
+
+  /**
+   * Exports `timeline`, the page answering at each of `ticks` (ms from the
+   * first one asked for in its entry), and returns what each frame drew.
+   */
+  const framesAt = async (timeline: TimelineState, ticks: number[], range?: { start: number; end: number }) => {
+    let now = 0
+    vi.spyOn(performance, 'now').mockImplementation(() => now)
+    const waiting: (() => void)[] = []
+    vi.stubGlobal('requestAnimationFrame', (callback: () => void) => waiting.push(callback))
+    vi.stubGlobal('cancelAnimationFrame', () => {})
+    const contexts = new Map<unknown, ReturnType<typeof fakeComposerContext>>()
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (this: HTMLCanvasElement) {
+      if (!contexts.has(this)) {
+        const made = fakeComposerContext()
+        made.context.fillText = (text: string) => made.ops.push(`text(${text})`)
+        contexts.set(this, made)
+      }
+      return contexts.get(this)!.context as never
+    })
+    const frames: { time: number; ops: string[] }[] = []
+    const image = () => {
+      const photo = { naturalWidth: 320, naturalHeight: 180, tag: 'photo', onload: null as null | (() => void) }
+      Object.defineProperty(photo, 'src', { set: () => queueMicrotask(() => photo.onload?.()) })
+      return photo as unknown as HTMLImageElement
+    }
+    const exported = exportTimeline(timeline, {
+      range,
+      createVideo: () => fakeClip(() => now),
+      createImage: image,
+      sink: {
+        frame: (canvas: HTMLCanvasElement, time: number) => {
+          const { ops } = contexts.get(canvas)!
+          frames.push({ time, ops: ops.splice(0) })
+        },
+        finish: () => Promise.resolve(new Blob()),
+      } as never,
+    })
+    let started = now
+    let left = [...ticks]
+    let done = false
+    void exported.finally(() => (done = true))
+    while (!done) {
+      await new Promise((resolve) => setTimeout(resolve, 0))
+      const tick = waiting.shift()
+      if (tick === undefined) continue
+      if (left.length === 0) {
+        // The next entry: its own ticks, on from here.
+        left = [...ticks]
+        started = now
+      }
+      now = started + left.shift()!
+      tick()
+    }
+    await exported
+    return frames
+  }
+  const covered = (frame: { ops: string[] }) => frame.ops.some((op) => op.startsWith(`fill(${REDACTION}`))
+  /** The second of the clip a frame shows, from the live element or, held, the one before it. */
+  const live = (frame: { ops: string[] }) => frame.ops.find((op) => op.startsWith('draw(live at'))?.slice(13, 17)
+
+  const sequence = (entries: TimelineState['entries']): TimelineState => ({ entries, transitions: [], zooms: [], texts: [] })
+
+  it('a still keeps its redaction, at a cut and at the end of the video', async () => {
+    const frames = await framesAt(sequence([still('a', 1), still('b', 1)]), [500, 1150])
+    expect(frames.map(({ time }) => time)).toEqual([0.5, 1.15, 1.5, 2.15])
+    expect(frames.map(covered)).toEqual([true, true, true, true])
+  })
+
+  it('a clip keeps its redaction, and shows no picture from after its Out point', async () => {
+    const frames = await framesAt(sequence([clip('a', 1), clip('b', 1)]), [500, 900, 1150])
+    // Each entry is drawn once as it is cued, then on its three ticks.
+    expect(frames.map(covered)).toEqual(Array(8).fill(true))
+    expect(frames.map(live)).toEqual(['0.00', '0.50', '0.90', undefined, '0.00', '0.50', '0.90', undefined])
+  })
+
+  it('a clip held on its own end keeps its redaction for the whole pause', async () => {
+    const paused = { ...sequence([clip('a', 1)]), remaps: [{ id: 'p', entryId: 'a', kind: 'pause', at: 1, hold: 1 }] }
+    const frames = await framesAt(paused as unknown as TimelineState, [500, 1000, 1300, 1700, 2300])
+    expect(frames.length).toBeGreaterThan(4)
+    expect(frames.map(covered)).toEqual(frames.map(() => true))
+  })
+
+  it('a range that ends inside a clip shows nothing from after it', async () => {
+    const frames = await framesAt(sequence([clip('a', 4)]), [500, 900, 1150], { start: 0, end: 1 })
+    expect(frames.map(live)).toEqual(['0.00', '0.50', '0.90', undefined])
+  })
+
+  it('an overlay and a text that last to the end are on the last frame', async () => {
+    const timeline = {
+      ...sequence([{ ...still('a', 1), redactions: undefined }]),
+      texts: [{ ...DEFAULT_TEXT, id: 't', content: 'Bye', offset: 0, duration: 1 }],
+      videoOverlays: [
+        {
+          id: 'o', clipId: 'take', name: 'take.webm', url: 'blob:take', duration: 6, inPoint: 0, outPoint: 1,
+          offset: 0, x: 0, y: 0, width: 0.5, height: 0.5, volume: 1, muted: true,
+        },
+      ],
+    } as unknown as TimelineState
+    const frames = await framesAt(timeline, [500, 900, 1150])
+    // The photo, then the overlay: the element itself while it is inside its
+    // trim, and its last picture (a canvas, read as `source`) after.
+    const draws = frames.map(({ ops }) => ops.filter((op) => op.startsWith('draw(')).map((op) => op.split(',')[0]))
+    expect(draws).toEqual([
+      ['draw(photo', 'draw(live at 0.50'],
+      ['draw(photo', 'draw(live at 0.90'],
+      ['draw(photo', 'draw(source'],
+    ])
+    expect(frames.map(({ ops }) => ops.some((op) => op === 'text(Bye)'))).toEqual([true, true, true])
+  })
+})
+
 describe('frame composition of still overlay layers (#295)', () => {
   const baseEntry = {
     id: 'e1',

@@ -2133,7 +2133,9 @@ const TRACKING_JUMP = 8
  * 176-196, 14 frames`. A stretch ends at a frame without a band, or where
  * the band jumps further than a roll takes it from one frame to the next.
  * A good file has two, one per burst. A stray banded frame is a third,
- * which says where it is and which burst's rows it shows (#991).
+ * which says where it is and which burst's rows it shows. That is how the
+ * frame the export drew past the end of the video was found: the burst
+ * from 4.0 s has a band too, on rows of the first burst's (#991, #1457).
  */
 function bandedStretches(frames: readonly { time: number; peak: number; centre: number }[]): string[] {
   const stretches: { time: number; centre: number }[][] = []
@@ -2416,25 +2418,21 @@ test.describe("VHS's tracking band (#870)", () => {
     }
     // Every frame of the file: the export is a real-time recording at 30
     // frames a second, so a 1/60 s grid visits each one (#370).
-    const scanBands = async () => {
-      const scan = await scanExportedFrames(page, exported, strips, 1 / 60)
-      const frames = scan.frames.map((frame) => {
-        const rows = Object.entries(frame.bands).map(([row, { r, g, b }]) => ({ row: Number(row) + 1, value: (r + g + b) / 3 }))
-        const median = rows.map(({ value }) => value).sort((a, b) => a - b)[Math.floor(rows.length / 2)]
-        const peak = Math.max(...rows.map(({ value }) => value - median))
-        let weight = 0
-        let moment = 0
-        for (const { row, value } of rows) {
-          const extra = value - median
-          if (extra < peak / 3) continue
-          weight += extra
-          moment += extra * row
-        }
-        return { time: frame.time, peak, centre: moment / weight }
-      })
-      return { size: `${scan.width}x${scan.height}`, frames }
-    }
-    const { size, frames } = await scanBands()
+    const scan = await scanExportedFrames(page, exported, strips, 1 / 60)
+    const frames = scan.frames.map((frame) => {
+      const rows = Object.entries(frame.bands).map(([row, { r, g, b }]) => ({ row: Number(row) + 1, value: (r + g + b) / 3 }))
+      const median = rows.map(({ value }) => value).sort((a, b) => a - b)[Math.floor(rows.length / 2)]
+      const peak = Math.max(...rows.map(({ value }) => value - median))
+      let weight = 0
+      let moment = 0
+      for (const { row, value } of rows) {
+        const extra = value - median
+        if (extra < peak / 3) continue
+        weight += extra
+        moment += extra * row
+      }
+      return { time: frame.time, peak, centre: moment / weight }
+    })
     const banded = frames.filter(({ peak }) => peak > TRACKING_WEBM_SEEN)
     const matches = steps.map(({ step, centre }) => ({
       step,
@@ -2442,7 +2440,7 @@ test.describe("VHS's tracking band (#870)", () => {
       nearest: Math.min(...banded.map((frame) => Math.abs(frame.centre - centre))),
     }))
     const report = {
-      size,
+      size: `${scan.width}x${scan.height}`,
       frames: frames.length,
       banded: banded.length,
       stretches: bandedStretches(frames),
@@ -2467,22 +2465,10 @@ test.describe("VHS's tracking band (#870)", () => {
     expect(secondBurst.length, 'frames banded in the second burst').toBeGreaterThan(0)
     const lastOfFirst = Math.max(...firstBurst.map(({ time }) => time))
     const firstOfSecond = Math.min(...secondBurst.map(({ time }) => time))
-    const between = frames.filter(
-      ({ time, peak }) => time > lastOfFirst && time < firstOfSecond && peak <= TRACKING_WEBM_SEEN,
-    ).length
-    if (between <= 30) {
-      // Seen in Firefox CI only, and not in 60 repeats (#991): some frame shows
-      // a burst's band out of its turn. A second scan of the same file says
-      // whether that frame is in the file or was the scan's misreading.
-      console.log(
-        `[${testInfo.project.name}] vhs tracking band export, scanned again (#991): ${JSON.stringify({
-          lastOfFirst,
-          firstOfSecond,
-          stretches: bandedStretches((await scanBands()).frames),
-        })}`,
-      )
-    }
-    expect(between, 'frames without a band between the bursts').toBeGreaterThan(30)
+    expect(
+      frames.filter(({ time, peak }) => time > lastOfFirst && time < firstOfSecond && peak <= TRACKING_WEBM_SEEN).length,
+      'frames without a band between the bursts',
+    ).toBeGreaterThan(30)
     // Most of the preview's six steps are in the file at their own rows:
     // a step's band is 2 rows from the next one's, so a match within one
     // row is that step and not its neighbour (see TRACKING_WEBM_STEPS).

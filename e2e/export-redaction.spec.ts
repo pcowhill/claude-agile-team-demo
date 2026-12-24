@@ -1,8 +1,9 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
-import { sampleExportedFrame, sampleExportedGrid } from './decodedFrame'
+import { sampleExportedFrame, sampleExportedGrid, scanExportedFrames } from './decodedFrame'
 import type { SampleRect } from './decodedFrame'
 import { openPicture } from './pictureDisclosure'
+import { openRowMenu } from './timelineRowMenu'
 
 type Page = import('@playwright/test').Page
 
@@ -249,6 +250,55 @@ test('each style hides its region inside its window, and nothing outside it (#49
   expect(spread(blockOutside.cells)).toBeGreaterThan(60)
   const blurOutside = await sampleExportedFrame(page, exported, outside, blurGreenSide)
   expect(blurOutside.b).toBeLessThan(25)
+})
+
+/**
+ * The export draws on wall-clock ticks, so the one that ends a clip can land
+ * after its Out point, where the redaction's window has closed and the
+ * picture is trimmed away (#1457). A busy page makes that likely: blocked
+ * for 40 ms at a time, 8 of 9 exports of this project had uncovered frames
+ * at a cut before the fix.
+ */
+test('a redaction that lasts a whole clip covers every frame of it, at cuts too, on a busy page (#1457)', async ({
+  page,
+  context,
+}) => {
+  test.setTimeout(120_000)
+  await page.goto('./')
+  await placeBandedClip(page, 1)
+  await openPicture(page, POSITION)
+  const region = await addRegion(page, POSITION)
+  await setRegion(page, POSITION, region, {
+    style: 'Solid',
+    left: 0,
+    top: 0,
+    width: 100,
+    height: 100,
+    start: 0,
+    end: 1,
+    colour: '#000000',
+  })
+  for (let copy = 0; copy < 5; copy++) {
+    const menu = await openRowMenu(page, POSITION)
+    await menu.getByRole('menuitem', { name: 'Duplicate', exact: true }).click()
+  }
+  await expect(page.getByTestId('timeline-total')).toHaveText('0:06')
+
+  await page.evaluate(() => {
+    setInterval(() => {
+      const from = performance.now()
+      while (performance.now() - from < 40);
+    }, 80)
+  })
+  const exported = await exportProject(page)
+
+  // Read on a page of its own: the first one is still busy.
+  const reader = await context.newPage()
+  const whole: SampleRect = { x: 0, y: 0, width: 1, height: 1 }
+  const scan = await scanExportedFrames(reader, exported, { whole }, 1 / 60)
+  expect(scan.duration).toBeGreaterThan(5.5)
+  const uncovered = scan.frames.filter(({ bands }) => bands.whole.g > 20 || bands.whole.b > 20)
+  expect(uncovered, 'frames that show the clip').toEqual([])
 })
 
 test('a region lands on the same source pixels through a rotation and a crop (#492)', async ({

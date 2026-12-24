@@ -1262,10 +1262,19 @@ export interface FrameComposer {
     entryIndex: number,
     sequenceTime: number,
     overlay?: OverlayFrame | null,
+    /** Draw every video overlay's last picture, not what its element shows by now (#1457). */
+    holdOverlays?: boolean,
   ) => void
   videoFrame: (element: HTMLVideoElement) => LayerFrame
   /** `videoFrame`, holding the last good picture across a stall (#635). */
   heldVideoFrame: (element: HTMLVideoElement) => LayerFrame
+  /**
+   * The picture `heldVideoFrame` last drew from the element's current
+   * source, at the source time it was taken, whatever the element shows by
+   * now; null when it has drawn none. For a tick that lands past a clip's
+   * end (#1457).
+   */
+  lastVideoFrame: (element: HTMLVideoElement) => LayerFrame | null
   stillFrame: (entry: TimelineEntry, time: number) => LayerFrame
   /**
    * Copies each overlay replay element's current picture into its stand-in
@@ -1336,6 +1345,12 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
       sourceHeight: picture.height,
       time: element.currentTime,
     }
+  }
+
+  const lastVideoFrame = (element: HTMLVideoElement): LayerFrame | null => {
+    const held = heldPicture(element)
+    if (held === null) return null
+    return { source: held.source, sourceWidth: held.width, sourceHeight: held.height, time: held.time }
   }
 
   /**
@@ -1628,7 +1643,7 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
    */
   const standIns = new Map<
     HTMLVideoElement,
-    { canvas: HTMLCanvasElement; context: CanvasRenderingContext2D; src: string }
+    { canvas: HTMLCanvasElement; context: CanvasRenderingContext2D; src: string; time: number }
   >()
 
   /**
@@ -1659,6 +1674,15 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
     const image = stillSources.get(layer.url)
     if (image === undefined || image.naturalWidth === 0 || image.naturalHeight === 0) return null
     return { source: image, width: image.naturalWidth, height: image.naturalHeight }
+  }
+
+  /** The last picture `replayPicture` drew from the element's current source, and its source time. */
+  const heldPicture = (
+    element: HTMLVideoElement,
+  ): { source: CanvasImageSource; width: number; height: number; time: number } | null => {
+    const standIn = standIns.get(element)
+    if (standIn === undefined || standIn.src !== element.currentSrc) return null
+    return { source: standIn.canvas, width: standIn.canvas.width, height: standIn.canvas.height, time: standIn.time }
   }
 
   /**
@@ -1701,20 +1725,15 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
             height: element.videoHeight,
           }
         }
-        standIn = { canvas, context: standInContext, src: element.currentSrc }
+        standIn = { canvas, context: standInContext, src: element.currentSrc, time: element.currentTime }
         standIns.set(element, standIn)
       }
       standIn.context.drawImage(element, 0, 0, standIn.canvas.width, standIn.canvas.height)
       standIn.src = element.currentSrc
+      standIn.time = element.currentTime
       return { source: element, width: element.videoWidth, height: element.videoHeight }
     }
-    const standIn = standIns.get(element)
-    if (standIn === undefined || standIn.src !== element.currentSrc) return null
-    return {
-      source: standIn.canvas,
-      width: standIn.canvas.width,
-      height: standIn.canvas.height,
-    }
+    return heldPicture(element)
   }
 
   /**
@@ -1756,6 +1775,7 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
     entryIndex: number,
     sequenceTime: number,
     overlay: OverlayFrame | null = null,
+    holdOverlays = false,
   ) => {
     context.fillStyle = '#000'
     context.fillRect(0, 0, width, height)
@@ -2178,7 +2198,11 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
           ? overlayStillPicture(layer)
           : element === null
             ? null
-            : replayPicture(element)
+            : // Past its Out point, or the exported window's end, an
+              // element shows picture that is not in the video: the last
+              // one from before is drawn instead (#1457).
+              ((holdOverlays || element.currentTime > layer.outPoint ? heldPicture(element) : null) ??
+              replayPicture(element))
         if (picture === null) continue
         // The overlay's orientation (#233): the oriented shape letterboxes
         // within the placement rectangle — the preview's swapped media box
@@ -2399,7 +2423,7 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
     drawSequenceFade(context, sequenceFadeAlphaAt(timeline, sequenceTime, sequenceTotal), width, height)
   }
 
-  return { drawFrame, videoFrame, heldVideoFrame, stillFrame, holdOverlayFrames }
+  return { drawFrame, videoFrame, heldVideoFrame, lastVideoFrame, stillFrame, holdOverlayFrames }
 }
 
 /**
@@ -3145,6 +3169,14 @@ export function syncAudioTwin(replay: AudioTwinSource, twin: AudioTwinElement): 
 export const OUT_POINT_EPSILON = 0.02
 
 /**
+ * How far inside an entry's end, or the exported window's, the export draws
+ * a tick that lands on or past it (#1457). Every window in the model leaves
+ * its end out, so at the end itself a redaction, a text or an overlay that
+ * lasts to it is already gone. A millisecond is far less than a frame.
+ */
+export const LAST_INSTANT = 0.001
+
+/**
  * Tolerance (seconds) between the incoming replay element's clock and the
  * source position the remapped mapping expects during a transition overlap
  * (#144) — the export-side twin of the preview's constant (#141): with the
@@ -3801,7 +3833,7 @@ export async function exportTimeline(
     }
   }
 
-  const { drawFrame, heldVideoFrame, stillFrame, holdOverlayFrames } = createFrameComposer({
+  const { drawFrame, heldVideoFrame, lastVideoFrame, stillFrame, holdOverlayFrames } = createFrameComposer({
     context,
     width,
     height,
@@ -4031,6 +4063,19 @@ export async function exportTimeline(
           ? 0
           : next.inPoint +
             remapPlaybackAt(effectiveDuration(next), remapsForEntry(timeline, next.id), overlap.duration).sourceTime
+      // The last moment of the entry that is drawn, in output seconds into
+      // it (#1457): just inside its own end or the window's, whichever is
+      // first. Ticks run on the wall clock, so the one that ends the entry
+      // can land past that end, where the picture is trimmed away and every
+      // redaction, text and overlay that lasts to the end is already gone.
+      const lastInto = Math.min(outDuration, windowEnd - startTime) - LAST_INSTANT
+      // The same for a clip, whose picture follows its element's own clock:
+      // past its Out point or the window's end, the last picture from before.
+      const clipFrame = (element: HTMLVideoElement, clip: TimelineEntry, pastWindow: boolean): LayerFrame => {
+        const past = pastWindow || element.currentTime > clip.outPoint
+        const frame = (past ? lastVideoFrame(element) : null) ?? heldVideoFrame(element)
+        return { ...frame, time: Math.min(frame.time, clip.outPoint - LAST_INSTANT) }
+      }
       // The frame loop's latest output position into the entry, read by the
       // engage closure below (it fires on a later metadata load).
       let lastOutputInto = 0
@@ -4094,6 +4139,7 @@ export async function exportTimeline(
           }
           lastOutputInto = outputInto
           const sequenceTime = startTime + outputInto
+          const pastWindow = sequenceTime > windowEnd
           // The shared mix factor at this frame — ducking (#241) and the end
           // fades' sound (#1234): every gain set in this tick — entry audio,
           // the transition's incoming side, overlay layers — rides it, and
@@ -4173,7 +4219,7 @@ export async function exportTimeline(
                   next.cleanUpHz,
                 )
                 overlayFrame = {
-                  layer: heldVideoFrame(secondary),
+                  layer: clipFrame(secondary, next, pastWindow),
                   index: index + 1,
                   type: overlap.type,
                   progress,
@@ -4191,11 +4237,14 @@ export async function exportTimeline(
           }
           // A still's layer time is its clock read above (inPoint + output
           // elapsed — stills carry no remaps); a video draws its element.
+          // Neither is drawn from past the end (`lastInto`).
+          const drawnInto = Math.min(outputInto, lastInto)
           drawFrame(
-            still ? stillFrame(entry, entry.inPoint + outputInto) : heldVideoFrame(primary),
+            still ? stillFrame(entry, entry.inPoint + drawnInto) : clipFrame(primary, entry, pastWindow),
             index,
-            sequenceTime,
+            startTime + drawnInto,
             overlayFrame,
+            pastWindow,
           )
           // A frame sink (#198) sees exactly what the recorder would have:
           // the same canvas, right after the same composition.
