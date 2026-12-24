@@ -700,14 +700,12 @@ function redactsUnderLook(
  */
 function RedactedPicture({
   sourceRef,
-  crop,
   regions,
   sourceTime,
   style,
   testId,
 }: {
   sourceRef: RefObject<HTMLVideoElement | HTMLImageElement | null>
-  crop: Crop | undefined
   regions: readonly RedactionRegion[] | undefined
   /** The element's own source time, for sources that do not clock themselves. */
   sourceTime: number
@@ -717,8 +715,8 @@ function RedactedPicture({
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const redactRef = useRef<ReturnType<typeof createSourceRedactor> | null>(null)
-  const drawRef = useRef({ crop, regions, sourceTime })
-  drawRef.current = { crop, regions, sourceTime }
+  const drawRef = useRef({ regions, sourceTime })
+  drawRef.current = { regions, sourceTime }
   useLayoutEffect(() => {
     let paintFrame = 0
     const paint = () => {
@@ -733,11 +731,11 @@ function RedactedPicture({
       if (width <= 0 || height <= 0) return
       const context = canvas.getContext('2d')
       if (context === null) return
-      const { crop, regions, sourceTime } = drawRef.current
+      const { regions, sourceTime } = drawRef.current
       redactRef.current ??= createSourceRedactor()
       const picture = redactRef.current(
         { source, width, height },
-        { regions, crop, sourceTime: isVideo ? source.currentTime : sourceTime },
+        { regions, sourceTime: isVideo ? source.currentTime : sourceTime },
       )
       if (canvas.width !== picture.width) canvas.width = picture.width
       if (canvas.height !== picture.height) canvas.height = picture.height
@@ -845,7 +843,7 @@ function PixelateLayer({
       redactRef.current ??= createSourceRedactor()
       const picture = redactRef.current(
         { source, width: sourceWidth, height: sourceHeight },
-        { regions, crop, sourceTime: isVideo ? source.currentTime : sourceTime },
+        { regions, sourceTime: isVideo ? source.currentTime : sourceTime },
       )
       const small = pixelatedCard(
         card,
@@ -1014,7 +1012,7 @@ function OverlayPixelateLayer({
       redactRef.current ??= createSourceRedactor()
       const picture = redactRef.current(
         { source, width: sourceWidth, height: sourceHeight },
-        { regions, crop, sourceTime: isVideo ? source.currentTime : sourceTime },
+        { regions, sourceTime: isVideo ? source.currentTime : sourceTime },
       )
       const small = pixelatedCard(
         area,
@@ -3739,7 +3737,6 @@ export function PreviewPlayer({
     redactsUnderLook(look, entry.redactions, previewPixelateGrid(look, frame) !== null) ? (
       <RedactedPicture
         sourceRef={sourceRef}
-        crop={entry.crop}
         regions={entry.redactions}
         sourceTime={sourceTime}
         style={entryPictureStyle(entry, look, zoom)}
@@ -4232,7 +4229,6 @@ export function PreviewPlayer({
                       {redacted && (
                         <RedactedPicture
                           sourceRef={overlayMediaRef(overlay.id)}
-                          crop={overlay.crop}
                           regions={overlay.redactions}
                           sourceTime={overlayTime}
                           style={withLookFilter(pictureStyle, lookStyles.filter)}

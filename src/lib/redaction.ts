@@ -596,6 +596,10 @@ const REDACTED_COPY_SIDE = 4096
  * where it lies, does not cover it. The caller still calls that after the
  * effect, so the region itself stays sharp.
  *
+ * A region is drawn whole, also where the picture is cropped (#1468): a crop
+ * that ends between two pixels still shows some of the pixel past its edge,
+ * and an effect moved that line of the hidden picture out beside the region.
+ *
  * The returned function gives the picture back as it is when no region
  * covers it now. The copy is one canvas, valid until the next call.
  */
@@ -603,7 +607,7 @@ export function createSourceRedactor(
   createCanvas: () => HTMLCanvasElement = () => document.createElement('canvas'),
 ): (
   picture: RedactablePicture,
-  options: Pick<DrawRedactionsOptions, 'regions' | 'sourceTime' | 'crop' | 'blurSupported'>,
+  options: Pick<DrawRedactionsOptions, 'regions' | 'sourceTime' | 'blurSupported'>,
 ) => RedactablePicture {
   let canvas: HTMLCanvasElement | null = null
   return (picture, options) => {
@@ -628,7 +632,8 @@ export function createSourceRedactor(
       source,
       sourceWidth,
       sourceHeight,
-      drawRect: cropSourceRect(options.crop, { width, height }),
+      crop: undefined,
+      drawRect: { x: 0, y: 0, width, height },
       createCanvas,
     })
     return copy

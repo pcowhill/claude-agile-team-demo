@@ -384,7 +384,7 @@ describe('createSourceRedactor (#1479)', () => {
     return { made, createCanvas }
   }
   const picture = { source: {} as CanvasImageSource, width: 1000, height: 500 }
-  const now = { sourceTime: 2, crop: undefined, blurSupported: true }
+  const now = { sourceTime: 2, blurSupported: true }
 
   it('gives the picture itself back when no region covers it now, and makes no canvas', () => {
     const { made, createCanvas } = recordingCanvases()
@@ -406,12 +406,6 @@ describe('createSourceRedactor (#1479)', () => {
     expect(calls).toContain('fillRect(250,125,500,250)')
     expect(redact(picture, { ...now, regions: [region()] }).source).toBe(first.source)
     expect(made).toHaveLength(1)
-  })
-
-  it('keeps a region on its own pixels under a crop, cut to what the crop keeps', () => {
-    const { made, createCanvas } = recordingCanvases()
-    createSourceRedactor(createCanvas)(picture, { ...now, crop: { left: 0.5 }, regions: [region()] })
-    expect(made[0].calls).toContain('fillRect(500,125,250,250)')
   })
 
   it('copies a very large picture smaller, its regions with it', () => {
