@@ -255,7 +255,7 @@ function matroskaTracks(bytes: Uint8Array): Pick<ContainerInfo, 'video' | 'audio
 // ---------------------------------------------------------------------------
 // MP4 / MOV (ISO base media file format, and QuickTime before it)
 
-interface Box {
+export interface Box {
   type: string
   /** Offset of the box's first byte. */
   start: number
@@ -269,7 +269,7 @@ function fourcc(bytes: Uint8Array, at: number): string {
   return String.fromCharCode(...bytes.subarray(at, at + 4))
 }
 
-function u32(bytes: Uint8Array, at: number): number {
+export function u32(bytes: Uint8Array, at: number): number {
   return ((bytes[at] << 24) >>> 0) + (bytes[at + 1] << 16) + (bytes[at + 2] << 8) + bytes[at + 3]
 }
 
@@ -278,7 +278,7 @@ function u16(bytes: Uint8Array, at: number): number {
 }
 
 /** A box header in `bytes` at `at`, its size resolved; null if cut off. */
-function boxAt(bytes: Uint8Array, at: number, limit: number): Box | null {
+export function boxAt(bytes: Uint8Array, at: number, limit: number): Box | null {
   if (at + 8 > bytes.length) return null
   let size = u32(bytes, at)
   const type = fourcc(bytes, at + 4)
@@ -295,7 +295,7 @@ function boxAt(bytes: Uint8Array, at: number, limit: number): Box | null {
 }
 
 /** The boxes inside `bytes[start, end)`; throws if one runs past the end. */
-function mp4Children(bytes: Uint8Array, start: number, end: number): Box[] {
+export function mp4Children(bytes: Uint8Array, start: number, end: number): Box[] {
   const out: Box[] = []
   for (let pos = start; pos + 8 <= end; ) {
     const box = boxAt(bytes, pos, end)
@@ -306,7 +306,7 @@ function mp4Children(bytes: Uint8Array, start: number, end: number): Box[] {
   return out
 }
 
-function child(bytes: Uint8Array, parent: Box | undefined, type: string): Box | undefined {
+export function child(bytes: Uint8Array, parent: Box | undefined, type: string): Box | undefined {
   return parent === undefined ? undefined : mp4Children(bytes, parent.data, parent.end).find((b) => b.type === type)
 }
 
