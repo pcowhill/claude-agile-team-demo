@@ -28,6 +28,13 @@ type Page = import('@playwright/test').Page
 const NAME = 'trim-colours.webm'
 /** Ten pictures a second, green from 2 to 3 s (`redaction-every-layer.spec.ts` says how it was made). */
 const TEN = 'ten-a-second.webm'
+/**
+ * One picture a second, the one from 2 s green: a screen recording can have
+ * pictures that stand this long, while nothing moves. Made with `ffmpeg -f lavfi
+ * -i "color=red:s=320x180:r=1:d=5" -vf "drawbox=t=fill:color=0x00ff00:enable='between(t,1.5,2.5)',
+ * drawbox=t=fill:color=0x0000ff:enable='gt(t,2.5)'" -c:v libvpx -b:v 200k -r 1 one-a-second.webm`.
+ */
+const ONE = 'one-a-second.webm'
 const SLATE = 'Color slate at position 1'
 const OVERLAY = `overlay ${NAME} at position 1`
 
@@ -284,6 +291,8 @@ for (const { name, end, at, what } of [
   { name: NAME, end: 3.98, at: 3.99, what: 'thirty pictures a second (#1488)' },
   // The last green one is from 2.9 s, and stands to 3 s.
   { name: TEN, end: 2.92, at: 2.98, what: 'ten pictures a second (#1500)' },
+  // The green one stands from 2 to 3 s.
+  { name: ONE, end: 2.2, at: 2.9, what: 'one picture a second (#1506)' },
 ]) {
   test(`a redaction covers a clip and an overlay for a whole Pause just past its end, at ${what}`, async ({ page }) => {
     test.setTimeout(120_000)
@@ -299,12 +308,43 @@ for (const { name, end, at, what } of [
       clip: { x: 0.1, y: 0.2, width: 0.3, height: 0.6 },
       overlay: { x: 0.6, y: 0.45, width: 0.3, height: 0.1 },
     }, 1 / 60)
-    expect(scan.duration).toBeGreaterThan(3.4)
+    // Firefox can skip half a second of the one-a-second clip after the Pause (#1510).
+    expect(scan.duration).toBeGreaterThan(name === ONE ? 3 : 3.4)
     for (const part of ['clip', 'overlay'] as const) {
       expectNoGreen(scan.frames.map(({ time, bands }) => ({ time, ...bands[part] })), `the ${part}`)
     }
   })
 }
+
+test('a redaction covers the last picture of a clip and of an overlay that play at 8× from its end on (#1508)', async ({ page, browserName }) => {
+  test.setTimeout(120_000)
+  await coverTheGreen(page, 2.2, ONE)
+  const overlay = `overlay ${ONE} at position 1`
+  await setField(page, `Start time of ${overlay} in seconds`, 0)
+  for (const position of [`${ONE} at position 1`, overlay]) {
+    await chooseEffect(page, position, 'Speed segment')
+    await setField(page, `Speed segment 1 end of ${position} in seconds`, 3.1)
+    await setField(page, `Speed segment 1 start of ${position} in seconds`, 1)
+    await setField(page, `Speed segment 1 factor of ${position}`, 8)
+  }
+  // 1 s at 1×, and 2.1 s at 8×: 0.1 s of it is the green picture, past its region.
+  await expect(page.getByTestId('timeline-total')).toHaveText('0:01')
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Export Project…' }).click()
+  await page.getByRole('button', { name: 'Export', exact: true }).click()
+  const scan = await scanExportedFrames(page, await readFile(await (await downloadPromise).path()), {
+    clip: { x: 0.1, y: 0.2, width: 0.3, height: 0.6 },
+    overlay: { x: 0.6, y: 0.45, width: 0.3, height: 0.1 },
+  }, 1 / 60)
+  expect(scan.duration).toBeGreaterThan(1.1)
+  for (const part of ['clip', 'overlay'] as const) {
+    const colours = scan.frames.map(({ time, bands }) => ({ time, ...bands[part] }))
+    // In Firefox the green picture stays on to the end of the clip (#1511), so all of that is covered.
+    if (browserName === 'chromium') expectNoGreen(colours, `the ${part}`)
+    expect(colours.filter(({ g }) => g > 40), `green in the ${part}`).toEqual([])
+    expect(colours.filter(({ r }) => r > 120).length, `red in the ${part}`).toBeGreaterThan(20)
+  }
+})
 
 /** The mean colour of the middle of a PNG, off the Preview's rounded border. */
 async function middle(page: Page, png: Buffer): Promise<BandAverage> {
@@ -366,6 +406,7 @@ for (const { kind, name, end, last, after, what } of (['clip', 'overlay'] as con
   { kind, name: NAME, end: 3.98, last: 3.99, after: 4.05, what: '(#1488)' },
   // The last green picture is from 2.9 s, and stands to 3 s.
   { kind, name: TEN, end: 2.92, last: 2.98, after: 3.1, what: 'at ten pictures a second (#1496)' },
+  { kind, name: ONE, end: 2.2, last: 2.9, after: 3.1, what: 'at one picture a second (#1506)' },
 ])) {
   test(`the paused Preview and a saved frame hide the same picture of a redacted ${kind}, just past the region ${what}`, async ({
     page,

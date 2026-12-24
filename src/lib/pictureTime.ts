@@ -37,14 +37,18 @@ const PICTURE_LEAD = 0.05
 const PICTURE_STANDS = 0.03
 
 /**
- * How far (seconds, at 1×) from the clock a picture is still believed to be
- * the one on show. Past that, what the browser says is about another moment.
+ * How far (seconds, at 1×) from the clock the picture on show usually is, at
+ * most. Within it, the browser's time for a picture is the whole answer. Past
+ * it, the picture stands long, as a screen recording's can while nothing
+ * moves (#1506), or it is still the one from before a seek. So the time
+ * around the clock then counts too.
  */
-const PICTURE_BELIEVED = 0.5
-const believed = (element: HTMLVideoElement) => PICTURE_BELIEVED * Math.max(1, element.playbackRate || 1)
+const PICTURE_NEAR = 0.5
+const reach = (element: HTMLVideoElement) => PICTURE_NEAR * Math.max(1, element.playbackRate || 1)
 
 /**
- * Whether this browser has once said which picture an element shows.
+ * Whether this browser has once said which picture an element shows. Until
+ * then nothing it says is an answer, however near to the clock (#1508).
  * Firefox's number for a picture is its time in whole seconds, not in
  * microseconds (measured in #1496: 2 for the one from 2.9 s). So it comes to
  * `BROWSER_SAYS` seconds only for a picture 28 hours into a video.
@@ -77,18 +81,18 @@ export async function loadPictureTimes(urls: Iterable<string>): Promise<void> {
  * The earliest moment that the picture on show can be from, when the clock is
  * at `time` and the browser does not say. `PICTURE_LEAD` before it another
  * picture can have been due, and that one began when the file says (#1496):
- * a tenth of a second earlier, at ten pictures a second. Where the file has
- * not been read, any picture that would be believed.
+ * a tenth of a second earlier, at ten pictures a second, and as long ago as
+ * it takes for one that stands long (#1506). Where the file has not been
+ * read, any picture that is near.
  */
 function earliestPicture(element: HTMLVideoElement, time: number): number {
   const due = time - PICTURE_LEAD
   const src = element.currentSrc
   if (browserSays || !src) return due
   if (!beingRead.has(src)) void loadPictureTimes([src])
-  const furthest = time - believed(element)
   const readings = pictureTimes.get(src) ?? null
-  if (readings === null) return furthest
-  return Math.max(furthest, Math.min(due, ...readings.map((times) => lastAt(times, due))))
+  if (readings === null) return time - reach(element)
+  return Math.min(due, ...readings.map((times) => lastAt(times, due)))
 }
 
 /** The last of `times`, which ascend, at or before `time`; `time` itself if there is none. */
@@ -106,23 +110,28 @@ function lastAt(times: readonly number[], time: number): number {
 /**
  * The source time of the picture the element shows now, or null where the
  * browser does not say (#1457). Chromium says exactly, for the same picture
- * `drawImage` paints. Firefox gives next to 0 for every picture
- * (`browserSays`). So 0 is no answer, and nor is a time far from the clock's.
- * And until the browser is known to say, nor is one given during a seek: to
- * the video's start, next to 0 is near the clock, and the picture is not.
+ * `drawImage` paints. Firefox does not (`browserSays`).
  */
-export function shownTime(element: HTMLVideoElement): number | null {
+function saidTime(element: HTMLVideoElement): number | null {
   if (typeof VideoFrame === 'undefined') return null
   try {
     const frame = new VideoFrame(element)
-    const time = (frame.timestamp ?? 0) / 1_000_000
+    const { timestamp } = frame
     frame.close()
-    if (time <= 0 || Math.abs(time - element.currentTime) > believed(element)) return null
+    if (timestamp === null) return null
+    const time = timestamp / 1_000_000
     if (time >= BROWSER_SAYS) browserSays = true
-    return browserSays || !element.seeking ? time : null
+    return browserSays ? time : null
   } catch {
     return null
   }
+}
+const isNear = (element: HTMLVideoElement, time: number) => Math.abs(time - element.currentTime) <= reach(element)
+
+/** `saidTime`, of a picture that is near the clock: not one from before a seek. */
+export function shownTime(element: HTMLVideoElement): number | null {
+  const time = saidTime(element)
+  return time !== null && isNear(element, time) ? time : null
 }
 
 /**
@@ -159,10 +168,10 @@ export type PictureSpanReader = (element: HTMLVideoElement, clock: number, draw?
  * is asked both before and after.
  *
  * Elsewhere it is the time around the clock, from where the picture due then
- * begins in the file (#1496). While a seek is under way the
- * element still shows the picture from before it, so that one's is kept, or
- * already the one it is going to, which can be from before the moment sought
- * (#1500).
+ * begins in the file (#1496). While a seek is under way the element still
+ * shows the picture from before it, so that one's is kept, or already the one
+ * it is going to, which can be from before the moment sought (#1500). In
+ * Chromium that counts too when the picture is far from the clock.
  *
  * An element that stands still goes by the same rule (#1488), so that a
  * redaction covers the same pictures in a Pause, in the paused Preview and in
@@ -175,22 +184,26 @@ export function createPictureSpans(): PictureSpanReader {
     const time = element.currentTime
     const known = seen.get(element)
     const last = known !== undefined && known.src === element.currentSrc ? known : undefined
-    const before = shownTime(element)
+    const before = saidTime(element)
     draw?.()
-    const after = shownTime(element)
-    const says = before !== null && after !== null
-    if (last !== undefined && element.seeking && !says) {
+    const after = saidTime(element)
+    const said = before === null || after === null ? []
+      : before <= after
+        ? [{ from: before, to: after + PICTURE_STANDS }]
+        : [before, after].map((shown) => ({ from: shown, to: shown + PICTURE_STANDS }))
+    const near = before !== null && after !== null && isNear(element, before) && isNear(element, after)
+    if (last !== undefined && element.seeking && !near) {
       // It went on playing from the last read until, at the latest, now.
       last.played ??= ((now - last.at) / 1000) * (element.playbackRate || 1)
       const { played } = last
-      return [...last.spans.map(({ from, to }) => ({ from, to: to + played })), { from: earliestPicture(element, time), to: time + PICTURE_LEAD }]
+      return [
+        ...said,
+        ...last.spans.map(({ from, to }) => ({ from, to: to + played })),
+        { from: earliestPicture(element, time), to: time + PICTURE_LEAD },
+      ]
     }
     const latest = element.seeking ? time + PICTURE_LEAD : element.paused ? time + PICTURE_STANDS : clock
-    const spans = says
-      ? before <= after
-        ? [{ from: before, to: after + PICTURE_STANDS }]
-        : [before, after].map((shown) => ({ from: shown, to: shown + PICTURE_STANDS }))
-      : [{ from: earliestPicture(element, time), to: latest }]
+    const spans = near ? said : [...said, { from: earliestPicture(element, time), to: latest }]
     seen.set(element, { src: element.currentSrc, at: now, spans })
     return spans
   }

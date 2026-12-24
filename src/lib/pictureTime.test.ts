@@ -7,6 +7,7 @@ vi.mock('./filePictureTimes', () => ({ readUrlPictureTimes: (url: string) => rea
 let createPictureClock: (typeof import('./pictureTime'))['createPictureClock']
 let createPictureSpans: (typeof import('./pictureTime'))['createPictureSpans']
 let loadPictureTimes: (typeof import('./pictureTime'))['loadPictureTimes']
+let shownTime: (typeof import('./pictureTime'))['shownTime']
 
 /** A <video>'s clock as these read it, set by hand, and the wall clock. */
 let now = 0
@@ -32,7 +33,7 @@ beforeEach(async () => {
   readTimes.mockReset().mockResolvedValue([Array.from({ length: 1000 }, (_, index) => index / 100)])
   // A module of its own for each test: it keeps what it learns of the browser and of files.
   vi.resetModules()
-  ;({ createPictureClock, createPictureSpans, loadPictureTimes } = await import('./pictureTime'))
+  ;({ createPictureClock, createPictureSpans, loadPictureTimes, shownTime } = await import('./pictureTime'))
 })
 
 afterEach(() => {
@@ -121,6 +122,46 @@ describe('createPictureSpans (#1460)', () => {
     expect(drawn).toBe(1)
   })
 
+  it('gives a picture that stands long as well as the time around the clock (Chromium, #1506)', () => {
+    const { element, video } = fake({ paused: true, currentTime: 2.9 })
+    showing(2)
+    const read = createPictureSpans()
+    const long = { from: 2, to: 2.03 }
+    expect(read(video, 2.9)).toEqual([long, { from: 2.85, to: expect.closeTo(2.93, 9) }])
+    element.paused = false
+    expect(read(video, 2.97)).toEqual([long, { from: 2.85, to: 2.97 }])
+    // The very first picture is one like any other, now that the browser says.
+    element.currentTime = 0.9
+    showing(0)
+    expect(read(video, 0.95)).toEqual([{ from: 0, to: 0.03 }, { from: 0.85, to: 0.95 }])
+  })
+
+  it('keeps the picture from before a seek as well as what the browser says during it (Chromium, #1506)', () => {
+    const { element, video } = fake({ paused: true, currentTime: 4 })
+    showing(4)
+    const read = createPictureSpans()
+    read(video, 4)
+    Object.assign(element, { currentTime: 1.9, seeking: true })
+    const around = { from: expect.closeTo(1.85, 9), to: expect.closeTo(1.95, 9) }
+    const from4 = { from: 4, to: expect.closeTo(4.03, 9) }
+    expect(read(video, Infinity)).toEqual([from4, from4, around])
+    // The one that is sought has come on, and it is one that stands long.
+    showing(1)
+    expect(read(video, Infinity)).toEqual([{ from: 1, to: 1.03 }, from4, around])
+    // The seek is said to be over before its picture is on (#276).
+    element.seeking = false
+    showing(4)
+    expect(read(video, 1.9)).toEqual([from4, { from: expect.closeTo(1.85, 9), to: expect.closeTo(1.93, 9) }])
+  })
+
+  it('gives no time of a picture far from the clock to a caller that asks for one (`shownTime`)', () => {
+    const { element, video } = fake({ paused: true })
+    showing(1.9)
+    expect(shownTime(video)).toBe(1.9)
+    element.currentTime = 5
+    expect(shownTime(video)).toBeNull()
+  })
+
   it('counts a picture back from a clock that stands still, where the browser does not say (Firefox, #1488)', async () => {
     const { video } = fake({ paused: true })
     showing(FIREFOX)
@@ -162,16 +203,17 @@ describe('createPictureSpans (#1460)', () => {
       expect(earliest(3)).toBe(2.9)
     })
 
-    it('goes back no further than Chromium’s answer is believed', async () => {
+    it('goes back to a picture that stands long, however long that is (#1506)', async () => {
       showing(FIREFOX)
-      readTimes.mockResolvedValue([[0, 1, 4]])
+      readTimes.mockResolvedValue([[0, 1, 40]])
       await loadPictureTimes(['blob:a'])
       expect(earliest(1.4)).toBe(1)
-      expect(earliest(3)).toBe(2.5)
-      expect(earliest(3, { playbackRate: 2 })).toBe(2)
+      expect(earliest(39)).toBe(1)
+      expect(earliest(39, { paused: false, playbackRate: 2 })).toBe(1)
+      expect(earliest(40.06)).toBe(40)
     })
 
-    it('goes back that far while the file is read, and where it cannot be', async () => {
+    it('goes back half a second while the file is read, and where it cannot be', async () => {
       showing(FIREFOX)
       expect(earliest(2.98)).toBeCloseTo(2.48, 9)
       await vi.waitFor(() => expect(earliest(2.98)).toBeCloseTo(2.93, 9))
@@ -179,6 +221,7 @@ describe('createPictureSpans (#1460)', () => {
       readTimes.mockResolvedValue(null)
       await loadPictureTimes(['blob:b'])
       expect(earliest(2.98, { currentSrc: 'blob:b' })).toBeCloseTo(2.48, 9)
+      expect(earliest(2.98, { currentSrc: 'blob:b', playbackRate: 2 })).toBeCloseTo(1.98, 9)
     })
 
     it('does not believe Firefox’s number while a seek goes back to the start', async () => {
@@ -195,12 +238,22 @@ describe('createPictureSpans (#1460)', () => {
       ])
     })
 
+    it('does not believe Firefox’s number at any speed (#1508)', async () => {
+      readTimes.mockResolvedValue([ten])
+      await loadPictureTimes(['blob:a'])
+      for (const playbackRate of [1, 2, 2.5, 4, 8, 16]) {
+        for (const [time, from] of [[1.18, 1.1], [1.98, 1.9], [2.98, 2.9]]) {
+          showing(Math.floor(time) / 1_000_000)
+          expect(earliest(time, { playbackRate }), `${time} at ${playbackRate}`).toBe(from)
+        }
+      }
+    })
+
     it('reads no file where the browser says', async () => {
       showing(2.9)
       expect(earliest(2.98)).toBe(2.9)
       await loadPictureTimes(['blob:a'])
-      // It does not say so for a picture this far from the clock.
-      expect(earliest(4)).toBe(3.95)
+      expect(earliest(4)).toBe(2.9)
       expect(readTimes).not.toHaveBeenCalled()
     })
   })
