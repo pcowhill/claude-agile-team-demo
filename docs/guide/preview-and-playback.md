@@ -46,7 +46,7 @@ Full screen is never remembered, and entering or leaving it leaves the panels' s
 
 - **Space** plays and pauses.
 - **←** and **→** step the playhead {{STEP_SECONDS}} s; with **Shift**, {{LARGE_STEP_SECONDS}} s. Both sizes are yours to change in [Settings](settings.md#step-sizes-playhead-nudge-and-jump), and this page shows the values in force.
-- **Home** and **End** jump to the sequence's start and end.
+- **Home** and **End** jump to the sequence's start and end. At the end the preview shows the video's last frame, as it does when playing stops there: a text, an overlay or a [redaction](editing-video.md#redact-a-region) that lasts to the end is still on it.
 - **↑** and **↓** [jump to the previous and next cut](#jumping-to-cuts).
 - **I** and **O** set the export [marks](#export-marks) in and out at the playhead.
 - **M** adds a [chapter marker](#chapter-markers) at the playhead.

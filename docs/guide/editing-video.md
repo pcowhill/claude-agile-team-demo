@@ -354,7 +354,7 @@ With the plugin disabled, the items leave the menu, and an effect already on an 
 **Details.** **+ Add region** puts a rectangle in the middle of the frame, showing for the whole of the clip's current trim. Each region has:
 
 - **Area** — *left*, *top*, *width* and *height*, in percent of the **source** frame, before any crop or rotation. A region names the pixels of the recording it hides, so cropping, turning or re-trimming the clip afterwards leaves the mask on the thing it was put over.
-- **Shows from … to …** — the window, in seconds into the source, like the In and Out fields. Outside it the picture is untouched.
+- **Shows from … to …** — the window, in seconds into the source, like the In and Out fields. Outside it the picture is untouched. A region that lasts to the clip's end also covers a [pause](#speed-segments-and-pauses) there, and the last frame of the video.
 - **Style** — **Blur** (a *strength*, in source pixels), **Pixelate** (a *block size*, in source pixels, {{DEFAULT_PIXELATE_BLOCK}} to start with) or **Solid** (a colour, black to start with). A new region is a Pixelate.
 - **Remove** takes the region away.
 - **Adjust visually…** opens the [redaction editor](visual-editors.md#what-each-editor-shows) under the region: drag it into place on a still of the source, with the other regions outlined and a Preview slider across its window.

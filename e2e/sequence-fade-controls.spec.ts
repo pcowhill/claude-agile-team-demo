@@ -88,14 +88,15 @@ const QUARTER_DARK = { above: 170, below: 210 }
  * Each end in turn. `inside` is an instant past a 1 s fade but within a
  * 2 s one, and `beyond` past both, measured from the fade's own end of the
  * sequence. The fade-in's black instant is 0 s; the fade-out's is the
- * sequence's end, 9 s.
+ * sequence's end, 9 s, where the Preview draws the last moment before it
+ * (#1458): 1 ms short of a 1 s fade.
  */
 const ENDS = [
-  { name: 'Fade in from black', black: 0, inside: 1.5, beyond: 2.5 },
-  { name: 'Fade out to black', black: 9, inside: 7.5, beyond: 6.5 },
+  { name: 'Fade in from black', black: 0, opacity: 1, inside: 1.5, beyond: 2.5 },
+  { name: 'Fade out to black', black: 9, opacity: 0.999, inside: 7.5, beyond: 6.5 },
 ] as const
 
-for (const { name, black, inside, beyond } of ENDS) {
+for (const { name, black, opacity, inside, beyond } of ENDS) {
   test(`+ ${name} sets a 1 s fade the Preview shows, its length moves where the frame is full, ✕ removes it, and each step is one undo (#1233)`, async ({
     page,
   }) => {
@@ -112,7 +113,7 @@ for (const { name, black, inside, beyond } of ENDS) {
     await add.click()
     await expect(length).toHaveValue('1')
     await expect(add).toHaveCount(0)
-    readings[`1 s, at ${black} s`] = await previewAt(page, black, 1)
+    readings[`1 s, at ${black} s`] = await previewAt(page, black, opacity)
     readings[`1 s, at ${inside} s`] = await previewAt(page, inside, 0)
     expect(readings[`1 s, at ${black} s`]).toBeLessThan(NEAR_BLACK)
     expect(readings[`1 s, at ${inside} s`]).toBeGreaterThan(FULL_WHITE)
@@ -141,7 +142,7 @@ for (const { name, black, inside, beyond } of ENDS) {
     await undo(page)
     await expect(length).toHaveValue('1')
     await previewAt(page, inside, 0)
-    await previewAt(page, black, 1)
+    await previewAt(page, black, opacity)
     await undo(page)
     await expect(add).toBeVisible()
     await expect(length).toHaveCount(0)

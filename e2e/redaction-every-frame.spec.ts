@@ -158,9 +158,6 @@ test('a redaction covers an overlay in every frame, as it appears and leaves and
   expect(range.frames, 'from inside the first Pause to inside the second').toEqual([])
 })
 
-// The tests below are known failures. One that passes turns red under
-// `test.fail`: its fix takes that line out.
-
 test('a redaction covers an overlay in a Pause at its end (#1463)', async ({ page }) => {
   test.setTimeout(120_000)
   await importClip(page)
@@ -169,7 +166,6 @@ test('a redaction covers an overlay in a Pause at its end (#1463)', async ({ pag
   await pause(page, OVERLAY, 1, 1)
   const { duration, frames } = await uncovered(page)
   expect(duration).toBeGreaterThan(2.7)
-  test.fail(true, '#1463: the redaction is gone for the whole Pause')
   expect(frames).toEqual([])
 })
 
@@ -190,25 +186,60 @@ async function middle(page: Page, png: Buffer): Promise<BandAverage> {
   }, png.toString('base64'))
 }
 
-for (const [where, time] of [['in a Pause at its end', '1.25'], ['at the end of the video', '1.5']] as const) {
-  test(`a redaction covers a clip ${where}, in the Preview and a saved frame (#1458)`, async ({ page }) => {
-    await importClip(page)
-    await page.getByRole('button', { name: `Add ${NAME} to timeline` }).click()
-    const position = `${NAME} at position 1`
-    await trim(page, position)
-    await cover(page, position)
-    await pause(page, position, 1, 1)
-    const seek = page.getByRole('slider', { name: 'Seek within sequence' })
-    const shown = async () => middle(page, await page.getByTestId('preview-frame').screenshot())
-    await seek.fill('0.5')
-    await expect.poll(async () => isBlue(await shown()), { message: 'the Preview, inside the clip' }).toBe(true)
-
-    test.fail(true, '#1458: the redaction is gone there')
-    await seek.fill(time)
-    await expect.poll(async () => isBlue(await shown()), { message: 'the Preview' }).toBe(true)
-    const savedPromise = page.waitForEvent('download')
-    await chooseFromFrameMenu(page, 'preview-save-frame')
-    const saved = await middle(page, await readFile(await (await savedPromise).path()))
-    expect(isBlue(saved), 'the saved frame').toBe(true)
-  })
+/** The Preview and a saved frame, at the playhead's place now, are both blue. */
+async function expectCovered(page: Page) {
+  const shown = async () => middle(page, await page.getByTestId('preview-frame').screenshot())
+  await expect.poll(async () => isBlue(await shown()), { message: 'the Preview' }).toBe(true)
+  const savedPromise = page.waitForEvent('download')
+  await chooseFromFrameMenu(page, 'preview-save-frame')
+  const saved = await middle(page, await readFile(await (await savedPromise).path()))
+  expect(isBlue(saved), 'the saved frame').toBe(true)
 }
+
+test('a redaction covers a clip in a Pause at its end and at the end of the video, in the Preview and a saved frame (#1458)', async ({
+  page,
+}) => {
+  await importClip(page)
+  await page.getByRole('button', { name: `Add ${NAME} to timeline` }).click()
+  const position = `${NAME} at position 1`
+  await trim(page, position)
+  const seek = page.getByRole('slider', { name: 'Seek within sequence' })
+  // The measurement sees the clip there, and the clip itself: at its Out
+  // point the picture is the green that was trimmed away.
+  await seek.fill('1')
+  const shown = async () => middle(page, await page.getByTestId('preview-frame').screenshot())
+  await expect.poll(shown, { message: 'the Preview, uncovered' }).toMatchObject({ g: 0 })
+  expect((await shown()).r).toBeGreaterThan(200)
+  await cover(page, position)
+  await expectCovered(page)
+  await pause(page, position, 1, 1)
+  for (const time of ['1.25', '1.5']) {
+    await seek.fill(time)
+    await expectCovered(page)
+  }
+  // Where the playhead stops by itself, after playing through the Pause.
+  await seek.fill('0.7')
+  await page.getByRole('button', { name: 'Play preview' }).click()
+  await expect(page.getByRole('button', { name: 'Play preview' })).toBeVisible()
+  await expect(seek).toHaveValue('1.5')
+  await expectCovered(page)
+})
+
+test('a redaction covers an overlay in a Pause at its end and at the end of the video, in the Preview and a saved frame (#1458)', async ({
+  page,
+}) => {
+  await importClip(page)
+  await addOverlay(page)
+  // Black under it, so that blue is the overlay there and covered.
+  await page.getByLabel(`Color of ${SLATE}`).fill('#000000')
+  await cover(page, OVERLAY)
+  await pause(page, OVERLAY, 1, 1)
+  const seek = page.getByRole('slider', { name: 'Seek within sequence' })
+  // On screen from 0.5 to 2 s, held from 1.5 s on.
+  await seek.fill('1.75')
+  await expectCovered(page)
+  // The slate now ends with the overlay, which stays on to the last moment.
+  await setField(page, `Duration of ${SLATE} in seconds`, 2)
+  await seek.fill('2')
+  await expectCovered(page)
+})

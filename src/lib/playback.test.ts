@@ -2,6 +2,8 @@ import { describe, expect, it } from 'vitest'
 import type { AudioTrack, TimelineEntry, TimelineState } from './timeline'
 import {
   audioTrackPlaybackAt,
+  drawnLocation,
+  drawnMoment,
   entryStartTime,
   frontedLocation,
   isAtSequenceEnd,
@@ -743,6 +745,44 @@ describe('playheadTrimAt: Q and W trim at the playhead (#710)', () => {
     expect(totalDuration(after)).toBe(totalDuration(timeline) - 1)
     // The frame under the playhead is now e2's first: the cut, at sequence 3.
     expect(locateInSequence(after, 3)).toMatchObject({ index: 1, sourceTime: 1 })
+  })
+})
+
+describe('what is drawn at an end is the last moment before it (#1458)', () => {
+  it('draws the video’s end a millisecond early, and every other moment as it is', () => {
+    expect(drawnMoment(timeline, 15)).toBeCloseTo(14.999, 9)
+    expect(drawnMoment(timeline, 20)).toBeCloseTo(14.999, 9)
+    expect(drawnMoment(timeline, 14.99)).toBe(14.99)
+    // A cut belongs to the next clip, so nothing is held back there.
+    expect(drawnMoment(timeline, 3)).toBe(3)
+    expect(drawnMoment(timeline, 0)).toBe(0)
+    expect(drawnMoment({ entries: [] }, 0)).toBe(0)
+  })
+
+  it('holds a clip that a Pause stands on its Out point inside it, and leaves a Pause elsewhere alone', () => {
+    const paused = (at: number): TimelineState => ({
+      ...timeline,
+      remaps: [{ id: 'p', entryId: 'e1', kind: 'pause', at, hold: 2 }],
+    })
+    // e1 plays source 2 to 5; paused at its end it stands on 5 from 3 to 5 s.
+    const end = locateInSequence(paused(3), 4)!
+    expect(end).toMatchObject({ index: 0, sourceTime: 5 })
+    expect(drawnLocation(end).sourceTime).toBeCloseTo(4.999, 9)
+    expect(drawnLocation(locateInSequence(paused(1), 2)!)).toMatchObject({ index: 0, sourceTime: 3 })
+  })
+
+  it('does the same on both sides of a transition', () => {
+    const blended: TimelineState = {
+      entries: [entry({ id: 'e1', outPoint: 4 }), entry({ id: 'e2', outPoint: 1 }), entry({ id: 'e3' })],
+      transitions: [{ beforeId: 'e1', afterId: 'e2', type: 'crossfade', duration: 0.5 }],
+      remaps: [
+        { id: 'p', entryId: 'e1', kind: 'pause', at: 4, hold: 1 },
+        { id: 'q', entryId: 'e2', kind: 'speed', start: 0, end: 1, factor: 2 },
+      ],
+    }
+    const { sourceTime, transition } = drawnLocation(locateInSequence(blended, 4.75)!)
+    expect(sourceTime).toBeCloseTo(3.999, 9)
+    expect(transition).toMatchObject({ index: 1, sourceTime: 0.5, progress: 0.5 })
   })
 })
 

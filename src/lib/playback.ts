@@ -171,6 +171,45 @@ export function locateInSequence(state: TimelineState, sequenceTime: number): Pl
 }
 
 /**
+ * How far (seconds) inside an end its last moment is taken (#1457, #1458).
+ * Every window in the model leaves its end out (`start <= t < end`), so at
+ * a clip's Out point, or at the video's end, a redaction, a text or an
+ * overlay that lasts to it is already gone. A millisecond is far less than
+ * a frame.
+ */
+export const LAST_INSTANT = 0.001
+
+/**
+ * The source time a clip or an overlay is *drawn* at: `sourceTime`, but
+ * never its Out point or later. A Pause at the end stands on the Out point,
+ * and so does the playhead at the video's end; the picture there is the
+ * first one that is trimmed away, and what covers the clip has just closed.
+ */
+export function insideEnd(sourceTime: number, { outPoint }: Pick<TimelineEntry, 'outPoint'>): number {
+  return Math.min(sourceTime, outPoint - LAST_INSTANT)
+}
+
+/**
+ * The moment of the sequence that is drawn when the playhead is at
+ * `sequenceTime` (#1458): that moment, and at the end the last one before
+ * it, as the export's last frame is. The Preview and Save frame draw by it;
+ * where the playhead *is*, for a split or a mark, stays `sequenceTime`.
+ */
+export function drawnMoment(state: TimelineState, sequenceTime: number): number {
+  return Math.max(0, Math.min(sequenceTime, totalDuration(state) - LAST_INSTANT))
+}
+
+/** A location with both its source times `insideEnd`, to draw it from (#1458). */
+export function drawnLocation(location: PlaybackLocation): PlaybackLocation {
+  const { entry, transition } = location
+  const drawn: PlaybackLocation = { ...location, sourceTime: insideEnd(location.sourceTime, entry) }
+  if (transition !== undefined) {
+    drawn.transition = { ...transition, sourceTime: insideEnd(transition.sourceTime, transition.entry) }
+  }
+  return drawn
+}
+
+/**
  * Inverse of locateInSequence: sequence time of `sourceTime` within entry
  * `index`. Under a remap (#138) a paused instant spans a plateau of sequence
  * times; this returns the earliest — where the frame is first shown.
