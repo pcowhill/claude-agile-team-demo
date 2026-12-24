@@ -260,11 +260,14 @@ async function measure(page: Page, how: 'whole' | 'part'): Promise<Measured> {
             // Grey where a block takes its colour: the middle of what is
             // left of the region, uncropped and under each crop. Firefox
             // reads the pixel there and not the block's average (#1476).
+            // Whole pairs of checks give way, so the rest still average to it.
             paint.fillStyle = '#808080'
             for (const cut of [{ left: 0, top: 0, right: 0, bottom: 0 }, crop, fillCrop]) {
               const x = Math.max(under.left, cut.left) + Math.min(under.left + size.width, 1 - cut.right)
               const y = Math.max(under.top, cut.top) + Math.min(under.top + size.height, 1 - cut.bottom)
-              paint.fillRect(Math.round((x * width) / 2) - 16, Math.round((y * height) / 2) - 16, 32, 32)
+              const column = left + Math.floor(((x * width) / 2 - 16 - left) / 16) * 16
+              const row = top + Math.floor(((y * height) / 2 - 16 - top) / 16) * 16
+              paint.fillRect(column, row, 48, 48)
             }
           }
         }
@@ -281,8 +284,10 @@ async function measure(page: Page, how: 'whole' | 'part'): Promise<Measured> {
           }
           for (const [style, look] of Object.entries(styles)) {
             const most = drawn([{ id: 'r', start: 0, end: 20, ...place, ...size, ...look }])
-            // Within 1: what the checks average to is rounded.
-            if (most > 1) shown[`${name}, ${kind}, ${style}`] = most
+            // Nothing under a colour. A blur and a block show the average of
+            // what they cover, and that of the checks, as the browser takes
+            // it, came out up to 2 from the grey.
+            if (most > (style === 'solid' ? 0 : 2)) shown[`${name}, ${kind}, ${style}`] = most
           }
           bare[`${name}, ${kind}`] = drawn(undefined)
         }
