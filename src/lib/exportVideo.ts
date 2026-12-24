@@ -46,8 +46,8 @@ import {
 import { orientationTransform, orientedDimensions } from './orientation'
 import type { Orientation } from './orientation'
 import { croppedDimensions, cropSourceRect } from './crop'
-import type { RedactionRegion } from './redaction'
-import { drawRedactions, hasBlurRedaction } from './redaction'
+import type { RedactablePicture, RedactionRegion } from './redaction'
+import { createSourceRedactor, drawRedactions, hasBlurRedaction } from './redaction'
 import { drawSpotlights } from './spotlight'
 import type { Crop } from './crop'
 import { BACKDROP_BUFFER_WIDTH, backdropBlurRadius, backdropRect } from './backgroundFill'
@@ -1566,6 +1566,23 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
     return redactionBlurSupportedMemo
   }
 
+  const redactSource = createSourceRedactor(createCanvas)
+  /**
+   * The picture a look's filters are given (#1479): with its redactions
+   * already on it when there are any filters, since a filter can move what
+   * a region hides out from under it. Without one, it is the layer's own.
+   */
+  const pictureForLook = (
+    look: PictureLook,
+    picture: RedactablePicture,
+    regions: readonly RedactionRegion[] | undefined,
+    sourceTime: number,
+    crop: Crop | undefined,
+  ): RedactablePicture =>
+    look.filters.length === 0
+      ? picture
+      : redactSource(picture, { regions, sourceTime, crop, blurSupported: redactionBlurSupported() })
+
   /**
    * An entry's background-fill backdrop (#260): what the preview renders as
    * the layer card's first child (#259), drawn here under the fitted media.
@@ -2007,15 +2024,15 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
           height: dest.height,
         },
         (drawRect) => {
+          const picture = pictureForLook(
+            outgoingLook,
+            { source: layer.source, width: layer.sourceWidth, height: layer.sourceHeight },
+            timeline.entries[entryIndex]?.redactions,
+            layer.time,
+            outgoingCrop,
+          )
           withPictureFilters(outgoingContext, outgoingLook.filters, outgoingCard, (target) => {
-            drawLayerSource(
-              target,
-              layer.source,
-              outgoingCrop,
-              layer.sourceWidth,
-              layer.sourceHeight,
-              drawRect,
-            )
+            drawLayerSource(target, picture.source, outgoingCrop, picture.width, picture.height, drawRect)
           })
           // Redactions (#492) paint over the picture inside the same
           // orientation transform and the same colour filter, so they ride
@@ -2252,15 +2269,19 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
             height: incomingDest.height,
           },
           (drawRect) => {
+            const picture = pictureForLook(
+              incomingLook,
+              {
+                source: overlay.layer.source,
+                width: overlay.layer.sourceWidth,
+                height: overlay.layer.sourceHeight,
+              },
+              timeline.entries[overlay.index]?.redactions,
+              overlay.layer.time,
+              incomingCrop,
+            )
             withPictureFilters(incomingContext, incomingLook.filters, incomingCard, (target) => {
-              drawLayerSource(
-                target,
-                overlay.layer.source,
-                incomingCrop,
-                overlay.layer.sourceWidth,
-                overlay.layer.sourceHeight,
-                drawRect,
-              )
+              drawLayerSource(target, picture.source, incomingCrop, picture.width, picture.height, drawRect)
             })
             drawRedactions({
               context: incomingContext,
@@ -2386,19 +2407,13 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
               // The look's filters (#872) on the source draw alone, as on a
               // sequence entry: the redactions and spotlights drawn after
               // it stay sharp under a blur.
+              const drawn = pictureForLook(look, picture, layer.redactions, layerTime, layer.crop)
               withPictureFilters(
                 target,
                 look.filters,
                 outline,
                 (filtered) => {
-                  drawLayerSource(
-                    filtered,
-                    picture.source,
-                    layer.crop,
-                    picture.width,
-                    picture.height,
-                    drawRect,
-                  )
+                  drawLayerSource(filtered, drawn.source, layer.crop, drawn.width, drawn.height, drawRect)
                 },
                 pixelateArea,
               )
