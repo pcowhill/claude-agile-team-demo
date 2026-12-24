@@ -1,5 +1,6 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
+import { chooseClipAction } from './clipMenu'
 import { chooseFromFrameMenu } from './frameMenu'
 import { openPicture } from './pictureDisclosure'
 
@@ -11,55 +12,71 @@ type Page = import('@playwright/test').Page
  * is see-through they were too, so its sharp letters stayed readable.
  */
 
-const STILL = 'label.png'
-const POSITION = `${STILL} at position 1`
+const LABEL = 'label.png'
+const PAGE = 'page.png'
+const POSITION = `overlay ${LABEL} at position 1`
 
-/** White letters on nothing, which the timeline shows over black. */
-async function labelStill(page: Page): Promise<Buffer> {
-  const url = await page.evaluate(() => {
+/** A still of black letters on nothing, or a wholly white one. */
+async function still(page: Page, kind: 'letters' | 'white'): Promise<Buffer> {
+  const url = await page.evaluate((kind) => {
     const canvas = document.createElement('canvas')
     canvas.width = 1280
     canvas.height = 720
     const context = canvas.getContext('2d')!
-    context.fillStyle = '#fff'
-    context.font = '60px sans-serif'
-    for (let line = 1; line <= 8; line++) context.fillText('Jane Example, 12 Sample Street', 180, line * 85)
+    if (kind === 'white') {
+      context.fillStyle = '#fff'
+      context.fillRect(0, 0, 1280, 720)
+    } else {
+      context.font = '60px sans-serif'
+      for (let line = 1; line <= 8; line++) context.fillText('Jane Example, 12 Sample Street', 180, line * 85)
+    }
     return canvas.toDataURL()
-  })
+  }, kind)
   return Buffer.from(url.split(',')[1], 'base64')
 }
 
-/** The brightest pixel in the middle of a picture, 0 to 255. */
-async function brightest(page: Page, png: Buffer): Promise<number> {
-  return await page.evaluate(async (base64) => {
-    const image = new Image()
-    image.src = `data:image/png;base64,${base64}`
-    await image.decode()
-    const canvas = document.createElement('canvas')
-    canvas.width = image.naturalWidth
-    canvas.height = image.naturalHeight
-    const context = canvas.getContext('2d')!
-    context.drawImage(image, 0, 0)
-    const part = (extent: number, share: number) => Math.round(extent * share)
-    const { data } = context.getImageData(
-      part(canvas.width, 0.2), part(canvas.height, 0.2), part(canvas.width, 0.6), part(canvas.height, 0.6),
-    )
-    let most = 0
-    for (let at = 0; at < data.length; at += 4) most = Math.max(most, data[at])
-    return most
-  }, png.toString('base64'))
+/** The brightest pixel in the middle of `box` of a picture, 0 to 255. */
+async function brightest(
+  page: Page,
+  png: Buffer,
+  box = { x: 0, y: 0, width: 1, height: 1 },
+): Promise<number> {
+  return await page.evaluate(
+    async ({ base64, box }) => {
+      const image = new Image()
+      image.src = `data:image/png;base64,${base64}`
+      await image.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = image.naturalWidth
+      canvas.height = image.naturalHeight
+      const context = canvas.getContext('2d')!
+      context.drawImage(image, 0, 0)
+      const { data } = context.getImageData(
+        Math.round((box.x + box.width * 0.2) * canvas.width),
+        Math.round((box.y + box.height * 0.2) * canvas.height),
+        Math.round(box.width * 0.6 * canvas.width),
+        Math.round(box.height * 0.6 * canvas.height),
+      )
+      let most = 0
+      for (let at = 0; at < data.length; at += 4) most = Math.max(most, data[at])
+      return most
+    },
+    { base64: png.toString('base64'), box },
+  )
 }
 
-test('letters on a transparent still are gone under a Blur and a Pixelate, in the preview and a saved frame (#1475)', async ({
+test('black letters on nothing are one black area under a Blur and a Pixelate, in the preview and a saved frame (#1475)', async ({
   page,
 }) => {
   await page.goto('./')
-  await page
-    .getByTestId('clip-file-input')
-    .setInputFiles([{ name: STILL, mimeType: 'image/png', buffer: await labelStill(page) }])
-  await page.getByRole('button', { name: `Add ${STILL} to timeline` }).click()
-  const preview = async () => brightest(page, await page.getByTestId('preview-image').screenshot())
-  await expect.poll(preview, { message: 'the letters, before the region' }).toBeGreaterThan(240)
+  await page.getByTestId('clip-file-input').setInputFiles([
+    { name: PAGE, mimeType: 'image/png', buffer: await still(page, 'white') },
+    { name: LABEL, mimeType: 'image/png', buffer: await still(page, 'letters') },
+  ])
+  await page.getByRole('button', { name: `Add ${PAGE} to timeline` }).click()
+  await chooseClipAction(page, LABEL, 'Add as overlay')
+  const preview = async () => brightest(page, await page.getByTestId('preview-overlay-0').screenshot())
+  await expect.poll(preview, { message: 'the white between the letters, before the region' }).toBe(255)
 
   await openPicture(page, POSITION)
   await page.getByRole('button', { name: `Add a redaction region on ${POSITION}` }).click()
@@ -70,13 +87,14 @@ test('letters on a transparent still are gone under a Blur and a Pixelate, in th
   }
   for (const style of ['Pixelate', 'Blur']) {
     await page.getByRole('combobox', { name: `Redaction region 1 style of ${POSITION}` }).selectOption(style)
-    // A letter's stroke is white, and white mixed with the black around it
-    // is not.
-    await expect.poll(preview, { message: `the preview, ${style}` }).toBeLessThan(200)
+    // Black letters mixed with black: nothing is left to tell them by.
+    await expect.poll(preview, { message: `the preview, ${style}` }).toBeLessThanOrEqual(2)
     const savedPromise = page.waitForEvent('download')
     await chooseFromFrameMenu(page, 'preview-save-frame')
-    const saved = await brightest(page, await readFile(await (await savedPromise).path()))
-    expect(saved, `the saved frame, ${style}`).toBeLessThan(200)
+    const frame = await readFile(await (await savedPromise).path())
+    // Where a new overlay is placed: the lower right.
+    const saved = await brightest(page, frame, { x: 0.62, y: 0.62, width: 0.35, height: 0.35 })
+    expect(saved, `the saved frame, ${style}`).toBeLessThanOrEqual(2)
   }
 })
 
