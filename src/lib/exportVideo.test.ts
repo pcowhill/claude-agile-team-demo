@@ -791,6 +791,49 @@ describe('advanceRemapReplay (#144)', () => {
     expect(frame.outputInto).toBeCloseTo(9.2, 10)
   })
 
+  it('holds a pause once, wherever the clip starts, while its element has yet to move on (#1489)', () => {
+    // `(1.2 + 0.2) - 1.2` is under 0.2: such a pause was held for ever.
+    const wrong: string[] = []
+    for (let tenths = 1; tenths <= 50; tenths++) {
+      for (let pauseTenths = 1; pauseTenths <= 25; pauseTenths++) {
+        const inPoint = tenths / 10
+        const at = pauseTenths / 10
+        const effects = [pauseEffect(at, 0.5)]
+        let state: RemapReplayState = { hold: null, lastRelSource: 0 }
+        let clock = inPoint
+        let standing = 0
+        let holds = 0
+        let output = 0
+        for (let tick = 0; tick < 400; tick++) {
+          const frame = advanceRemapReplay(3, effects, state, clock - inPoint, false, DT)
+          if (frame.action.kind === 'freeze') {
+            if (state.hold === null) holds++
+            clock = inPoint + frame.action.relSource
+          }
+          // Two frames pass before the element's clock moves.
+          else if (frame.action.kind === 'resume') standing = 2
+          else if (standing > 0) standing--
+          else clock += DT
+          state = frame.state
+          if (frame.outputInto < output - 1e-9) wrong.push(`${inPoint}+${at}: back from ${output} to ${frame.outputInto}`)
+          output = frame.outputInto
+          if (frame.action.kind === 'finished') break
+        }
+        if (holds !== 1 || output < 3.4) wrong.push(`${inPoint}+${at}: held ${holds} times, ended at ${output}`)
+      }
+    }
+    expect(wrong).toEqual([])
+  })
+
+  it('stands at the end of a pause that was held, until the clock moves (#1489)', () => {
+    const effects = [pauseEffect(2, 1, 'p1'), pauseEffect(2, 0.5, 'p2')]
+    const held: RemapReplayState = { hold: null, lastRelSource: 2 }
+    expect(advanceRemapReplay(10, effects, held, 2, false, DT).outputInto).toBe(3.5)
+    expect(advanceRemapReplay(10, effects, held, 2.1, false, DT).outputInto).toBeCloseTo(3.6, 9)
+    // A clock that went back by more than rounding is somewhere else.
+    expect(advanceRemapReplay(10, effects, held, 1.5, false, DT).outputInto).toBeCloseTo(1.5, 9)
+  })
+
   it('resumes at the factor in force at the frozen instant', () => {
     // A pause at the start of a 2× segment: the hold ends into the segment.
     const effects = [pauseEffect(2, 1), speedEffect(2, 4, 2)]

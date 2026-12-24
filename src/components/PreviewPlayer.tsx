@@ -30,7 +30,7 @@ import { activeShapeGroups, drawShapeGroups } from '../lib/shapes'
 import type { ShapeGroup } from '../lib/shapes'
 import { drawProgressBar } from '../lib/progressBar'
 import type { ProgressBar } from '../lib/progressBar'
-import { outputTimeAtSource, rateAtSourceTime, remapPlaybackAt } from '../lib/remap'
+import { outputTimeAtSource, playingPosition, rateAtSourceTime, remapPlaybackAt } from '../lib/remap'
 import {
   DEFAULT_REVIEW_RATE,
   REVIEW_RATES,
@@ -2890,7 +2890,8 @@ export function PreviewPlayer({
       }
     } else {
       sourceTime = video.currentTime
-      const relSource = sourceTime - entry.inPoint
+      const position = playingPosition(trimmed, effects, sourceTime - entry.inPoint, lastRelSourceRef.current)
+      const { relSource } = position
       const sourceDone = relSource >= trimmed - BOUNDARY_EPSILON || video.ended
       // Crossing a pause instant between frames starts its hold (#141):
       // freeze the element on the instant's frame. An end-of-entry pause is
@@ -2919,7 +2920,7 @@ export function PreviewPlayer({
         lastRelSourceRef.current = relSource
         const rate = playedRate(rateAtSourceTime(effects, relSource))
         if (video.playbackRate !== rate) video.playbackRate = rate
-        outputInto = outputTimeAtSource(trimmed, effects, relSource)
+        outputInto = position.outputInto
         reachedOut = sourceDone
       }
     }
