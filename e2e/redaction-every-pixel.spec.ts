@@ -67,6 +67,8 @@ async function measure(page: Page, how: 'whole' | 'part'): Promise<Measured> {
     // comparison: every effect's shift is wider there than its 3 px below.
     const [width, height] = how === 'whole' ? [333, 187] : [641, 361]
     const crop = { left: 0.13, top: 0.07, right: 0.26, bottom: 0.22 }
+    // Tall, so that there is room for a background fill beside it.
+    const fillCrop = { ...crop, right: 0.56 }
     const spotlights = [{ id: 's', left: 0.2, top: 0.21, width: 0.33, height: 0.4, start: 0, end: 20, shape: 'ellipse', dim: 0.6 }]
     const strongest = (type: string) => ({
       type,
@@ -89,8 +91,8 @@ async function measure(page: Page, how: 'whole' | 'part'): Promise<Measured> {
     }
     const clipLooks: Record<string, Look> = {
       ...shared,
-      'a blurred fill': { has: { crop: { ...crop, right: 0.56 }, backgroundFill: { kind: 'blur' } } },
-      'a coloured fill': { has: { crop: { ...crop, right: 0.56 }, backgroundFill: { kind: 'color', color: '#000000' } } },
+      'a blurred fill': { has: { crop: fillCrop, backgroundFill: { kind: 'blur' } } },
+      'a coloured fill': { has: { crop: fillCrop, backgroundFill: { kind: 'color', color: '#000000' } } },
     }
     const moves = [{ id: 'm', start: 1, glide: 8, x: 0.351, y: 0.237, width: 0.571, height: 0.533 }]
     const overlayLooks: Record<string, Look> = {
@@ -223,7 +225,7 @@ async function measure(page: Page, how: 'whole' | 'part'): Promise<Measured> {
         solid: { style: 'solid', color: '#20a020' },
         // Wide enough that the checks below read as plain grey under it.
         blur: { style: 'blur', strength: 24 },
-        // One block, whose colour is taken from the grey in the checks' middle.
+        // One block, whose colour is taken from grey among the checks.
         pixelate: { style: 'pixelate', blockSize: 500 },
       }
       /**
@@ -255,8 +257,15 @@ async function measure(page: Page, how: 'whole' | 'part'): Promise<Measured> {
                 paint.fillRect(x, y, 8, 8)
               }
             }
+            // Grey where a block takes its colour: the middle of what is
+            // left of the region, uncropped and under each crop. Firefox
+            // reads the pixel there and not the block's average (#1476).
             paint.fillStyle = '#808080'
-            paint.fillRect((left + right) / 2 - 16, (top + bottom) / 2 - 16, 32, 32)
+            for (const cut of [{ left: 0, top: 0, right: 0, bottom: 0 }, crop, fillCrop]) {
+              const x = Math.max(under.left, cut.left) + Math.min(under.left + size.width, 1 - cut.right)
+              const y = Math.max(under.top, cut.top) + Math.min(under.top + size.height, 1 - cut.bottom)
+              paint.fillRect(Math.round((x * width) / 2) - 16, Math.round((y * height) / 2) - 16, 32, 32)
+            }
           }
         }
         return await imageOf(canvas)
