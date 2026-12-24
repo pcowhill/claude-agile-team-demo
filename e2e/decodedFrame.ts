@@ -475,7 +475,7 @@ export async function scanExportedFrames(
   bands: Record<string, SampleRect>,
   stepSeconds = 1 / 30,
 ): Promise<ExportScan> {
-  return await page.evaluate(
+  const { strays, ...result } = await page.evaluate(
     async ({ base64, bands, stepSeconds }) => {
       const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))
       const url = URL.createObjectURL(new Blob([bytes], { type: 'video/webm' }))
@@ -503,8 +503,10 @@ export async function scanExportedFrames(
 
         // The presentation counter (#276: registered before any seek below).
         let presentations = 0
-        const onFrame = () => {
+        let lastMedia = -1
+        const onFrame = (_now: number, metadata: { mediaTime: number }) => {
           presentations += 1
+          lastMedia = metadata.mediaTime
           video.requestVideoFrameCallback(onFrame)
         }
         video.requestVideoFrameCallback(onFrame)
@@ -554,6 +556,7 @@ export async function scanExportedFrames(
           return { r: r / pixels, g: g / pixels, b: b / pixels }
         }
 
+        const strays: { time: number; media: number; seeking: boolean; current: number }[] = []
         const frames: {
           time: number
           bands: Record<string, { r: number; g: number; b: number }>
@@ -566,6 +569,9 @@ export async function scanExportedFrames(
             video.currentTime = time
             const check = () => {
               if (presentations > before) {
+                if (Math.abs(lastMedia - time) > 0.1) {
+                  strays.push({ time, media: lastMedia, seeking: video.seeking, current: video.currentTime })
+                }
                 resolve()
                 return
               }
@@ -596,13 +602,15 @@ export async function scanExportedFrames(
           for (const [name, rect] of Object.entries(bands)) sampled[name] = sampleBand(rect)
           frames.push({ time, bands: sampled })
         }
-        return { duration, width: video.videoWidth, height: video.videoHeight, frames }
+        return { duration, width: video.videoWidth, height: video.videoHeight, frames, strays }
       } finally {
         URL.revokeObjectURL(url)
       }
     },
     { base64: webm.toString('base64'), bands, stepSeconds },
   )
+  console.log(`scan-strays (#991) ${JSON.stringify({ duration: result.duration, steps: result.frames.length, strays })}`)
+  return result
 }
 
 /**
