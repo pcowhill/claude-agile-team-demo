@@ -101,39 +101,35 @@ const cases: Record<string, (page: Page) => Promise<void>> = {
     await setField(page, 'Transition duration between position 1 and 2 in seconds', 0.4)
   },
 }
-for (const [name, make] of Object.entries(cases)) for (const load of ['idle', 'busy']) {
-  test(`export ${load}: ${name}`, async ({ page, context }) => {
-    test.setTimeout(180_000); await start(page); await make(page); if (load === 'busy') await busy(page)
-    console.log(`EXPORT ${load} ${name}`, JSON.stringify(await greens(page, context)))
+
+const only: Record<string, number[]> = { 'both ends twice': [0.78, 0.8, 2.79, 2.8], 'the end alone': [2.8], 'just before and at the end': [2.79, 2.8] }
+for (const [name, pauses] of Object.entries(only)) test(`log ${name}`, async ({ page, context }) => {
+  test.setTimeout(60_000)
+  await page.addInitScript(() => {
+    const log: string[] = []
+    Object.assign(window, { log })
+    const make = document.createElement.bind(document)
+    const seen: HTMLVideoElement[] = []
+    document.createElement = ((tag: string, o?: ElementCreationOptions) => { const e = make(tag, o); if (tag === 'video') seen.push(e as HTMLVideoElement); return e }) as typeof document.createElement
+    let last = ''
+    const tick = () => {
+      requestAnimationFrame(tick)
+      seen.forEach((v, i) => {
+        if (v.isConnected || v.readyState < 1 || v.currentTime === 0) return
+        let shown = -1
+        try { const f = new VideoFrame(v); shown = (f.timestamp ?? 0) / 1e6; f.close() } catch { shown = -2 }
+        const line = `${i} ct ${v.currentTime.toFixed(4)} shown ${shown.toFixed(3)} ${v.paused ? 'paused' : 'plays'}${v.seeking ? ' seeking' : ''} rs${v.readyState}`
+        if (line === last) return
+        last = line
+        log.push(`${Math.round(performance.now())} ${line}`)
+      })
+    }
+    requestAnimationFrame(tick)
   })
-  test(`preview ${load}: ${name}`, async ({ page }) => {
-    test.setTimeout(180_000); await start(page); await make(page); await watch(page); if (load === 'busy') await busy(page)
-    await play(page)
-    const s = await read(page); const g = s.filter((f) => f.g > 40)
-    console.log(`PREVIEW ${load} ${name}`, s.length, 'green', g.length, JSON.stringify(g.slice(0, 6)))
-  })
-}
-for (const load of ['idle', 'busy']) test(`user pauses ${load}`, async ({ page }) => {
-  test.setTimeout(180_000); await start(page); await trim(page, at(1), 1.2, 4.3); await cover(page, at(1), [2, 4]); await watch(page)
-  if (load === 'busy') await busy(page)
-  let bad = 0; const list: Seen[] = []
-  for (let i = 0; i < 25; i++) {
-    await page.getByRole('slider', { name: 'Seek within sequence' }).fill(i % 2 ? '0.6' : '2.55'); await page.waitForTimeout(350)
-    await page.evaluate(() => { (window as unknown as { seen: unknown[] }).seen.length = 0 })
-    await page.getByRole('button', { name: 'Play preview' }).click(); await page.waitForTimeout(60 + i * 8)
-    await page.getByRole('button', { name: 'Pause preview' }).click(); await page.waitForTimeout(500)
-    const g = (await read(page)).filter((f) => f.g > 40); if (g.length) { bad++; list.push(g[0], g[g.length - 1]) }
-  }
-  console.log(`USERPAUSE ${load} bad ${bad}/25`, JSON.stringify(list.slice(0, 6)))
-})
-test('scrub', async ({ page }) => {
-  test.setTimeout(180_000); await start(page); await trim(page, at(1), 1.2, 4.3); await cover(page, at(1), [2, 4]); await watch(page)
-  let bad = 0; const list: Seen[] = []
-  for (let i = 0; i < 20; i++) {
-    await page.getByRole('slider', { name: 'Seek within sequence' }).fill('1.5'); await page.waitForTimeout(400)
-    await page.evaluate(() => { (window as unknown as { seen: unknown[] }).seen.length = 0 })
-    await page.getByRole('slider', { name: 'Seek within sequence' }).fill(i % 2 ? '0.3' : '2.95'); await page.waitForTimeout(400)
-    const g = (await read(page)).filter((f) => f.g > 40); if (g.length) { bad++; list.push(...g) }
-  }
-  console.log(`SCRUB bad ${bad}/20`, list.length, JSON.stringify(list.slice(0, 6)))
+  await start(page); await trim(page, at(1), 1.2, 4.3); await cover(page, at(1), [2, 4])
+  for (const [i, t] of pauses.entries()) await pause(page, at(1), i + 1, t)
+  const got = await Promise.race([greens(page, context), page.waitForTimeout(30_000).then(() => null)])
+  const log = await page.evaluate(() => (window as unknown as { log: string[] }).log)
+  console.log(`LOG ${name} ${got === null ? 'HUNG' : `n ${got.n} green ${got.green.length} from ${got.green[0]?.[0]}`}`)
+  if (got === null || got.green.length > 0) console.log(log.filter((l) => /paused|seeking/.test(l) || got === null).slice(-40).map((l) => `  LL ${l}`).join('\n'))
 })
