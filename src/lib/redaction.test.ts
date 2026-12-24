@@ -362,6 +362,7 @@ function bufferCanvas() {
           fills.push({ style: this.fillStyle, at, before: draws.length })
         },
         setTransform: () => {},
+        clearRect: () => {},
         drawImage: (_source: unknown, ...at: number[]) => draws.push(at.map((value) => Math.round(value * 1e6) / 1e6)),
       }),
     }
@@ -595,7 +596,9 @@ describe('drawRedactions', () => {
       const { context } = recordingContext()
       const { createCanvas, made, fills } = bufferCanvas()
       drawRedactions({ ...base, context, createCanvas, regions: [region({ style, color: undefined })] })
-      expect(fills).toEqual([{ style: DEFAULT_REDACTION_COLOR, at: [0, 0, made[0].width, made[0].height], before: 0 }])
+      // The blocks are averaged on canvases of their own, before the buffer.
+      const first = made[style === 'blur' ? 0 : 1]
+      expect(fills).toEqual([{ style: DEFAULT_REDACTION_COLOR, at: [0, 0, first.width, first.height], before: 0 }])
     }
   })
 
@@ -606,6 +609,17 @@ describe('drawRedactions', () => {
       drawRedactions({ ...base, context, createCanvas, regions: [region({ style, color: undefined })] })
       expect(calls).toContain(`fillStyle=${DEFAULT_REDACTION_COLOR}`)
     }
+  })
+
+  it('fills a pixelate region solid when it cannot get a canvas to average the blocks on (#1476)', () => {
+    const { context, calls } = recordingContext()
+    const { createCanvas } = bufferCanvas()
+    let made = 0
+    const onlyOne = () => (++made === 1 ? createCanvas() : ({ getContext: () => null } as unknown as HTMLCanvasElement))
+    drawRedactions({ ...base, context, createCanvas: onlyOne, regions: [region({ style: 'pixelate', color: undefined })] })
+    expect(calls).toContain(`fillStyle=${DEFAULT_REDACTION_COLOR}`)
+    expect(calls.some((call) => call.startsWith('fillRect'))).toBe(true)
+    expect(calls.some((call) => call.startsWith('drawImage'))).toBe(false)
   })
 
   it('covers the whole of a pixel that the picture’s own edge shares, and no side inside it (#1472)', () => {

@@ -789,7 +789,7 @@ function previewPixelateGrid(look: PictureLook, frame: SourceDimensions): { colu
  * the size of the output `frame` through the export's rules (`fitRect`,
  * `zoomRect`, `withLayerOrientation`, `drawLayerSource`), under the
  * colour adjustments and the look's other filters at the frame's own
- * size, then downscaled into the grid. So each block averages the same
+ * size, then averaged into the grid. So each block averages the same
  * pixels the same way as a saved frame's. A downscale straight from the
  * element into the grid was measured to differ from it by up to 42
  * levels at 50 px blocks (107 of 832 blocks within 4), where a bilinear

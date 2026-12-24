@@ -33,6 +33,7 @@
  * one thing a redaction must never do.
  */
 
+import { createBlockAverager } from './blockAverage'
 import type { Crop } from './crop'
 import { cropSourceRect } from './crop'
 
@@ -40,10 +41,10 @@ import { cropSourceRect } from './crop'
  * How a region hides what is under it.
  *
  * `pixelate` is the default for a new region (`DEFAULT_REDACTION_STYLE`),
- * on the suggestion's own reasoning: a coarse pixelate cannot be reversed,
- * while a soft blur over small text can be partly reversed. Both are
- * reversible *choices* — the user can switch a region's style freely; it is
- * the blurred output that is partly recoverable, not the setting.
+ * since a soft blur over small text can be partly reversed. The averages of a
+ * coarse pixelate hold much less, but not nothing: they can be compared with
+ * those of a guess, the more so where the picture moves under the blocks and
+ * gives new ones every frame (#1476). Only `solid` leaves nothing.
  */
 export type RedactionStyle = 'blur' | 'pixelate' | 'solid'
 
@@ -450,7 +451,9 @@ export interface DrawRedactionsOptions {
  * - **solid** fills the destination rectangle.
  * - **pixelate** redraws the region's own source pixels through a buffer
  *   sized in whole blocks, with smoothing off, so the grid is anchored in
- *   source space and looks the same at every output resolution.
+ *   source space and looks the same at every output resolution. Each block
+ *   is the average of all it covers, never a pixel of it
+ *   (`blockAverage.ts`, #1476).
  * - **blur** redraws the region's own source pixels through the context's
  *   `filter`, clipped to the destination rectangle so the blur cannot bleed
  *   past the region's edge and smear what it was meant to leave alone. The
@@ -485,6 +488,7 @@ export function drawRedactions(options: DrawRedactionsOptions): void {
   if (active.length === 0) return
   const createCanvas = options.createCanvas ?? (() => document.createElement('canvas'))
   let buffer: Buffer | null = null
+  const average = createBlockAverager(createCanvas)
   for (const region of active) {
     const rects = redactionRects(region, crop, sourceWidth, sourceHeight, drawRect)
     if (rects === undefined) continue
@@ -496,7 +500,7 @@ export function drawRedactions(options: DrawRedactionsOptions): void {
     if (samples && buffer === null) buffer = makeBuffer(createCanvas)
     // Without a canvas to sample through, a region is filled rather than
     // left readable, as a blur is where the context cannot blur.
-    if (!samples || buffer === null) {
+    const fill = () => {
       const previousFilter = context.filter
       context.save()
       try {
@@ -509,6 +513,9 @@ export function drawRedactions(options: DrawRedactionsOptions): void {
         context.restore()
         context.filter = previousFilter
       }
+    }
+    if (!samples || buffer === null) {
+      fill()
       continue
     }
     if (region.style === 'pixelate') {
@@ -526,11 +533,12 @@ export function drawRedactions(options: DrawRedactionsOptions): void {
       if (canvas.width !== columns) canvas.width = columns
       if (canvas.height !== rows) canvas.height = rows
       bufferContext.filter = 'none'
-      bufferContext.imageSmoothingEnabled = true
-      fillBacking(bufferContext, columns, rows)
-      // One buffer pixel per block: the downscale averages each block, and
-      // the un-smoothed upscale paints it back as a flat square.
-      bufferContext.drawImage(source, src.x, src.y, src.width, src.height, 0, 0, columns, rows)
+      // One buffer pixel per block, the average of what it covers, and the
+      // un-smoothed upscale paints it back as a flat square.
+      if (!average(bufferContext, source, src, { columns, rows }, fillBacking)) {
+        fill()
+        continue
+      }
       const previousFilter = context.filter
       const previousSmoothing = context.imageSmoothingEnabled
       context.save()
