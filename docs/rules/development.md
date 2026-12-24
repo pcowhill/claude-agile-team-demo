@@ -177,8 +177,8 @@ does. Do not write ADRs for trivial or easily reversed choices.
   into the first one's `clipLooks` or `overlayLooks` and into the third's
   `CLIP_LOOKS` or `OVERLAY_LOOKS`, and a moment into the second and the
   third. Transitions and picture effects come into the first by themselves.
-  What the third does not cover yet, it names as a known failure with its
-  issue, and the PR that fixes one takes it out. A redaction hides
+  Where the product still fails one of them, the test names the failure with
+  its issue, and the PR that fixes that issue takes it out. A redaction hides
   names and keys, so one frame or one line of pixels is a leak. Ten ways it
   failed were found on 2026-12-24, most of them months old, each by a
   session looking at something else (#1457 to #1480). The first test found
