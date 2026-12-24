@@ -67,7 +67,7 @@ import { channelOffsetFilterUrl } from './channelOffsetFilter'
 import { exportSlices, slicesFilterUrl } from './slicesFilter'
 import { overlayPictureLookAt, pictureFilterFunctions, pictureLookAt, timelineHasPictureFilters } from './pictureLook'
 import { pixelateBlock, pixelateGrid, textureTile, textureTileKey, vignetteStops } from './pictureEffect'
-import type { PictureFilter, PictureLayer, TextureLayer } from './pictureEffect'
+import type { PictureFilter, PictureLayer, PictureLook, TextureLayer } from './pictureEffect'
 import type { ZoomState } from './zoom'
 import { rateControlledCandidates, recorderOptions, sizeLimitBitrates } from './sizeLimit'
 import type { SizeLimitBitrates } from './sizeLimit'
@@ -1045,22 +1045,11 @@ export function pixelatedCard(
  *   card's aspect, put on a canvas of the tile's size and stretched over
  *   the card with smoothing, as the preview's canvas element is stretched
  *   over its box.
- *
- * `opacity` is the card's own opacity when it was drawn at that alpha
- * straight over black (a crossfade's outgoing card), so the canvas holds
- * `opacity × card`. The preview fades the card *with* its layers, giving
- * `opacity × (layer over card)`, which is a layer drawn at its own alpha
- * with its colour scaled by `opacity`. A black layer (a vignette, grain's
- * dark cells, dark dust, scanlines) is unchanged by that; white texture pixels (grain's
- * light cells, scratches, light dust, the tracking band) are not, and drawn
- * at full brightness they would lighten the faded card more than the
- * preview does (#933's review measured 42 against 21 on black).
  */
 export function drawPictureLayers(
   context: CanvasRenderingContext2D,
   layers: readonly PictureLayer[],
   card: { x: number; y: number; width: number; height: number },
-  opacity = 1,
 ): void {
   if (card.width <= 0 || card.height <= 0) return
   for (const layer of layers) {
@@ -1070,7 +1059,7 @@ export function drawPictureLayers(
     if (layer.kind !== 'vignette') {
       context.imageSmoothingEnabled = true
       const tile = textureCanvas(layer, card.width / card.height)
-      context.drawImage(opacity < 1 ? dimmedCanvas(tile, opacity) : tile, card.x, card.y, card.width, card.height)
+      context.drawImage(tile, card.x, card.y, card.width, card.height)
     } else {
       // A circle in a space squashed to the card's aspect is the ellipse.
       context.translate(card.x + card.width / 2, card.y + card.height / 2)
@@ -1107,28 +1096,6 @@ function textureCanvas(layer: TextureLayer, aspect: number): HTMLCanvasElement {
   canvas.getContext('2d')!.putImageData(new ImageData(tile.data as Uint8ClampedArray<ArrayBuffer>, tile.width, tile.height), 0, 0)
   textureCache.set(layer.kind, { key, canvas })
   return canvas
-}
-
-/** The scratch `dimmedCanvas` draws into, reused across frames. */
-let dimmedScratch: HTMLCanvasElement | null = null
-
-/**
- * `source`'s pixels with their colour scaled by `opacity` and their alpha
- * kept: a black fill at `1 − opacity` drawn `source-atop` darkens each
- * pixel's colour by that much without changing where it is opaque. No
- * canvas `filter`, which not every browser the export runs in supports.
- */
-function dimmedCanvas(source: HTMLCanvasElement, opacity: number): HTMLCanvasElement {
-  dimmedScratch ??= document.createElement('canvas')
-  const scratch = dimmedScratch
-  scratch.width = source.width
-  scratch.height = source.height
-  const context = scratch.getContext('2d')!
-  context.drawImage(source, 0, 0)
-  context.globalCompositeOperation = 'source-atop'
-  context.fillStyle = `rgba(0, 0, 0, ${1 - Math.max(0, Math.min(1, opacity))})`
-  context.fillRect(0, 0, scratch.width, scratch.height)
-  return scratch
 }
 
 /**
@@ -1378,6 +1345,20 @@ export function lastSourceInstant(trimmed: number, effects: readonly RemapSpec[]
   return Math.min(last.sourceTime + LAST_INSTANT, trimmed - LAST_INSTANT)
 }
 
+/**
+ * Whether anything is drawn over or under an entry's picture as part of its
+ * card. Such a card has to be composed whole before it fades or blends
+ * (#1462); a picture alone can be drawn at the blend's alpha directly.
+ */
+function coversPicture(entry: TimelineEntry | undefined, look: Pick<PictureLook, 'layers'>): boolean {
+  return (
+    look.layers.length > 0 ||
+    (entry?.redactions ?? []).length > 0 ||
+    (entry?.spotlights ?? []).length > 0 ||
+    entry?.backgroundFill !== undefined
+  )
+}
+
 export function createFrameComposer(options: FrameComposerOptions): FrameComposer {
   const { context, width, height, timeline, stillSources, overlayReplays } = options
   // The sequence's length, for its end fades (#1232): the timeline is fixed
@@ -1449,8 +1430,9 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
    */
   /**
    * Two frame-size scratch canvases (#862), created on first use: where an
-   * incoming card with effect layers is composed alone before it blends
-   * (`blendedLayers` in `drawFrame`). Cleared by each use's full overwrite.
+   * incoming card with more than its picture on it is composed alone before
+   * it blends (`blendedApart` in `drawFrame`). Cleared by each use's full
+   * overwrite.
    */
   const lookScratchCanvases: HTMLCanvasElement[] = []
   const lookScratch = (index: 0 | 1): HTMLCanvasElement => {
@@ -1967,7 +1949,14 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
       x: scaledCard.x + (spec?.outgoingOffsetXFraction ?? 0) * width,
       y: scaledCard.y + (spec?.outgoingOffsetYFraction ?? 0) * height,
     }
-    context.globalAlpha = spec?.outgoingAlpha ?? 1
+    // A clip that fades is faded with everything on it, as one picture. Drawn
+    // at the fade's alpha one after another, a redaction would leave some of
+    // what it covers showing (#1462). The outgoing clip is the first thing
+    // over the black stage, so it is drawn in full and black is then drawn
+    // over it at the rest of the fade: the same `alpha × card`.
+    const outgoingAlpha = spec?.outgoingAlpha ?? 1
+    const fadedAfter = outgoingAlpha < 1 && coversPicture(timeline.entries[entryIndex], outgoingLook)
+    context.globalAlpha = fadedAfter ? 1 : outgoingAlpha
     // The entry's background fill (#260) draws under its fitted media,
     // outside the color filter below — the preview's base-layer filter
     // applies to the media element alone, not its backdrop sibling (#259).
@@ -2049,14 +2038,13 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
     if (outgoingLook.layers.length > 0) {
       // The outgoing entry's effect layers (#862) over its card: the frame
       // after the transition's scale and offset, which is where the
-      // preview's layer element sits once the card's transform applies. At
-      // their own alpha even while the card fades (crossfade): the outgoing
-      // layer is the first thing drawn over the black stage, so the canvas
-      // holds the card at that opacity. A darkening drawn over it equals the
-      // preview's darkened card at the same opacity; a lightening (grain's
-      // white cells, #870) must be dimmed by the opacity too, which
-      // `drawPictureLayers` does when told it.
-      drawPictureLayers(context, outgoingLook.layers, outgoingCard, spec?.outgoingAlpha ?? 1)
+      // preview's layer element sits once the card's transform applies.
+      drawPictureLayers(context, outgoingLook.layers, outgoingCard)
+    }
+    if (fadedAfter) {
+      context.globalAlpha = 1 - outgoingAlpha
+      context.fillStyle = '#000'
+      context.fillRect(0, 0, width, height)
     }
     if (overlay !== null && spec !== null) {
       // The incoming entry's orientation (#233) and crop (#256), exactly as
@@ -2191,17 +2179,20 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
         }
         context.clip('nonzero')
       }
-      // The incoming entry's effect layers (#862) darken its card before the
-      // card blends. While it blends (a crossfade's sum, a cross-zoom's
-      // fade-in), a darkening drawn straight over the canvas would darken
-      // the outgoing clip under it too, so the card is composed alone first:
-      // the canvas under the clip region is set aside, the card and its
-      // layers drawn at full alpha onto a cleared region, and the card then
-      // blended back over what was set aside, as the preview composes its
-      // card element before blending it.
-      const blendedLayers =
-        incomingLook.layers.length > 0 && (spec.incomingAlpha < 1 || spec.additive)
-      const under = blendedLayers ? lookScratch(0) : null
+      // What is on the incoming card (its redactions, spotlights, background
+      // fill and effect layers, #862) belongs to it before it blends. While
+      // it blends (a crossfade's sum, a cross-zoom's fade-in), a redaction
+      // drawn straight over the canvas would blend too: black added to the
+      // picture it covers hides nothing (#1462), and a darkening would
+      // darken the outgoing clip under it. So the card is composed alone
+      // first: the canvas under the clip region is set aside, the card drawn
+      // at full alpha onto a cleared region, and then blended back over what
+      // was set aside, as the preview composes its card element before
+      // blending it.
+      const blendedApart =
+        (spec.incomingAlpha < 1 || spec.additive) &&
+        coversPicture(timeline.entries[overlay.index], incomingLook)
+      const under = blendedApart ? lookScratch(0) : null
       if (under !== null) {
         under.getContext('2d')?.drawImage(context.canvas, 0, 0)
         context.globalAlpha = 1

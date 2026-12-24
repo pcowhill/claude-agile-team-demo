@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import { sampleExportedFrame, sampleExportedGrid, scanExportedFrames } from './decodedFrame'
 import type { SampleRect } from './decodedFrame'
+import { chooseFromFrameMenu } from './frameMenu'
 import { openPicture } from './pictureDisclosure'
 import { openRowMenu } from './timelineRowMenu'
 
@@ -299,6 +300,99 @@ test('a redaction that lasts a whole clip covers every frame of it, at cuts too,
   expect(scan.duration).toBeGreaterThan(5.5)
   const uncovered = scan.frames.filter(({ bands }) => bands.whole.g > 20 || bands.whole.b > 20)
   expect(uncovered, 'frames that show the clip').toEqual([])
+})
+
+/** The mean colour of each of `bands` in a PNG of the frame. */
+async function samplePng(page: Page, png: Buffer, bands: Record<string, SampleRect>) {
+  return await page.evaluate(
+    async ({ base64, bands }) => {
+      const image = new Image()
+      image.src = `data:image/png;base64,${base64}`
+      await image.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = image.naturalWidth
+      canvas.height = image.naturalHeight
+      const context = canvas.getContext('2d')!
+      context.drawImage(image, 0, 0)
+      return Object.fromEntries(
+        Object.entries(bands).map(([name, { x, y, width, height }]) => {
+          const { data } = context.getImageData(
+            Math.floor(x * canvas.width),
+            Math.floor(y * canvas.height),
+            Math.max(1, Math.floor(width * canvas.width)),
+            Math.max(1, Math.floor(height * canvas.height)),
+          )
+          const sum = [0, 0, 0]
+          for (let at = 0; at < data.length; at++) if (at % 4 !== 3) sum[at % 4] += data[at]
+          const [r, g, b] = sum.map((value) => value / (data.length / 4))
+          return [name, { r, g, b }]
+        }),
+      )
+    },
+    { base64: png.toString('base64'), bands },
+  )
+}
+
+/**
+ * Two clips crossfading, each redacted for its whole length (#1462). Each
+ * clip has to be blended in with its redaction on it: drawn at the fade's
+ * strength over the picture, the redaction let the incoming clip through at
+ * up to full strength by the fade's end, and the outgoing one at a quarter.
+ */
+test('a redaction hides through a crossfade, in the preview, a saved frame and the file (#1462)', async ({
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await page.goto('./')
+  await placeBandedClip(page, 1.5)
+  await openPicture(page, POSITION)
+  // The top half is blacked out. Below it, one 64-pixel block over the edge
+  // between green and blue: what hides reads the same on both sides of it.
+  const solid = await addRegion(page, POSITION)
+  await setRegion(page, POSITION, solid, {
+    style: 'Solid', left: 0, top: 0, width: 100, height: 50, start: 0, end: 1.5, colour: '#000000',
+  })
+  const pixelated = await addRegion(page, POSITION)
+  await setRegion(page, POSITION, pixelated, {
+    style: 'Pixelate', left: 40, top: 60, width: 20, height: 30, start: 0, end: 1.5, blockSize: 64,
+  })
+  const menu = await openRowMenu(page, POSITION)
+  await menu.getByRole('menuitem', { name: 'Duplicate', exact: true }).click()
+  await page.getByRole('button', { name: 'Add transition between position 1 and 2' }).click()
+  const fade = page.getByRole('spinbutton', { name: 'Transition duration between position 1 and 2 in seconds' })
+  await fade.fill('1')
+  await fade.blur()
+  const seek = page.getByRole('slider', { name: 'Seek within sequence' })
+  await expect(seek).toHaveAttribute('max', '2')
+
+  const bands = {
+    solid: { x: 0.05, y: 0.05, width: 0.9, height: 0.35 },
+    green: { x: 0.43, y: 0.65, width: 0.05, height: 0.2 },
+    blue: { x: 0.52, y: 0.65, width: 0.05, height: 0.2 },
+  }
+  type Read = Record<string, { r: number; g: number; b: number }>
+  /** How much of what is hidden shows: 0 to 255, compression aside. */
+  const shown = ({ solid, green, blue }: Read) =>
+    Math.max(solid.g, solid.b, Math.abs(green.g - blue.g), Math.abs(green.b - blue.b))
+
+  // Late in the fade, where the incoming clip showed most.
+  await seek.fill('1.3')
+  await expect(page.getByTestId('preview-video-incoming')).toBeVisible()
+  await expect
+    .poll(async () => shown(await samplePng(page, await page.getByTestId('preview-video').screenshot(), bands)), {
+      message: 'the preview',
+    })
+    .toBeLessThan(15)
+  const framePromise = page.waitForEvent('download')
+  await chooseFromFrameMenu(page, 'preview-save-frame')
+  const saved = await samplePng(page, await readFile(await (await framePromise).path()), bands)
+  expect(shown(saved), JSON.stringify(saved)).toBeLessThan(15)
+
+  const scan = await scanExportedFrames(page, await exportProject(page), bands, 1 / 30)
+  expect(scan.duration).toBeGreaterThan(1.5)
+  expect(scan.frames.filter((frame) => shown(frame.bands) >= 25), 'frames that show what is hidden').toEqual([])
+  // The block is there, and is the two halves' mix, all the way through.
+  expect(Math.min(...scan.frames.map((frame) => frame.bands.green.g + frame.bands.green.b))).toBeGreaterThan(120)
 })
 
 test('a region lands on the same source pixels through a rotation and a crop (#492)', async ({
