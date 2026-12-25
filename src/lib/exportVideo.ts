@@ -4247,7 +4247,8 @@ export async function exportTimeline(
         else holdAt(element, element.currentTime)
         if (twin !== null) syncAudioTwin(element, twin)
       }
-      if (stops.length > 0) standByTimer?.arm(stops[0].at - performance.now(), stopDue)
+      // The clock may have gone on since: the timer takes a negative delay as none.
+      if (stops.length > 0) standByTimer?.arm(Math.max(0, stops[0].at - performance.now()), stopDue)
     }
     stopDue()
   }
