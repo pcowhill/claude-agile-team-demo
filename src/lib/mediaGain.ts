@@ -139,10 +139,10 @@ let previewContext: AudioContext | null | undefined
  * an audio track, so yes: one extracted from a silent video would lose its
  * rate here, with nothing to be heard. A `<video>` element says so in
  * Gecko, the one engine this is asked in, once it has read the file's
- * metadata; until then the answer is no, and it is asked again with the next
- * gain.
+ * metadata; until then the answer is no, and the preview asks again with the
+ * next gain.
  */
-function playsSound(element: HTMLMediaElement): boolean {
+export function playsSound(element: HTMLMediaElement): boolean {
   return element instanceof HTMLAudioElement || (element as { mozHasAudio?: boolean }).mozHasAudio === true
 }
 
