@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 
 const N = Number(process.env.FF_N ?? 100)
+const AT_ONCE = Number(process.env.FF_AT_ONCE ?? 1)
 const SOURCES = [
   { what: 'green at 30 a second, from 2.5 s', name: 'trim-colours.webm', from: 2.5, region: null },
   { what: 'green at 30 a second, from 0 s (red)', name: 'trim-colours.webm', from: 0, region: null },
@@ -14,7 +15,7 @@ for (const { what, name, from, region } of SOURCES) for (const busy of [false, t
     test.setTimeout(600_000)
     await page.goto('./')
     const base64 = (await readFile(join('e2e', 'fixtures', name))).toString('base64')
-    const out = await page.evaluate(async ({ base64, name, from, region, busy, N }) => {
+    const out = await page.evaluate(async ({ base64, name, from, region, busy, N, AT_ONCE }) => {
       const load = async <T>(path: string) => (await import(/* @vite-ignore */ new URL(path, document.baseURI).href)) as T
       const { exportTimeline } = await load<typeof import('../src/lib/exportVideo')>('src/lib/exportVideo.ts')
       const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], { type: 'video/webm' }))
@@ -22,7 +23,7 @@ for (const { what, name, from, region } of SOURCES) for (const busy of [false, t
       const tally: Record<string, number> = {}
       const odd: string[] = []
       const cues: number[] = []
-      for (let k = 0; k < N; k++) {
+      const one = async () => {
         let first: string | null = null
         let log: string[] = []
         const t0 = performance.now()
@@ -58,9 +59,11 @@ for (const { what, name, from, region } of SOURCES) for (const busy of [false, t
         const key = `${first}`
         if (tally[key] <= 2) odd.push(`${key} [${canvases.join(' ')}]: ${log.slice(0, 9).join(' | ')}`)
       }
+      let left = N
+      await Promise.all(Array.from({ length: AT_ONCE }, async () => { while (left-- > 0) await one() }))
       cues.sort((a, b) => a - b)
       return { tally, odd, cue: [cues[N >> 1], cues[Math.floor(N * 0.95)], cues[N - 1]].map((x) => x.toFixed(1)) }
-    }, { base64, name, from, region: region as [number, number] | null, busy, N })
+    }, { base64, name, from, region: region as [number, number] | null, busy, N, AT_ONCE })
     console.log(`== ${what}${busy ? ', busy' : ''}: ${JSON.stringify(out.tally)} seek-to-draw ms p50/p95/max ${out.cue.join('/')}\n   ${out.odd.join('\n   ')}`)
     expect(1).toBe(1)
   })
