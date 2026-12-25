@@ -4236,7 +4236,8 @@ export async function exportTimeline(
 
   /**
    * Brings a paused element forward to `sourceTime` by playing, unheard and at
-   * 4x until it is close. Where a seek is slow that is quicker than another.
+   * 4x until it is close. Where a seek is slow that is quicker than another,
+   * at 1x too, as Firefox plays a file with no sound here (#1428).
    */
   const playOnTo = async (element: HTMLVideoElement, sourceTime: number, cleanUp: TimelineEntry['cleanUpHz']) => {
     setMediaGain(element, 0, cleanUp)
