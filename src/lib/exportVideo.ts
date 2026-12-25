@@ -4447,7 +4447,7 @@ export async function exportTimeline(
                 // counts as one from where the seek goes, whose redactions can
                 // be others.
                 forgetPicture(secondary)
-                heldVideoFrame(secondary, incomingEnd, incomingRedacted)
+
               }
               if (arrived) {
                 // The incoming entry's remap state this far into the overlap
