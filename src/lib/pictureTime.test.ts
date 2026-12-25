@@ -260,15 +260,14 @@ describe('createPictureSpans (#1460)', () => {
       expect(earliest(40.06)).toBe(40)
     })
 
-    it('goes back half a second while the file is read, and where it cannot be', async () => {
+    it('goes back to the start while the file is read, and where it cannot be (#1514)', async () => {
       showing(FIREFOX)
-      expect(earliest(2.98)).toBeCloseTo(2.48, 9)
+      expect(earliest(2.98)).toBe(-Infinity)
       await vi.waitFor(() => expect(earliest(2.98)).toBeCloseTo(2.93, 9))
       expect(readTimes).toHaveBeenCalledTimes(1)
       readTimes.mockResolvedValue(null)
       await loadPictureTimes(['blob:b'])
-      expect(earliest(2.98, { currentSrc: 'blob:b' })).toBeCloseTo(2.48, 9)
-      expect(earliest(2.98, { currentSrc: 'blob:b', playbackRate: 2 })).toBeCloseTo(1.98, 9)
+      expect(earliest(2.98, { currentSrc: 'blob:b' })).toBe(-Infinity)
     })
 
     it('does not believe Firefox’s number while a seek goes back to the start', async () => {

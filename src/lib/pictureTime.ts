@@ -82,8 +82,9 @@ export async function loadPictureTimes(urls: Iterable<string>): Promise<void> {
  * at `time` and the browser does not say. `PICTURE_LEAD` before it another
  * picture can have been due, and that one began when the file says (#1496):
  * a tenth of a second earlier, at ten pictures a second, and as long ago as
- * it takes for one that stands long (#1506). Where the file has not been
- * read, any picture that is near.
+ * it takes for one that stands long (#1506). While the file is being read,
+ * and where it cannot be, the picture can have stood for any time, so it can
+ * be any one from before: a redaction that has begun then stays on (#1514).
  */
 function earliestPicture(element: HTMLVideoElement, time: number): number {
   const due = time - PICTURE_LEAD
@@ -91,7 +92,7 @@ function earliestPicture(element: HTMLVideoElement, time: number): number {
   if (browserSays || !src) return due
   if (!beingRead.has(src)) void loadPictureTimes([src])
   const readings = pictureTimes.get(src) ?? null
-  if (readings === null) return time - reach(element)
+  if (readings === null) return -Infinity
   return Math.min(due, ...readings.map((times) => lastAt(times, due)))
 }
 
