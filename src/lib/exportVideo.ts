@@ -4439,7 +4439,9 @@ export async function exportTimeline(
               // now and then for a moment after the seek in Chromium (#1513).
               // From then on the clip stays: a later seek takes its picture
               // away in Firefox, and `heldVideoFrame` has the last one (#1535).
-              if (!arrived && landed && secondary.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && !secondary.seeking) {
+              const w = window as unknown as { __mode?: string; __old?: boolean; __in?: string[] }
+              if (w.__old) arrived = secondary.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
+              else if (!arrived && (landed || w.__mode === 'pr') && secondary.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && !secondary.seeking) {
                 arrived = true
                 // The sync below can start a seek at once, so the picture there
                 // now is held first, with the time it is from. In Firefox it
@@ -4447,8 +4449,10 @@ export async function exportTimeline(
                 // counts as one from where the seek goes, whose redactions can
                 // be others.
                 forgetPicture(secondary)
-                heldVideoFrame(secondary, incomingEnd, incomingRedacted)
+                if (w.__mode !== 'pr') heldVideoFrame(secondary, incomingEnd, incomingRedacted)
               }
+              const emptyNow = arrived && secondary.readyState < 2 && !w.__old && heldVideoFrame(secondary, incomingEnd, incomingRedacted).source === secondary
+              ;(w.__in ??= []).push(`${(outputInto - overlapStartOut).toFixed(2)}:${arrived ? (emptyNow ? 'E' : 'D') : '-'}${secondary.readyState}${secondary.seeking ? 's' : ''}@${secondary.currentTime.toFixed(2)}`)
               if (arrived) {
                 // The incoming entry's remap state this far into the overlap
                 // (#144): where its source should stand, at what rate — or
