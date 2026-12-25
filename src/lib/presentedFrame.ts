@@ -161,12 +161,11 @@ const SAME_PICTURE = 0.034
  * as long as nothing moves. So that is waited for, for 60 ms in vain, only
  * where the element has not played yet. Where it has, it is the picture that
  * the export has just drawn, and a frame more of it does less harm than a gap
- * at each such cut. A `patient` caller, for which waiting makes no gap, waits
- * for that one too.
+ * at each such cut.
  */
-export const nextPicture = (element: HTMLMediaElement, sought: number, patient = false): (() => Promise<void>) => {
+export const nextPicture = (element: HTMLMediaElement, sought: number): (() => Promise<void>) => {
   if (!saysItsPicture(element)) return () => Promise.resolve()
   const before = pictureTime(element)
-  const canBeSought = before !== null && before <= sought && ((hasPlayed(element) && !patient) || sought - before <= SAME_PICTURE)
+  const canBeSought = before !== null && before <= sought && (hasPlayed(element) || sought - before <= SAME_PICTURE)
   return () => untilOn(() => canBeSought || ![null, before].includes(pictureTime(element)))
 }
