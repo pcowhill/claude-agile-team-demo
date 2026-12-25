@@ -210,6 +210,35 @@ for (const [where, transition, segment] of [
   })
 }
 
+test('a split clip is heard over its cuts, and not where a part of it is muted, with a speed segment in the video (#1540)', async ({ page }) => {
+  test.setTimeout(120_000)
+  await importFiles(page)
+  // Five parts of one clip, the fourth of them muted, and a tone every quarter of a second.
+  const parts = ['0', '0.7', '1.4', '2.1', '2.8', '3.8']
+  for (let position = 1; position <= 5; position++) {
+    await add(page, 'over.webm')
+    await setField(page, `Trim out point of over.webm at position ${position} in seconds`, parts[position])
+    await setField(page, `Trim in point of over.webm at position ${position} in seconds`, parts[position - 1])
+  }
+  await page.getByRole('checkbox', { name: 'Mute over.webm at position 4' }).check()
+  // In Firefox, that has the clips' sound come through twins (#611).
+  const row = 'over.webm at position 5'
+  await chooseEffect(page, row, 'Speed segment')
+  await setField(page, `Speed segment 1 factor of ${row}`, '2')
+  await setField(page, `Speed segment 1 end of ${row} in seconds`, '0.9')
+  await setField(page, `Speed segment 1 start of ${row} in seconds`, '0.6')
+  const [heard] = await heardIn(page, await exportFile(page), [OVERLAY])
+  // The first three parts, with two cuts in them, are steps 0 to 8.
+  const before = heard.slice(heard.findIndex((step) => step >= 0), heard.findLastIndex((step) => step >= 0 && step <= 8) + 1)
+  const silent = before.filter((step) => step < 0).length * 0.01
+  console.log(`SPLIT ${test.info().project.name} silent=${silent.toFixed(2)} ${heard.map((step) => (step < 0 ? '.' : step.toString(36))).join('')}`)
+  expect(before.length).toBeGreaterThan(180)
+  expect(silent).toBeLessThan(0.15)
+  // The muted part is 2.1 to 2.8 s, so steps 9 and 10 lie in it.
+  expect(heard.filter((step) => step === 9 || step === 10)).toEqual([])
+  expect(order(heard).at(-1)).toBeGreaterThan(13)
+})
+
 test('music plays on over cuts between clips that are quick to seek (#1543)', async ({ page }) => {
   test.setTimeout(120_000)
   await importFiles(page)
