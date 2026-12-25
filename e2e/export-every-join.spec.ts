@@ -30,10 +30,10 @@ import { chooseEffect } from './timelineRowMenu'
  * 0.15 s after it, as Firefox stops a sound up to 0.11 s late anywhere
  * (#1546).
  *
- *   green='60*between(N,24,53)+120*between(N,78,113)+180*between(N,138,188)+240*between(N,213,290)'
- *   tone='500*between(t,0.7,1.95)+900*between(t,2.5,3.95)+1300*between(t,4.5,6.45)+1700*between(t,7,9.85)'
- *   ffmpeg -f lavfi -i "color=black:size=320x180:rate=30:duration=10.5,format=gbrp,geq=r='255*not($green)':g='$green':b=0"
- *     -f lavfi -i "aevalsrc='0.3*sin(2*PI*t*($tone+2600*not($tone)))':s=48000:d=10.5"
+ *   green='60*between(N,24,53)+120*between(N,78,113)+180*between(N,138,227)+240*between(N,252,293)'
+ *   tone='500*between(t,0.7,1.95)+900*between(t,2.5,3.95)+1300*between(t,4.5,7.75)+1700*between(t,8.3,9.95)'
+ *   ffmpeg -f lavfi -i "color=black:size=320x180:rate=30:duration=10.6,format=gbrp,geq=r='255*not($green)':g='$green':b=0"
+ *     -f lavfi -i "aevalsrc='0.3*sin(2*PI*t*($tone+2600*not($tone)))':s=48000:d=10.6"
  *     -c:v libvpx -b:v 60k -g 30 -auto-alt-ref 0 -c:a libopus -b:a 24k joins.webm
  *
  * `joins-silent.webm` is that without the second input. With
@@ -48,16 +48,16 @@ const FILES = [
 const CLIPS = [
   { from: 0.8, to: 1.8 },
   { from: 2.6, to: 3.8 },
-  { from: 4.6, to: 6.3 },
-  { from: 7.1, to: 9.7 },
+  { from: 4.6, to: 7.6 },
+  { from: 8.4, to: 9.8 },
 ] as const
 /**
- * How long the transitions into the third and the fourth clip are. The last
- * is long, and its clip goes on for 1.6 s after it: a clip that has to catch
- * up with a long one can have its clock stop in Firefox, more than a second
- * later (#1544).
+ * How long the transitions into the third and the fourth clip are. The first
+ * of them is long, and its clip goes on for 1.4 s before the next: one that
+ * has to catch up with a long transition can have its clock stop in Firefox,
+ * more than a second later (#1544).
  */
-const TRANSITIONS = [0.6, 1]
+const TRANSITIONS = [1, 0.6]
 const TONES = [500, 900, 1300, 1700]
 const TRIMMED_TONE = 2600
 
@@ -98,13 +98,13 @@ async function build(page: Page, name: string, speed: boolean): Promise<number> 
     const row = `${name} at position 4`
     await chooseEffect(page, row, 'Speed segment')
     await setField(page, `Speed segment 1 factor of ${row}`, 2)
-    await setField(page, `Speed segment 1 end of ${row} in seconds`, 1.6)
-    await setField(page, `Speed segment 1 start of ${row} in seconds`, 1.2)
+    await setField(page, `Speed segment 1 end of ${row} in seconds`, 1.2)
+    await setField(page, `Speed segment 1 start of ${row} in seconds`, 0.8)
   }
   // It is as full as the video has got, so it says what the time is in each frame.
   await chooseFromAddMenu(page, ADD_PROGRESS_BAR)
   await setField(page, 'Progress bar thickness (percent of frame height)', 5)
-  const total = speed ? 4.7 : 4.9
+  const total = speed ? 4.8 : 5
   const slider = page.getByRole('slider', { name: 'Seek within sequence' })
   await expect.poll(async () => Number(await slider.getAttribute('max'))).toBeCloseTo(total, 3)
   return total
@@ -135,8 +135,14 @@ for (const { kind, name, heard } of FILES) {
           picture: { x: 0.1, y: 0.1, width: 0.8, height: 0.7 },
           bar: { x: 0, y: 0.97, width: 1, height: 0.02 },
         }, 1 / 60)
-        const red = frames.map(({ bands: { picture } }) => picture.r)
-        const green = frames.map(({ bands: { picture } }) => picture.g)
+        // In Chromium, the last frame before the second clip can be the picture
+        // that its element had before, trimmed away or not: in 1 of some 1000
+        // exports (#1515). That is two steps of this scan, or three.
+        const second = frames.findIndex(({ bands: { picture } }) => picture.g > 90)
+        const old = test.info().project.name === 'chromium' ? 3 : 0
+        const pictures = frames.filter((_, index) => index < second - old || index >= second).map(({ bands }) => bands.picture)
+        const red = pictures.map(({ r }) => r)
+        const green = pictures.map(({ g }) => g)
         const times = frames.map(({ bands: { bar } }) => (bar.b / 255) * total)
         const sounds = await heardIn(page, file, [[TRIMMED_TONE], ...TONES.map((hz) => [hz])])
         const [trimmed, ...clips] = sounds.map((heard) => heard.filter((at) => at === 0).length * 0.01)
@@ -146,9 +152,12 @@ for (const { kind, name, heard } of FILES) {
         // Firefox takes up to 0.1 s longer for each (#1533).
         expect.soft(duration).toBeGreaterThan(total - 0.2)
         expect.soft(duration).toBeLessThan(total + 4 * (ms / 1000) + 1)
-        expect.soft(times.at(-1)).toBeGreaterThan(total - 0.2)
+        // To the end, but for the last frame or two, and 0.24 s once in some 1600
+        // exports, on a machine that was held up.
+        const inEach = `the time in each frame: ${times.map((time) => time.toFixed(2)).join(' ')}`
+        expect.soft(times.at(-1), inEach).toBeGreaterThan(total - 0.4)
         // Exactly 0. One level of the bar's colour is 0.02 s.
-        expect.soft(furthestBack(times), `the time in each frame: ${times.map((time) => time.toFixed(2)).join(' ')}`).toBeLessThan(0.03)
+        expect.soft(furthestBack(times), inEach).toBeLessThan(0.03)
         // Exactly 0, but for the codec. A crossfade only ever turns greener,
         // so an earlier clip, or none, takes green away.
         expect.soft(furthestBack(green), `green in each frame: ${green.map(Math.round).join(' ')}`).toBeLessThan(6)
