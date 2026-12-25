@@ -3860,11 +3860,49 @@ export async function exportTimeline(
       const seeked = waitForEvent(element, 'seeked')
       element.currentTime = sourceTime
       await seeked
-      // That can have been the end of a seek from before this one.
-      while (element.seeking && signal?.aborted !== true) await new Promise((resolve) => setTimeout(resolve, 4))
       await untilCurrentData(element, signal, canceled)
       await next()
     }
+  }
+
+  /** Resolves once `isSo` says so, asked every few ms. Rejects as `waitForEvent` does. */
+  const until = async (element: HTMLMediaElement, isSo: () => boolean) => {
+    while (!isSo()) {
+      throwIfAborted()
+      if (element.error) throw new Error('A source clip failed to load during export.')
+      await new Promise((resolve) => setTimeout(resolve, 4))
+    }
+  }
+
+  /**
+   * Resolves once an element that `engageIncoming` has cued stands there with
+   * its picture on: `hasLanded` says that it is. Should that never come, 0.2 s
+   * without a seek under way are enough.
+   */
+  const untilLanded = (element: HTMLMediaElement, hasLanded: () => boolean) => {
+    let since = performance.now()
+    return until(element, () => {
+      if (element.seeking || element.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+        since = performance.now()
+        return false
+      }
+      return hasLanded() || performance.now() - since > 200
+    })
+  }
+
+  /**
+   * Brings a paused element forward to `sourceTime` by playing, unheard and at
+   * 4x until it is close. Where a seek is slow that is quicker than another.
+   */
+  const playOnTo = async (element: HTMLVideoElement, sourceTime: number, cleanUp: TimelineEntry['cleanUpHz']) => {
+    setMediaGain(element, 0, cleanUp)
+    element.playbackRate = 4
+    await playReplay(element)
+    await until(element, () => {
+      const left = sourceTime - element.currentTime
+      if (left < 0.25 && element.playbackRate !== 1) element.playbackRate = 1
+      return left <= 0 || element.ended
+    })
   }
 
   const releaseVideos = () => {
@@ -4602,12 +4640,22 @@ export async function exportTimeline(
           // a frame, or its file is slow to load or to seek. Its element may
           // still show the clip it played before, whose redactions are not
           // this one's (#1539). So the last frame stands, as at a cut, until
-          // the clip is where the handover lands. Its sound stands too, where
-          // twins carry it.
+          // the clip is where the handover lands. The outgoing clip's sound
+          // stops too, where a twin carries it.
           forgetPicture(primary)
           primary.pause()
           recordedTwins.forEach((twin, i) => syncAudioTwin(replays[i], twin))
-          await cueTo(primary, next.url, insideEnd(next.inPoint + landing.relSource, next), true)
+          const due = insideEnd(next.inPoint + landing.relSource, next)
+          if (engaged) await untilLanded(primary, () => landed)
+          // Its seek took longer than the overlap, and another would again.
+          // A Pause stands on one exact picture, which takes a seek. A file
+          // that has only just loaded was cued to about here.
+          const behind = due - primary.currentTime
+          if (engaged && landing.state.hold === null && behind > -VIDEO_DRIFT_EPSILON && behind <= overlap.duration) {
+            await playOnTo(primary, due, next.cleanUpHz)
+          } else {
+            await cueTo(primary, next.url, due, true)
+          }
           if (landing.state.hold === null) {
             primary.playbackRate = landing.rate
             await playReplay(primary)

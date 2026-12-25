@@ -5,6 +5,7 @@ import { chooseClipAction } from './clipMenu'
 import { scanExportedFrames } from './decodedFrame'
 import type { BandAverage } from './decodedFrame'
 import { chooseFromFrameMenu } from './frameMenu'
+import { holdSeeks, seeksHeld } from './holdSeeks'
 import { openPicture } from './pictureDisclosure'
 import { ADD_SLATE, chooseFromAddMenu } from './timelineMenu'
 import { chooseEffect, chooseRowAction } from './timelineRowMenu'
@@ -311,6 +312,31 @@ test('a transition into a later clip of the same file never shows a redacted one
   expect(read).toBeGreaterThan(60)
   // Green gives way to blue in the second transition, and no frame has red.
   expect(frames.some(({ g }) => g > 200)).toBe(true)
+  expect(frames.filter(({ r }) => r > 20)).toEqual([])
+})
+
+test('a clip that is not there when its transition ends never shows a redacted one before it (#1539)', async ({ page }) => {
+  test.setTimeout(120_000)
+  // As above, without the Pause: red with a blue region over all of it, green, and blue.
+  await importClip(page)
+  const add = page.getByRole('button', { name: `Add ${NAME} to timeline` })
+  for (let count = 0; count < 3; count++) await add.click()
+  const [first, second, third] = [1, 2, 3].map((position) => `${NAME} at position ${position}`)
+  await trim(page, first)
+  await setField(page, `Trim out point of ${second} in seconds`, 3.9)
+  await setField(page, `Trim in point of ${second} in seconds`, 2.1)
+  await setField(page, `Trim in point of ${third} in seconds`, 4.1)
+  await cover(page, first)
+  for (const [before, after] of [[1, 2], [2, 3]]) {
+    await page.getByRole('button', { name: `Add transition between position ${before} and ${after}` }).click()
+  }
+  await holdSeeks(page)
+  const { read, duration, frames } = await uncovered(page)
+  expect(await seeksHeld(page)).toBeGreaterThan(2)
+  expect(read).toBeGreaterThan(60)
+  // Green, and then the third clip's blue to the end. No frame has red.
+  expect(frames.some(({ g }) => g > 200)).toBe(true)
+  expect(Math.max(...frames.map(({ time }) => time))).toBeLessThan(duration - 0.5)
   expect(frames.filter(({ r }) => r > 20)).toEqual([])
 })
 
