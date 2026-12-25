@@ -3148,6 +3148,27 @@ const START_SEEK_EPSILON = 0.05
  */
 export const HOLD_SEEK_EPSILON = 0.001
 
+/**
+ * Stops an element on the instant a Pause holds, and keeps it within
+ * `tolerance` of it. Asked on every frame of the hold.
+ *
+ * It seeks once as the element stops, even where that stands on the instant
+ * already. In Firefox, a clip without sound that plays into the export's
+ * audio graph goes on counting while it is paused: played on with no seek in
+ * between, it has skipped as much of the clip as the Pause lasted (#1510).
+ */
+function holdAt(
+  element: Pick<OverlayReplayElement, 'currentTime' | 'paused' | 'pause'>,
+  instant: number,
+  tolerance = HOLD_SEEK_EPSILON,
+): void {
+  const stops = !element.paused
+  if (stops) element.pause()
+  const stands = element.currentTime
+  const strayed = Math.abs(stands - instant) > tolerance
+  if (stops || strayed) element.currentTime = strayed ? instant : stands
+}
+
 /** The element surface syncTrackReplay drives (an HTMLAudioElement in production). */
 export interface TrackReplayElement {
   volume: number
@@ -3226,6 +3247,7 @@ export function syncOverlayReplay(
   setMediaGain(element, videoOverlayGainAt(overlay, sequenceTime) * duckFactor, overlay.cleanUpHz)
   const playing = shouldPlay && !holding
   if (playing && (element.playbackRate ?? 1) !== rate) element.playbackRate = rate
+  if (holding) holdAt(element, sourceTime)
   const drift = holding ? HOLD_SEEK_EPSILON : AUDIO_DRIFT_EPSILON * (playing ? rate : 1)
   alignReplayClock(element, playing, sourceTime, drift, playing ? rate : 1)
 }
@@ -3375,8 +3397,7 @@ export function syncIncomingReplay(
   const expected = inPoint + inState.sourceTime
   if (inState.hold !== null) {
     leaveStep(element)
-    if (!element.paused) element.pause()
-    if (Math.abs(element.currentTime - expected) > VIDEO_DRIFT_EPSILON) element.currentTime = expected
+    holdAt(element, expected, VIDEO_DRIFT_EPSILON)
     return
   }
   if (element.playbackRate !== inState.rate) element.playbackRate = inState.rate
@@ -3817,13 +3838,15 @@ export async function exportTimeline(
    * for that frame before seeking as well as after, because Firefox drops a
    * seek issued while the element has only metadata (#615). In Chromium the
    * events come before the picture now and then, so it is waited for too
-   * (`firstPicture`, #1461, #1513).
+   * (`firstPicture`, #1461, #1513). An element that has played is seeked
+   * even where it stands there already: it has been paused since, as while a
+   * photo showed, and would skip that time in Firefox (see `holdAt`).
    */
   const cueTo = async (element: HTMLMediaElement, url: string, sourceTime: number) => {
     await loadSource(element, url)
     await untilCurrentData(element, signal, canceled)
     await firstPicture(element)
-    if (Math.abs(element.currentTime - sourceTime) > 0.001) {
+    if (element.played.length > 0 || Math.abs(element.currentTime - sourceTime) > 0.001) {
       const next = nextPicture(element, sourceTime)
       const seeked = waitForEvent(element, 'seeked')
       element.currentTime = sourceTime
@@ -4338,9 +4361,7 @@ export async function exportTimeline(
                 // Entering (or holding) a pause plateau: freeze the element on
                 // the exact configured instant. Setting currentTime reflects
                 // synchronously, so this seeks once, not every frame.
-                if (!primary.paused) primary.pause()
-                const at = insideEnd(entry.inPoint + frame.action.relSource, entry)
-                if (Math.abs(primary.currentTime - at) > 0.001) primary.currentTime = at
+                holdAt(primary, insideEnd(entry.inPoint + frame.action.relSource, entry))
                 break
               }
               case 'resume':
