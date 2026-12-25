@@ -30,10 +30,10 @@ import { chooseEffect } from './timelineRowMenu'
  * 0.15 s after it, as Firefox stops a sound up to 0.11 s late anywhere
  * (#1546).
  *
- *   green='60*between(N,24,53)+120*between(N,78,113)+180*between(N,138,179)+240*between(N,204,275)'
- *   tone='500*between(t,0.7,1.95)+900*between(t,2.5,3.95)+1300*between(t,4.5,6.15)+1700*between(t,6.7,9.35)'
- *   ffmpeg -f lavfi -i "color=black:size=320x180:rate=30:duration=10,format=gbrp,geq=r='255*not($green)':g='$green':b=0"
- *     -f lavfi -i "aevalsrc='0.3*sin(2*PI*t*($tone+2600*not($tone)))':s=48000:d=10"
+ *   green='60*between(N,24,53)+120*between(N,78,113)+180*between(N,138,188)+240*between(N,213,290)'
+ *   tone='500*between(t,0.7,1.95)+900*between(t,2.5,3.95)+1300*between(t,4.5,6.45)+1700*between(t,7,9.85)'
+ *   ffmpeg -f lavfi -i "color=black:size=320x180:rate=30:duration=10.5,format=gbrp,geq=r='255*not($green)':g='$green':b=0"
+ *     -f lavfi -i "aevalsrc='0.3*sin(2*PI*t*($tone+2600*not($tone)))':s=48000:d=10.5"
  *     -c:v libvpx -b:v 60k -g 30 -auto-alt-ref 0 -c:a libopus -b:a 24k joins.webm
  *
  * `joins-silent.webm` is that without the second input. With
@@ -45,26 +45,28 @@ const FILES = [
   { kind: 'without sound', name: 'joins-silent.webm', heard: 0 },
   { kind: 'whose sound ends before the picture', name: 'joins-sound-ends-first.webm', heard: 2 },
 ] as const
-/**
- * The last one goes on for 1.8 s after its transition: a clip whose clock
- * stopped in Firefox did so more than a second later (#1544).
- */
 const CLIPS = [
   { from: 0.8, to: 1.8 },
   { from: 2.6, to: 3.8 },
-  { from: 4.6, to: 6 },
-  { from: 6.8, to: 9.2 },
+  { from: 4.6, to: 6.3 },
+  { from: 7.1, to: 9.7 },
 ] as const
+/**
+ * How long the transitions into the third and the fourth clip are. The last
+ * is long, and its clip goes on for 1.6 s after it: a clip that has to catch
+ * up with a long one can have its clock stop in Firefox, more than a second
+ * later (#1544).
+ */
+const TRANSITIONS = [0.6, 1]
 const TONES = [500, 900, 1300, 1700]
 const TRIMMED_TONE = 2600
-const TRANSITION = 0.6
 
 const SEEKS = [
   { how: 'that seek at once', ms: 0 },
   // Its clip lands while the transition lasts, behind its place.
   { how: 'that take 0.2 s to seek', ms: 200 },
   // Its clip lands after the transition's end.
-  { how: 'that take 0.8 s to seek', ms: 800 },
+  { how: 'that take 1.2 s to seek', ms: 1200 },
 ] as const
 
 const setField = async (page: Page, name: string, value: number) => {
@@ -85,10 +87,10 @@ async function build(page: Page, name: string, speed: boolean): Promise<number> 
     await setField(page, `Trim out point of ${name} at position ${index + 1} in seconds`, to)
     await setField(page, `Trim in point of ${name} at position ${index + 1} in seconds`, from)
   }
-  for (const position of [2, 3]) {
-    const between = `between position ${position} and ${position + 1}`
+  for (const [index, seconds] of TRANSITIONS.entries()) {
+    const between = `between position ${index + 2} and ${index + 3}`
     await page.getByRole('button', { name: `Add transition ${between}` }).click()
-    await setField(page, `Transition duration ${between} in seconds`, TRANSITION)
+    await setField(page, `Transition duration ${between} in seconds`, seconds)
   }
   if (speed) {
     // In Firefox, one anywhere has all of the clips' sound come through
@@ -96,13 +98,13 @@ async function build(page: Page, name: string, speed: boolean): Promise<number> 
     const row = `${name} at position 4`
     await chooseEffect(page, row, 'Speed segment')
     await setField(page, `Speed segment 1 factor of ${row}`, 2)
-    await setField(page, `Speed segment 1 end of ${row} in seconds`, 1.4)
-    await setField(page, `Speed segment 1 start of ${row} in seconds`, 1)
+    await setField(page, `Speed segment 1 end of ${row} in seconds`, 1.6)
+    await setField(page, `Speed segment 1 start of ${row} in seconds`, 1.2)
   }
   // It is as full as the video has got, so it says what the time is in each frame.
   await chooseFromAddMenu(page, ADD_PROGRESS_BAR)
   await setField(page, 'Progress bar thickness (percent of frame height)', 5)
-  const total = speed ? 4.6 : 4.8
+  const total = speed ? 4.7 : 4.9
   const slider = page.getByRole('slider', { name: 'Seek within sequence' })
   await expect.poll(async () => Number(await slider.getAttribute('max'))).toBeCloseTo(total, 3)
   return total
