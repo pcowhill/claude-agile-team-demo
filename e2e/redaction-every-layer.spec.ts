@@ -353,7 +353,9 @@ for (const [what, { pieces, timeline, moments }] of Object.entries(CASES)) {
     }
     // The measurement sees every picture where nothing covers it.
     expect((await read(bare(pieces))).filter(([, red]) => red < 100)).toEqual([])
-    expect((await read(pieces)).filter(([, red]) => red > 10)).toEqual([])
+    const got = await read(pieces)
+    console.log('REDMOST', Math.max(...got.map(([, red]) => red)))
+    expect(got.filter(([, red]) => red > 10)).toEqual([])
   })
 }
 

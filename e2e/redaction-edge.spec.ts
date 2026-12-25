@@ -156,6 +156,7 @@ test('a large still with a redaction is as sharp in the Preview as without one, 
     await field.blur()
   }
   await expect(page.getByTestId('preview-canvas-picture')).toBeVisible()
+  console.log('CONTRAST', bare, await contrast())
   expect(await contrast(), `${bare} without the redaction`).toBeLessThan(60)
 
   // It changes with the regions on it, so nothing draws it while they stay.
