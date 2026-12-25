@@ -1,29 +1,38 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from '@playwright/test'
-import { chooseClipAction } from './clipMenu'
-import { scanExportedFrames } from './decodedFrame'
-import { chooseEffect } from './timelineRowMenu'
-type Page = import('@playwright/test').Page
-async function set(page: Page, f: string, v: number) { const i = page.getByRole('spinbutton', { name: f, exact: true }); await i.fill(String(v)); await i.blur() }
-for (const [name, at, both] of [['one-a-second.webm', 2.9, true], ['one-a-second.webm', 2.9, false], ['ten-a-second.webm', 2.33, false]] as const) for (const force of [false, true]) {
-  test(`export ${name} ${at} ${both} ${force}`, async ({ page }) => {
-    test.setTimeout(120_000)
-    await page.goto('./')
-    await page.getByTestId('clip-file-input').setInputFiles([{ name, mimeType: 'video/webm', buffer: await readFile(join('e2e', 'fixtures', name)) }])
-    await page.getByRole('button', { name: `Add ${name} to timeline` }).click()
-    const clip = `${name} at position 1`, overlay = `overlay ${name} at position 1`
-    for (const p of both ? [clip, overlay] : [clip]) {
-      if (p === overlay) await chooseClipAction(page, name, 'Add as overlay')
-      await set(page, `Trim out point of ${p} in seconds`, 4.3); await set(page, `Trim in point of ${p} in seconds`, 1.2)
-      if (p === overlay) await set(page, `Start time of ${overlay} in seconds`, 0)
-      await chooseEffect(page, p, 'Pause'); await set(page, `Pause 1 position of ${p} in seconds`, Number((at - 1.2).toFixed(2))); await set(page, `Pause 1 hold of ${p} in seconds`, 0.5)
-    }
-    await page.evaluate((force) => Object.assign(window, { __force: force }), force)
-    const d = page.waitForEvent('download')
-    await page.getByRole('button', { name: 'Export Project…' }).click(); await page.getByRole('button', { name: 'Export', exact: true }).click()
-    const scan = await scanExportedFrames(page, await readFile(await (await d).path()), { w: { x: 0, y: 0, width: 1, height: 1 } }, 1 / 10)
-    const w = await page.evaluate(() => { const w = window as unknown as { __c: number[]; __o: number[] }; return JSON.stringify([w.__c, w.__o]) })
-    console.log('X', name, at, 'both', both, 'force', force, 'over', Math.round(scan.duration * 1000 - 3600), w)
-  })
-}
+for (const [name, at] of [['one-a-second.webm', 2.9], ['ten-a-second.webm', 2.33], ['trim-colours.webm', 2.9]] as const) for (const graph of [false, true]) test(`bare ${name} ${graph}`, async ({ page }) => {
+  test.setTimeout(300_000)
+  await page.goto('./')
+  const base64 = (await readFile(join('e2e', 'fixtures', name))).toString('base64')
+  for (const hold of [200, 500, 1000]) for (const seek of [false, true]) {
+    const skips = await page.evaluate(async ({ base64, at, hold, seek, graph }) => {
+      const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], { type: 'video/webm' }))
+      const frame = () => new Promise((r) => requestAnimationFrame(r))
+      const out: number[] = []
+      const audio = graph ? new AudioContext() : null
+      await audio?.resume()
+      await Promise.all([0, 1, 2, 3].map(async (n) => {
+        await new Promise((r) => setTimeout(r, 40 * n))
+        const video = document.createElement('video'); if (!graph) video.muted = true; video.src = url
+        if (audio) audio.createMediaElementSource(video).connect(audio.createMediaStreamDestination())
+        await new Promise((r) => video.addEventListener('loadeddata', r, { once: true }))
+        video.currentTime = 1.2
+        await new Promise((r) => video.addEventListener('seeked', r, { once: true }))
+        await video.play()
+        const began = performance.now(); while (video.currentTime < at && performance.now() - began < 5000) await frame()
+        video.pause()
+        const stood = video.currentTime
+        if (seek) video.currentTime = stood
+        await new Promise((r) => setTimeout(r, hold))
+        const from = performance.now(); video.play().catch(() => {})
+        let worst = 0
+        while (performance.now() - from < 400) { await frame(); worst = Math.max(worst, video.currentTime - stood - (performance.now() - from) / 1000) }
+        out.push(Math.round(worst * 1000)); video.removeAttribute('src'); video.load()
+      }))
+      URL.revokeObjectURL(url); await audio?.close()
+      return out
+    }, { base64, at, hold, seek, graph })
+    console.log('B2', name, 'graph', graph, 'hold', hold, 'seek', seek, JSON.stringify(skips))
+  }
+})
