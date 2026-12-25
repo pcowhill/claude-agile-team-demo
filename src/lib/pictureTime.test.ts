@@ -89,7 +89,7 @@ describe('createPictureClock on a page that is held up (#1505)', () => {
   it('does not run ahead of a clock that stood still or went back, once the page keeps up', () => {
     // It stood for 0.3 s while the page went on.
     const stood = Array.from({ length: 20 }, (_, index) => [1000 + index * 16, 2] as const)
-    expect(lastOf([...stood, [1320, 2.01]])).toBeCloseTo(2.01 + 0.032 + 0.05, 9)
+    expect(lastOf([...stood, [1320, 2.01]])).toBeCloseTo(2.076, 9)
     // Not read for 10 s, and then sought back.
     expect(lastOf([[1000, 2], [11000, 12], [11016, 3]])).toBeCloseTo(3.066, 9)
     expect(lastOf([[1000, 2], [11000, 12], [11016, 3], [11032, 3.016]])).toBeCloseTo(3.082, 9)
@@ -138,9 +138,11 @@ describe('createPictureSpans (#1460)', () => {
     expect(read(video, Infinity)).toEqual(during(0.32))
     element.paused = true
     expect(read(video, Infinity)).toEqual(during(0))
-    element.paused = false
+    // Another seek before that one is over: its picture may be on by now.
+    Object.assign(element, { currentTime: 7, paused: false })
+    expect(read(video, Infinity)).toEqual([...during(0), { from: 6.95, to: expect.closeTo(7.37, 9) }])
     element.seeking = false
-    expect(read(video, 5.06)).toEqual([{ from: 4.95, to: 5.06 }])
+    expect(read(video, 7.06)).toEqual([{ from: 6.95, to: 7.06 }])
     // Another source has none of the first one's pictures.
     Object.assign(element, { currentTime: 1, seeking: true, currentSrc: 'blob:b' })
     expect(read(video, Infinity)).toEqual([{ from: 0.95, to: 1.05 }])
