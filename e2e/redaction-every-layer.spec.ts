@@ -212,11 +212,8 @@ async function seekTo(page: Page, time: number) {
   await page.waitForTimeout(100)
 }
 
-/**
- * How much red and green the screen has: the most of each in any pixel of the
- * Preview, off its border. `thickRed` leaves out a line one pixel wide.
- */
-async function onScreen(page: Page): Promise<{ red: number; thickRed: number; green: number }> {
+/** How much red and green the screen has: the most of each in any pixel of the Preview, off its border. */
+async function onScreen(page: Page): Promise<{ red: number; green: number }> {
   const png = await page.getByTestId('preview-frame').screenshot()
   return await page.evaluate(async (base64) => {
     const image = new Image()
@@ -229,15 +226,12 @@ async function onScreen(page: Page): Promise<{ red: number; thickRed: number; gr
     context.drawImage(image, -8, -8)
     const { data } = context.getImageData(0, 0, canvas.width, canvas.height)
     let red = 0
-    let thickRed = 0
     let green = 0
-    const row = canvas.width * 4
     for (let at = 0; at < data.length; at += 4) {
       red = Math.max(red, data[at])
       green = Math.max(green, data[at + 1])
-      if (at + row + 4 < data.length) thickRed = Math.max(thickRed, Math.min(data[at], data[at + 4], data[at + row], data[at + row + 4]))
     }
-    return { red, thickRed, green }
+    return { red, green }
   }, png.toString('base64'))
 }
 
@@ -343,9 +337,6 @@ const CASES = {
   },
 }
 
-/** A still that the Preview draws as an `<img>`: a line of it shows at its edge (#1502, a known failure). */
-const showsItsEdge = (piece: Piece | undefined) => piece !== undefined && piece.kind === 'still' && piece.look.effect === undefined
-
 for (const [what, { pieces, timeline, moments }] of Object.entries(CASES)) {
   test(`the paused Preview shows nothing of the covered picture of ${what} (#1500)`, async ({ page }) => {
     test.setTimeout(240_000)
@@ -355,8 +346,7 @@ for (const [what, { pieces, timeline, moments }] of Object.entries(CASES)) {
       for (const [index, piece] of pieces.entries()) {
         for (const time of moments(index, index === pieces.length - 1)) {
           await seekTo(page, time)
-          const { red, thickRed } = await onScreen(page)
-          reds[`${index}: ${piece.name}, at ${time.toFixed(2)} s`] = [piece, pieces[index + 1]].some(showsItsEdge) ? thickRed : red
+          reds[`${index}: ${piece.name}, at ${time.toFixed(2)} s`] = (await onScreen(page)).red
         }
       }
       return Object.entries(reds)
