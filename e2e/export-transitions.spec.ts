@@ -5,6 +5,7 @@ import { firstFrame, frameAt, lastFrame, scanExportedFrames } from './decodedFra
 import type { ExportScan, SampleRect, ScannedFrame } from './decodedFrame'
 import { holdSeeks, seeksHeld } from './holdSeeks'
 import { tonesWebm } from './previewSound'
+import { ADD_PROGRESS_BAR, chooseFromAddMenu } from './timelineMenu'
 
 type Page = import('@playwright/test').Page
 
@@ -664,6 +665,55 @@ test('the clip that comes in stays in every frame of the transition, while its e
   // A crossfade only ever turns bluer. Without the clip, a frame has no blue.
   const drops = blue.map((b, index) => Math.max(0, ...blue.slice(0, index)) - b)
   expect(Math.max(...drops), `blue in each frame: ${blue.map(Math.round).join(' ')}`).toBeLessThan(30)
+})
+
+test('the video does not go back at the end of a transition, where the clip it brings in is behind (#1525)', async ({ page }) => {
+  test.setTimeout(90_000)
+  await page.goto('./')
+  const name = 'trim-colours.webm'
+  await page.getByTestId('clip-file-input').setInputFiles([
+    { name, mimeType: 'video/webm', buffer: await readFile(join('e2e', 'fixtures', name)) },
+  ])
+  const setField = async (field: string, value: number) => {
+    const input = page.getByRole('spinbutton', { name: `${field} in seconds`, exact: true })
+    await input.fill(String(value))
+    await input.blur()
+  }
+  // Two clips of 2 s without a bluish picture, and a transition of 1 s: 3 s.
+  for (const position of [1, 2]) {
+    await page.getByRole('button', { name: `Add ${name} to timeline` }).click()
+    await setField(`Trim out point of ${name} at position ${position}`, 2.2)
+    await setField(`Trim in point of ${name} at position ${position}`, 0.2)
+  }
+  await page.getByRole('button', { name: 'Add transition between position 1 and 2' }).click()
+  // A bar that is as full as the video has got says what the time was in each frame.
+  await chooseFromAddMenu(page, ADD_PROGRESS_BAR)
+  const thickness = page.getByRole('spinbutton', { name: 'Progress bar thickness (percent of frame height)' })
+  await thickness.fill('5')
+  await thickness.blur()
+
+  // The clip that comes in lands 0.15 s short of where it is sought. Firefox
+  // is about as late as that on a busy machine, where a clip is slow to start.
+  await page.evaluate(() => {
+    const cued = new Set<HTMLMediaElement>()
+    const time = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime')!
+    Object.assign(window, { cued })
+    Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', { ...time,
+      set(value: number) {
+        const comesIn = this instanceof HTMLVideoElement && !this.isConnected && !cued.has(this) && cued.add(this).size === 2
+        time.set!.call(this, comesIn ? value - 0.15 : value)
+      },
+    })
+  })
+  const exported = await exportOnce(page)
+  expect(await page.evaluate(() => (window as unknown as { cued: Set<unknown> }).cued.size)).toBe(2)
+
+  const { frames } = await scanExportedFrames(page, exported, { bar: { x: 0, y: 0.97, width: 1, height: 0.02 } }, 1 / 60)
+  const times = frames.map(({ bands: { bar } }) => (bar.b / 255) * 3)
+  expect(times.at(-1)).toBeGreaterThan(2.8)
+  const back = times.map((time, index) => Math.max(0, ...times.slice(0, index)) - time)
+  // Exactly 0. One level of the bar's colour, the least that can be read, is 0.012 s.
+  expect(Math.max(...back), `the time in each frame: ${times.map((time) => time.toFixed(2)).join(' ')}`).toBeLessThan(0.03)
 })
 
 for (const [what, soundEndsFirst] of [
