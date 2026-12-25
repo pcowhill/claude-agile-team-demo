@@ -180,7 +180,7 @@ for (const [where, transition, segment] of [
     if (transition) await page.getByRole('button', { name: 'Add transition between position 1 and 2' }).click()
     await add(page, 'music.wav')
     await add(page, 'voice.wav')
-    await setField(page, 'Trim out point of audio track voice.wav at position 2 in seconds', '2')
+    await setField(page, 'Trim out point of audio track voice.wav at position 2 in seconds', '1.95')
     await chooseClipAction(page, 'over.webm', 'Add as overlay')
     if (segment) {
       // Past the end of the video, where it changes nothing else.
@@ -202,7 +202,10 @@ for (const [where, transition, segment] of [
       expect(longest(heard), name).toBeLessThan(STEP + 0.1)
     }
     const spoken = voice.filter((at) => at === 0).length * 0.01
-    expect(spoken).toBeGreaterThan(1.9)
+    // 1.95 s, and up to 0.04 s for the windows. Firefox stops a track up to
+    // 0.1 s late anywhere, with nothing to wait for too (measured for #1543).
+    // One that stopped only for being ahead would be on to 2.15 s.
+    expect(spoken).toBeGreaterThan(1.85)
     expect(spoken).toBeLessThan(2.1)
   })
 }
@@ -210,8 +213,6 @@ for (const [where, transition, segment] of [
 test('music plays on over cuts between clips that are quick to seek (#1543)', async ({ page }) => {
   test.setTimeout(120_000)
   await importFiles(page)
-  // Two cuts only: in Firefox the music gets some 0.05 s ahead at each, and
-  // jumps back from 0.25 s on (#1533).
   for (let position = 1; position <= 3; position++) {
     const name = position % 2 === 1 ? 'first.webm' : 'second.webm'
     await add(page, name)
@@ -220,7 +221,15 @@ test('music plays on over cuts between clips that are quick to seek (#1543)', as
   }
   await add(page, 'music.wav')
   const [music] = await heardIn(page, await exportFile(page), [MUSIC])
-  const [first, last] = [music.findIndex((step) => step >= 0), music.findLastIndex((step) => step >= 0)]
-  expect(last - first).toBeGreaterThan(180)
-  expect(music.slice(first, last).filter((step) => step < 0)).toEqual([])
+  const steps = music.slice(music.findIndex((step) => step >= 0), music.findLastIndex((step) => step >= 0) + 1)
+  expect(steps.length).toBeGreaterThan(180)
+  // No silence after which it goes on from where it was. In Firefox the music
+  // gets ahead at each cut, and now and then jumps back a step or more with a
+  // short silence, which is another fault (#1533).
+  const gaps = steps.flatMap((step, at) => {
+    if (step >= 0 || steps[at - 1] < 0) return []
+    const next = steps.slice(at).find((later) => later >= 0)!
+    return next >= steps[at - 1] ? [`after ${steps[at - 1]}, then ${next}`] : []
+  })
+  expect(gaps).toEqual([])
 })
