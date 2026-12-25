@@ -4350,15 +4350,18 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
     expect(frames.map(covered)).toEqual(Array(10).fill(true))
   })
 
+  /** The ticks (ms) of a page that is never held up, to 0.86 s. */
+  const keepsUp = Array.from({ length: 43 }, (_, index) => 20 + index * 20)
+
   it('a browser that does not say what it shows is held to the latest it could be (Firefox)', async () => {
     vi.stubGlobal('VideoFrame', class {
       timestamp = 0
       close() {}
     })
-    const frames = await framesAt(sequence([clip('a', 1)]), [300, 500, 700, 800, 860, 900, 920, 940, 960, 990])
+    const frames = await framesAt(sequence([clip('a', 1)]), [...keepsUp, 880, 900, 920, 940, 960, 980])
     // It may be up to 50 ms past the clock and the time since the read before
     // (20 ms here), so the one at 0.94 s may show 1.01 s.
-    expect(frames.map(live)).toEqual(['0.00', '0.30', '0.50', '0.70', '0.80', '0.86', '0.90', '0.92', '0.92', '0.92', '0.92'])
+    expect(frames.map(live).slice(-7)).toEqual(['0.86', '0.88', '0.90', '0.92', '0.92', '0.92', '0.92'])
   })
 
   describe('a redaction goes by the picture, not by the clock (#1460)', () => {
@@ -4407,7 +4410,7 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
       })
       // 50 ms either way, and ahead also the time since the read before it:
       // the picture at 0.93 s, 20 ms after the last, can be from 1.00 s.
-      const before = [300, 500, 700, 800, 860, 890, 910]
+      const before = [...keepsUp, 880, 900, 910]
       const inside = [930, 960, 1500, 1990, 2010, 2040]
       expect(await coveredAt('clip', 1, 2, [...before, ...inside, 2060])).toEqual(inside)
     })
