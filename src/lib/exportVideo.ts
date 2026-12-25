@@ -4345,8 +4345,6 @@ export async function exportTimeline(
     // entry (#144): where the incoming element landed in the mapping, and
     // any pause plateau it landed inside of.
     let carriedState: RemapReplayState = { hold: null, lastRelSource: 0 }
-    // Where the sequence stood at the last tick.
-    let reachedTime = 0
     // Set inside the tick when the window's end is reached (#385): the entry
     // loop then stops before any handover work for a boundary the export
     // never plays through.
@@ -4386,14 +4384,6 @@ export async function exportTimeline(
       // A range's first entry starts however far into it the window begins
       // (#385) — 0 for a whole-sequence export and for every later entry.
       const startInto = index === startCue.index ? startCue.outputInto : 0
-      // Where a transition handed over to the entry. Its clip can stand behind
-      // that, by up to `VIDEO_DRIFT_EPSILON`, as in Firefox, which is slow to
-      // start one. Its clock is the export's from there on, and read as it is,
-      // everything placed on the timeline went back by as much (#1525). So the
-      // sequence stands until the clip has caught up. The clip plays on: a
-      // seek would halt it, and at another rate Firefox can stop it for good
-      // (#1544).
-      const takenOverInto = continuing ? reachedTime - startTime : -Infinity
       const stillStartedAt = performance.now()
       const stillBase = entry.inPoint + (continuing ? stillCarryover : startInto)
       const sourceTimeNow = () =>
@@ -4535,10 +4525,8 @@ export async function exportTimeline(
                 break
             }
           }
-          outputInto = Math.max(outputInto, takenOverInto)
           lastOutputInto = outputInto
           const sequenceTime = startTime + outputInto
-          reachedTime = sequenceTime
           // The shared mix factor at this frame — ducking (#241) and the end
           // fades' sound (#1234): every gain set in this tick — entry audio,
           // the transition's incoming side, overlay layers — rides it, and
