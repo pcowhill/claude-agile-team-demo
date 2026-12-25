@@ -3166,7 +3166,8 @@ function holdAt(
   if (stops) element.pause()
   const stands = element.currentTime
   const strayed = Math.abs(stands - instant) > tolerance
-  if (stops || strayed) element.currentTime = strayed ? instant : stands
+  const old = (globalThis as unknown as { __old?: boolean }).__old === true
+  if ((stops && !old) || strayed) element.currentTime = strayed ? instant : stands
 }
 
 /** The element surface syncTrackReplay drives (an HTMLAudioElement in production). */
@@ -4415,6 +4416,7 @@ export async function exportTimeline(
               // Until the incoming element has a decodable frame, keep drawing
               // (and sounding) the outgoing clip alone — a late engage shortens
               // the effect rather than blending against black or dropping audio.
+              { const g = globalThis as unknown as { __in?: string[] }; (g.__in ??= []).push(`${sequenceTime.toFixed(3)}:${secondary.readyState}${secondary.seeking ? 's' : ''}${secondary.paused ? 'p' : ''}`) }
               if (secondary.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
                 // The incoming entry's remap state this far into the overlap
                 // (#144): where its source should stand, at what rate — or
