@@ -41,4 +41,7 @@
 
 ## Risks and follow-up
 
-<!-- Remaining risks, known limitations, and links to follow-up issues. -->
+<!-- Remaining risks, known limitations, and links to follow-up issues.
+     Every fault named here links its issue, or gives a measurement, repeated
+     at least 10 times in each browser it can occur in, that shows it does no
+     harm. See "A fault a PR leaves in place" in docs/rules/development.md. -->
