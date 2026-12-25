@@ -2322,6 +2322,33 @@ describe('crop (#255)', () => {
     }
   })
 
+  it('is not left to CSS under a filter effect, which would filter the picture before cropping it (#1482)', async () => {
+    vi.stubGlobal('Image', InstantLandscapeImage)
+    const soften = {
+      id: 'test-crop-soften', name: 'Test soften', params: [],
+      look: () => ({ filters: [{ kind: 'blur' as const, radius: 0.03 }], layers: [] }),
+    }
+    pictureEffectRegistry.register(soften)
+    try {
+      render(
+        <PreviewPlayer
+          timeline={{
+            ...croppedStill({ left: 0.5 }),
+            pictureEffects: [{ id: 'f', entryId: 'i1', type: soften.id, start: 0, end: 4, params: {} }],
+          }}
+        />,
+      )
+      await act(async () => {})
+      // The canvas holds the kept region alone, so it is placed and filtered as a whole picture.
+      const { filter, clipPath, transform } = screen.getByTestId('preview-canvas-picture').style
+      expect([filter, clipPath, transform]).toEqual(['blur(3cqw)', '', ''])
+      expect(screen.getByTestId('preview-image').style.opacity).toBe('0')
+    } finally {
+      pictureEffectRegistry.unregister(soften.id)
+      vi.unstubAllGlobals()
+    }
+  })
+
   it('an unprobed source styles no crop yet — the probe gates the placement', async () => {
     // No Image stub: jsdom never reports dimensions, so the media element
     // stays unclipped (and the frame at the fallback) until a probe lands.
@@ -4059,6 +4086,23 @@ describe("an overlay's picture effects in the preview (#872, step 3a)", () => {
     // The zoom's transform magnifies the filtered element again, so the
     // radius is halved to read as the export's blur of its zoomed draw.
     expect(media().style.filter).toBe('saturate(0%) blur(0.525cqw)')
+  })
+
+  it('a cropped one is drawn already cropped under a filter, and only then (#1482)', () => {
+    const drawn = () => screen.queryByTestId('preview-overlay-canvas-picture-0')
+    const crop = { left: 0.5 }
+    const { rerender } = render(<PreviewPlayer timeline={overlay({ crop, pictureEffects: [effect(soften.id)] })} />)
+    seekTo('2.5')
+    expect(drawn()!.style.filter).toBe('blur(1.05cqw)')
+    expect([media().style.opacity, media().style.filter]).toEqual(['0', ''])
+    // After the effect, the media element shows itself again.
+    seekTo('3.5')
+    expect([drawn(), media().style.opacity]).toEqual([null, ''])
+    seekTo('2.5')
+    for (const fields of [{ pictureEffects: [effect(soften.id)] }, { crop, pictureEffects: [effect(dim.id)] }]) {
+      rerender(<PreviewPlayer timeline={overlay(fields)} />)
+      expect([drawn(), media().style.opacity]).toEqual([null, ''])
+    }
   })
 
   it("a shape mask's clip-path stays the card's clip under a blur", () => {

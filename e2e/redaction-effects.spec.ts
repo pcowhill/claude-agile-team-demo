@@ -151,7 +151,7 @@ test('the Preview follows a video under a redaction and an effect (#1479)', asyn
   await enableVisualEffects(page)
   await chooseEffect(page, position, 'Blur')
   await fill(page, `Blur 1 end of ${position} in seconds`, 4)
-  const picture = page.getByTestId('preview-redacted-picture')
+  const picture = page.getByTestId('preview-canvas-picture')
   await expect(picture).toBeVisible()
   const colour = () =>
     picture.evaluate((element) => {
