@@ -314,6 +314,82 @@ test('a transition into a later clip of the same file never shows a redacted one
   expect(frames.filter(({ r }) => r > 20)).toEqual([])
 })
 
+test('a clip that is not there when its transition ends never shows a redacted one before it (#1539)', async ({ page }) => {
+  test.setTimeout(120_000)
+  // As above, without the Pause: red with a blue region over all of it, green, and blue.
+  await importClip(page)
+  const add = page.getByRole('button', { name: `Add ${NAME} to timeline` })
+  for (let count = 0; count < 3; count++) await add.click()
+  const [first, second, third] = [1, 2, 3].map((position) => `${NAME} at position ${position}`)
+  await trim(page, first)
+  await setField(page, `Trim out point of ${second} in seconds`, 3.9)
+  await setField(page, `Trim in point of ${second} in seconds`, 2.1)
+  await setField(page, `Trim in point of ${third} in seconds`, 4.1)
+  await cover(page, first)
+  for (const [before, after] of [[1, 2], [2, 3]]) {
+    await page.getByRole('button', { name: `Add transition between position ${before} and ${after}` }).click()
+  }
+  // A long recording with few key frames can take longer to seek than the
+  // transition lasts. Here every seek is held back for 1.3 s. Until then the
+  // element stands on the picture from before, and says that it is seeking.
+  await page.evaluate(() => {
+    const SEEK_MS = 1300
+    const proto = HTMLMediaElement.prototype
+    const property = (name: string) => Object.getOwnPropertyDescriptor(proto, name)!
+    const [time, ready, seeking, paused] = ['currentTime', 'readyState', 'seeking', 'paused'].map(property)
+    const { play, pause } = proto
+    const held = new WeakMap<HTMLMediaElement, { to: number; plays: boolean; timer: number }>()
+    const probe = { seeks: 0, over: false }
+    Object.assign(window, { probe })
+    // Not the seeks that read the file back.
+    const { stop } = MediaRecorder.prototype
+    MediaRecorder.prototype.stop = function () {
+      probe.over = true
+      stop.call(this)
+    }
+    Object.defineProperties(proto, {
+      currentTime: { ...time,
+        get() { return held.get(this)?.to ?? time.get!.call(this) },
+        set(value: number) {
+          if (probe.over) return time.set!.call(this, value)
+          const plays = !this.paused
+          clearTimeout(held.get(this)?.timer)
+          pause.call(this)
+          probe.seeks++
+          held.set(this, { to: value, plays, timer: window.setTimeout(() => {
+            const { plays: goesOn } = held.get(this)!
+            held.delete(this)
+            time.set!.call(this, value)
+            if (goesOn) play.call(this).catch(() => {})
+          }, SEEK_MS) })
+        },
+      },
+      readyState: { ...ready, get() { return held.has(this) ? Math.min(ready.get!.call(this), HTMLMediaElement.HAVE_METADATA) : ready.get!.call(this) } },
+      seeking: { ...seeking, get() { return held.has(this) || seeking.get!.call(this) } },
+      paused: { ...paused, get() { const seek = held.get(this); return seek ? !seek.plays : paused.get!.call(this) } },
+    })
+    proto.play = function (this: HTMLMediaElement) {
+      const seek = held.get(this)
+      if (seek === undefined) return play.call(this)
+      seek.plays = true
+      return Promise.resolve()
+    }
+    proto.pause = function (this: HTMLMediaElement) {
+      const seek = held.get(this)
+      if (seek === undefined) pause.call(this)
+      else seek.plays = false
+    }
+  })
+  const { read, duration, frames } = await uncovered(page)
+  const { seeks } = await page.evaluate(() => (window as unknown as { probe: { seeks: number } }).probe)
+  expect(seeks).toBeGreaterThan(2)
+  expect(read).toBeGreaterThan(60)
+  // Green, and then the third clip's blue to the end. No frame has red.
+  expect(frames.some(({ g }) => g > 200)).toBe(true)
+  expect(Math.max(...frames.map(({ time }) => time))).toBeLessThan(duration - 0.5)
+  expect(frames.filter(({ r }) => r > 20)).toEqual([])
+})
+
 test('a redaction covers a clip that a transition brings in late, while it is sought again (#1535)', async ({ page }) => {
   test.setTimeout(90_000)
   await importClip(page)
