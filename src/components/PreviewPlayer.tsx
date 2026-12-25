@@ -95,7 +95,7 @@ import type { OverlayBorder } from '../lib/overlayBorder'
 import type { OverlayShadow } from '../lib/overlayShadow'
 import type { VideoOverlay } from '../lib/videoOverlay'
 import type { RedactablePicture, RedactionRegion } from '../lib/redaction'
-import { createSourceRedactor, drawRedactions } from '../lib/redaction'
+import { activeRedactions, createSourceRedactor, drawRedactions } from '../lib/redaction'
 import { createPictureClock, createPictureSpans, shownTime } from '../lib/pictureTime'
 import type { PictureSpan } from '../lib/pictureTime'
 import type { SpotlightRegion } from '../lib/spotlight'
@@ -681,19 +681,17 @@ function TextureLayerCanvas({ layer, aspect }: { layer: TextureLayer; aspect: nu
 
 /**
  * Whether a layer's picture is drawn by `CanvasPicture`: it has a redaction,
- * and it is a video (#1460) or has a look that filters it (#1479), or it is
- * cropped and has such a look (#1482). While a pixelate canvas draws the
- * picture (`pixelated`), that one redacts and crops what it samples.
+ * or it is cropped and has a look that filters it (#1482). While a pixelate
+ * canvas draws the picture (`pixelated`), that one redacts and crops what it
+ * samples.
  */
 function needsCanvasPicture(
   look: PictureLook,
   { crop, redactions }: Pick<TimelineEntry, 'crop' | 'redactions'>,
   pixelated: boolean,
-  still: boolean,
 ): boolean {
   if (pixelated) return false
-  const filtered = look.filters.length > 0
-  return (filtered && crop !== undefined) || ((filtered || !still) && (redactions ?? []).length > 0)
+  return (look.filters.length > 0 && crop !== undefined) || (redactions ?? []).length > 0
 }
 
 /**
@@ -727,6 +725,51 @@ function previewCopySize(source: HTMLVideoElement | HTMLImageElement, { width, h
   const longest = source instanceof HTMLVideoElement && !source.paused ? PLAYING_COPY_SIDE : STANDING_COPY_SIDE
   const scale = Math.min(1, longest / Math.max(width, height))
   return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) }
+}
+
+/**
+ * How often a still's picture of `size` is halved before it is put on
+ * `canvas` (#1502): as long as that leaves at least the pixels its box has on
+ * the screen. A browser makes a large image smaller by averaging its pixels,
+ * and a canvas by skipping some of them, which broke up the text of a
+ * 3840 × 2160 screenshot. In steps, a zoom does not redraw it on each frame.
+ */
+function stillHalvings(canvas: HTMLCanvasElement, size: SourceDimensions): number {
+  const box = canvas.getBoundingClientRect()
+  const shown = Math.max(box.width, box.height) * window.devicePixelRatio
+  return shown > 0 ? Math.max(0, Math.floor(Math.log2(Math.max(size.width, size.height) / shown))) : 0
+}
+
+const halved = ({ width, height }: SourceDimensions, times: number): SourceDimensions => (
+  { width: Math.max(1, Math.round(width / 2 ** times)), height: Math.max(1, Math.round(height / 2 ** times)) })
+
+/**
+ * Draws what `crop` keeps of `picture` on `context`, halved `times` times
+ * from `size`. One halving at a time averages every pixel, in any browser.
+ */
+function drawHalved(
+  context: CanvasRenderingContext2D,
+  picture: RedactablePicture,
+  crop: Crop | undefined,
+  size: SourceDimensions,
+  times: number,
+  scratch: HTMLCanvasElement,
+) {
+  const keep = (into: CanvasRenderingContext2D, to: SourceDimensions) =>
+    drawLayerSource(into, picture.source, crop, picture.width, picture.height, { x: 0, y: 0, ...to })
+  const steps = times > 1 ? scratch.getContext('2d') : null
+  if (steps === null) return keep(context, halved(size, times))
+  const first = halved(size, 1)
+  scratch.width = first.width
+  scratch.height = first.height
+  keep(steps, first)
+  // Replaces what is there, also where the picture is see-through.
+  steps.globalCompositeOperation = 'copy'
+  for (let time = 2; time <= times; time++) {
+    const [from, to] = [halved(size, time - 1), halved(size, time)]
+    const into = time === times ? context : steps
+    into.drawImage(scratch, 0, 0, from.width, from.height, 0, 0, to.width, to.height)
+  }
 }
 
 /** What `createPreviewRedactor` needs to know of a layer. */
@@ -772,7 +815,7 @@ function createPreviewRedactor() {
 /**
  * A media element's picture with its redactions already on it, and only what
  * its crop keeps, as a canvas in the hidden element's place. It is styled as
- * the element would be without a crop. Three things need it, and
+ * the element would be without a crop. Four things need it, and
  * `RegionOverlay` still draws above it, so a region itself stays sharp:
  *
  * - **A playing video** (#1460). The browser puts its next picture on the
@@ -787,6 +830,9 @@ function createPreviewRedactor() {
  *   element before it clips it, so an effect brought what the crop cut away
  *   back in at the crop's edge. Here it is not there to be moved, as in the
  *   export.
+ * - **A still's own edge** (#1502). The browser puts an image's edge between
+ *   two pixels, while `RegionOverlay` has a whole number of them. So a line
+ *   of a covered image showed along its edge.
  *
  * Painted before it is first shown, so that no frame lacks the picture.
  */
@@ -812,12 +858,13 @@ function CanvasPicture({
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const redactRef = useRef<ReturnType<typeof createPreviewRedactor> | null>(null)
+  const scratchRef = useRef<HTMLCanvasElement | null>(null)
   const drawRef = useRef({ crop, regions, sourceTime, outPoint })
   drawRef.current = { crop, regions, sourceTime, outPoint }
   useLayoutEffect(() => {
     let paintFrame = 0
-    /** What was last drawn, where no region is on it: the same again is not drawn twice. */
-    let drawn: { src: string; time: number; crop: Crop | undefined; width: number } | null = null
+    /** What was last drawn, unless it is a video with regions: the same again is not drawn twice. */
+    let drawn: { src: string; time: number; crop: Crop | undefined; width: number; on: readonly RedactionRegion[] } | null = null
     const paint = () => {
       paintFrame = requestAnimationFrame(paint)
       const canvas = canvasRef.current
@@ -831,20 +878,27 @@ function CanvasPicture({
       const context = canvas.getContext('2d')
       if (context === null) return
       const { crop, regions, sourceTime, outPoint } = drawRef.current
-      const bare = (regions ?? []).length === 0
-      const copied = previewCopySize(source, { width, height })
+      const kept = croppedDimensions(previewCopySize(source, { width, height }), crop)
+      const halvings = isVideo ? 0 : stillHalvings(canvas, kept)
+      const size = halved(kept, halvings)
       const src = source.currentSrc
       // Null where the browser does not say which picture a video shows.
       const time = isVideo ? shownTime(source) : 0
-      if (bare && drawn !== null && drawn.src === src && drawn.time === time && drawn.crop === crop && drawn.width === copied.width) return
-      drawn = bare && time !== null ? { src, time, crop, width: copied.width } : null
+      // A still's picture only changes with the regions that are on it now.
+      const on = isVideo ? [] : activeRedactions(regions, sourceTime)
+      const lasts = !isVideo || (regions ?? []).length === 0
+      if (
+        lasts && drawn !== null && drawn.src === src && drawn.time === time && drawn.crop === crop &&
+        drawn.width === size.width && drawn.on.length === on.length && drawn.on.every((region, index) => region === on[index])
+      ) return
+      drawn = lasts && time !== null ? { src, time, crop, width: size.width, on } : null
       redactRef.current ??= createPreviewRedactor()
       const picture = redactRef.current(source, { width, height }, { regions, sourceTime, outPoint })
-      const size = croppedDimensions(bare ? copied : picture, crop)
       if (canvas.width !== size.width) canvas.width = size.width
       if (canvas.height !== size.height) canvas.height = size.height
       context.clearRect(0, 0, size.width, size.height)
-      drawLayerSource(context, picture.source, crop, picture.width, picture.height, { x: 0, y: 0, ...size })
+      scratchRef.current ??= document.createElement('canvas')
+      drawHalved(context, picture, crop, kept, halvings, scratchRef.current)
     }
     paint()
     return () => cancelAnimationFrame(paintFrame)
@@ -3894,7 +3948,7 @@ export function PreviewPlayer({
   /** That style on the entry's media element, which hides where a `CanvasPicture` draws it (#1479). */
   const entryMediaStyle = (entry: TimelineEntry | undefined, look: PictureLook, zoom: ZoomState) => {
     const style = entryPictureStyle(entry, look, zoom)
-    return entry !== undefined && needsCanvasPicture(look, entry, previewPixelateGrid(look, frame) !== null, isStillEntry(entry))
+    return entry !== undefined && needsCanvasPicture(look, entry, previewPixelateGrid(look, frame) !== null)
       ? hiddenUnderCanvas(style)
       : style
   }
@@ -3906,7 +3960,7 @@ export function PreviewPlayer({
     sourceTime: number,
     testId: string,
   ) =>
-    needsCanvasPicture(look, entry, previewPixelateGrid(look, frame) !== null, isStillEntry(entry)) ? (
+    needsCanvasPicture(look, entry, previewPixelateGrid(look, frame) !== null) ? (
       <CanvasPicture
         sourceRef={sourceRef}
         crop={entry.crop}
@@ -4322,7 +4376,7 @@ export function PreviewPlayer({
                 const pixelate = overlayPixelateGeometry(look, overlay, outline, overlayZoom, frame)
                 // Or `CanvasPicture` draws it, where an entry's would be:
                 // already cropped, so the styles for it have no crop.
-                const onCanvas = active && needsCanvasPicture(look, overlay, pixelate !== null, isImageOverlay(overlay))
+                const onCanvas = active && needsCanvasPicture(look, overlay, pixelate !== null)
                 const styledCrop = onCanvas ? undefined : overlay.crop
                 const overlayCrop = cropPlacementFor(
                   styledCrop,

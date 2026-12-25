@@ -105,6 +105,73 @@ test('an address at the top of a clip cannot be read through a Blur, in the prev
   expect(inFile, 'the file').toBeLessThan(LEFT)
 })
 
+test('a large still with a redaction is as sharp in the Preview as without one, and is not drawn again on each frame (#1502)', async ({
+  page,
+}) => {
+  await page.goto('./')
+  // Black and white lines 4 px wide, which come out grey where a picture six
+  // times too large is made smaller well. Skipping pixels leaves black and white.
+  const url = await page.evaluate(() => {
+    const canvas = document.createElement('canvas')
+    canvas.width = 3840
+    canvas.height = 2160
+    const context = canvas.getContext('2d')!
+    context.fillStyle = '#fff'
+    context.fillRect(0, 0, 3840, 2160)
+    context.fillStyle = '#000'
+    for (let x = 0; x < 3840; x += 8) context.fillRect(x, 0, 4, 2160)
+    return canvas.toDataURL()
+  })
+  const name = 'lines.png'
+  const position = `${name} at position 1`
+  await page.getByTestId('clip-file-input').setInputFiles([
+    { name, mimeType: 'image/png', buffer: Buffer.from(url.split(',')[1], 'base64') },
+  ])
+  await page.getByRole('button', { name: `Add ${name} to timeline` }).click()
+  /** The brightest pixel less the darkest in the lower half of the Preview, off its border. */
+  const contrast = async () => {
+    const png = await page.getByTestId('preview-frame').screenshot()
+    return await page.evaluate(async (base64) => {
+      const image = new Image()
+      image.src = `data:image/png;base64,${base64}`
+      await image.decode()
+      const canvas = document.createElement('canvas')
+      canvas.width = image.naturalWidth
+      canvas.height = image.naturalHeight
+      const context = canvas.getContext('2d')!
+      context.drawImage(image, 0, 0)
+      const { data } = context.getImageData(16, canvas.height / 2, canvas.width - 32, canvas.height / 2 - 16)
+      const values = Array.from({ length: data.length / 4 }, (_, index) => data[4 * index])
+      return values.reduce((most, value) => Math.max(most, value), 0) - values.reduce((least, value) => Math.min(least, value), 255)
+    }, png.toString('base64'))
+  }
+  await expect(page.getByTestId('preview-image')).toBeVisible()
+  const bare = await contrast()
+
+  await openPicture(page, position)
+  await page.getByRole('button', { name: `Add a redaction region on ${position}` }).click()
+  for (const [side, percent] of Object.entries({ left: 0, top: 0, width: 100, height: 20 })) {
+    const field = page.getByRole('spinbutton', { name: `Redaction region 1 ${side} of ${position} (percent)`, exact: true })
+    await field.fill(String(percent))
+    await field.blur()
+  }
+  await expect(page.getByTestId('preview-canvas-picture')).toBeVisible()
+  expect(await contrast(), `${bare} without the redaction`).toBeLessThan(60)
+
+  // It changes with the regions on it, so nothing draws it while they stay.
+  const draws = await page.evaluate(async () => {
+    const { drawImage } = CanvasRenderingContext2D.prototype
+    let draws = 0
+    CanvasRenderingContext2D.prototype.drawImage = function (this: CanvasRenderingContext2D, ...args: unknown[]) {
+      if (this.canvas.dataset.testid === 'preview-canvas-picture') draws++
+      return (drawImage as (...args: unknown[]) => void).apply(this, args)
+    } as typeof drawImage
+    for (let frame = 0; frame < 20; frame++) await new Promise((resolve) => requestAnimationFrame(resolve))
+    return draws
+  })
+  expect(draws).toBe(0)
+})
+
 test('a blur hides as much at every edge and corner as in the middle (#1472)', async ({ page }) => {
   await page.goto('./')
   const left = await page.evaluate(async () => {
