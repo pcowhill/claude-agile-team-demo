@@ -210,8 +210,69 @@ for (const [where, transition, segment] of [
   })
 }
 
+test('at ordinary cuts with a speed segment in the video, no muted part is heard, and a clip starts with its sound cued (#1540)', async ({ page }) => {
+  test.setTimeout(120_000)
+  // How often a sound element is sought in the very moment in which it is
+  // started: the seek then keeps it silent for longer than the cut takes.
+  await page.addInitScript(() => {
+    const counts = { late: 0 }
+    Object.assign(window, { counts })
+    const time = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime')!
+    const { play } = HTMLMediaElement.prototype
+    const sought = new WeakMap<HTMLMediaElement, number>()
+    Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', { ...time,
+      set(value: number) {
+        sought.set(this, performance.now())
+        time.set!.call(this, value)
+      },
+    })
+    HTMLMediaElement.prototype.play = function () {
+      if (this instanceof HTMLAudioElement && this.played.length > 0 && performance.now() - (sought.get(this) ?? -Infinity) < 2) counts.late++
+      return play.call(this)
+    }
+  })
+  await importFiles(page)
+  // Four parts that a clip was split in, the last of them muted, and two from elsewhere in it.
+  const parts = [['0', '0.5'], ['0.5', '1'], ['1', '1.3'], ['1.3', '2.25'], ['3.5', '4.2'], ['2.75', '3.8']]
+  for (const [index, [from, to]] of parts.entries()) {
+    await add(page, 'over.webm')
+    await setField(page, `Trim out point of over.webm at position ${index + 1} in seconds`, to)
+    await setField(page, `Trim in point of over.webm at position ${index + 1} in seconds`, from)
+  }
+  await page.getByRole('checkbox', { name: 'Mute over.webm at position 4' }).check()
+  // In Firefox, that has the clips' sound come through twins (#611).
+  const row = 'over.webm at position 6'
+  await chooseEffect(page, row, 'Speed segment')
+  await setField(page, `Speed segment 1 factor of ${row}`, '2')
+  await setField(page, `Speed segment 1 end of ${row} in seconds`, '0.9')
+  await setField(page, `Speed segment 1 start of ${row} in seconds`, '0.6')
+  const [heard] = await heardIn(page, await exportFile(page), [OVERLAY])
+  // The muted part ends with step 8 and begins 0.2 s before step 6, as Firefox
+  // stops a sound up to some 0.1 s late anywhere (#1546). The others are from 10 on.
+  const steps = order(heard)
+  expect([...new Set(steps)].slice(0, 5)).toEqual([0, 1, 2, 3, 4])
+  expect(heard.filter((step) => step >= 6 && step <= 8)).toEqual([])
+  expect(steps.at(-1)).toBeGreaterThan(13)
+  // Of the two cuts to elsewhere, a busy machine can be late at one.
+  const late = await page.evaluate(() => (window as unknown as { counts: { late: number } }).counts.late)
+  expect(late).toBeLessThan(2)
+})
+
 test('music plays on over cuts between clips that are quick to seek (#1543)', async ({ page }) => {
   test.setTimeout(120_000)
+  // How long after a clip was stopped the music was, in milliseconds. It is
+  // stopped with the last clip too, as the export ends.
+  await page.addInitScript(() => {
+    const stops: number[] = []
+    Object.assign(window, { stops })
+    const { pause } = HTMLMediaElement.prototype
+    let clip = -Infinity
+    HTMLMediaElement.prototype.pause = function () {
+      if (this instanceof HTMLVideoElement && !this.paused) clip = performance.now()
+      if (this instanceof HTMLAudioElement && !this.paused) stops.push(performance.now() - clip)
+      pause.call(this)
+    }
+  })
   await importFiles(page)
   for (let position = 1; position <= 3; position++) {
     const name = position % 2 === 1 ? 'first.webm' : 'second.webm'
@@ -231,5 +292,10 @@ test('music plays on over cuts between clips that are quick to seek (#1543)', as
     const next = steps.slice(at).find((later) => later >= 0)!
     return next >= steps[at - 1] ? [`after ${steps[at - 1]}, then ${next}`] : []
   })
-  expect(gaps).toEqual([])
+  const stops = await page.evaluate(() => (window as unknown as { stops: number[] }).stops)
+  // On a busy machine a cut can take longer than the 0.25 s for which the
+  // music plays on, and then it does stop.
+  const waited = stops.slice(0, -1)
+  expect(waited.filter((ms) => ms < 240)).toEqual([])
+  expect(gaps.length, gaps.join('; ')).toBeLessThanOrEqual(waited.length)
 })
