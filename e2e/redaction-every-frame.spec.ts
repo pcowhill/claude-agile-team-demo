@@ -274,6 +274,46 @@ test('the Preview covers it too, while it plays (#1460)', async ({ page }) => {
   expectNoGreen(seen.overlay, 'the overlay')
 })
 
+test('a transition into a later clip of the same file never shows a redacted one before it (#1535)', async ({ page }) => {
+  test.setTimeout(90_000)
+  // Three clips of one file: red with a blue region over all of it, green,
+  // and blue. The export's two elements take turns, so the third clip is on
+  // the one that played the first.
+  await importClip(page)
+  const add = page.getByRole('button', { name: `Add ${NAME} to timeline` })
+  for (let count = 0; count < 3; count++) await add.click()
+  const [first, second, third] = [1, 2, 3].map((position) => `${NAME} at position ${position}`)
+  await trim(page, first)
+  await setField(page, `Trim out point of ${second} in seconds`, 3.9)
+  await setField(page, `Trim in point of ${second} in seconds`, 2.1)
+  await setField(page, `Trim in point of ${third} in seconds`, 4.1)
+  await cover(page, first)
+  for (const [before, after] of [[1, 2], [2, 3]]) {
+    await page.getByRole('button', { name: `Add transition between position ${before} and ${after}` }).click()
+  }
+  // The third clip's Pause has begun by the time its element is ready, so it
+  // is sought again at once. In a recording with few key frames a seek takes
+  // long; here every one is made to say so for 0.2 s.
+  await pause(page, third, 1, 0.1)
+  await page.evaluate(() => {
+    const proto = HTMLMediaElement.prototype
+    const until = new WeakMap<HTMLMediaElement, number>()
+    const property = (name: string) => Object.getOwnPropertyDescriptor(proto, name)!
+    const [time, ready, seeking] = ['currentTime', 'readyState', 'seeking'].map(property)
+    const slow = (element: HTMLMediaElement) => performance.now() < (until.get(element) ?? 0)
+    Object.defineProperties(proto, {
+      currentTime: { ...time, set(value: number) { until.set(this, performance.now() + 200); time.set!.call(this, value) } },
+      readyState: { ...ready, get() { return slow(this) ? Math.min(ready.get!.call(this), HTMLMediaElement.HAVE_METADATA) : ready.get!.call(this) } },
+      seeking: { ...seeking, get() { return slow(this) || seeking.get!.call(this) } },
+    })
+  })
+  const { read, frames } = await uncovered(page)
+  expect(read).toBeGreaterThan(60)
+  // Green gives way to blue in the second transition, and no frame has red.
+  expect(frames.some(({ g }) => g > 200)).toBe(true)
+  expect(frames.filter(({ r }) => r > 20)).toEqual([])
+})
+
 test('a redaction covers an overlay in a Pause at its end (#1463)', async ({ page }) => {
   test.setTimeout(120_000)
   await importClip(page)
