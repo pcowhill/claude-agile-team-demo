@@ -4181,13 +4181,16 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
     })
   })
 
-  /** A replay element that plays on the test's clock, named by the second it shows. */
-  const fakeClip = (now: () => number) => {
+  /**
+   * A replay element that plays on the test's clock, named by the second it
+   * shows. It stands for `slow` seconds before it starts or lands after a seek.
+   */
+  const fakeClip = (now: () => number, slow = 0) => {
     const element = document.createElement('video')
     let from = 0
     let since: number | null = null
     let src = ''
-    const time = () => from + (since === null ? 0 : (now() - since) / 1000)
+    const time = () => from + (since === null ? 0 : Math.max(0, (now() - since) / 1000 - slow))
     const later = (name: string) => queueMicrotask(() => element.dispatchEvent(new Event(name)))
     Object.defineProperties(element, {
       readyState: { get: () => HTMLMediaElement.HAVE_ENOUGH_DATA },
@@ -4491,6 +4494,43 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
   it('a range that ends inside a clip shows nothing from after it', async () => {
     const frames = await framesAt(sequence([clip('a', 4)]), [500, 900, 1150], { start: 0, end: 1 })
     expect(frames.map(live)).toEqual(['0.00', '0.50', '0.90', '0.90'])
+  })
+
+  describe('a Pause on a clip that a 1 s transition brings in (#1494)', () => {
+    /** The times of the frames of an export whose incoming clip has this Pause, and is 0.2 s slow to start. */
+    const times = async (pause: { at: number; hold: number }, ticks: number[]) => {
+      const timeline = {
+        ...sequence(['a', 'b'].map((id) => ({ ...clip(id, 2), redactions: undefined }))),
+        transitions: [{ beforeId: 'a', afterId: 'b', type: 'crossfade', duration: 1 }],
+        remaps: [{ id: 'p', entryId: 'b', kind: 'pause', ...pause }],
+      } as unknown as TimelineState
+      const frames = await framesAt(timeline, ticks, undefined, (now) => fakeClip(now, 0.2))
+      return frames.map(({ time }) => time)
+    }
+    /** Every 50 ms, for longer than either clip. The first one ends on the tick at 1.985 s. */
+    const ticks = Array.from({ length: 100 }, (_, index) => index * 50 + 35)
+    const wentBack = (all: number[]) => all.some((time, index) => index > 0 && time < all[index - 1] - 1e-9)
+
+    it('is not held again after it', async () => {
+      // Held from 1.5 to 2 s, while the clip stands 0.2 s before it.
+      const all = await times({ at: 0.5, hold: 0.5 }, ticks)
+      expect(wentBack(all)).toBe(false)
+      expect(all.at(-1)).toBeCloseTo(3.5, 1)
+    })
+
+    it('is not held after it when no frame fell in it', async () => {
+      // It is over between two ticks, and the clip has not reached it.
+      const all = await times({ at: 0.9, hold: 0.1 }, [...ticks.filter((at) => at < 1900), 2010, ...ticks.filter((at) => at > 2010)])
+      expect(wentBack(all)).toBe(false)
+      expect(all.at(-1)).toBeCloseTo(3.1, 1)
+    })
+
+    it('is held once after it when the transition ends before it', async () => {
+      const all = await times({ at: 1.1, hold: 0.5 }, ticks)
+      expect(all.at(-1)).toBeCloseTo(3.5, 1)
+      // Ten or eleven frames, 50 ms apart.
+      expect(Math.abs(all.filter((time) => time >= 2.1 - 1e-9 && time < 2.6).length - 10)).toBeLessThanOrEqual(1)
+    })
   })
 
   it('an overlay held on its own end keeps its redaction for the whole pause (#1463)', async () => {
