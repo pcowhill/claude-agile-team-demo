@@ -3396,7 +3396,7 @@ export function syncIncomingReplay(
  * there would cross it and hold it again. Any other clip plays on from where
  * it is, since a seek would halt it.
  */
-export function passHeldPauses(
+function passHeldPauses(
   element: Pick<OverlayReplayElement, 'currentTime'>,
   entry: Pick<TimelineEntry, 'inPoint' | 'outPoint'>,
   effects: readonly RemapEffect[],
