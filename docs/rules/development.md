@@ -261,18 +261,31 @@ does. Do not write ADRs for trivial or easily reversed choices.
   carried a "1 failed" that each reader had to take on trust or
   re-derive, which wears down the honest-evidence invariant and would
   hide a new failure in the same spec (#887).
-- **A fault a PR leaves in place is measured or filed** (#1469). When the
-  PR body says that a remaining fault does no harm (nobody can see it,
-  read it or reach it), it gives the measurement that shows so. The
-  measurement tries the harm itself: whether the text can be read, not how
-  small the fault is. Without one, the body says "not measured", and the
-  fault is filed as a `bug` before the PR opens. #1465 is the worked
-  example. It left a line one pixel wide at the edge of a shaped
-  transition, which showed up to a quarter of what a redaction hides
-  there, and said that "nothing can be read from it". Its review laid the
-  frames of an ordinary 1 s Blinds export over each other and could read
-  all of the hidden text (#1467, P0). The sentence was reasoned, not
-  measured, and nothing in it said so.
+- **A fault a PR leaves in place is measured or filed** (#1469, #1529).
+  This covers **every** remaining fault that the PR body names, whether or
+  not it says anything about the harm: "it was not looked into", "the guide
+  says so" and "that was so before" are no exceptions. Each one either
+  links the issue that tracks it, or gives the measurement that shows it
+  does no harm (nobody can see it, read it or reach it). Without either,
+  the fault is filed as a `bug` before the PR opens. The measurement:
+  - tries the harm itself: whether the text can be read, not how small the
+    fault is;
+  - is repeated at least 10 times, in each browser the fault can occur in.
+    Once in each is enough where nothing varies between runs, as in a
+    paused picture.
+
+  A limit of the evidence ("not measured on a machine with a GPU") and
+  work that somebody could do later are not faults, and need no issue.
+  #1465 is the worked example for the harm. It left a line one pixel wide
+  at the edge of a shaped transition, which showed up to a quarter of what
+  a redaction hides there, and said that "nothing can be read from it". Its
+  review laid the frames of an ordinary 1 s Blinds export over each other
+  and could read all of the hidden text (#1467, P0). The sentence was
+  reasoned, not measured, and nothing in it said so. #1522 is the one for
+  the repeats. It named a step back in time at the end of a transition, on
+  one reading of 20 ms in Firefox, and filed nothing. Its review repeated
+  it: 27 of 30 exports stepped back, by up to 108 ms, and by up to 171 ms
+  on a busy page (#1525).
 - **Evidence for a criterion is measured at the parameters the criterion
   names.** A criterion that says 30 s, 1280×720, a screen recording, or ten
   repeats is asking for that measurement because the number depends on it.

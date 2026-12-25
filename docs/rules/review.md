@@ -59,10 +59,12 @@ Evaluate against:
 - tests: do they exist, pass, and provide real evidence of correctness? For
   a flake fix with a tolerance, does the PR explain every measured reading
   that is not the exact value (`quality-and-ci.md`, #1365)?
-- **faults the PR leaves in place and calls harmless**: such a sentence is
-  a claim to test, like any other. Is there a measurement, does it try the
-  harm itself, and does it hold when you repeat it? Without one, the fault
-  is filed as a `bug` (`development.md`, "Pull Requests", #1469)
+- **faults the PR names and leaves in place**: does each one link an issue,
+  or give a measurement that shows it does no harm? Such a measurement is a
+  claim to test, like any other. Does it try the harm itself, was it
+  repeated in each browser, and does it hold when you repeat it? Without
+  either, the fault is filed as a `bug` (`development.md`, "Pull Requests",
+  #1469, #1529)
 - documentation: a user-facing change carries its `docs/guide/` update (the
   Definition of Done in `development.md`), and the update says what the
   code does — spot-check one stated fact against the code or the running
