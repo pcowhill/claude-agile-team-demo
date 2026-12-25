@@ -3865,46 +3865,6 @@ export async function exportTimeline(
     }
   }
 
-  /** Resolves once `isSo` says so, asked every few ms. Rejects as `waitForEvent` does. */
-  const until = async (element: HTMLMediaElement, isSo: () => boolean) => {
-    while (!isSo()) {
-      throwIfAborted()
-      if (element.error) throw new Error('A source clip failed to load during export.')
-      await new Promise((resolve) => setTimeout(resolve, 4))
-    }
-  }
-
-  /**
-   * Resolves once an element that `engageIncoming` has cued stands there with
-   * its picture on: `hasLanded` says that it is. Should that never come, 0.2 s
-   * without a seek under way are enough.
-   */
-  const untilLanded = (element: HTMLMediaElement, hasLanded: () => boolean) => {
-    let since = performance.now()
-    return until(element, () => {
-      if (element.seeking || element.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
-        since = performance.now()
-        return false
-      }
-      return hasLanded() || performance.now() - since > 200
-    })
-  }
-
-  /**
-   * Brings a paused element forward to `sourceTime` by playing, unheard and at
-   * 4x until it is close. Where a seek is slow that is quicker than another.
-   */
-  const playOnTo = async (element: HTMLVideoElement, sourceTime: number, cleanUp: TimelineEntry['cleanUpHz']) => {
-    setMediaGain(element, 0, cleanUp)
-    element.playbackRate = 4
-    await playReplay(element)
-    await until(element, () => {
-      const left = sourceTime - element.currentTime
-      if (left < 0.25 && element.playbackRate !== 1) element.playbackRate = 1
-      return left <= 0 || element.ended
-    })
-  }
-
   const releaseVideos = () => {
     for (const replay of [
       ...replays,
@@ -4248,6 +4208,46 @@ export async function exportTimeline(
   // whichever fires first, so a hidden tab still draws every frame and
   // reaches each entry boundary on time (#1073).
   const frames = createFrameScheduler(1000 / frameRate)
+
+  /** Resolves once `isSo` says so, asked as often as a frame is drawn. Rejects as `waitForEvent` does. */
+  const until = async (element: HTMLMediaElement, isSo: () => boolean) => {
+    while (!isSo()) {
+      throwIfAborted()
+      if (element.error) throw new Error('A source clip failed to load during export.')
+      await new Promise<void>((resolve) => frames.request(resolve))
+    }
+  }
+
+  /**
+   * Resolves once an element that `engageIncoming` has cued stands there with
+   * its picture on: `hasLanded` says that it is. Should that never come, 0.2 s
+   * without a seek under way are enough.
+   */
+  const untilLanded = (element: HTMLMediaElement, hasLanded: () => boolean) => {
+    let since = performance.now()
+    return until(element, () => {
+      if (element.seeking || element.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+        since = performance.now()
+        return false
+      }
+      return hasLanded() || performance.now() - since > 200
+    })
+  }
+
+  /**
+   * Brings a paused element forward to `sourceTime` by playing, unheard and at
+   * 4x until it is close. Where a seek is slow that is quicker than another.
+   */
+  const playOnTo = async (element: HTMLVideoElement, sourceTime: number, cleanUp: TimelineEntry['cleanUpHz']) => {
+    setMediaGain(element, 0, cleanUp)
+    element.playbackRate = 4
+    await playReplay(element)
+    await until(element, () => {
+      const left = sourceTime - element.currentTime
+      if (left < 0.25 && element.playbackRate !== 1) element.playbackRate = 1
+      return left <= 0 || element.ended
+    })
+  }
 
   try {
     // True while `primary` is already playing the entry, carried over from
