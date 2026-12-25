@@ -193,6 +193,7 @@ for (const { kind, name, heard } of FILES) {
         const pictures = frames.filter((_, index) => index < second - old || index >= second)
         const red = pictures.map((frame) => frame.red)
         const green = pictures.map((frame) => frame.green)
+        console.log(`JOIN ${test.info().project.name} ${name} ${speed} ${ms} dur=${duration.toFixed(2)}/${total} red=${Math.max(...red).toFixed(0)} gback=${furthestBack(green).toFixed(1)} tback=${furthestBack(times).toFixed(3)} last=${times.at(-1)!.toFixed(2)} trimmed=${Math.round(trimmed * 100)} clips=${clips.map((c) => Math.round(c * 100))} frames=${frames.length}`)
 
         // All of it, and no more than each clip's wait longer (#1533).
         expect.soft(duration, 'seconds of the file').toBeGreaterThan(total - 0.2)
