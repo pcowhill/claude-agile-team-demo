@@ -4265,7 +4265,7 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
         // A canvas is named by what was last drawn on it, so a copy of a
         // clip's picture still says which second it is of.
         const draw = made.context.drawImage as (...args: unknown[]) => void
-        made.context.canvas = this
+        Object.assign(made.context, { canvas: this })
         made.context.drawImage = (source: unknown, ...args: unknown[]) => {
           // A card composed on a canvas of its own says whether it is covered.
           const card = contexts.get(source)?.ops.splice(0) ?? []
