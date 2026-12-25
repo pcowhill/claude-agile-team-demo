@@ -63,6 +63,14 @@ for (const [start, C] of [[10, B], [19, B], [10, SLIDE]] as const) test(`handove
   const first = rows.find((m) => m[2] === '1' && m[3] === 'seeked')
   const wait = out && landed ? Number(landed[1]) - Number(out[1]) : null
   const late = out && first ? Number(first[1]) - Number(out[1]) : null
+  // From the second transition's start on, when the second clip has long been all there is.
+  const recordAt = Number(log.find((l) => l.endsWith(':record'))!.split(':')[0])
+  const second = rows.find((m) => m[2] === '1' && m[3] === 'set' && Number(m[4]) >= start)!
+  const blackLate = seen.filter(([t, r, g, b]) => t + recordAt > Number(second[1]) && r + g + b < 40).length
+  // From the last seek's end to the clip's end is 1 s of the clip, and what was played on over.
+  const end = rows.findLast((m) => m[2] === '1' && m[3] === 'pause')
+  const on = end && landed ? Number(end[1]) - Number(landed[1]) - 1000 : null
+  console.log('HAND2', `${start} ${C === B ? 'same' : 'other'} dur=${scan.duration.toFixed(2)} blackLate=${blackLate} late=${late} stands=${wait} on=${on} end`)
   console.log('HAND', `${start} ${C === B ? 'same' : 'other'} dur=${scan.duration.toFixed(2)} fileRed=${red.length}/${scan.frames.length} max=${Math.round(Math.max(0, ...red.map(({ bands }) => bands.w.r)))} drawnRed=${drawnRed.length}/${seen.length} ms=${drawnRed.length ? drawnRed.at(-1)![0] - drawnRed[0][0] : 0} black=${drawnBlack.length} firstSeek=${late} wait=${wait} | ${log.join(' ')}`)
   expect(scan.frames.length).toBeGreaterThan(10)
 })
