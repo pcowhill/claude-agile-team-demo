@@ -97,6 +97,7 @@ import type { VideoOverlay } from '../lib/videoOverlay'
 import type { RedactablePicture, RedactionRegion } from '../lib/redaction'
 import { activeRedactions, createSourceRedactor, drawRedactions } from '../lib/redaction'
 import { createPictureClock, createPictureSpans, shownTime } from '../lib/pictureTime'
+import * as beforeFix from '../lib/pictureTimeOld'
 import type { PictureSpan } from '../lib/pictureTime'
 import type { SpotlightRegion } from '../lib/spotlight'
 import { drawSpotlights } from '../lib/spotlight'
@@ -713,8 +714,8 @@ function pictureTime(source: HTMLVideoElement | HTMLImageElement, sourceTime: nu
 }
 
 /** When the picture a video shows is from (`pictureTime.ts`, #1460): one reader for every layer. */
-const readPictureClock = createPictureClock()
-const readPictureSpans = createPictureSpans()
+const readPictureClock = (window as unknown as { beforeFix?: boolean }).beforeFix ? beforeFix.createPictureClock() : createPictureClock()
+const readPictureSpans = (window as unknown as { beforeFix?: boolean }).beforeFix ? beforeFix.createPictureSpans() : createPictureSpans()
 
 /**
  * The longest side a playing video's picture is copied at (`CanvasPicture`).

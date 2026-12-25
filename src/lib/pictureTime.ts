@@ -57,7 +57,7 @@ let browserSays = false
 const BROWSER_SAYS = 0.1
 
 /** When the pictures of each source begin, by its URL; null while that is read, and where it cannot be. */
-const pictureTimes = new Map<string, number[][] | null>()
+export const pictureTimes = new Map<string, number[][] | null>()
 const beingRead = new Map<string, Promise<void>>()
 
 /**

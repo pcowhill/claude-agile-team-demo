@@ -416,17 +416,19 @@ const timed = (looks: Record<string, Look>) => Object.entries(looks).map(([name,
   name, kind: 'video', from: 1.4, to: 4.6, look, region: solid(2, 3.98, '#000000'), pauses: [{ at: 3.99, hold: 0.3 }],
 }))
 
-for (const [what, timeline] of [
+for (const variant of ['before', 'after']) for (const [what, timeline] of [
   // The region starts in the transition that brings the clip in, and ends in the one after it.
   ['a clip, over transitions', clips(timed(TIMED_CLIPS), 0.7)],
   ['an overlay', overlays(timed(TIMED))],
 ] as const) {
-  test(`no frame of the Preview shows what a region covers for a part of ${what} and in a Pause at its end (#1500)`, async ({ page }) => {
+  test(`${variant}: no frame of the Preview shows what a region covers for a part of ${what} and in a Pause at its end (#1500)`, async ({ page }) => {
     test.setTimeout(120_000)
     page.on('console', (message) => { if (message.text().startsWith('LEAK')) console.log(message.text()) })
+    await page.addInitScript((old) => { (window as unknown as { beforeFix: boolean }).beforeFix = old }, variant === 'before')
     await open(page, timeline)
     await watch(page)
     const seen = await played(page)
+    console.log('COUNT', variant, JSON.stringify({ all: seen.length, red: seen.filter(isRed).length, green: seen.filter(isGreen).length, blue: seen.filter(isBlue).length }))
     expect(found(seen, isGreen)).toEqual({})
     expect(seen.filter(isRed).length).toBeGreaterThan(20)
     expect(seen.filter(isBlue).length).toBeGreaterThan(10)
