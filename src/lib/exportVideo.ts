@@ -4229,8 +4229,6 @@ export async function exportTimeline(
     const playing = [
       ...recordedTracks.map(({ track, element }) => ({ element, end: track.outPoint, twin: null })),
       ...overlayReplays.map(({ overlay, element }, i) => ({ element, end: overlay.outPoint, twin: recordedOverlayTwins[i] ?? null })),
-      // A clip's own sound still plays only where the next clip goes on with it.
-      ...recordedTwins.map((element) => ({ element, end: Infinity, twin: null })),
     ].filter(({ element }) => !element.paused)
     const from = performance.now()
     const stops = playing
@@ -4273,25 +4271,7 @@ export async function exportTimeline(
   }
 
   /** Has the twins of the base replays play or stand as those do now. */
-  const syncTwins = () =>
-    recordedTwins.forEach((twin, i) => {
-      const replay = replays[i]
-      if (!standsBy(twin, { shouldPlay: !replay.paused, sourceTime: replay.currentTime })) syncAudioTwin(replay, twin)
-    })
-
-  /**
-   * Whether the clip after entry `index` goes on where that ends, in the same
-   * file and at `rate`, as where a clip was split. Then a twin can play on
-   * over the cut: what it plays is not trimmed away, and stopping it would
-   * leave some 0.1 s of silence there.
-   */
-  const goesOnAfter = (index: number, rate: number) => {
-    const [entry, next] = [entries[index], entries[index + 1]]
-    if (next === undefined || isStillEntry(entry) || isStillEntry(next)) return false
-    if (next.url !== entry.url || Math.abs(next.inPoint - entry.outPoint) > 0.001) return false
-    const start = initialRemapReplay(effectiveDuration(next), remapsForEntry(timeline, next.id), 0)
-    return start.state.hold === null && start.rate === rate
-  }
+  const syncTwins = () => recordedTwins.forEach((twin, i) => syncAudioTwin(replays[i], twin))
 
   /** Resolves once `isSo` says so, asked as often as a frame is drawn. Rejects as `waitForEvent` does. */
   const until = async (element: HTMLMediaElement, isSo: () => boolean) => {
@@ -4395,28 +4375,18 @@ export async function exportTimeline(
         // transition handover uses, so remaps map exactly as playback does.
         const initial = initialRemapReplay(trimmed, effects, startInto)
         replayState = initial.state
-        const due = insideEnd(entry.inPoint + initial.relSource, entry)
-        const gain =
-          videoEntryGainAt(entry, remapsOf(timeline), startInto, outDuration) * mixFactorAt(mixing, startTime + startInto)
-        const twin = recordedTwins[replays.indexOf(primary)]
-        if (twin !== undefined && index > startCue.index) {
-          if (twin.paused && !stoodBy.has(twin)) {
-            // Cued while the clip is, so that its sound needs no seek of its own after that.
-            if (twin.src !== entry.url) twin.src = entry.url
-            twin.currentTime = due
-          } else {
-            // It is in this clip already (`goesOnAfter`), which may be muted.
-            setMediaGain(twin, gain, entry.cleanUpHz)
-          }
-        }
         standBy()
-        await cueTo(primary, entry.url, due)
+        await cueTo(primary, entry.url, insideEnd(entry.inPoint + initial.relSource, entry))
         throwIfAborted()
         // The entry's gain at its start (#104/#220): volume × mute × fade
         // envelope at the cue point, no ramp outside a transition. The draw
         // loop below re-applies it every frame, which is what records a
         // fade-in as a continuous ramp.
-        setMediaGain(primary, gain, entry.cleanUpHz)
+        setMediaGain(
+          primary,
+          videoEntryGainAt(entry, remapsOf(timeline), startInto, outDuration) * mixFactorAt(mixing, startTime + startInto),
+          entry.cleanUpHz,
+        )
         // The cue point is `startInto` output seconds into the entry.
         drawFrame(heldVideoFrame(primary, end, redacted), index, startTime + startInto)
         sink?.frame(canvas, startTime + startInto)
@@ -4774,9 +4744,8 @@ export async function exportTimeline(
       } else {
         // The clip's sound stops at its Out point too, where a twin carries
         // it, however long the next clip is waited for (#1540).
-        const goesOn = goesOnAfter(index, primary.playbackRate)
         if (!still) primary.pause()
-        if (!goesOn) syncTwins()
+        syncTwins()
         stillCarryover = 0
         continuing = false
       }
