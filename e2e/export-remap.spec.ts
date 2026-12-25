@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
-import { chooseEffect } from './timelineRowMenu'
+import { chooseEffect, chooseRowAction } from './timelineRowMenu'
 
 /**
  * Export honors time remapping (#144): the exported file lasts the remapped
@@ -211,29 +211,42 @@ test('the clip keeps its sound around a speed segment and in it, and the segment
   expect(await peakBetween(page, exported, 0.4, 1.6), 'audible while slowed').toBeGreaterThan(0.05)
 })
 
+async function setField(page: import('@playwright/test').Page, field: string, value: number) {
+  const input = page.getByRole('spinbutton', { name: field, exact: true })
+  await input.fill(String(value))
+  await input.blur()
+}
+
+const COLOURS = 'trim-colours.webm'
+
+/** Adds the fixture to the timeline, trimmed, and returns what its row is called. */
+async function addColours(page: import('@playwright/test').Page, inPoint: number, outPoint: number): Promise<string> {
+  const position = `${COLOURS} at position 1`
+  await page.goto('./')
+  await page.getByTestId('clip-file-input').setInputFiles([
+    { name: COLOURS, mimeType: 'video/webm', buffer: await readFile(join('e2e', 'fixtures', COLOURS)) },
+  ])
+  await page.getByRole('button', { name: `Add ${COLOURS} to timeline` }).click()
+  await setField(page, `Trim out point of ${position} in seconds`, outPoint)
+  await setField(page, `Trim in point of ${position} in seconds`, inPoint)
+  return position
+}
+
+/** Adds a Pause of `hold` seconds, `at` seconds into the clip. */
+async function addPause(page: import('@playwright/test').Page, position: string, at: number, hold: number) {
+  await chooseEffect(page, position, 'Pause')
+  await setField(page, `Pause 1 position of ${position} in seconds`, at)
+  await setField(page, `Pause 1 hold of ${position} in seconds`, hold)
+}
+
 /**
  * A clip from 1.2 to 2 s, held for 0.5 s at 0.2 s into it. In binary
  * `(1.2 + 0.2) - 1.2` is under 0.2, so once the Pause was over the clip
  * stood before it again: in Firefox it was held for ever (#1489).
  */
 async function addPauseAtRoundingEdge(page: import('@playwright/test').Page) {
-  const name = 'trim-colours.webm'
-  const position = `${name} at position 1`
-  await page.goto('./')
-  await page
-    .getByTestId('clip-file-input')
-    .setInputFiles([{ name, mimeType: 'video/webm', buffer: await readFile(join('e2e', 'fixtures', name)) }])
-  await page.getByRole('button', { name: `Add ${name} to timeline` }).click()
-  const set = async (field: string, value: number) => {
-    const input = page.getByRole('spinbutton', { name: field, exact: true })
-    await input.fill(String(value))
-    await input.blur()
-  }
-  await set(`Trim out point of ${position} in seconds`, 2)
-  await set(`Trim in point of ${position} in seconds`, 1.2)
-  await chooseEffect(page, position, 'Pause')
-  await set(`Pause 1 position of ${position} in seconds`, 0.2)
-  await set(`Pause 1 hold of ${position} in seconds`, 0.5)
+  const position = await addColours(page, 1.2, 2)
+  await addPause(page, position, 0.2, 0.5)
 }
 
 test('a pause is held once in the exported file, whatever the In point (#1489)', async ({ page }) => {
@@ -243,6 +256,36 @@ test('a pause is held once in the exported file, whatever the In point (#1489)',
   // 0.8 s of the clip and the Pause: 1.3 s. Held twice it is 1.8 s.
   expect(duration).toBeGreaterThan(1.1)
   expect(duration).toBeLessThan(1.6)
+})
+
+test('a pause that a transition has held is not held again after it (#1494)', async ({ page }) => {
+  test.setTimeout(60_000)
+  await addColours(page, 0.2, 2.2)
+  await chooseRowAction(page, `${COLOURS} at position 1`, 'Duplicate')
+  await page.getByRole('button', { name: 'Add transition between position 1 and 2' }).click()
+  // It is over as the 1 s crossfade is.
+  await addPause(page, `${COLOURS} at position 2`, 0.2, 0.8)
+  await expect(page.getByRole('slider', { name: 'Seek within sequence' })).toHaveAttribute('max', '3.8')
+  // The clip that comes in may stand up to 0.25 s off while the crossfade
+  // lasts, and stood behind now and then. Here it always does, by 0.15 s.
+  await page.evaluate(() => {
+    const { get, set } = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime')!
+    const seeked = new Set<HTMLMediaElement>()
+    Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', {
+      configurable: true,
+      get,
+      set(this: HTMLMediaElement, time: number) {
+        const comesIn = this instanceof HTMLVideoElement && !this.isConnected && !seeked.has(this) && seeked.add(this).size === 2
+        if (comesIn) Object.assign(window, { cameInAt: time })
+        set!.call(this, comesIn ? time - 0.15 : time)
+      },
+    })
+  })
+  const duration = await probeDuration(page, await exportSequence(page))
+  expect(await page.evaluate(() => (window as unknown as { cameInAt: number }).cameInAt)).toBeCloseTo(0.2, 1)
+  // Held twice it is 4.6 s and what the clip was behind.
+  expect(duration).toBeGreaterThan(3.5)
+  expect(duration).toBeLessThan(4.3)
 })
 
 test('the Preview holds a pause once and never steps back, whatever the In point (#1489)', async ({ page }) => {

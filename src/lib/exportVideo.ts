@@ -3389,6 +3389,27 @@ export function syncIncomingReplay(
 }
 
 /**
+ * Where a transition ends and its incoming clip becomes the export's clock:
+ * puts the clip on `relSource`, where its mapping stands, if a pause lies
+ * between its own clock and there (#1494). The transition has held that
+ * pause, up to `VIDEO_DRIFT_EPSILON` before its instant, and a clip left
+ * there would cross it and hold it again. Any other clip plays on from where
+ * it is, since a seek would halt it.
+ */
+function passHeldPauses(
+  element: Pick<OverlayReplayElement, 'currentTime'>,
+  entry: Pick<TimelineEntry, 'inPoint' | 'outPoint'>,
+  effects: readonly RemapEffect[],
+  relSource: number,
+): void {
+  const clock = element.currentTime - entry.inPoint
+  if (relSource - clock <= HOLD_SEEK_EPSILON) return
+  if (effects.some((effect) => effect.kind === 'pause' && clock < effect.at && effect.at <= relSource)) {
+    element.currentTime = insideEnd(entry.inPoint + relSource, entry)
+  }
+}
+
+/**
  * A pause plateau in progress on the replaying entry (#144): the element is
  * frozen on `at` while the export's wall clock advances the entry's output
  * position from `outputNow` to `outputEnd` — the same still-clock pattern the
@@ -4530,6 +4551,8 @@ export async function exportTimeline(
             // next entry's draw loop advances the hold and resumes after it.
             primary.pause()
           }
+        } else {
+          passHeldPauses(primary, next, remapsForEntry(timeline, next.id), landing.relSource)
         }
         carriedState = landing.state
         stillCarryover = 0
