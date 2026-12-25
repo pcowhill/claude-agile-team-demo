@@ -172,6 +172,24 @@ for (const { kind, name, heard } of FILES) {
         const total = await build(page, name, speed)
         if (ms > 0) await holdSeeks(page, ms)
         const framesSeen = await watchFrames(page)
+        await page.evaluate(() => {
+          const all: HTMLMediaElement[] = []
+          const log: string[] = []
+          Object.assign(window, { mediaLog: log })
+          const { play } = HTMLMediaElement.prototype
+          HTMLMediaElement.prototype.play = function () {
+            if (!all.includes(this)) all.push(this)
+            return play.call(this)
+          }
+          let last = ''
+          const look = () => {
+            const line = all.map((m, i) => `${m.tagName[0]}${i}${m.paused ? 'p' : ''}${m.seeking ? 's' : ''}@${m.currentTime.toFixed(2)}`).join(' ')
+            if (line !== last && all.some((m) => !m.paused)) log.push(`${Math.round(performance.now())}: ${line}`)
+            last = line
+            requestAnimationFrame(look)
+          }
+          requestAnimationFrame(look)
+        })
         const download = page.waitForEvent('download', { timeout: 40_000 }).catch(() => null)
         await page.getByRole('button', { name: 'Export Project…' }).click()
         await page.getByRole('button', { name: 'Export', exact: true }).click()
@@ -183,6 +201,10 @@ for (const { kind, name, heard } of FILES) {
         const frames = await framesSeen()
         const { duration } = await scanExportedFrames(page, file, {}, Infinity)
         const sounds = await heardIn(page, file, [[TRIMMED_TONE], ...TONES.map((hz) => [hz])])
+        if (sounds[0].some((at) => at === 0)) {
+          console.log(`HEARD ${sounds[0].map((at, i) => (at === 0 ? (i * 0.01).toFixed(2) : '')).filter(Boolean).join(' ')}`)
+          console.log((await page.evaluate(() => (window as unknown as { mediaLog: string[] }).mediaLog)).map((l) => `ML ${l}`).join('\n'))
+        }
         const [trimmed, ...clips] = sounds.map((loud) => loud.filter((at) => at === 0).length * 0.01)
         const times = frames.map(({ bar }) => bar * total)
         // In Chromium, the last frame before the second clip can be the picture
