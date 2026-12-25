@@ -445,6 +445,77 @@ for (const { kind, name, end, last, after, what } of (['clip', 'overlay'] as con
   })
 }
 
+for (const file of ['still being read', 'one that cannot be read'] as const) {
+  test(`a redaction covers a picture that stands long while the times of its file are not known: ${file} (#1514)`, async ({
+    page, browserName,
+  }) => {
+    test.setTimeout(60_000)
+    // Zeros after the end: a browser plays the file as before, and the app
+    // finds no element there, so it knows none of the picture times.
+    const name = 'recording.webm'
+    const bytes = await readFile(join('e2e', 'fixtures', ONE))
+    const buffer = file === 'still being read' ? bytes : Buffer.concat([bytes, Buffer.alloc(64)])
+    await page.goto('./')
+    await page.getByTestId('clip-file-input').setInputFiles([{ name, mimeType: 'video/webm', buffer }])
+    await page.getByRole('button', { name: `Add ${name} to timeline` }).click()
+    const position = `${name} at position 1`
+    await setField(page, `Trim out point of ${position} in seconds`, 4.3)
+    await setField(page, `Trim in point of ${position} in seconds`, 1.2)
+    if (file === 'still being read') {
+      await page.evaluate(() => {
+        const read = window.fetch
+        const ready = new Promise<void>((resolve) => Object.assign(window, { letRead: resolve }))
+        window.fetch = async (...request) => {
+          await ready
+          return read(...request)
+        }
+      })
+    }
+    // The green picture is from 2 s, and stands to 3 s.
+    await cover(page, position, [2, 2.2], '#000000')
+    const at = async (time: number) => {
+      await page.getByRole('slider', { name: 'Seek within sequence' }).fill(String(Number((time - 1.2).toFixed(2))))
+      // Longer than a picture takes to come on.
+      await page.waitForTimeout(600)
+    }
+    const colour = async (png: Buffer) => {
+      const { r, g, b } = await middle(page, png)
+      return g > 40 ? 'green' : b > 120 ? 'blue' : r > 120 ? 'red' : 'covered'
+    }
+    const preview = async () => colour(await page.getByTestId('preview-frame').screenshot())
+    // Chromium says which picture it shows, so it needs no times.
+    const past = browserName === 'chromium' ? 'blue' : 'covered'
+    await at(1.9)
+    expect(await preview(), 'before the region').toBe('red')
+    await at(2.9)
+    expect(await preview(), 'on the last of the picture').toBe('covered')
+    await at(3.1)
+    expect(await preview(), 'on the next picture').toBe(past)
+    if (file === 'still being read') {
+      await page.evaluate(() => (window as unknown as { letRead: () => void }).letRead())
+      await expect.poll(preview, { message: 'on the next picture, once the file is read' }).toBe('blue')
+      return
+    }
+    const saved = async () => {
+      const downloadPromise = page.waitForEvent('download')
+      await chooseFromFrameMenu(page, 'preview-save-frame')
+      return colour(await readFile(await (await downloadPromise).path()))
+    }
+    expect(await saved(), 'the saved frame on the next picture').toBe(past)
+    await at(2.9)
+    expect(await saved(), 'the saved frame on the last of the picture').toBe('covered')
+    const downloadPromise = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Export Project…' }).click()
+    await page.getByRole('button', { name: 'Export', exact: true }).click()
+    const scan = await scanExportedFrames(page, await readFile(await (await downloadPromise).path()), {
+      whole: { x: 0.2, y: 0.2, width: 0.6, height: 0.6 },
+    }, 1 / 30)
+    const colours = scan.frames.map(({ time, bands: { whole } }) => ({ time, ...whole }))
+    expect(colours.filter(({ g }) => g > 40), 'green in the export').toEqual([])
+    expect(colours.filter(({ r }) => r > 120).length, 'red in the export').toBeGreaterThan(10)
+  })
+}
+
 test('a redaction covers an overlay in a Pause at its end and at the end of the video, in the Preview and a saved frame (#1458)', async ({
   page,
 }) => {
