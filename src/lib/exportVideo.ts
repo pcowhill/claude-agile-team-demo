@@ -82,9 +82,9 @@ import type { ZoomState } from './zoom'
 import { rateControlledCandidates, recorderOptions, sizeLimitBitrates } from './sizeLimit'
 import type { SizeLimitBitrates } from './sizeLimit'
 import { connectSound } from './cleanUpVoice'
-import { attachBoost, capturedElementsHonourPlaybackRate, intendedCleanUp, intendedGain, playsSound, setMediaGain } from './mediaGain'
+import { attachBoost, capturedElementsHonourPlaybackRate, intendedCleanUp, intendedGain, setMediaGain } from './mediaGain'
 import { cueInStep, keepInStep, leaveStep } from './keepInStep'
-import { createFrameScheduler, createWorkerTimer } from './frameScheduler'
+import { createFrameScheduler } from './frameScheduler'
 import { firstPicture, nextPicture } from './presentedFrame'
 
 /**
@@ -3710,7 +3710,6 @@ export async function exportTimeline(
       return { overlay, element }
     })
 
-  const capturedRateHonoured = options.capturedRateHonoured ?? capturedElementsHonourPlaybackRate()
   // Where a captured element can ignore its playback rate (#611), a timeline
   // with a speed segment keeps the base replays out of the audio graph, so
   // their picture plays at the remapped rate, and gives each one an audio
@@ -3718,7 +3717,7 @@ export async function exportTimeline(
   // element is enough: it decodes the same file's sound without its frames.
   const audioTwins =
     sink === undefined &&
-    !capturedRateHonoured &&
+    !(options.capturedRateHonoured ?? capturedElementsHonourPlaybackRate()) &&
     timelineChangesRate(timeline)
       ? replays.map(() => {
           const twin = createAudio()
@@ -3733,7 +3732,7 @@ export async function exportTimeline(
   const overlayTwins = overlayReplays.map(({ overlay }) => {
     if (
       sink !== undefined ||
-      capturedRateHonoured ||
+      (options.capturedRateHonoured ?? capturedElementsHonourPlaybackRate()) ||
       !overlayChangesRate(overlay)
     ) {
       return null
@@ -3850,14 +3849,13 @@ export async function exportTimeline(
    * (`firstPicture`, #1461, #1513). An element that has played is seeked
    * even where it stands there already: it has been paused since, as while a
    * photo showed, and would skip that time in Firefox (see `holdAt`).
-   * `patient` is as in `nextPicture`.
    */
-  const cueTo = async (element: HTMLMediaElement, url: string, sourceTime: number, patient = false) => {
+  const cueTo = async (element: HTMLMediaElement, url: string, sourceTime: number) => {
     await loadSource(element, url)
     await untilCurrentData(element, signal, canceled)
     await firstPicture(element)
     if (element.played.length > 0 || Math.abs(element.currentTime - sourceTime) > 0.001) {
-      const next = nextPicture(element, sourceTime, patient)
+      const next = nextPicture(element, sourceTime)
       const seeked = waitForEvent(element, 'seeked')
       element.currentTime = sourceTime
       await seeked
@@ -4210,130 +4208,6 @@ export async function exportTimeline(
   // reaches each entry boundary on time (#1073).
   const frames = createFrameScheduler(1000 / frameRate)
 
-  // Stops the tracks and overlays in a wait. A hidden tab holds the page's own
-  // timers back for a second (#1073), so it runs in a worker.
-  const standByTimer = recordedTracks.length + overlayReplays.length > 0 ? createWorkerTimer() : null
-  /** Where the tracks and overlays that a wait has stopped stand, in source seconds. */
-  const stoodBy = new Map<HTMLMediaElement, number>()
-
-  /**
-   * Called as the export begins to wait for a clip, with the picture standing
-   * still. No tick runs meanwhile, so what plays beside the clips would play
-   * on, jump back once the clip is there, and be heard twice, or be heard from
-   * past its Out point (#1543). So each stops at its Out point, or once it is
-   * as far ahead as it may stray. Until then it plays on, since a clip that is
-   * quick to seek, as most are, must not leave a gap in the music at each cut.
-   * `standsBy` has it go on when the video has caught up with it.
-   */
-  const standBy = () => {
-    const playing = [
-      ...recordedTracks.map(({ track, element }) => ({ element, end: track.outPoint, twin: null })),
-      ...overlayReplays.map(({ overlay, element }, i) => ({ element, end: overlay.outPoint, twin: recordedOverlayTwins[i] ?? null })),
-    ].filter(({ element }) => !element.paused)
-    const from = performance.now()
-    const stops = playing
-      .map((replay) => ({
-        ...replay,
-        at: from + 1000 * Math.min(AUDIO_DRIFT_EPSILON, (replay.end - replay.element.currentTime) / replay.element.playbackRate),
-      }))
-      .sort((a, b) => a.at - b.at)
-    const stopDue = () => {
-      while (stops.length > 0 && stops[0].at <= performance.now()) {
-        const { element, twin } = stops.shift()!
-        leaveStep(element)
-        stoodBy.set(element, element.currentTime)
-        // An overlay without sound needs the seek in Firefox (see `holdAt`).
-        if (capturedRateHonoured || playsSound(element)) element.pause()
-        else holdAt(element, element.currentTime)
-        if (twin !== null) syncAudioTwin(element, twin)
-      }
-      // The clock may have gone on since: the timer takes a negative delay as none.
-      if (stops.length > 0) standByTimer?.arm(Math.max(0, stops[0].at - performance.now()), stopDue)
-    }
-    stopDue()
-  }
-
-  /**
-   * Whether an element that a wait has stopped needs no sync at this tick: the
-   * video is not where it stands yet, or has just got there and it plays on.
-   * That takes no seek, however late the tick is: where one is slow, an
-   * element sought here would fall behind, and be sought again.
-   */
-  const standsBy = (element: HTMLMediaElement, due: { shouldPlay: boolean; sourceTime: number; holding?: boolean }) => {
-    const stands = stoodBy.get(element)
-    if (stands === undefined) return false
-    const plays = due.shouldPlay && due.holding !== true
-    if (plays && due.sourceTime < stands) return true
-    stoodBy.delete(element)
-    if (!plays || element.ended || due.sourceTime - stands > AUDIO_DRIFT_EPSILON) return false
-    element.play().catch(() => {})
-    return true
-  }
-
-  /** Has the twins of the base replays play or stand as those do now. */
-  const syncTwins = () => recordedTwins.forEach((twin, i) => syncAudioTwin(replays[i], twin))
-
-  /** Resolves once `isSo` says so, asked as often as a frame is drawn. Rejects as `waitForEvent` does. */
-  const until = async (element: HTMLMediaElement, isSo: () => boolean) => {
-    while (!isSo()) {
-      throwIfAborted()
-      if (element.error) throw new Error('A source clip failed to load during export.')
-      await new Promise<void>((resolve) => frames.request(resolve))
-    }
-  }
-
-  /**
-   * Resolves once an element that `engageIncoming` has cued stands there with
-   * its picture on: `hasLanded` says that it is. Should that never come, 0.2 s
-   * without a seek under way are enough.
-   */
-  const untilLanded = (element: HTMLMediaElement, hasLanded: () => boolean) => {
-    let since = performance.now()
-    return until(element, () => {
-      if (element.seeking || element.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
-        since = performance.now()
-        return false
-      }
-      return hasLanded() || performance.now() - since > 200
-    })
-  }
-
-  /**
-   * Whether the base replays play at the rate they are given. In Firefox one
-   * in the audio graph does not once its file has no sound left to play, be
-   * it that it never had any (#1428): it plays at 1x. And once it has been
-   * given 4x, its clock stops for good later on, at 1x again too, so it is
-   * never given that (measured for #1544).
-   */
-  const keepsRate =
-    (options.capturedRateHonoured ?? capturedElementsHonourPlaybackRate()) || audioCapture === null || audioTwins.length > 0
-
-  /**
-   * Brings a paused element forward to `sourceTime` by playing, unheard, and
-   * at 4x until it is close where it can. Where a seek is slow that is quicker
-   * than another, at 1x too. Resolves to whether it got there: a clock that
-   * stands for a second is not waited for any longer (#1544).
-   */
-  const playOnTo = async (element: HTMLVideoElement, sourceTime: number, cleanUp: TimelineEntry['cleanUpHz']) => {
-    setMediaGain(element, 0, cleanUp)
-    element.playbackRate = keepsRate ? 4 : 1
-    await playReplay(element)
-    let at = element.currentTime
-    let since = performance.now()
-    let isThere = false
-    await until(element, () => {
-      const left = sourceTime - element.currentTime
-      if (left < 0.25 && element.playbackRate !== 1) element.playbackRate = 1
-      if (element.currentTime !== at) {
-        at = element.currentTime
-        since = performance.now()
-      }
-      isThere = left <= 0 || element.ended
-      return isThere || performance.now() - since > 1000
-    })
-    return isThere
-  }
-
   try {
     // True while `primary` is already playing the entry, carried over from
     // the previous boundary's transition handover.
@@ -4345,8 +4219,6 @@ export async function exportTimeline(
     // entry (#144): where the incoming element landed in the mapping, and
     // any pause plateau it landed inside of.
     let carriedState: RemapReplayState = { hold: null, lastRelSource: 0 }
-    // Where the sequence stood at the last tick.
-    let reachedTime = 0
     // Set inside the tick when the window's end is reached (#385): the entry
     // loop then stops before any handover work for a boundary the export
     // never plays through.
@@ -4386,14 +4258,6 @@ export async function exportTimeline(
       // A range's first entry starts however far into it the window begins
       // (#385) — 0 for a whole-sequence export and for every later entry.
       const startInto = index === startCue.index ? startCue.outputInto : 0
-      // Where a transition handed over to the entry. Its clip can stand behind
-      // that, by up to `VIDEO_DRIFT_EPSILON`, as in Firefox, which is slow to
-      // start one. Its clock is the export's from there on, and read as it is,
-      // everything placed on the timeline went back by as much (#1525). So the
-      // sequence stands until the clip has caught up. The clip plays on: a
-      // seek would halt it, and at another rate Firefox can stop it for good
-      // (#1544).
-      const takenOverInto = continuing ? reachedTime - startTime : -Infinity
       const stillStartedAt = performance.now()
       const stillBase = entry.inPoint + (continuing ? stillCarryover : startInto)
       const sourceTimeNow = () =>
@@ -4405,16 +4269,7 @@ export async function exportTimeline(
         // transition handover uses, so remaps map exactly as playback does.
         const initial = initialRemapReplay(trimmed, effects, startInto)
         replayState = initial.state
-        const due = insideEnd(entry.inPoint + initial.relSource, entry)
-        const twin = recordedTwins[replays.indexOf(primary)]
-        if (twin !== undefined && index > startCue.index) {
-          // Its sound is cued while the clip is, so that it starts with it. A
-          // seek of its own at the first tick would leave it silent for longer.
-          if (twin.src !== entry.url) twin.src = entry.url
-          twin.currentTime = due
-        }
-        standBy()
-        await cueTo(primary, entry.url, due)
+        await cueTo(primary, entry.url, insideEnd(entry.inPoint + initial.relSource, entry))
         throwIfAborted()
         // The entry's gain at its start (#104/#220): volume × mute × fade
         // envelope at the cue point, no ramp outside a transition. The draw
@@ -4481,7 +4336,6 @@ export async function exportTimeline(
       // Draw every frame until the entry has played out its remapped output
       // (or the source's actual end), compositing the incoming clip once the
       // overlap window opens.
-      standByTimer?.cancel()
       await new Promise<void>((resolve, reject) => {
         let lastNow = performance.now()
         const tick = () => {
@@ -4535,10 +4389,8 @@ export async function exportTimeline(
                 break
             }
           }
-          outputInto = Math.max(outputInto, takenOverInto)
           lastOutputInto = outputInto
           const sequenceTime = startTime + outputInto
-          reachedTime = sequenceTime
           // The shared mix factor at this frame — ducking (#241) and the end
           // fades' sound (#1234): every gain set in this tick — entry audio,
           // the transition's incoming side, overlay layers — rides it, and
@@ -4646,9 +4498,8 @@ export async function exportTimeline(
           // (#145): windows open and close on time, drifted clocks snap
           // back, and gain applies every frame. Sequence-anchored like the
           // audio tracks below, so pause holds and remaps never move them.
-          for (const { overlay, element } of overlayReplays) {
-            if (standsBy(element, videoOverlayPlaybackAt(overlay, sequenceTime))) continue
-            syncOverlayReplay(overlay, element, sequenceTime, mixFactor)
+          for (const replay of overlayReplays) {
+            syncOverlayReplay(replay.overlay, replay.element, sequenceTime, mixFactor)
           }
           // A still's layer time is its clock read above (inPoint + output
           // elapsed — stills carry no remaps); a video draws its element.
@@ -4672,7 +4523,6 @@ export async function exportTimeline(
           // nothing before its first tick: the tracks start here (#908).
           beginWindow()
           for (const recorded of recordedTracks) {
-            if (standsBy(recorded.element, audioTrackPlaybackAt(recorded.track, sequenceTime))) continue
             syncTrackReplay(
               recorded.track,
               recorded.element,
@@ -4683,7 +4533,7 @@ export async function exportTimeline(
           // The base replays' sound, where it is carried by twins (#611):
           // after this frame's play/pause/rate and gain decisions above, so
           // each twin follows what its replay does now.
-          syncTwins()
+          recordedTwins.forEach((twin, i) => syncAudioTwin(replays[i], twin))
           // And the overlays' twins (#700), after their replays' sync above.
           recordedOverlayTwins.forEach((twin, i) => {
             if (twin !== null) syncAudioTwin(overlayReplays[i].element, twin)
@@ -4716,7 +4566,6 @@ export async function exportTimeline(
         // Handover into a still (#140): nothing plays the incoming entry —
         // its wall clock simply starts however far the overlap carried it.
         if (!still) primary.pause()
-        syncTwins()
         stillCarryover = overlap.duration
         continuing = true
       } else if (overlap !== undefined && next !== undefined && secondary !== null) {
@@ -4745,28 +4594,10 @@ export async function exportTimeline(
           remapsForEntry(timeline, next.id),
           overlap.duration,
         )
-        if (!arrived) {
-          // The incoming clip is not there yet: the overlap was shorter than
-          // a frame, or its file is slow to load or to seek. Its element may
-          // still show the clip it played before, whose redactions are not
-          // this one's (#1539). So the last frame stands, as at a cut, until
-          // the clip is where the handover lands. The outgoing clip's sound
-          // stops too, where a twin carries it.
-          forgetPicture(primary)
-          primary.pause()
-          syncTwins()
-          standBy()
-          const due = insideEnd(next.inPoint + landing.relSource, next)
-          if (engaged) await untilLanded(primary, () => landed)
-          // Its seek took longer than the overlap, and another would again.
-          // A Pause stands on one exact picture, which takes a seek. A file
-          // that has only just loaded was cued to about here.
-          const behind = due - primary.currentTime
-          const playsOn = engaged && landing.state.hold === null && behind > -VIDEO_DRIFT_EPSILON && behind <= overlap.duration
-          if (!playsOn || !(await playOnTo(primary, due, next.cleanUpHz))) {
-            primary.pause()
-            await cueTo(primary, next.url, due, true)
-          }
+        if (!engaged) {
+          // The overlap was shorter than a frame: cue the incoming clip
+          // directly to where the handover lands.
+          await cueTo(primary, next.url, insideEnd(next.inPoint + landing.relSource, next))
           if (landing.state.hold === null) {
             primary.playbackRate = landing.rate
             await playReplay(primary)
@@ -4782,17 +4613,13 @@ export async function exportTimeline(
         stillCarryover = 0
         continuing = true
       } else {
-        // The clip's sound stops at its Out point too, where a twin carries
-        // it, however long the next clip is waited for (#1540).
         if (!still) primary.pause()
-        syncTwins()
         stillCarryover = 0
         continuing = false
       }
     }
   } finally {
     frames.dispose()
-    standByTimer?.dispose()
     releaseVideos()
     recorder?.stop()
     await stopped
