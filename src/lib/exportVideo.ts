@@ -4538,6 +4538,7 @@ export async function exportTimeline(
           outputInto = Math.max(outputInto, takenOverInto)
           lastOutputInto = outputInto
           const sequenceTime = startTime + outputInto
+          { const g = globalThis as unknown as { __p?: { last: number; back: number[]; at: number[] } }; g.__p ??= { last: 0, back: [], at: [] }; if (sequenceTime < g.__p.last - 1e-6) { g.__p.back.push(Math.round((g.__p.last - sequenceTime) * 1000)); g.__p.at.push(Math.round(sequenceTime * 1000)) } g.__p.last = sequenceTime }
           reachedTime = sequenceTime
           // The shared mix factor at this frame — ducking (#241) and the end
           // fades' sound (#1234): every gain set in this tick — entry audio,
@@ -4776,6 +4777,7 @@ export async function exportTimeline(
             primary.pause()
           }
         } else {
+          (globalThis as unknown as { __h?: number }).__h = Math.round((primary.currentTime - next.inPoint - landing.relSource) * 1000)
           passHeldPauses(primary, next, remapsForEntry(timeline, next.id), landing.relSource)
         }
         carriedState = landing.state
