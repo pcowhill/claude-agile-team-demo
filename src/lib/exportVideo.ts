@@ -55,6 +55,7 @@ import type { Orientation } from './orientation'
 import { croppedDimensions, cropSourceRect } from './crop'
 import type { RedactablePicture, RedactionRegion } from './redaction'
 import { createSourceRedactor, drawRedactions, hasBlurRedaction } from './redaction'
+import * as beforeFix from './pictureTimeOld'
 import { createPictureClock, createPictureSpans, loadPictureTimes, shownTime } from './pictureTime'
 import type { PictureSpan } from './pictureTime'
 import { drawSpotlights } from './spotlight'
@@ -1723,7 +1724,15 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
   const standIns = new Map<HTMLVideoElement, StandIn>()
   /** A second canvas per element, for `pictureNearEnd`'s copies (#1457). */
   const spares = new Map<HTMLVideoElement, StandIn>()
-  const readClock = createPictureClock()
+  const readClock = ((after, before) => (element: HTMLVideoElement) => {
+    const old = before(element)
+    const clock = after(element)
+    if (!element.paused && !element.seeking) {
+      const w = window as unknown as { ahead?: number[] }
+      ;(w.ahead ??= []).push(Math.round((clock - old) * 1000))
+    }
+    return clock
+  })(createPictureClock(), beforeFix.createPictureClock())
   const readSpans = createPictureSpans()
 
   /** Where each overlay's picture stops, in its source's seconds (#1457). */

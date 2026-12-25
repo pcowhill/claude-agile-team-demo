@@ -651,3 +651,8 @@ test('a slide-from-left exports with the incoming clip covering from the left (#
   expect(mid['right-fifth'].r).toBeGreaterThan(DOMINANT)
   expect(mid['right-fifth'].b).toBeLessThan(ABSENT)
 })
+
+test.afterEach(async ({ page }) => {
+  const ahead = await page.evaluate(() => (window as unknown as { ahead?: number[] }).ahead ?? [])
+  if (ahead.length > 0) console.log('AHEAD', JSON.stringify(ahead))
+})

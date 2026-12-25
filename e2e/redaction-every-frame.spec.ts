@@ -465,3 +465,8 @@ test('a redaction covers an overlay in a Pause at its end and at the end of the 
   await seek.fill('2')
   await expectCovered(page)
 })
+
+test.afterEach(async ({ page }) => {
+  const ahead = await page.evaluate(() => (window as unknown as { ahead?: number[] }).ahead ?? [])
+  if (ahead.length > 0) console.log('AHEAD', JSON.stringify(ahead))
+})
