@@ -4606,7 +4606,6 @@ export async function exportTimeline(
           // twins carry it.
           forgetPicture(primary)
           primary.pause()
-          recordedTwins.forEach((twin, i) => syncAudioTwin(replays[i], twin))
           await cueTo(primary, next.url, insideEnd(next.inPoint + landing.relSource, next), true)
           if (landing.state.hold === null) {
             primary.playbackRate = landing.rate
