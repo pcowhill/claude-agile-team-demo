@@ -5,7 +5,7 @@ import { scanExportedFrames } from './decodedFrame'
 import { openPicture } from './pictureDisclosure'
 const A = 'trim-colours.webm'
 const B = 'zz-long.webm'
-for (const start of [10, 20]) for (const mode of ['main', 'pr', 'fix']) test(`late ${start} ${mode}`, async ({ page }) => {
+for (const start of [2, 4, 6, 8]) for (const mode of ['main', 'pr', 'fix']) test(`late ${start} ${mode}`, async ({ page }) => {
   test.setTimeout(120_000)
   const set = async (f: string, v: number) => { const i = page.getByRole('spinbutton', { name: f, exact: true }); await i.fill(String(v)); await i.blur() }
   await page.goto('./')
