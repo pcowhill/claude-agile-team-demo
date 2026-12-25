@@ -4422,6 +4422,9 @@ export async function exportTimeline(
               // From then on the clip stays: a later seek takes its picture
               // away in Firefox, and `heldVideoFrame` has the last one (#1535).
               arrived ||= secondary.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && !secondary.seeking
+              const g = globalThis as unknown as { __in?: string[]; __old?: boolean }
+              if (g.__old) arrived = secondary.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
+              ;(g.__in ??= []).push(`${sequenceTime.toFixed(3)}:${arrived ? 'D' : '-'}${secondary.readyState}${secondary.seeking ? 's' : ''}${secondary.paused ? 'p' : ''}`)
               if (arrived) {
                 // The incoming entry's remap state this far into the overlap
                 // (#144): where its source should stand, at what rate — or
