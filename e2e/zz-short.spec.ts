@@ -1,9 +1,33 @@
-import { execFileSync } from 'node:child_process'
-import { readFile, writeFile } from 'node:fs/promises'
+import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { test } from '@playwright/test'
+/** The kind and the time in ms of every block of a WebM. */
+function blocks(file: Buffer) {
+  const kinds: Record<number, string> = {}
+  const out: [string, number][] = []
+  let at = 0
+  let cluster = 0
+  let track = 0
+  while (at < file.length) {
+    const idLength = Math.clz32(file[at]) - 23
+    const id = file.readUIntBE(at, idLength)
+    at += idLength
+    const sizeLength = Math.clz32(file[at]) - 23
+    let size = file[at] & ((1 << (8 - sizeLength)) - 1)
+    for (let i = 1; i < sizeLength; i++) size = size * 256 + file[at + i]
+    at += sizeLength
+    // Segment, Tracks, TrackEntry, Cluster and BlockGroup: into them.
+    if ([0x18538067, 0x1654ae6b, 0xae, 0x1f43b675, 0xa0].includes(id)) continue
+    if (id === 0xd7) track = file.readUIntBE(at, size)
+    if (id === 0x83) kinds[track] = file[at] === 1 ? 'video' : 'audio'
+    if (id === 0xe7) cluster = file.readUIntBE(at, size)
+    if (id === 0xa3 || id === 0xa1) out.push([kinds[file[at] & 127], cluster + file.readInt16BE(at + 1)])
+    at += size
+  }
+  return out
+}
 /** #1486's measurement, not for merging: how far a recorded file is short of what was asked for, and where that goes. */
-for (const LONG of [0.4, 2]) for (const busy of [0, 40, 100]) for (let k = 0; k < 4; k++) test(`SHORT ${LONG} busy ${busy} ${k}`, async ({ page }, info) => {
+for (const LONG of [0.4, 2]) for (const busy of [0, 40, 100]) for (let k = 0; k < 4; k++) test(`SHORT ${LONG} busy ${busy} ${k}`, async ({ page }) => {
   test.setTimeout(120_000)
   await page.goto('./')
   const base64 = (await readFile(join('e2e', 'fixtures', 'trim-colours.webm'))).toString('base64')
@@ -33,11 +57,9 @@ for (const LONG of [0.4, 2]) for (const busy of [0, 40, 100]) for (let k = 0; k 
     return out
   }, { base64, busy, LONG })
   for (const [i, run] of runs.entries()) {
-    const path = info.outputPath(`x${i}.webm`)
-    await writeFile(path, Buffer.from(run.file, 'base64'))
-    const packets = execFileSync('ffprobe', ['-v', 'error', '-show_entries', 'packet=codec_type,pts_time', '-of', 'csv=p=0', path]).toString().trim().split('\n').map((l) => l.split(','))
+    const packets = blocks(Buffer.from(run.file, 'base64'))
     const f = (x: number) => (x * 1000).toFixed(0)
-    const of = (kind: string) => packets.filter(([t]) => t === kind).map(([, p]) => f(Number(p)))
+    const of = (kind: string) => packets.filter(([t]) => t === kind).map(([, ms]) => ms)
     console.log(`== ${LONG} busy ${busy}: length ${f(run.duration)}, recorder on ${run.recorded.toFixed(0)}, first/last tick ${run.ticks[0]?.toFixed(0)}/${run.ticks.at(-1)?.toFixed(0)}; pictures: ${of('video').join(' ')}; sound: ${of('audio').join(' ')}`)
   }
 })
