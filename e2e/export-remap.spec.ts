@@ -232,11 +232,11 @@ async function addColours(page: import('@playwright/test').Page, inPoint: number
   return position
 }
 
-/** Adds a Pause of half a second, `at` seconds into the clip. */
-async function addPause(page: import('@playwright/test').Page, position: string, at: number) {
+/** Adds a Pause of `hold` seconds, `at` seconds into the clip. */
+async function addPause(page: import('@playwright/test').Page, position: string, at: number, hold: number) {
   await chooseEffect(page, position, 'Pause')
   await setField(page, `Pause 1 position of ${position} in seconds`, at)
-  await setField(page, `Pause 1 hold of ${position} in seconds`, 0.5)
+  await setField(page, `Pause 1 hold of ${position} in seconds`, hold)
 }
 
 /**
@@ -246,7 +246,7 @@ async function addPause(page: import('@playwright/test').Page, position: string,
  */
 async function addPauseAtRoundingEdge(page: import('@playwright/test').Page) {
   const position = await addColours(page, 1.2, 2)
-  await addPause(page, position, 0.2)
+  await addPause(page, position, 0.2, 0.5)
 }
 
 test('a pause is held once in the exported file, whatever the In point (#1489)', async ({ page }) => {
@@ -263,9 +263,9 @@ test('a pause that a transition has held is not held again after it (#1494)', as
   await addColours(page, 0.2, 2.2)
   await chooseRowAction(page, `${COLOURS} at position 1`, 'Duplicate')
   await page.getByRole('button', { name: 'Add transition between position 1 and 2' }).click()
-  // Half a second into the second clip, so it is over as the 1 s crossfade is.
-  await addPause(page, `${COLOURS} at position 2`, 0.5)
-  await expect(page.getByRole('slider', { name: 'Seek within sequence' })).toHaveAttribute('max', '3.5')
+  // It is over as the 1 s crossfade is.
+  await addPause(page, `${COLOURS} at position 2`, 0.2, 0.8)
+  await expect(page.getByRole('slider', { name: 'Seek within sequence' })).toHaveAttribute('max', '3.8')
   // The clip that comes in may stand up to 0.25 s off while the crossfade
   // lasts, and stood behind now and then. Here it always does, by 0.15 s.
   await page.evaluate(() => {
@@ -283,9 +283,9 @@ test('a pause that a transition has held is not held again after it (#1494)', as
   })
   const duration = await probeDuration(page, await exportSequence(page))
   expect(await page.evaluate(() => (window as unknown as { cameInAt: number }).cameInAt)).toBeCloseTo(0.2, 1)
-  // Held twice it is 4 s and what the clip was behind.
-  expect(duration).toBeGreaterThan(3.2)
-  expect(duration).toBeLessThan(4)
+  // Held twice it is 4.6 s and what the clip was behind.
+  expect(duration).toBeGreaterThan(3.5)
+  expect(duration).toBeLessThan(4.3)
 })
 
 test('the Preview holds a pause once and never steps back, whatever the In point (#1489)', async ({ page }) => {
