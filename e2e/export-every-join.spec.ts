@@ -112,6 +112,14 @@ for (const { kind, name, heard } of FILES) {
         test.setTimeout(90_000)
         const total = await build(page, name, speed)
         if (ms > 0) await holdSeeks(page, ms)
+        await page.evaluate(() => {
+          const log: string[] = []; const els: HTMLMediaElement[] = []; Object.assign(window, { log })
+          const { play } = HTMLMediaElement.prototype
+          HTMLMediaElement.prototype.play = function () { if (!this.isConnected && !els.includes(this)) els.push(this); return play.call(this) }
+          const { start } = MediaRecorder.prototype; let from = 0
+          MediaRecorder.prototype.start = function (ms?: number) { from = performance.now(); return start.call(this, ms) }
+          const look = () => { if (from) log.push(`${Math.round(performance.now() - from)}: ` + els.map((e, i) => `${e.tagName[0]}${i}${e.paused ? 'p' : ''}${e.seeking ? 's' : ''}@${e.currentTime.toFixed(2)}v${e.volume.toFixed(1)}`).join(' ')); requestAnimationFrame(look) }; look()
+        })
         const download = page.waitForEvent('download', { timeout: 30_000 })
         await page.getByRole('button', { name: 'Export Project…' }).click()
         await page.getByRole('button', { name: 'Export', exact: true }).click()
@@ -127,6 +135,9 @@ for (const { kind, name, heard } of FILES) {
         const [trimmed, ...clips] = await heardIn(page, file, [[TRIMMED_TONE], ...TONES.map((hz) => [hz])])
         const picture = frames.map(({ bands }) => bands.picture)
         const times = frames.map(({ bands: { bar } }) => (bar.b / 255) * total)
+        const at = trimmed.flatMap((x, i) => (x === 0 ? [i * 10] : []))
+        const log = await page.evaluate(() => (window as unknown as { log: string[] }).log)
+        if (at.length > 0) console.log(`WHERE ${name} ${speed} ${ms} windows ${at.join(',')} of ${trimmed.length * 10}\n${log.filter((_, i) => i % 3 === 0).join('\n')}`)
         console.log(`JOIN ${test.info().project.name} ${name} ${speed} ${ms} dur=${duration.toFixed(2)}/${total} red=${Math.max(...picture.map(({ r }) => r)).toFixed(0)} gback=${furthestBack(picture.map(({ g }) => g)).toFixed(1)} tback=${furthestBack(times).toFixed(3)} last=${times.at(-1)!.toFixed(2)} trimmed=${trimmed.filter((at) => at === 0).length} clips=${clips.map((c) => c.filter((at) => at === 0).length)} g=${[...new Set(picture.map(({ g }) => Math.round(g)))].join(',')}`)
       })
     }
