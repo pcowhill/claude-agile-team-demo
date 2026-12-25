@@ -5,6 +5,7 @@ import { chooseClipAction } from './clipMenu'
 import { scanExportedFrames } from './decodedFrame'
 import type { BandAverage } from './decodedFrame'
 import { chooseFromFrameMenu } from './frameMenu'
+import { holdSeeks, seeksHeld } from './holdSeeks'
 import { openPicture } from './pictureDisclosure'
 import { ADD_SLATE, chooseFromAddMenu } from './timelineMenu'
 import { chooseEffect, chooseRowAction } from './timelineRowMenu'
@@ -329,60 +330,9 @@ test('a clip that is not there when its transition ends never shows a redacted o
   for (const [before, after] of [[1, 2], [2, 3]]) {
     await page.getByRole('button', { name: `Add transition between position ${before} and ${after}` }).click()
   }
-  // A long recording with few key frames can take longer to seek than the
-  // transition lasts. Here every seek is held back for 1.3 s. Until then the
-  // element stands on the picture from before, and says that it is seeking.
-  await page.evaluate(() => {
-    const SEEK_MS = 1300
-    const proto = HTMLMediaElement.prototype
-    const property = (name: string) => Object.getOwnPropertyDescriptor(proto, name)!
-    const [time, ready, seeking, paused] = ['currentTime', 'readyState', 'seeking', 'paused'].map(property)
-    const { play, pause } = proto
-    const held = new WeakMap<HTMLMediaElement, { to: number; plays: boolean; timer: number }>()
-    const probe = { seeks: 0, over: false }
-    Object.assign(window, { probe })
-    // Not the seeks that read the file back.
-    const { stop } = MediaRecorder.prototype
-    MediaRecorder.prototype.stop = function () {
-      probe.over = true
-      stop.call(this)
-    }
-    Object.defineProperties(proto, {
-      currentTime: { ...time,
-        get() { return held.get(this)?.to ?? time.get!.call(this) },
-        set(value: number) {
-          if (probe.over) return time.set!.call(this, value)
-          const plays = !this.paused
-          clearTimeout(held.get(this)?.timer)
-          pause.call(this)
-          probe.seeks++
-          held.set(this, { to: value, plays, timer: window.setTimeout(() => {
-            const { plays: goesOn } = held.get(this)!
-            held.delete(this)
-            time.set!.call(this, value)
-            if (goesOn) play.call(this).catch(() => {})
-          }, SEEK_MS) })
-        },
-      },
-      readyState: { ...ready, get() { return held.has(this) ? Math.min(ready.get!.call(this), HTMLMediaElement.HAVE_METADATA) : ready.get!.call(this) } },
-      seeking: { ...seeking, get() { return held.has(this) || seeking.get!.call(this) } },
-      paused: { ...paused, get() { const seek = held.get(this); return seek ? !seek.plays : paused.get!.call(this) } },
-    })
-    proto.play = function (this: HTMLMediaElement) {
-      const seek = held.get(this)
-      if (seek === undefined) return play.call(this)
-      seek.plays = true
-      return Promise.resolve()
-    }
-    proto.pause = function (this: HTMLMediaElement) {
-      const seek = held.get(this)
-      if (seek === undefined) pause.call(this)
-      else seek.plays = false
-    }
-  })
+  await holdSeeks(page)
   const { read, duration, frames } = await uncovered(page)
-  const { seeks } = await page.evaluate(() => (window as unknown as { probe: { seeks: number } }).probe)
-  expect(seeks).toBeGreaterThan(2)
+  expect(await seeksHeld(page)).toBeGreaterThan(2)
   expect(read).toBeGreaterThan(60)
   // Green, and then the third clip's blue to the end. No frame has red.
   expect(frames.some(({ g }) => g > 200)).toBe(true)
