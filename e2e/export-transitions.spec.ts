@@ -3,6 +3,8 @@ import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { firstFrame, frameAt, lastFrame, scanExportedFrames } from './decodedFrame'
 import type { ExportScan, SampleRect, ScannedFrame } from './decodedFrame'
+import { holdSeeks, seeksHeld } from './holdSeeks'
+import { tonesWebm } from './previewSound'
 
 type Page = import('@playwright/test').Page
 
@@ -662,6 +664,32 @@ test('the clip that comes in stays in every frame of the transition, while its e
   // A crossfade only ever turns bluer. Without the clip, a frame has no blue.
   const drops = blue.map((b, index) => Math.max(0, ...blue.slice(0, index)) - b)
   expect(Math.max(...drops), `blue in each frame: ${blue.map(Math.round).join(' ')}`).toBeLessThan(30)
+})
+
+test('an export goes on after a transition into a clip without sound that is slow to seek (#1544)', async ({ page }) => {
+  test.setTimeout(90_000)
+  await page.goto('./')
+  await activate(page)
+  // In Firefox, a clip without sound does not play at 4x in the export's audio
+  // graph, and its clock stops for good when the file would have ended at 4x:
+  // here before the transition's end, 1 s into the second clip.
+  const files = [['first.webm', 2000], ['second.webm', 3500]] as const
+  await page.getByTestId('clip-file-input').setInputFiles(
+    await Promise.all(files.map(async ([name, ms]) => ({ name, mimeType: 'video/webm', buffer: await tonesWebm(page, [], 0, ms) }))),
+  )
+  for (const [name] of files) await page.getByRole('button', { name: `Add ${name} to timeline` }).click()
+  const inPoint = page.getByRole('spinbutton', { name: 'Trim in point of second.webm at position 2 in seconds' })
+  await inPoint.fill('1')
+  await inPoint.blur()
+  await page.getByRole('button', { name: 'Add transition between position 1 and 2' }).click()
+  await holdSeeks(page)
+  const exported = await exportOnce(page)
+  expect(await seeksHeld(page)).toBeGreaterThan(0)
+  const { duration } = await scanExportedFrames(page, exported, {})
+  // 3.5 s, and what the file stands still for: 0.3 s until the clip is there,
+  // and up to 1 s in which it plays on. A clock that stopped would add 2 s.
+  expect(duration).toBeGreaterThan(3.3)
+  expect(duration).toBeLessThan(5.8)
 })
 
 test('a slide-from-left exports with the incoming clip covering from the left (#62)', async ({
