@@ -4,6 +4,7 @@ import type { Page } from '@playwright/test'
 import { chooseClipAction } from './clipMenu'
 import { holdSeeks, seeksHeld } from './holdSeeks'
 import { tonesWav, tonesWebm } from './previewSound'
+import { chooseEffect } from './timelineRowMenu'
 
 /**
  * What is heard of a track and an overlay in an export that waits for its
@@ -163,7 +164,12 @@ async function importFiles(page: Page) {
   ])
 }
 
-for (const [where, transition] of [['at a cut', false], ['after a transition', true]] as const) {
+for (const [where, transition, segment] of [
+  ['at a cut', false, false],
+  ['after a transition', true, false],
+  // In Firefox, that has the overlay's sound come through a twin (#700).
+  ['at a cut, with a speed segment in the overlay', false, true],
+] as const) {
   test(`while the next clip is waited for ${where}, no track or overlay is heard twice, or past its Out point (#1543)`, async ({ page }) => {
     test.setTimeout(120_000)
     await importFiles(page)
@@ -176,6 +182,14 @@ for (const [where, transition] of [['at a cut', false], ['after a transition', t
     await add(page, 'voice.wav')
     await setField(page, 'Trim out point of audio track voice.wav at position 2 in seconds', '2')
     await chooseClipAction(page, 'over.webm', 'Add as overlay')
+    if (segment) {
+      // Past the end of the video, where it changes nothing else.
+      const row = 'overlay over.webm at position 1'
+      await chooseEffect(page, row, 'Speed segment')
+      await setField(page, `Speed segment 1 factor of ${row}`, '2')
+      await setField(page, `Speed segment 1 end of ${row} in seconds`, '5.5')
+      await setField(page, `Speed segment 1 start of ${row} in seconds`, '5')
+    }
     await holdSeeks(page)
     const [music, voice, overlay] = await heardIn(page, await exportFile(page), [MUSIC, [VOICE], OVERLAY])
     expect(await seeksHeld(page)).toBeGreaterThan(0)
