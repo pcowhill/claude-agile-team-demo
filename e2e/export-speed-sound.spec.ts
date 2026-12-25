@@ -170,7 +170,7 @@ const EXPECTED = [
   { tone: 6, middle: 3.625, seconds: 0.25 },
 ]
 
-test('a clip is not heard past its Out point while the next one is waited for after a transition (#1539)', async ({ page }) => {
+for (const [where, transition] of [['after a transition (#1539)', true], ['at a cut (#1540)', false]] as const) test(`a clip is not heard past its Out point while the next one is waited for ${where}`, async ({ page }) => {
   test.setTimeout(120_000)
   await page.goto('./')
   await page.getByRole('heading', { name: 'Browser Video Editor' }).click()
@@ -182,9 +182,11 @@ test('a clip is not heard past its Out point while the next one is waited for af
   for (const { name } of files) await page.getByRole('button', { name: `Add ${name} to timeline` }).click()
   // The first four tones, and the last of them not to its end.
   await setField(page, 'Trim out point of steps.webm at position 1 in seconds', '1.9')
+  // So that the cut takes a seek.
+  await setField(page, 'Trim in point of silent.webm at position 2 in seconds', '0.4')
   // With a segment anywhere in the video, Firefox's sound comes through twins.
   await addSegment(page, 'silent.webm at position 2', 1, [1.5, 2, 2])
-  await page.getByRole('button', { name: 'Add transition between position 1 and 2' }).click()
+  if (transition) await page.getByRole('button', { name: 'Add transition between position 1 and 2' }).click()
   await holdSeeks(page)
   const { tones } = await heardIn(page, await exportFile(page))
   expect(await seeksHeld(page)).toBeGreaterThan(0)
