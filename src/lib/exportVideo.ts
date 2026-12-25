@@ -3849,16 +3849,19 @@ export async function exportTimeline(
    * (`firstPicture`, #1461, #1513). An element that has played is seeked
    * even where it stands there already: it has been paused since, as while a
    * photo showed, and would skip that time in Firefox (see `holdAt`).
+   * `patient` is as in `nextPicture`.
    */
-  const cueTo = async (element: HTMLMediaElement, url: string, sourceTime: number) => {
+  const cueTo = async (element: HTMLMediaElement, url: string, sourceTime: number, patient = false) => {
     await loadSource(element, url)
     await untilCurrentData(element, signal, canceled)
     await firstPicture(element)
     if (element.played.length > 0 || Math.abs(element.currentTime - sourceTime) > 0.001) {
-      const next = nextPicture(element, sourceTime)
+      const next = nextPicture(element, sourceTime, patient)
       const seeked = waitForEvent(element, 'seeked')
       element.currentTime = sourceTime
       await seeked
+      // That can have been the end of a seek from before this one.
+      while (element.seeking && signal?.aborted !== true) await new Promise((resolve) => setTimeout(resolve, 4))
       await untilCurrentData(element, signal, canceled)
       await next()
     }
@@ -4594,10 +4597,17 @@ export async function exportTimeline(
           remapsForEntry(timeline, next.id),
           overlap.duration,
         )
-        if (!engaged) {
-          // The overlap was shorter than a frame: cue the incoming clip
-          // directly to where the handover lands.
-          await cueTo(primary, next.url, insideEnd(next.inPoint + landing.relSource, next))
+        if (!arrived) {
+          // The incoming clip is not there yet: the overlap was shorter than
+          // a frame, or its file is slow to load or to seek. Its element may
+          // still show the clip it played before, whose redactions are not
+          // this one's (#1539). So the last frame stands, as at a cut, until
+          // the clip is where the handover lands. Its sound stands too, where
+          // twins carry it.
+          forgetPicture(primary)
+          primary.pause()
+          recordedTwins.forEach((twin, i) => syncAudioTwin(replays[i], twin))
+          await cueTo(primary, next.url, insideEnd(next.inPoint + landing.relSource, next), true)
           if (landing.state.hold === null) {
             primary.playbackRate = landing.rate
             await playReplay(primary)
