@@ -83,8 +83,8 @@ Evaluate against:
   R=repos/pcowhill/claude-agile-team-demo
   HEAD_SHA=$(gh api $R/pulls/<n> --jq .head.sha)
   for C in $HEAD_SHA $(gh api "$R/commits?sha=main&per_page=3" --jq '.[].sha'); do
-    RUN=$(gh api "$R/actions/runs?head_sha=$C&status=completed" --jq '.workflow_runs[]
-      | select(.path == ".github/workflows/ci.yml" and .event != "workflow_dispatch") | .id' | head -1)
+    RUN=$(gh api "$R/actions/workflows/ci.yml/runs?head_sha=$C&status=completed&per_page=100" \
+      --jq '.workflow_runs[] | select(.event != "workflow_dispatch") | .id' | head -1)
     echo "${C:0:7}: run ${RUN:-not completed yet}"
     for j in $([ -n "$RUN" ] && gh api $R/actions/runs/$RUN/jobs --jq '.jobs[] | select(.name | startswith("Browser")) | .id'); do
       gh api $R/actions/jobs/$j/logs | awk '/^[^ ]+Z +[0-9]+ (flaky|failed)$/ { p = 1; print; next }
@@ -93,13 +93,16 @@ Evaluate against:
   done
   ```
 
-  It prints one line per commit naming its run, and nothing under it for
-  a clean run. For a flaky retry, it prints the count line and, under it,
-  one line per test. A count above 1 lists that many tests, so the command
-  prints the whole list, not only the line after the count: in run
-  50057848832's `Browser tests (Firefox)` job (before the shards),
-  `3 failed` is followed by three tests. Each test it names is recorded
-  under the flake-watch rule in `quality-and-ci.md`:
+  It asks `ci.yml` for its runs, not the commit for all of its own: every
+  CI run on any branch adds a Deploy run to `main`'s newest commit, and
+  past 30 of them that commit's CI run was off the first page and read as
+  `not completed yet` (#1550). It prints one line per commit naming its
+  run, and nothing under it for a clean run. For a flaky retry, it prints
+  the count line and, under it, one line per test. A count above 1 lists
+  that many tests, so the command prints the whole list, not only the line
+  after the count: in run 50057848832's `Browser tests (Firefox)` job
+  (before the shards), `3 failed` is followed by three tests. Each test it
+  names is recorded under the flake-watch rule in `quality-and-ci.md`:
   - an open watch on that test: comment the recurrence, which restarts the
     count;
   - a watch that closed by count: reopen it, to be measured (#968);
