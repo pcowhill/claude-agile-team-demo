@@ -4299,19 +4299,41 @@ export async function exportTimeline(
   }
 
   /**
-   * Brings a paused element forward to `sourceTime` by playing, unheard and at
-   * 4x until it is close. Where a seek is slow that is quicker than another,
-   * at 1x too, as Firefox plays a file with no sound here (#1428).
+   * Whether `element` plays at the rate it is given. In Firefox one in the
+   * audio graph does not where its file has no sound (#1428): it plays at 1x,
+   * and its clock stops for good, at the earliest when the file would have
+   * ended at the rate it was given (measured for #1544).
+   */
+  const keepsRate = (element: HTMLVideoElement) =>
+    (options.capturedRateHonoured ?? capturedElementsHonourPlaybackRate()) ||
+    audioCapture === null ||
+    audioTwins.length > 0 ||
+    playsSound(element)
+
+  /**
+   * Brings a paused element forward to `sourceTime` by playing, unheard, and
+   * at 4x until it is close where it can. Where a seek is slow that is quicker
+   * than another, at 1x too. Resolves to whether it got there: a clock that
+   * stands for a second is not waited for any longer (#1544).
    */
   const playOnTo = async (element: HTMLVideoElement, sourceTime: number, cleanUp: TimelineEntry['cleanUpHz']) => {
     setMediaGain(element, 0, cleanUp)
-    element.playbackRate = 4
+    element.playbackRate = keepsRate(element) ? 4 : 1
     await playReplay(element)
+    let at = element.currentTime
+    let since = performance.now()
+    let isThere = false
     await until(element, () => {
       const left = sourceTime - element.currentTime
       if (left < 0.25 && element.playbackRate !== 1) element.playbackRate = 1
-      return left <= 0 || element.ended
+      if (element.currentTime !== at) {
+        at = element.currentTime
+        since = performance.now()
+      }
+      isThere = left <= 0 || element.ended
+      return isThere || performance.now() - since > 1000
     })
+    return isThere
   }
 
   try {
@@ -4722,9 +4744,9 @@ export async function exportTimeline(
           // A Pause stands on one exact picture, which takes a seek. A file
           // that has only just loaded was cued to about here.
           const behind = due - primary.currentTime
-          if (engaged && landing.state.hold === null && behind > -VIDEO_DRIFT_EPSILON && behind <= overlap.duration) {
-            await playOnTo(primary, due, next.cleanUpHz)
-          } else {
+          const playsOn = engaged && landing.state.hold === null && behind > -VIDEO_DRIFT_EPSILON && behind <= overlap.duration
+          if (!playsOn || !(await playOnTo(primary, due, next.cleanUpHz))) {
+            primary.pause()
             await cueTo(primary, next.url, due, true)
           }
           if (landing.state.hold === null) {
