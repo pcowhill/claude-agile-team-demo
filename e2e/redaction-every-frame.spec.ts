@@ -314,6 +314,77 @@ test('a transition into a later clip of the same file never shows a redacted one
   expect(frames.filter(({ r }) => r > 20)).toEqual([])
 })
 
+test('a redaction covers a clip that a transition brings in late, while it is sought again (#1535)', async ({ page }) => {
+  test.setTimeout(90_000)
+  await importClip(page)
+  await page.getByRole('button', { name: `Add ${NAME} to timeline` }).click()
+  // Red to the end, and long enough to be playing when the transition begins.
+  await setField(page, `Trim out point of ${NAME} at position 1 in seconds`, 1.9)
+  await page.getByTestId('clip-file-input').setInputFiles([
+    { name: ONE, mimeType: 'video/webm', buffer: await readFile(join('e2e', 'fixtures', ONE)) },
+  ])
+  await page.getByRole('button', { name: `Add ${ONE} to timeline` }).click()
+  const incoming = `${ONE} at position 2`
+  await setField(page, `Trim in point of ${incoming} in seconds`, 2.9)
+  // It comes in on the last of the green picture, which is covered. The next is blue.
+  await cover(page, incoming, [2, 2.99], '#000000')
+  await page.getByRole('button', { name: 'Add transition between position 1 and 2' }).click()
+  // In a recording with few key frames a seek takes long; here every one is
+  // made to last 0.35 s, and the element plays on from then. The clip is then
+  // that late when it is there, so it is sought again at once, to the blue
+  // picture. Firefox says that it has a picture for a moment more, and that is
+  // still the green one.
+  await page.evaluate(() => {
+    const SEEK_MS = 350
+    const proto = HTMLMediaElement.prototype
+    const sought = new WeakMap<HTMLMediaElement, number>()
+    const waiting = new WeakMap<HTMLMediaElement, number>()
+    const property = (name: string) => Object.getOwnPropertyDescriptor(proto, name)!
+    const [time, ready, seeking, paused] = ['currentTime', 'readyState', 'seeking', 'paused'].map(property)
+    const { play, pause } = proto
+    const since = (element: HTMLMediaElement) => performance.now() - (sought.get(element) ?? -Infinity)
+    const later = (element: HTMLMediaElement) => {
+      pause.call(element)
+      clearTimeout(waiting.get(element))
+      waiting.set(element, window.setTimeout(() => {
+        waiting.delete(element)
+        void play.call(element)
+      }, SEEK_MS - since(element)))
+    }
+    const again: number[] = []
+    Object.assign(window, { again })
+    Object.defineProperties(proto, {
+      currentTime: { ...time, set(value: number) {
+        const { paused: stands } = this
+        if (!stands) again.push(value)
+        sought.set(this, performance.now())
+        time.set!.call(this, value)
+        if (!stands) later(this)
+      } },
+      readyState: { ...ready, get() {
+        const real = ready.get!.call(this)
+        return since(this) > 10 && since(this) < SEEK_MS ? Math.min(real, HTMLMediaElement.HAVE_METADATA) : real
+      } },
+      seeking: { ...seeking, get() { return since(this) < SEEK_MS || seeking.get!.call(this) } },
+      paused: { ...paused, get() { return !waiting.has(this) && paused.get!.call(this) } },
+    })
+    proto.play = function (this: HTMLMediaElement) {
+      if (since(this) >= SEEK_MS) return play.call(this)
+      later(this)
+      return Promise.resolve()
+    }
+    proto.pause = function (this: HTMLMediaElement) {
+      clearTimeout(waiting.get(this))
+      waiting.delete(this)
+      pause.call(this)
+    }
+  })
+  const { frames } = await uncovered(page)
+  const again = await page.evaluate(() => (window as unknown as { again: number[] }).again)
+  expect(again.filter((time) => time > 3), 'seeks to the blue picture').not.toEqual([])
+  expect(frames.filter(({ g }) => g > 20), 'green in the export').toEqual([])
+})
+
 test('a redaction covers an overlay in a Pause at its end (#1463)', async ({ page }) => {
   test.setTimeout(120_000)
   await importClip(page)

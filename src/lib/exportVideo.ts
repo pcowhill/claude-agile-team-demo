@@ -4104,12 +4104,14 @@ export async function exportTimeline(
    * whole overlap. The incoming entry's remap effects resolve that elapsed
    * output to a source instant and rate; inside a pause plateau the element
    * is cued to the frozen frame and left paused — the per-frame overlap sync
-   * plays it when the plateau ends.
+   * plays it when the plateau ends. `landed` is called once the element shows
+   * the picture sought (`nextPicture`), which can be after `seeked`.
    */
   const engageIncoming = (
     element: HTMLVideoElement,
     elapsedInOverlap: () => number,
     next: TimelineEntry,
+    landed: () => void,
   ) => {
     const start = () => {
       const into = remapPlaybackAt(
@@ -4117,7 +4119,11 @@ export async function exportTimeline(
         remapsForEntry(timeline, next.id),
         Math.max(0, elapsedInOverlap()),
       )
-      cueInStep(element, insideEnd(next.inPoint + into.sourceTime, next))
+      const instant = insideEnd(next.inPoint + into.sourceTime, next)
+      // The outgoing clip is on meanwhile, so waiting in vain leaves no gap.
+      const sought = nextPicture(element, instant, true)
+      element.addEventListener('seeked', () => void sought().then(landed), { once: true })
+      cueInStep(element, instant)
       if (into.hold === null) {
         element.playbackRate = into.rate
         playReplay(element).catch(() => {})
@@ -4243,6 +4249,7 @@ export async function exportTimeline(
       const end = pictureEnd(index)
       const redacted = (entry.redactions ?? []).length > 0
       const incomingEnd = next === undefined ? Infinity : pictureEnd(index + 1)
+      const incomingRedacted = (next?.redactions ?? []).length > 0
       // A still has no element clock (#140): the export's own wall clock
       // stands in for it, starting where the entry starts (or however far
       // into it the previous overlap already showed it). The recording is
@@ -4305,8 +4312,10 @@ export async function exportTimeline(
       // the old source-time math.
       const overlapStartOut = overlap !== undefined ? outDuration - overlap.duration : Infinity
       let engaged = false
-      // Whether the incoming clip has shown its own picture in this overlap.
+      // Whether the incoming clip has shown its own picture in this overlap,
+      // and whether its element has had that since it was cued.
       let arrived = false
+      let landed = false
       // Where the incoming clip's source stands when the overlap ends and it
       // becomes the export's clock.
       const handoverAt =
@@ -4420,20 +4429,25 @@ export async function exportTimeline(
                 // The incoming entry starts at the foot of its ramp — which is
                 // 0 whatever its volume, and stays 0 throughout if it is muted.
                 setMediaGain(secondary, videoEntryGain(next, 0), next.cleanUpHz)
-                engageIncoming(secondary, () => lastOutputInto - overlapStartOut, next)
+                engageIncoming(secondary, () => lastOutputInto - overlapStartOut, next, () => (landed = true))
               }
               // Until the incoming element has the picture it was cued to, keep
               // drawing (and sounding) the outgoing clip alone — a late engage
               // shortens the effect rather than blending against black or
-              // dropping audio. In Firefox an element that seeks still shows
-              // the picture from before, at first, which is not the clip's.
+              // dropping audio. An element that seeks can still show the picture
+              // from before, which is not the clip's: at first in Firefox, and
+              // now and then for a moment after the seek in Chromium (#1513).
               // From then on the clip stays: a later seek takes its picture
               // away in Firefox, and `heldVideoFrame` has the last one (#1535).
-              if (!arrived && secondary.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && !secondary.seeking) {
+              if (!arrived && landed && secondary.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && !secondary.seeking) {
                 arrived = true
-                // The sync below can start a seek at once, before anything is
-                // held of this clip.
+                // The sync below can start a seek at once, so the picture there
+                // now is held first, with the time it is from. In Firefox it
+                // stays on show as that seek begins, and read only then it
+                // counts as one from where the seek goes, whose redactions can
+                // be others.
                 forgetPicture(secondary)
+                heldVideoFrame(secondary, incomingEnd, incomingRedacted)
               }
               if (arrived) {
                 // The incoming entry's remap state this far into the overlap
@@ -4471,7 +4485,7 @@ export async function exportTimeline(
                   next.cleanUpHz,
                 )
                 overlayFrame = {
-                  layer: heldVideoFrame(secondary, incomingEnd, (next.redactions ?? []).length > 0),
+                  layer: heldVideoFrame(secondary, incomingEnd, incomingRedacted),
                   index: index + 1,
                   type: overlap.type,
                   progress,
