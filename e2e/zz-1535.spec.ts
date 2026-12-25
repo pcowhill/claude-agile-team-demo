@@ -28,11 +28,12 @@ for (const B of ['ten-a-second.webm', 'one-a-second.webm', 'overlay-colours.webm
   await page.getByRole('button', { name: 'Export Project…' }).click(); await page.getByRole('button', { name: 'Export', exact: true }).click()
   const scan = await scanExportedFrames(page, await readFile(await (await d).path()), { w: { x: 0, y: 0, width: 1, height: 1 } }, 1 / 10)
   const seen = await page.evaluate(() => (window as unknown as { __in: string[] }).__in)
-  const drawn = (s: string) => s.split(':')[1][0] === 'D'
+  const drawn = (s: string) => 'DE'.includes(s.split(':')[1][0])
   const first = seen.findIndex(drawn)
+  const empty = seen.filter((x) => x.includes(':E')).length
   const gone = seen.slice(first).filter((s) => !drawn(s))
-  const without = seen.slice(first).filter((s) => Number(s.split(':')[1][1]) < 2).length
+  const without = seen.slice(first).filter((s) => s.includes(':D') && Number(s.split(':')[1][1]) < 2).length
   const seekingBeforeLanded = seen.slice(first, 6).filter((s) => drawn(s) && s.includes('s')).length
-  console.log('INCOMING', `${B} old=${old} file=${scan.duration.toFixed(3)} ticks=${seen.length} firstAt=${seen[first]} goneAfter=${gone.length} held=${without} early=${seekingBeforeLanded} ${gone.join(' ')} | ${seen.slice(0, 5).join(' ')}`)
+  console.log('INCOMING', `${B} old=${old} file=${scan.duration.toFixed(3)} EMPTY=${empty} ticks=${seen.length} firstAt=${seen[first]} goneAfter=${gone.length} held=${without} early=${seekingBeforeLanded} ${gone.join(' ')} | ${seen.slice(0, 5).join(' ')}`)
   expect(first).toBeGreaterThanOrEqual(0)
 })

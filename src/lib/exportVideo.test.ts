@@ -4265,7 +4265,7 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
         // A canvas is named by what was last drawn on it, so a copy of a
         // clip's picture still says which second it is of.
         const draw = made.context.drawImage as (...args: unknown[]) => void
-        made.context.canvas = this
+        Object.assign(made.context, { canvas: this })
         made.context.drawImage = (source: unknown, ...args: unknown[]) => {
           // A card composed on a canvas of its own says whether it is covered.
           const card = contexts.get(source)?.ops.splice(0) ?? []
@@ -4569,6 +4569,36 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
     expect(incoming.slice(first).filter((shown) => shown.length === 0)).toEqual([])
     expect(incoming.flat().filter((op) => op.startsWith('draw(live at 0'))).toEqual([])
     expect(incoming.flat().filter((op) => !op.includes('covered'))).toEqual([])
+  })
+
+  it('a clip that a transition brings in never shows an earlier clip of its file (#1535)', async () => {
+    // As in Chromium: an element that seeks says at once, for 60 ms, that it has no picture.
+    const seeker = (now: () => number) => {
+      const element = fakeClip(now)
+      const { get, set } = Object.getOwnPropertyDescriptor(element, 'currentTime')!
+      let sought = -Infinity
+      const seeking = () => now() - sought < 60
+      Object.defineProperties(element, {
+        currentTime: { get, set: (value: number) => { sought = now(); set!.call(element, value) } },
+        seeking: { get: seeking },
+        readyState: { get: () => (seeking() ? HTMLMediaElement.HAVE_METADATA : HTMLMediaElement.HAVE_ENOUGH_DATA) },
+      })
+      return element
+    }
+    // Two elements take turns, so the third clip is on the first one's. Its
+    // Pause has begun by the time it is there, which seeks it again at once.
+    const cut = (id: string, inPoint: number, seconds: number) =>
+      ({ ...clip(id, inPoint + seconds), inPoint, url: 'blob:one-file', redactions: undefined })
+    const timeline = {
+      ...sequence([cut('a', 0, 1), cut('b', 2, 2), cut('c', 5, 1)]),
+      transitions: ['a', 'b'].map((beforeId, index) => ({ beforeId, afterId: 'bc'[index], type: 'crossfade', duration: 0.5 })),
+      remaps: [{ id: 'p', entryId: 'c', kind: 'pause', at: 0.03, hold: 0.3 }],
+    } as unknown as TimelineState
+    const frames = await framesAt(timeline, Array.from({ length: 300 }, (_, index) => index * 10 + 5), undefined, seeker)
+    // The second transition is from 2 to 2.5 s.
+    const drawn = frames.filter(({ time }) => time > 1.9).flatMap(({ ops }) => ops.filter((op) => op.startsWith('draw(live at')))
+    expect(drawn.filter((op) => op.startsWith('draw(live at 5')).length).toBeGreaterThan(20)
+    expect(drawn.filter((op) => /^draw\(live at [01]/.test(op))).toEqual([])
   })
 
   describe('a Pause on a clip that a 1 s transition brings in (#1494)', () => {

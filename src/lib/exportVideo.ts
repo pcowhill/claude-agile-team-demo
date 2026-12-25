@@ -1273,6 +1273,12 @@ export interface FrameComposer {
    * redactions, so that the picture's own time is needed too (#1460).
    */
   heldVideoFrame: (element: HTMLVideoElement, end?: number, redacted?: boolean) => LayerFrame
+  /**
+   * Drops the picture held of this element, for when it goes on to another
+   * clip: one of the same file would otherwise stand in with the picture of
+   * the clip before, without that clip's redactions (#1535).
+   */
+  forgetPicture: (element: HTMLVideoElement) => void
   stillFrame: (entry: TimelineEntry, time: number) => LayerFrame
   /**
    * Copies each overlay replay element's current picture into its stand-in
@@ -2603,7 +2609,9 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
     drawSequenceFade(context, sequenceFadeAlphaAt(timeline, sequenceTime, sequenceTotal), width, height)
   }
 
-  return { drawFrame, videoFrame, heldVideoFrame, stillFrame, holdOverlayFrames }
+  const forgetPicture = (element: HTMLVideoElement) => void standIns.delete(element)
+
+  return { drawFrame, videoFrame, heldVideoFrame, forgetPicture, stillFrame, holdOverlayFrames }
 }
 
 /**
@@ -4056,7 +4064,7 @@ export async function exportTimeline(
     }
   }
 
-  const { drawFrame, heldVideoFrame, stillFrame, holdOverlayFrames } = createFrameComposer({
+  const { drawFrame, heldVideoFrame, forgetPicture, stillFrame, holdOverlayFrames } = createFrameComposer({
     context,
     width,
     height,
@@ -4421,9 +4429,12 @@ export async function exportTimeline(
               // the picture from before, at first, which is not the clip's.
               // From then on the clip stays: a later seek takes its picture
               // away in Firefox, and `heldVideoFrame` has the last one (#1535).
-              arrived ||= secondary.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && !secondary.seeking
               const g = globalThis as unknown as { __in?: string[]; __old?: boolean }
               if (g.__old) arrived = secondary.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
+              else if (!arrived && secondary.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && !secondary.seeking) {
+                arrived = true
+                forgetPicture(secondary)
+              }
               ;(g.__in ??= []).push(`${sequenceTime.toFixed(3)}:${arrived ? 'D' : '-'}${secondary.readyState}${secondary.seeking ? 's' : ''}${secondary.paused ? 'p' : ''}`)
               if (arrived) {
                 // The incoming entry's remap state this far into the overlap
@@ -4466,6 +4477,8 @@ export async function exportTimeline(
                   type: overlap.type,
                   progress,
                 }
+                // Drawn from an element that has no picture: Firefox paints nothing.
+                if (overlayFrame.layer.source === secondary && secondary.readyState < 2) g.__in.push(`${sequenceTime.toFixed(3)}:E${secondary.readyState}`)
               }
             }
           }
