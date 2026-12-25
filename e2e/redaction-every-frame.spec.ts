@@ -79,7 +79,7 @@ async function importClip(page: Page, name = NAME) {
   ])
 }
 
-/** The frames of an export that are not blue, of the whole video or of `range`. */
+/** The frames of an export that are not blue, of the whole video or of `range`, and how many were read. */
 async function uncovered(page: Page, range?: { start: string; end: string }) {
   const downloadPromise = page.waitForEvent('download')
   await page.getByRole('button', { name: 'Export Project…' }).click()
@@ -94,6 +94,7 @@ async function uncovered(page: Page, range?: { start: string; end: string }) {
   const scan = await scanExportedFrames(page, exported, { whole: { x: 0, y: 0, width: 1, height: 1 } }, 1 / 60)
   return {
     duration: scan.duration,
+    read: scan.frames.length,
     frames: scan.frames
       .filter(({ bands: { whole } }) => !isBlue(whole))
       .map(({ time, bands: { whole } }) => ({ time, ...whole })),
@@ -148,9 +149,12 @@ test('a redaction covers an overlay in every frame, as it appears and leaves and
   test.setTimeout(180_000)
   await importClip(page)
   await addOverlay(page)
-  // The measurement sees the overlay where nothing covers it yet.
+  // The measurement sees the overlay where nothing covers it yet. A recorded
+  // file ends when its last picture begins, so this one is a picture short of
+  // 0.4 s, and up to 0.1 s short on a busy machine (#1486).
   const bare = await uncovered(page, { start: '0:01', end: '0:01.4' })
-  expect(bare.frames.length).toBeGreaterThan(20)
+  expect(bare.read).toBeGreaterThan(5)
+  expect(bare.frames.length).toBe(bare.read)
   await cover(page, OVERLAY)
   await pause(page, OVERLAY, 1, 0)
   await pause(page, OVERLAY, 2, 0.5)
