@@ -4869,6 +4869,56 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
     })
   })
 
+  describe('a clip that a 1 s transition brings in and that is 0.2 s slow to start (#1525)', () => {
+    /** The time of each frame, and the second of its source that the clip on show stands at. */
+    const shown = async (remaps: RemapEffect[] = [], range?: { start: number; end: number }) => {
+      const timeline = {
+        ...sequence(['a', 'b'].map((id) => ({ ...clip(id, 2), redactions: undefined }))),
+        transitions: [{ beforeId: 'a', afterId: 'b', type: 'crossfade', duration: 1 }],
+        remaps,
+      } as unknown as TimelineState
+      const ticks = Array.from({ length: 100 }, (_, index) => index * 50 + 35)
+      return (await framesAt(timeline, ticks, range, (now) => fakeClip(now, 0.2))).map(({ time, ops }) => ({
+        time,
+        clip: Number(ops.findLast((op) => op.startsWith('draw(live at'))!.slice(13, 17)),
+      }))
+    }
+
+    it('takes over without the video going back, and is not halted for it', async () => {
+      const seen = stoodAt.length
+      const frames = await shown()
+      const steps = frames.slice(1).map(({ time }, index) => time - frames[index].time)
+      expect(Math.min(...steps)).toBeGreaterThanOrEqual(0)
+      // The transition ends at 2 s, and the clip is 0.2 s behind there: four
+      // frames, 50 ms apart, in which it plays on and the video stands.
+      const after = frames.filter(({ time }) => time > 1.95)
+      const stands = after.filter(({ time }) => time === after[0].time)
+      expect(Math.abs(stands.length - 5)).toBeLessThanOrEqual(1)
+      const plays = after.slice(1).map(({ clip: at }, index) => at - after[index].clip)
+      expect(Math.min(...plays.slice(1, -1))).toBeGreaterThan(0.03)
+      // From there on the video is where the clip is.
+      for (const { time, clip: at } of after.slice(6)) expect(time - 1 - at).toBeCloseTo(0, 1)
+      expect(frames.at(-1)!.time).toBeCloseTo(3, 1)
+      // Each clip is sought once, to its start.
+      expect(stoodAt.slice(seen).filter((at) => at > 0.05)).toEqual([])
+    })
+
+    it('ends a range that ends while the video stands, or just after', async () => {
+      for (const end of [2.01, 2.1]) {
+        const times = (await shown([], { start: 0, end })).map(({ time }) => time)
+        expect(times).toEqual([...times].sort((a, b) => a - b))
+        expect(times.at(-1)).toBeGreaterThanOrEqual(end)
+        expect(times.at(-1)).toBeLessThan(end + 0.06)
+      }
+    })
+
+    it('holds a Pause that comes after it for as long as it should', async () => {
+      const times = (await shown([{ id: 'p', entryId: 'b', kind: 'pause', at: 1.1, hold: 0.5 } as RemapEffect])).map(({ time }) => time)
+      expect(times).toEqual([...times].sort((a, b) => a - b))
+      expect(times.at(-1)).toBeCloseTo(3.5, 1)
+    })
+  })
+
   it('an overlay held on its own end keeps its redaction for the whole pause (#1463)', async () => {
     const overlay = (seconds: number) => ({
       id: 'o', clipId: 'take', name: 'take.webm', url: 'blob:take', duration: 6, inPoint: 0, outPoint: 1,
