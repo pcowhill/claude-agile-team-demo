@@ -4254,7 +4254,7 @@ export async function exportTimeline(
    */
   const playOnTo = async (element: HTMLVideoElement, sourceTime: number, cleanUp: TimelineEntry['cleanUpHz']) => {
     setMediaGain(element, 0, cleanUp)
-    element.playbackRate = keepsRate(element) ? 4 : 1
+    element.playbackRate = keepsRate(element) ? 4 : 4
     await playReplay(element)
     let at = element.currentTime
     let since = performance.now()
@@ -4269,6 +4269,7 @@ export async function exportTimeline(
       isThere = left <= 0 || element.ended
       return isThere || performance.now() - since > 1000
     })
+    if (!isThere) console.log(`GAVEUP at=${element.currentTime.toFixed(2)} due=${sourceTime.toFixed(2)}`)
     return isThere
   }
 
@@ -4678,6 +4679,7 @@ export async function exportTimeline(
           if (!playsOn || !(await playOnTo(primary, due, next.cleanUpHz))) {
             primary.pause()
             await cueTo(primary, next.url, due, true)
+            console.log(`CUED at=${primary.currentTime.toFixed(2)}`)
           }
           if (landing.state.hold === null) {
             primary.playbackRate = landing.rate

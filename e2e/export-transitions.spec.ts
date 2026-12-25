@@ -668,6 +668,7 @@ test('the clip that comes in stays in every frame of the transition, while its e
 
 test('an export goes on after a transition into a clip without sound that is slow to seek (#1544)', async ({ page }) => {
   test.setTimeout(90_000)
+  page.on('console', (m) => { if (/GAVEUP|CUED/.test(m.text())) console.log(test.info().project.name, m.text()) })
   await page.goto('./')
   await activate(page)
   // In Firefox, a clip without sound does not play at 4x in the export's audio
@@ -686,6 +687,7 @@ test('an export goes on after a transition into a clip without sound that is slo
   const exported = await exportOnce(page)
   expect(await seeksHeld(page)).toBeGreaterThan(0)
   const { duration } = await scanExportedFrames(page, exported, {})
+  console.log(test.info().project.name, 'DURATION', duration)
   // 3.5 s, and what the file stands still for: 0.3 s until the clip is there,
   // and up to 1 s in which it plays on. A clock that stopped would add 2 s.
   expect(duration).toBeGreaterThan(3.3)
