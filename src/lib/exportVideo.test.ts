@@ -4253,8 +4253,9 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
   /**
    * Exports `timeline`, the page answering at each of `ticks` (ms from the
    * first one asked for in its entry), and returns what each frame drew.
+   * `idle` ms go by at each look that finds the export asking for no tick.
    */
-  const framesAt = async (timeline: TimelineState, ticks: number[], range?: { start: number; end: number }, make = fakeClip) => {
+  const framesAt = async (timeline: TimelineState, ticks: number[], range?: { start: number; end: number }, make = fakeClip, idle = 0) => {
     let now = 0
     vi.spyOn(performance, 'now').mockImplementation(() => now)
     const waiting: (() => void)[] = []
@@ -4307,7 +4308,11 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
     while (!done) {
       await new Promise((resolve) => setTimeout(resolve, 0))
       const tick = waiting.shift()
-      if (tick === undefined) continue
+      if (tick === undefined) {
+        now += idle
+        started += idle
+        continue
+      }
       if (left.length === 0) {
         // The next entry: its own ticks, on from here.
         left = [...ticks]
@@ -4692,6 +4697,127 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
     for (const [from, to] of [[0.5, 1], [1.5, 2]]) {
       expect(drawn.some(({ time, ops }) => time > from && time < to && ops.length === 2), `from ${from} s`).toBe(true)
     }
+  })
+
+  describe('a clip that is not there when its transition ends is waited for (#1539)', () => {
+    /** How many seeks the third clip took, which plays on the first one's element. */
+    let seeks = 0
+    /**
+     * A file that is slow to seek, 0.8 s each time, in which its clock stands.
+     * Firefox goes on saying for 20 ms that it has a picture, the one from
+     * before. In Chromium the new one can be on 100 ms after the seek is over.
+     * It takes `load` ms to load.
+     */
+    const slowIn = (browser: 'Chromium' | 'Firefox', load: number) => (now: () => number) => {
+      let sought = -Infinity
+      let stood = 0
+      let before = 0
+      const since = () => now() - sought
+      const element = fakeClip(() => (since() < 800 ? sought : now()) - stood - (since() < 800 || sought < 0 ? 0 : 800))
+      // `fakeClip` says at once that a seek is over.
+      element.addEventListener('seeked', (event) => since() < 800 && event.stopImmediatePropagation())
+      // And at once that a file is loaded.
+      let file = { src: '', at: 0 }
+      const isLoaded = () => file.src === element.src && now() >= file.at
+      element.addEventListener('loadedmetadata', (event) => {
+        if (isLoaded()) return
+        event.stopImmediatePropagation()
+        if (file.src === element.src) return
+        file = { src: element.src, at: now() + load }
+        const done = () => (isLoaded() ? element.dispatchEvent(new Event('loadedmetadata')) : setTimeout(done, 1))
+        done()
+      })
+      const { get, set } = Object.getOwnPropertyDescriptor(element, 'currentTime')!
+      const shows = () => (since() < (browser === 'Chromium' ? 900 : 800) ? before : get!.call(element))
+      const over = () => (since() < 800 ? setTimeout(over, 1) : element.dispatchEvent(new Event('seeked')))
+      Object.defineProperties(element, {
+        currentTime: { get, set: (value: number) => {
+          before = shows()
+          if (sought >= 0) stood += Math.min(since(), 800)
+          sought = now()
+          if (value > 3.9) seeks++
+          set!.call(element, value)
+          setTimeout(over, 1)
+        } },
+        seeking: { get: () => since() < 800 },
+        readyState: { get: () => {
+          if (!isLoaded()) return HTMLMediaElement.HAVE_NOTHING
+          return since() < 800 && (browser === 'Chromium' || since() >= 20) ? HTMLMediaElement.HAVE_METADATA : HTMLMediaElement.HAVE_ENOUGH_DATA
+        } },
+        shows: { get: shows },
+        tag: { get: () => `live at ${shows().toFixed(2)}` },
+      })
+      return element
+    }
+    /** The time of each frame and the seconds of the file, or files, that it shows, where the third clip is of `file`. */
+    const shown = async (browser: 'Chromium' | 'Firefox', file: string, range?: { start: number; end: number }, { remaps = [], load = 0 }: { remaps?: RemapEffect[]; load?: number } = {}) => {
+      seeks = 0
+      vi.stubGlobal('VideoFrame', browser === 'Firefox' ? undefined : class {
+        timestamp: number
+        constructor(element: HTMLVideoElement & { shows: number }) {
+          this.timestamp = element.shows * 1_000_000
+        }
+        close() {}
+      })
+      const cut = (id: string, inPoint: number, seconds: number, url = 'blob:one-file') =>
+        ({ ...clip(id, inPoint + seconds), inPoint, url, redactions: undefined })
+      const timeline = {
+        ...sequence([cut('a', 0, 1), cut('b', 2, 2), cut('c', 4, 1.5, file)]),
+        transitions: ['a', 'b'].map((beforeId, index) => ({ beforeId, afterId: 'bc'[index], type: 'crossfade', duration: 0.5 })),
+        remaps,
+      } as unknown as TimelineState
+      const ticks = Array.from({ length: 300 }, (_, index) => index * 10 + 5)
+      return (await framesAt(timeline, ticks, range, slowIn(browser, load), 5)).map(({ time, ops }) => ({
+        time,
+        seconds: ops.filter((op) => op.startsWith('draw(live at')).map((op) => Number(op.slice(13, 17))),
+      }))
+    }
+
+    for (const browser of ['Chromium', 'Firefox'] as const) {
+      for (const file of ['blob:one-file', 'blob:another-file']) {
+        it(`in ${browser}, where it is cut from ${file === 'blob:one-file' ? 'the same file as' : 'another file than'} the clips before it`, async () => {
+          const frames = await shown(browser, file)
+          // The transitions end at 1 and 2.5 s, 0.5 s into the second clip and
+          // the third. Each goes on from right there, and shows nothing else.
+          for (const [from, to, second] of [[1.01, 1.4, 2.5], [2.51, 3.4, 4.5]]) {
+            const after = frames.filter(({ time }) => time > from && time < to)
+            expect(after.length).toBeGreaterThan(20)
+            expect(after.filter(({ seconds }) => seconds.length !== 1 || seconds[0] < second - 0.01)).toEqual([])
+            expect(after[0].seconds[0]).toBeLessThan(second + 0.06)
+          }
+          expect(frames.filter(({ time }, index) => index > 0 && time < frames[index - 1].time - 0.02)).toEqual([])
+          // Another seek would take as long again, and the video would stand still for it.
+          expect(seeks).toBe(1)
+        })
+      }
+    }
+
+    for (const browser of ['Chromium', 'Firefox'] as const) {
+      // Its file is given to the element as the first transition ends, at 1 s.
+      for (const [when, load] of [['just before', 1450], ['after', 1700]] as const) {
+        it(`in ${browser}, where its file has loaded ${when} its transition ends`, async () => {
+          const frames = (await shown(browser, 'blob:another-file', undefined, { load })).filter(({ time }) => time > 2.501 && time < 3.4)
+          expect(frames.length).toBeGreaterThan(20)
+          expect(frames.filter(({ seconds }) => seconds.length !== 1 || seconds[0] < 4.49)).toEqual([])
+          expect(seeks).toBe(1)
+          // It can play on while its picture is waited for.
+          expect(frames[0].seconds[0]).toBeLessThan(4.7)
+        })
+      }
+
+      it(`in ${browser}, where its transition ends inside a Pause of it`, async () => {
+        const pause = { id: 'p', entryId: 'c', kind: 'pause', at: 0.45, hold: 0.3 } as const
+        const frames = (await shown(browser, 'blob:one-file', undefined, { remaps: [pause] })).filter(({ time }) => time > 2.51 && time < 2.7)
+        expect(frames.length).toBeGreaterThan(10)
+        expect(frames.filter(({ seconds }) => seconds.length !== 1 || Math.abs(seconds[0] - 4.45) > 0.011)).toEqual([])
+      })
+    }
+
+    it('and shows itself where the export ends just after', async () => {
+      const last = (await shown('Firefox', 'blob:one-file', { start: 0, end: 2.53 })).filter(({ time }) => time > 2.501)
+      expect(last.length).toBeGreaterThan(0)
+      expect(last.filter(({ seconds }) => seconds.length !== 1 || seconds[0] < 4.49)).toEqual([])
+    })
   })
 
   describe('a Pause on a clip that a 1 s transition brings in (#1494)', () => {

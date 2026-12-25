@@ -2,6 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { chooseClipAction } from './clipMenu'
+import { holdSeeks, seeksHeld } from './holdSeeks'
 import { tonesWebm } from './previewSound'
 import { ADD_SLATE, chooseFromAddMenu } from './timelineMenu'
 import { chooseEffect } from './timelineRowMenu'
@@ -168,6 +169,30 @@ const EXPECTED = [
   { tone: 5, middle: 3.375, seconds: 0.25 },
   { tone: 6, middle: 3.625, seconds: 0.25 },
 ]
+
+test('a clip is not heard past its Out point while the next one is waited for after a transition (#1539)', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.goto('./')
+  await page.getByRole('heading', { name: 'Browser Video Editor' }).click()
+  const files = [
+    { name: 'steps.webm', mimeType: 'video/webm', buffer: await steppedWebm(page) },
+    { name: 'silent.webm', mimeType: 'video/webm', buffer: await tonesWebm(page, [], 0, 2500) },
+  ]
+  await page.getByTestId('clip-file-input').setInputFiles(files)
+  for (const { name } of files) await page.getByRole('button', { name: `Add ${name} to timeline` }).click()
+  // The first four tones, and the last of them not to its end.
+  await setField(page, 'Trim out point of steps.webm at position 1 in seconds', '1.9')
+  // With a segment anywhere in the video, Firefox's sound comes through twins.
+  await addSegment(page, 'silent.webm at position 2', 1, [1.5, 2, 2])
+  await page.getByRole('button', { name: 'Add transition between position 1 and 2' }).click()
+  await holdSeeks(page)
+  const { tones } = await heardIn(page, await exportFile(page))
+  expect(await seeksHeld(page)).toBeGreaterThan(0)
+  expect(tones[1].seconds, 'the second tone').toBeGreaterThan(0.3)
+  for (const [index, { seconds }] of tones.entries()) {
+    if (index > 3) expect(seconds, `${TONES[index]} Hz, from after the Out point`).toBeLessThan(0.1)
+  }
+})
 
 for (const [what, place] of [
   ['a clip', 'entry'],

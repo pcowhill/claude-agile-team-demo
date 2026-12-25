@@ -3849,13 +3849,14 @@ export async function exportTimeline(
    * (`firstPicture`, #1461, #1513). An element that has played is seeked
    * even where it stands there already: it has been paused since, as while a
    * photo showed, and would skip that time in Firefox (see `holdAt`).
+   * `patient` is as in `nextPicture`.
    */
-  const cueTo = async (element: HTMLMediaElement, url: string, sourceTime: number) => {
+  const cueTo = async (element: HTMLMediaElement, url: string, sourceTime: number, patient = false) => {
     await loadSource(element, url)
     await untilCurrentData(element, signal, canceled)
     await firstPicture(element)
     if (element.played.length > 0 || Math.abs(element.currentTime - sourceTime) > 0.001) {
-      const next = nextPicture(element, sourceTime)
+      const next = nextPicture(element, sourceTime, patient)
       const seeked = waitForEvent(element, 'seeked')
       element.currentTime = sourceTime
       await seeked
@@ -4207,6 +4208,47 @@ export async function exportTimeline(
   // whichever fires first, so a hidden tab still draws every frame and
   // reaches each entry boundary on time (#1073).
   const frames = createFrameScheduler(1000 / frameRate)
+
+  /** Resolves once `isSo` says so, asked as often as a frame is drawn. Rejects as `waitForEvent` does. */
+  const until = async (element: HTMLMediaElement, isSo: () => boolean) => {
+    while (!isSo()) {
+      throwIfAborted()
+      if (element.error) throw new Error('A source clip failed to load during export.')
+      await new Promise<void>((resolve) => frames.request(resolve))
+    }
+  }
+
+  /**
+   * Resolves once an element that `engageIncoming` has cued stands there with
+   * its picture on: `hasLanded` says that it is. Should that never come, 0.2 s
+   * without a seek under way are enough.
+   */
+  const untilLanded = (element: HTMLMediaElement, hasLanded: () => boolean) => {
+    let since = performance.now()
+    return until(element, () => {
+      if (element.seeking || element.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) {
+        since = performance.now()
+        return false
+      }
+      return hasLanded() || performance.now() - since > 200
+    })
+  }
+
+  /**
+   * Brings a paused element forward to `sourceTime` by playing, unheard and at
+   * 4x until it is close. Where a seek is slow that is quicker than another,
+   * at 1x too, as Firefox plays a file with no sound here (#1428).
+   */
+  const playOnTo = async (element: HTMLVideoElement, sourceTime: number, cleanUp: TimelineEntry['cleanUpHz']) => {
+    setMediaGain(element, 0, cleanUp)
+    element.playbackRate = 4
+    await playReplay(element)
+    await until(element, () => {
+      const left = sourceTime - element.currentTime
+      if (left < 0.25 && element.playbackRate !== 1) element.playbackRate = 1
+      return left <= 0 || element.ended
+    })
+  }
 
   try {
     // True while `primary` is already playing the entry, carried over from
@@ -4594,10 +4636,27 @@ export async function exportTimeline(
           remapsForEntry(timeline, next.id),
           overlap.duration,
         )
-        if (!engaged) {
-          // The overlap was shorter than a frame: cue the incoming clip
-          // directly to where the handover lands.
-          await cueTo(primary, next.url, insideEnd(next.inPoint + landing.relSource, next))
+        if (!arrived) {
+          // The incoming clip is not there yet: the overlap was shorter than
+          // a frame, or its file is slow to load or to seek. Its element may
+          // still show the clip it played before, whose redactions are not
+          // this one's (#1539). So the last frame stands, as at a cut, until
+          // the clip is where the handover lands. The outgoing clip's sound
+          // stops too, where a twin carries it.
+          forgetPicture(primary)
+          primary.pause()
+          recordedTwins.forEach((twin, i) => syncAudioTwin(replays[i], twin))
+          const due = insideEnd(next.inPoint + landing.relSource, next)
+          if (engaged) await untilLanded(primary, () => landed)
+          // Its seek took longer than the overlap, and another would again.
+          // A Pause stands on one exact picture, which takes a seek. A file
+          // that has only just loaded was cued to about here.
+          const behind = due - primary.currentTime
+          if (engaged && landing.state.hold === null && behind > -VIDEO_DRIFT_EPSILON && behind <= overlap.duration) {
+            await playOnTo(primary, due, next.cleanUpHz)
+          } else {
+            await cueTo(primary, next.url, due, true)
+          }
           if (landing.state.hold === null) {
             primary.playbackRate = landing.rate
             await playReplay(primary)
