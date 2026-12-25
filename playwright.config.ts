@@ -2,6 +2,7 @@ import { chromium, defineConfig, devices } from '@playwright/test'
 import { resolveChromiumExecutableFromEnvironment } from './tools/chromiumExecutable.ts'
 import { PREVIEW_BASE, PREVIEW_PORT, PREVIEW_PR, PREVIEW_URL } from './e2e/previewBuild.ts'
 import { listLayoutStorageState } from './src/test/listLayout.ts'
+import { shardWeightsFor } from './src/test/shardWeights.ts'
 import { NO_FILE_PICKERS_FLAG } from './e2e/noFilePickers.ts'
 
 // The dev server serves under the same base path as GitHub Pages
@@ -39,6 +40,14 @@ const executablePath = resolveChromiumExecutableFromEnvironment(chromium.executa
 // it, install Playwright's Firefox once (#586 has the steps for a session
 // container) and use `E2E_FIREFOX=1 npx playwright test --project=firefox`.
 const includeFirefox = Boolean(process.env.CI) || process.env.E2E_FIREFOX === '1'
+
+// CI's shards take about the same time each, not the same number of tests
+// (#1527). Playwright reads this variable after it has loaded this file, and
+// has no option for it. It is not in its documentation: a version without it
+// deals the tests out equally again. Set here and not in ci.yml, so that a
+// local `--shard=1/5 --list` names the tests that CI's shard runs.
+const shardWeights = shardWeightsFor(process.argv)
+if (shardWeights !== undefined) process.env.PWTEST_SHARD_WEIGHTS ??= shardWeights
 
 /**
  * What the `firefox` project does not run yet, each entry with the issue

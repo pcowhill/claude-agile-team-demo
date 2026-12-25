@@ -256,7 +256,7 @@ worse than no test, because it manufactures false confidence.
   E2E_FIREFOX=1 npx playwright test --project=firefox --shard=1/5 --list | grep clean-up-voice.spec.ts:213
   ```
 
-  Each of the 5 Firefox jobs then runs that fifth of the suite, so one
+  Each of the 5 Firefox jobs then runs that part of the suite, so one
   run is five tries; a Chromium shard, such as `2/4`, gets four. It takes
   as long as the suite, about 11 minutes, and a test that passes on retry
   leaves its job green, so read the logs. Leave `--project` out, in

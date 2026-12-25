@@ -65,9 +65,12 @@ jobs:
     # #1044's run. Split by browser, CI still waited out the Firefox suite: a
     # median of 26.9 m over the 30 runs #1178 measured.
     # `fullyParallel` (playwright.config.ts) lets Playwright shard by test,
-    # not by file, so a browser's shards carry nearly equal shares. The
-    # counts go up as the suite grows: Firefox's slowest shard took 13.4 m on
-    # average with 3 (#1366), and 13.1 with 4 over 20 runs on 2026-12-24,
+    # not by file. How many tests each shard gets is in
+    # src/test/shardWeights.ts, so that they take about the same time
+    # (#1527): it needs one number for each shard, and says how to work them
+    # out again. The shard counts go up as the suite grows: Firefox's
+    # slowest shard took 13.4 m on average with 3 (#1366), and 13.1 with 4
+    # over 20 runs on 2026-12-24,
     # where Chromium's slowest of 3 took 12.0 (#1499). The `main`
     # ruleset requires no status check by name (#1047 read it; #1182
     # re-read it), and deploy.yml follows the CI workflow's conclusion, not
