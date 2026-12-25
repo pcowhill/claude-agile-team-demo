@@ -4429,12 +4429,17 @@ export async function exportTimeline(
               // the picture from before, at first, which is not the clip's.
               // From then on the clip stays: a later seek takes its picture
               // away in Firefox, and `heldVideoFrame` has the last one (#1535).
-              if (!arrived && secondary.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && !secondary.seeking) {
+              const mode = (window as unknown as { __mode?: string }).__mode ?? 'fix'
+              if (mode === 'main') arrived = secondary.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA
+              else if (!arrived && secondary.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && !secondary.seeking) {
                 arrived = true
                 // The sync below can start a seek at once, before anything is
                 // held of this clip.
                 forgetPicture(secondary)
+                if (mode === 'fix') heldVideoFrame(secondary, incomingEnd, (next.redactions ?? []).length > 0)
               }
+              const log = ((window as unknown as { __in?: string[] }).__in ??= [])
+              log.push(`${(outputInto - overlapStartOut).toFixed(2)}:${arrived ? 'D' : '-'}${secondary.readyState}${secondary.seeking ? 's' : ''}@${secondary.currentTime.toFixed(2)}`)
               if (arrived) {
                 // The incoming entry's remap state this far into the overlap
                 // (#144): where its source should stand, at what rate — or
