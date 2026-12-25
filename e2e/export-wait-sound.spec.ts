@@ -210,7 +210,7 @@ for (const [where, transition, segment] of [
   })
 }
 
-test('at ordinary cuts with a speed segment in the video, no muted part is heard, and a clip starts with its sound cued (#1540)', async ({ page }) => {
+test('at ordinary cuts with a speed segment in the video, no muted part is heard, and a clip starts with its sound cued (#1540)', async ({ page, browserName }) => {
   test.setTimeout(120_000)
   // How often a sound element is sought in the very moment in which it is
   // started: the seek then keeps it silent for longer than the cut takes.
@@ -255,6 +255,7 @@ test('at ordinary cuts with a speed segment in the video, no muted part is heard
   expect(steps.at(-1)).toBeGreaterThan(13)
   // Of the two cuts to elsewhere, a busy machine can be late at one.
   const late = await page.evaluate(() => (window as unknown as { counts: { late: number } }).counts.late)
+  console.log(`LATE ${browserName} ${late} ${heard.map((step) => (step < 0 ? '.' : step.toString(36))).join('')}`)
   expect(late).toBeLessThan(2)
 })
 
