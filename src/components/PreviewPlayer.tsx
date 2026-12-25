@@ -364,6 +364,12 @@ type LoopCue = {
   entry: TimelineEntry
   outputInto: number
   sourceTime: number
+  /**
+   * `sourceTime` from the entry's In point, as the mapping gave it. Taken
+   * from `sourceTime` again it can come out a hair under a Pause that the
+   * target stands at the end of, which would then be held again (#1495).
+   */
+  relSource: number
   rate: number
 }
 
@@ -2813,6 +2819,7 @@ export function PreviewPlayer({
       entry: location.entry,
       outputInto,
       sourceTime,
+      relSource: state.sourceTime,
       rate: state.rate,
     }
   }, [cueElement, timeline])
@@ -2846,7 +2853,7 @@ export function PreviewPlayer({
       setIndex(cue.index)
       holdRef.current = null
       stillClockRef.current = null
-      lastRelSourceRef.current = cue.sourceTime - cue.entry.inPoint
+      lastRelSourceRef.current = cue.relSource
       incoming.playbackRate = playedRate(cue.rate)
       playGain(
         incoming,

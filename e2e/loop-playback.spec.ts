@@ -1,6 +1,9 @@
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { expectNoHorizontalScroll, expectWithin } from './layout'
 import { ADD_SLATE, chooseFromAddMenu } from './timelineMenu'
+import { chooseEffect } from './timelineRowMenu'
 
 /**
  * Loop playback (#459, the approved #392), exercised media-free with two
@@ -17,6 +20,55 @@ import { ADD_SLATE, chooseFromAddMenu } from './timelineMenu'
 /** Clears control focus after a click or fill, so I / O reach the transport. */
 const blurActive = (page: import('@playwright/test').Page) =>
   page.evaluate(() => (document.activeElement as HTMLElement | null)?.blur?.())
+
+test('Loop from the end of a Pause does not hold the Pause again on each pass (#1495)', async ({ page }) => {
+  // In binary (1.2 + 0.2) - 1.2 is a hair under 0.2, where the Pause is.
+  const name = 'trim-colours.webm'
+  const position = `${name} at position 1`
+  await page.goto('./')
+  await page.getByTestId('clip-file-input').setInputFiles([
+    { name, mimeType: 'video/webm', buffer: await readFile(join('e2e', 'fixtures', name)) },
+  ])
+  await page.getByRole('button', { name: `Add ${name} to timeline` }).click()
+  const set = async (field: string, value: number) => {
+    const input = page.getByRole('spinbutton', { name: field, exact: true })
+    await input.fill(String(value))
+    await input.blur()
+  }
+  await set(`Trim out point of ${position} in seconds`, 2)
+  await set(`Trim in point of ${position} in seconds`, 1.2)
+  await chooseEffect(page, position, 'Pause')
+  await set(`Pause 1 position of ${position} in seconds`, 0.2)
+  await set(`Pause 1 hold of ${position} in seconds`, 0.5)
+
+  // The Pause is over at 0.7 s, and the clip at 1.3 s.
+  const seek = page.getByRole('slider', { name: 'Seek within sequence' })
+  await expect(seek).toHaveAttribute('max', '1.3')
+  await seek.fill('1.2')
+  await page.getByTestId('preview-mark-out').click()
+  await seek.fill('0.7')
+  await page.getByTestId('preview-mark-in').click()
+  await page.getByTestId('preview-loop').click()
+
+  // The playhead on every frame, until it has gone back five times.
+  const seen = await seek.evaluate((slider: HTMLInputElement) =>
+    new Promise<number[]>((resolve) => {
+      const seen: number[] = []
+      let passes = 0
+      const look = () => {
+        const time = Number(slider.value)
+        if (seen.length > 0 && time < seen[seen.length - 1]) passes++
+        seen.push(time)
+        if (passes < 5) requestAnimationFrame(look)
+        else resolve(seen)
+      }
+      document.querySelector<HTMLButtonElement>('button[aria-label="Play preview"]')!.click()
+      look()
+    }),
+  )
+  expect(Math.max(...seen)).toBeGreaterThan(1.1)
+  expect(seen.filter((time) => time < 0.7)).toEqual([])
+})
 
 test('Loop repeats the marked span across a cut until paused, and the toggle fits the transport', async ({
   page,
