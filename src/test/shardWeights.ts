@@ -12,8 +12,8 @@
  * are the new weights.
  */
 export const SHARD_WEIGHTS: Record<string, readonly number[]> = {
-  chromium: [215, 271, 267, 247],
-  firefox: [165, 238, 169, 216, 210],
+  chromium: [204, 298, 264, 246],
+  firefox: [177, 236, 157, 224, 205],
 }
 
 /**
