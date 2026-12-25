@@ -4527,6 +4527,7 @@ export async function exportTimeline(
           }
           lastOutputInto = outputInto
           const sequenceTime = startTime + outputInto
+          ;(globalThis as unknown as { __t?: number[][] }).__t?.push([performance.now(), sequenceTime, index])
           // The shared mix factor at this frame — ducking (#241) and the end
           // fades' sound (#1234): every gain set in this tick — entry audio,
           // the transition's incoming side, overlay layers — rides it, and
