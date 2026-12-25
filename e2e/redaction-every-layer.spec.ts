@@ -287,6 +287,7 @@ async function watch(page: Page) {
               if (width > 0 && height > 0) context.drawImage(drawn, width * 0.45, height * 0.45, width * 0.1, height * 0.1, 0, 0, 1, 1)
             }
             const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data
+            if (a > 0 && g > 60) console.log('LEAK', JSON.stringify([Math.round(performance.now()), slider.value, card.dataset.testid, part, r, g, b, clock, (video as unknown as { reads: unknown })?.reads]))
             if (a > 0) seen.push({ time: Number(slider.value), part, layer: card.dataset.testid ?? '', clock, r, g, b })
           }
         }
@@ -422,6 +423,7 @@ for (const [what, timeline] of [
 ] as const) {
   test(`no frame of the Preview shows what a region covers for a part of ${what} and in a Pause at its end (#1500)`, async ({ page }) => {
     test.setTimeout(120_000)
+    page.on('console', (message) => { if (message.text().startsWith('LEAK')) console.log(message.text()) })
     await open(page, timeline)
     await watch(page)
     const seen = await played(page)

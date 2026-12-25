@@ -261,11 +261,13 @@ test('the Preview covers it too, while it plays (#1460)', async ({ page }) => {
           }
           const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data
           if (a === 255) seen[layer].push({ r, g, b })
+          if (a === 255 && g > 40) console.log('LEAK', JSON.stringify([Math.round(performance.now()), layer, r, g, b, (card.querySelector('video') as unknown as { reads: unknown })?.reads]))
         }
       })
     }
     look()
   })
+  page.on('console', (message) => { if (message.text().startsWith('LEAK')) console.log(message.text()) })
   await page.getByRole('button', { name: 'Play preview' }).click()
   await expect(page.getByRole('button', { name: 'Pause preview' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Play preview' })).toBeVisible({ timeout: 15_000 })

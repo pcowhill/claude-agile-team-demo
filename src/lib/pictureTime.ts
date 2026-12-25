@@ -179,7 +179,7 @@ export type PictureSpanReader = (element: HTMLVideoElement, clock: number, draw?
  */
 export function createPictureSpans(): PictureSpanReader {
   const seen = new WeakMap<HTMLVideoElement, { src: string; at: number; spans: PictureSpan[]; played?: number }>()
-  return (element, clock, draw) => {
+  const read: PictureSpanReader = (element, clock, draw) => {
     const now = performance.now()
     const time = element.currentTime
     const known = seen.get(element)
@@ -205,6 +205,14 @@ export function createPictureSpans(): PictureSpanReader {
     const latest = element.seeking ? time + PICTURE_LEAD : element.paused ? time + PICTURE_STANDS : clock
     const spans = near ? said : [...said, { from: earliestPicture(element, time), to: latest }]
     seen.set(element, { src: element.currentSrc, at: now, spans })
+    return spans
+  }
+  return (element, clock, draw) => {
+    const before = [Math.round(performance.now()), +element.currentTime.toFixed(3), `${element.seeking ? 's' : ''}${element.paused ? 'p' : ''}${element.readyState}`, element.playbackRate, +clock.toFixed(3)]
+    const spans = read(element, clock, draw)
+    const kept = element as unknown as { reads?: unknown[] }
+    ;(kept.reads ??= []).push([...before, spans.map(({ from, to }) => `${from.toFixed(3)}-${to.toFixed(3)}`).join(' ')])
+    if (kept.reads.length > 14) kept.reads.shift()
     return spans
   }
 }
