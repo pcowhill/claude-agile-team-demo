@@ -4203,6 +4203,10 @@ export async function exportTimeline(
   }
 
   let primary = replays[0]
+  const began = performance.now()
+  const stages: string[] = []
+  const stage = (name: string) => void stages.push(`${name}@${((performance.now() - began) / 1000).toFixed(2)}`)
+  const dump = setInterval(() => { console.log('PROBE ' + stages.join(' ') + ' | ' + replays.map((v) => `${v === primary ? 'P' : 'S'} t${v.currentTime.toFixed(3)} p${v.paused} s${v.seeking} r${v.readyState} x${v.playbackRate} e${v.ended} d${v.duration.toFixed(2)}`).join(' ; ') + ` ac=${audioCapture !== null}`) }, 1000)
   let secondary: HTMLVideoElement | null = replays[1] ?? null
   // Each tick is requested from an animation frame or a worker timer,
   // whichever fires first, so a hidden tab still draws every frame and
@@ -4255,7 +4259,9 @@ export async function exportTimeline(
   const playOnTo = async (element: HTMLVideoElement, sourceTime: number, cleanUp: TimelineEntry['cleanUpHz']) => {
     setMediaGain(element, 0, cleanUp)
     element.playbackRate = keepsRate(element) ? 4 : 1
+    stage('play')
     await playReplay(element)
+    stage('played')
     let at = element.currentTime
     let since = performance.now()
     let isThere = false
@@ -4269,6 +4275,7 @@ export async function exportTimeline(
       isThere = left <= 0 || element.ended
       return isThere || performance.now() - since > 1000
     })
+    stage(isThere ? 'there' : 'gaveup')
     return isThere
   }
 
@@ -4669,7 +4676,9 @@ export async function exportTimeline(
           primary.pause()
           recordedTwins.forEach((twin, i) => syncAudioTwin(replays[i], twin))
           const due = insideEnd(next.inPoint + landing.relSource, next)
+          stage('wait engaged=' + engaged)
           if (engaged) await untilLanded(primary, () => landed)
+          stage('landed')
           // Its seek took longer than the overlap, and another would again.
           // A Pause stands on one exact picture, which takes a seek. A file
           // that has only just loaded was cued to about here.
@@ -4677,7 +4686,9 @@ export async function exportTimeline(
           const playsOn = engaged && landing.state.hold === null && behind > -VIDEO_DRIFT_EPSILON && behind <= overlap.duration
           if (!playsOn || !(await playOnTo(primary, due, next.cleanUpHz))) {
             primary.pause()
+            stage('cue')
             await cueTo(primary, next.url, due, true)
+            stage('cued')
           }
           if (landing.state.hold === null) {
             primary.playbackRate = landing.rate
@@ -4700,6 +4711,8 @@ export async function exportTimeline(
       }
     }
   } finally {
+    clearInterval(dump)
+    stage('finally')
     frames.dispose()
     releaseVideos()
     recorder?.stop()
