@@ -677,7 +677,7 @@ test('an export goes on after a transition into a clip without sound that is slo
   // here before the transition's end, 1 s into the second clip.
   const files = [['first.webm', 2000], ['second.webm', 3500]] as const
   await page.getByTestId('clip-file-input').setInputFiles(
-    await Promise.all(files.map(async ([name, ms]) => ({ name, mimeType: 'video/webm', buffer: await tonesWebm(page, [], 0, ms) }))),
+    await Promise.all(files.map(async ([name, ms]) => ({ name, mimeType: 'video/webm', buffer: name === 'second.webm' ? await readFile('e2e/fixtures/zz-short-sound.webm') : await tonesWebm(page, [], 0, ms) }))),
   )
   for (const [name] of files) await page.getByRole('button', { name: `Add ${name} to timeline` }).click()
   const inPoint = page.getByRole('spinbutton', { name: 'Trim in point of second.webm at position 2 in seconds' })
