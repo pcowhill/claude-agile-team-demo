@@ -4297,6 +4297,8 @@ export async function exportTimeline(
       // the old source-time math.
       const overlapStartOut = overlap !== undefined ? outDuration - overlap.duration : Infinity
       let engaged = false
+      // Whether the incoming clip has shown its own picture in this overlap.
+      let arrived = false
       // Where the incoming clip's source stands when the overlap ends and it
       // becomes the export's clock.
       const handoverAt =
@@ -4412,10 +4414,15 @@ export async function exportTimeline(
                 setMediaGain(secondary, videoEntryGain(next, 0), next.cleanUpHz)
                 engageIncoming(secondary, () => lastOutputInto - overlapStartOut, next)
               }
-              // Until the incoming element has a decodable frame, keep drawing
-              // (and sounding) the outgoing clip alone — a late engage shortens
-              // the effect rather than blending against black or dropping audio.
-              if (secondary.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA) {
+              // Until the incoming element has the picture it was cued to, keep
+              // drawing (and sounding) the outgoing clip alone — a late engage
+              // shortens the effect rather than blending against black or
+              // dropping audio. In Firefox an element that seeks still shows
+              // the picture from before, at first, which is not the clip's.
+              // From then on the clip stays: a later seek takes its picture
+              // away in Firefox, and `heldVideoFrame` has the last one (#1535).
+              arrived ||= secondary.readyState >= HTMLMediaElement.HAVE_CURRENT_DATA && !secondary.seeking
+              if (arrived) {
                 // The incoming entry's remap state this far into the overlap
                 // (#144): where its source should stand, at what rate — or
                 // frozen inside a pause plateau. Its element free-runs between

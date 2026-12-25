@@ -4219,7 +4219,7 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
     const time = () => from + (since === null ? 0 : Math.max(0, (now() - since) / 1000 - slow))
     const later = (name: string) => queueMicrotask(() => element.dispatchEvent(new Event(name)))
     Object.defineProperties(element, {
-      readyState: { get: () => HTMLMediaElement.HAVE_ENOUGH_DATA },
+      readyState: { configurable: true, get: () => HTMLMediaElement.HAVE_ENOUGH_DATA },
       duration: { get: () => 6 },
       videoWidth: { get: () => 320 },
       videoHeight: { get: () => 180 },
@@ -4265,7 +4265,11 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
         // A canvas is named by what was last drawn on it, so a copy of a
         // clip's picture still says which second it is of.
         const draw = made.context.drawImage as (...args: unknown[]) => void
+        made.context.canvas = this
         made.context.drawImage = (source: unknown, ...args: unknown[]) => {
+          // A card composed on a canvas of its own says whether it is covered.
+          const card = contexts.get(source)?.ops.splice(0) ?? []
+          if (card.some((op) => op.startsWith(`fill(${REDACTION}`))) Object.assign(source as object, { tag: `${(source as { tag?: string }).tag}, covered` })
           Object.assign(this, { tag: (source as { tag?: string }).tag })
           return draw(source, ...args)
         }
@@ -4531,6 +4535,40 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
   it('a range that ends inside a clip shows nothing from after it', async () => {
     const frames = await framesAt(sequence([clip('a', 4)]), [500, 900, 1150], { start: 0, end: 1 })
     expect(frames.map(live)).toEqual(['0.00', '0.50', '0.90', '0.90'])
+  })
+
+  it('a clip that a transition brings in stays once it is there, while its element seeks too (#1535)', async () => {
+    // As in Firefox: for 20 ms after a seek an element still shows the picture
+    // from before it, and then for 40 ms it has none.
+    const seeker = (now: () => number) => {
+      const element = fakeClip(now)
+      const { get, set } = Object.getOwnPropertyDescriptor(element, 'currentTime')!
+      let sought = -Infinity
+      let before = 0
+      Object.defineProperties(element, {
+        currentTime: { get, set: (value: number) => { before = get!.call(element); sought = now(); set!.call(element, value) } },
+        seeking: { get: () => now() - sought < 60 },
+        readyState: { get: () => (now() - sought >= 20 && now() - sought < 60 ? HTMLMediaElement.HAVE_METADATA : HTMLMediaElement.HAVE_ENOUGH_DATA) },
+        tag: { get: () => `live at ${(now() - sought < 20 ? before : element.currentTime).toFixed(2)}` },
+      })
+      return element
+    }
+    const timeline = {
+      ...sequence([{ ...clip('a', 2), redactions: undefined }, { ...clip('b', 5), inPoint: 3, redactions: redactedFor(6) }]),
+      transitions: [{ beforeId: 'a', afterId: 'b', type: 'crossfade', duration: 1 }],
+      remaps: [{ id: 'p', entryId: 'b', kind: 'pause', at: 0.4, hold: 0.3 }],
+    } as unknown as TimelineState
+    const ticks = Array.from({ length: 300 }, (_, index) => index * 10 + 5)
+    const frames = (await framesAt(timeline, ticks, undefined, seeker)).filter(({ time }) => time > 1 && time < 1.95)
+    /** What each frame shows of the second clip: from 3 s on, or its file's first picture. */
+    const incoming = frames.map(({ ops }) => ops.filter((op) => /^draw\(live at [03-9]/.test(op)))
+    const first = incoming.findIndex((shown) => shown.length > 0)
+    // Its element is sought there, for 60 ms, as the transition begins.
+    expect(frames[first].time).toBeCloseTo(1.065, 2)
+    // It is sought again as its Pause begins and as it ends.
+    expect(incoming.slice(first).filter((shown) => shown.length === 0)).toEqual([])
+    expect(incoming.flat().filter((op) => op.startsWith('draw(live at 0'))).toEqual([])
+    expect(incoming.flat().filter((op) => !op.includes('covered'))).toEqual([])
   })
 
   describe('a Pause on a clip that a 1 s transition brings in (#1494)', () => {
