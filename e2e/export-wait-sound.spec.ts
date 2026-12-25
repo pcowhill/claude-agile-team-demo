@@ -210,6 +210,54 @@ for (const [where, transition, segment] of [
   })
 }
 
+test('at ordinary cuts with a speed segment in the video, no muted part is heard, and a clip starts with its sound cued (#1540)', async ({ page }) => {
+  test.setTimeout(120_000)
+  // How often a sound element is sought in the very moment in which it is
+  // started: the seek then keeps it silent for longer than the cut takes.
+  await page.addInitScript(() => {
+    const counts = { late: 0 }
+    Object.assign(window, { counts })
+    const time = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime')!
+    const { play } = HTMLMediaElement.prototype
+    const sought = new WeakMap<HTMLMediaElement, number>()
+    Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', { ...time,
+      set(value: number) {
+        sought.set(this, performance.now())
+        time.set!.call(this, value)
+      },
+    })
+    HTMLMediaElement.prototype.play = function () {
+      if (this instanceof HTMLAudioElement && this.played.length > 0 && performance.now() - (sought.get(this) ?? -Infinity) < 2) counts.late++
+      return play.call(this)
+    }
+  })
+  await importFiles(page)
+  // Four parts that a clip was split in, the last of them muted, and two from elsewhere in it.
+  const parts = [['0', '0.5'], ['0.5', '1'], ['1', '1.4'], ['1.4', '2.25'], ['3.5', '4.2'], ['2.75', '3.8']]
+  for (const [index, [from, to]] of parts.entries()) {
+    await add(page, 'over.webm')
+    await setField(page, `Trim out point of over.webm at position ${index + 1} in seconds`, to)
+    await setField(page, `Trim in point of over.webm at position ${index + 1} in seconds`, from)
+  }
+  await page.getByRole('checkbox', { name: 'Mute over.webm at position 4' }).check()
+  // In Firefox, that has the clips' sound come through twins (#611).
+  const row = 'over.webm at position 6'
+  await chooseEffect(page, row, 'Speed segment')
+  await setField(page, `Speed segment 1 factor of ${row}`, '2')
+  await setField(page, `Speed segment 1 end of ${row} in seconds`, '0.9')
+  await setField(page, `Speed segment 1 start of ${row} in seconds`, '0.6')
+  const [heard] = await heardIn(page, await exportFile(page), [OVERLAY])
+  // The muted part is from 0.15 s into step 5 to the end of step 8, as Firefox
+  // stops up to 0.1 s late anywhere (#1546). The others are from 10 on.
+  const steps = order(heard)
+  expect([...new Set(steps)].slice(0, 6)).toEqual([0, 1, 2, 3, 4, 5])
+  expect(heard.filter((step) => step >= 6 && step <= 8)).toEqual([])
+  expect(steps.at(-1)).toBeGreaterThan(13)
+  // Of the two cuts to elsewhere, a busy machine can be late at one.
+  const late = await page.evaluate(() => (window as unknown as { counts: { late: number } }).counts.late)
+  expect(late).toBeLessThan(2)
+})
+
 test('music plays on over cuts between clips that are quick to seek (#1543)', async ({ page }) => {
   test.setTimeout(120_000)
   await importFiles(page)

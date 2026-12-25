@@ -4375,8 +4375,16 @@ export async function exportTimeline(
         // transition handover uses, so remaps map exactly as playback does.
         const initial = initialRemapReplay(trimmed, effects, startInto)
         replayState = initial.state
+        const due = insideEnd(entry.inPoint + initial.relSource, entry)
+        const twin = recordedTwins[replays.indexOf(primary)]
+        if (twin !== undefined && index > startCue.index) {
+          // Its sound is cued while the clip is, so that it starts with it. A
+          // seek of its own at the first tick would leave it silent for longer.
+          if (twin.src !== entry.url) twin.src = entry.url
+          twin.currentTime = due
+        }
         standBy()
-        await cueTo(primary, entry.url, insideEnd(entry.inPoint + initial.relSource, entry))
+        await cueTo(primary, entry.url, due)
         throwIfAborted()
         // The entry's gain at its start (#104/#220): volume × mute × fade
         // envelope at the cue point, no ramp outside a transition. The draw
