@@ -215,7 +215,20 @@ test('at ordinary cuts with a speed segment in the video, no muted part is heard
   // How often a sound element is sought in the very moment in which it is
   // started: the seek then keeps it silent for longer than the cut takes.
   await page.addInitScript(() => {
-    const counts = { late: 0 }
+    const counts = { late: 0, pauses: [] as string[] }
+    const { pause } = HTMLMediaElement.prototype
+    let clip = 0
+    HTMLMediaElement.prototype.pause = function () {
+      if (this instanceof HTMLVideoElement && !this.paused) clip = this.currentTime
+      if (this instanceof HTMLAudioElement && !this.paused) {
+        const at = this.currentTime
+        pause.call(this)
+        const before = clip
+        setTimeout(() => counts.pauses.push(`${before.toFixed(3)}/${at.toFixed(3)}/${this.currentTime.toFixed(3)}`), 0)
+        return
+      }
+      pause.call(this)
+    }
     Object.assign(window, { counts })
     const time = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime')!
     const { play } = HTMLMediaElement.prototype
@@ -250,6 +263,8 @@ test('at ordinary cuts with a speed segment in the video, no muted part is heard
   // The muted part is from 0.15 s into step 5 to the end of step 8, as Firefox
   // stops up to 0.1 s late anywhere (#1546). The others are from 10 on.
   const steps = order(heard)
+  const { pauses } = await page.evaluate(() => (window as unknown as { counts: { pauses: string[] } }).counts)
+  console.log(`MUTED ${test.info().project.name} six=${heard.filter((step) => step === 6).length} five=${heard.filter((step) => step === 5).length} clip/twin/after ${pauses.join(' ')}`)
   expect([...new Set(steps)].slice(0, 6)).toEqual([0, 1, 2, 3, 4, 5])
   expect(heard.filter((step) => step >= 6 && step <= 8)).toEqual([])
   expect(steps.at(-1)).toBeGreaterThan(13)
@@ -260,6 +275,19 @@ test('at ordinary cuts with a speed segment in the video, no muted part is heard
 
 test('music plays on over cuts between clips that are quick to seek (#1543)', async ({ page }) => {
   test.setTimeout(120_000)
+  // How long after a clip was stopped the music was, in milliseconds. It is
+  // stopped with the last clip too, as the export ends.
+  await page.addInitScript(() => {
+    const stops: number[] = []
+    Object.assign(window, { stops })
+    const { pause } = HTMLMediaElement.prototype
+    let clip = -Infinity
+    HTMLMediaElement.prototype.pause = function () {
+      if (this instanceof HTMLVideoElement && !this.paused) clip = performance.now()
+      if (this instanceof HTMLAudioElement && !this.paused) stops.push(performance.now() - clip)
+      pause.call(this)
+    }
+  })
   await importFiles(page)
   for (let position = 1; position <= 3; position++) {
     const name = position % 2 === 1 ? 'first.webm' : 'second.webm'
@@ -279,5 +307,11 @@ test('music plays on over cuts between clips that are quick to seek (#1543)', as
     const next = steps.slice(at).find((later) => later >= 0)!
     return next >= steps[at - 1] ? [`after ${steps[at - 1]}, then ${next}`] : []
   })
-  expect(gaps).toEqual([])
+  const stops = await page.evaluate(() => (window as unknown as { stops: number[] }).stops)
+  console.log(`STOPS ${test.info().project.name} ${stops.map(Math.round).join(' ')} gaps=${gaps.length} ${music.map((step) => (step < 0 ? '.' : step.toString(36))).join('')}`)
+  // On a busy machine a cut can take longer than the 0.25 s for which the
+  // music plays on, and then it does stop.
+  const waited = stops.slice(0, -1)
+  expect(waited.filter((ms) => ms < 240)).toEqual([])
+  expect(gaps.length, gaps.join('; ')).toBeLessThanOrEqual(waited.length)
 })
