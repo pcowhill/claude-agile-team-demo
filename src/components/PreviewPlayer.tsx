@@ -2510,8 +2510,10 @@ export function PreviewPlayer({
         // remapped entry.
         const rate = playedRate(shouldPlay ? playback.rate : 1)
         if (element.playbackRate !== rate) element.playbackRate = rate
-        // A pause shows one frame, so the element is cued to it exactly.
-        const drift = playback.holding ? HOLD_SEEK_EPSILON : AUDIO_DRIFT_EPSILON * rate
+        // A pause shows one frame, so the element is cued to it exactly: the
+        // overlay's own Pause, and the paused Preview, where the overlay
+        // follows the playhead by any step, as the clip under it does (#1491).
+        const drift = playback.holding || !running ? HOLD_SEEK_EPSILON : AUDIO_DRIFT_EPSILON * rate
         if (shouldPlay && running) {
           if (element.paused) {
             cueInStep(element, sourceTime)
