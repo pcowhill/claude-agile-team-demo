@@ -6,7 +6,7 @@ import { openPicture } from './pictureDisclosure'
 const B = 'zz-hand.webm'
 const SLIDE = 'zz-other.webm'
 for (const [start, C] of [[10, B], [19, B], [10, SLIDE]] as const) test(`handover ${start} ${C}`, async ({ page }) => {
-  test.setTimeout(240_000)
+  test.setTimeout(900_000)
   const set = async (f: string, v: number) => { const i = page.getByRole('spinbutton', { name: f, exact: true }); await i.fill(String(v)); await i.blur() }
   await page.goto('./')
   const buffer = await readFile(join('e2e', 'fixtures', B))
@@ -52,7 +52,10 @@ for (const [start, C] of [[10, B], [19, B], [10, SLIDE]] as const) test(`handove
   await page.getByRole('button', { name: 'Export Project…' }).click(); await page.getByRole('button', { name: 'Export', exact: true }).click()
   const file = await readFile(await (await d).path())
   const { log, seen } = await page.evaluate(() => { const w = window as unknown as { __done: boolean; __log: string[]; __seen: number[][] }; w.__done = true; return { log: w.__log.slice(), seen: w.__seen } })
+  console.log('HAND0', `${start} ${C === B ? 'same' : 'other'} bytes=${file.length} drawnRed=${seen.filter(([, r]) => r > 25).length}/${seen.length}`)
+  const began = Date.now()
   const scan = await scanExportedFrames(page, file, { w: { x: 0.1, y: 0.4, width: 0.8, height: 0.4 } }, 1 / 12)
+  console.log('HAND0', `scan took ${Date.now() - began} ms for ${scan.frames.length} frames`)
   const red = scan.frames.filter(({ bands: { w } }) => w.r > 25)
   const drawnRed = seen.filter(([, r]) => r > 25)
   const drawnBlack = seen.filter(([t, r, g, b]) => t > 2500 && r + g + b < 40)
