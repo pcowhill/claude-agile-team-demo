@@ -312,8 +312,7 @@ for (const { name, end, at, what } of [
       clip: { x: 0.1, y: 0.2, width: 0.3, height: 0.6 },
       overlay: { x: 0.6, y: 0.45, width: 0.3, height: 0.1 },
     }, 1 / 60)
-    // Firefox can skip half a second of the one-a-second clip after the Pause (#1510).
-    expect(scan.duration).toBeGreaterThan(name === ONE ? 3 : 3.4)
+    expect(scan.duration).toBeGreaterThan(3.4)
     for (const part of ['clip', 'overlay'] as const) {
       expectNoGreen(scan.frames.map(({ time, bands }) => ({ time, ...bands[part] })), `the ${part}`)
     }
