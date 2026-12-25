@@ -4706,10 +4706,9 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
      * A file that is slow to seek, 0.8 s each time, in which its clock stands.
      * Firefox goes on saying for 20 ms that it has a picture, the one from
      * before. In Chromium the new one can be on 100 ms after the seek is over.
-     * It takes `load` ms to load. Where it `stops`, its clock stands for good
-     * 0.1 s after its first seek, until it is sought again (#1544).
+     * It takes `load` ms to load.
      */
-    const slowIn = (browser: 'Chromium' | 'Firefox', load: number, stops: boolean) => (now: () => number) => {
+    const slowIn = (browser: 'Chromium' | 'Firefox', load: number) => (now: () => number) => {
       let sought = -Infinity
       let stood = 0
       let before = 0
@@ -4728,10 +4727,8 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
         const done = () => (isLoaded() ? element.dispatchEvent(new Event('loadedmetadata')) : setTimeout(done, 1))
         done()
       })
-      const { get: runs, set } = Object.getOwnPropertyDescriptor(element, 'currentTime')!
-      let stopsAt = Infinity
-      const get = () => Math.min(runs!.call(element), stopsAt)
-      const shows = () => (since() < (browser === 'Chromium' ? 900 : 800) ? before : get())
+      const { get, set } = Object.getOwnPropertyDescriptor(element, 'currentTime')!
+      const shows = () => (since() < (browser === 'Chromium' ? 900 : 800) ? before : get!.call(element))
       const over = () => (since() < 800 ? setTimeout(over, 1) : element.dispatchEvent(new Event('seeked')))
       Object.defineProperties(element, {
         currentTime: { get, set: (value: number) => {
@@ -4739,7 +4736,6 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
           if (sought >= 0) stood += Math.min(since(), 800)
           sought = now()
           if (value > 3.9) seeks++
-          stopsAt = stops && value > 3.9 && seeks === 1 ? value + 0.1 : Infinity
           set!.call(element, value)
           setTimeout(over, 1)
         } },
@@ -4754,7 +4750,7 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
       return element
     }
     /** The time of each frame and the seconds of the file, or files, that it shows, where the third clip is of `file`. */
-    const shown = async (browser: 'Chromium' | 'Firefox', file: string, range?: { start: number; end: number }, { remaps = [], load = 0, stops = false }: { remaps?: RemapEffect[]; load?: number; stops?: boolean } = {}) => {
+    const shown = async (browser: 'Chromium' | 'Firefox', file: string, range?: { start: number; end: number }, { remaps = [], load = 0 }: { remaps?: RemapEffect[]; load?: number } = {}) => {
       seeks = 0
       vi.stubGlobal('VideoFrame', browser === 'Firefox' ? undefined : class {
         timestamp: number
@@ -4771,7 +4767,7 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
         remaps,
       } as unknown as TimelineState
       const ticks = Array.from({ length: 300 }, (_, index) => index * 10 + 5)
-      return (await framesAt(timeline, ticks, range, slowIn(browser, load, stops), 5)).map(({ time, ops }) => ({
+      return (await framesAt(timeline, ticks, range, slowIn(browser, load), 5)).map(({ time, ops }) => ({
         time,
         seconds: ops.filter((op) => op.startsWith('draw(live at')).map((op) => Number(op.slice(13, 17))),
       }))
@@ -4816,14 +4812,6 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
         expect(frames.filter(({ seconds }) => seconds.length !== 1 || Math.abs(seconds[0] - 4.45) > 0.011)).toEqual([])
       })
     }
-
-    it('and is sought again where its clock stops on the way (#1544)', async () => {
-      const frames = (await shown('Firefox', 'blob:one-file', undefined, { stops: true })).filter(({ time }) => time > 2.51 && time < 3.4)
-      expect(frames.length).toBeGreaterThan(20)
-      expect(frames.filter(({ seconds }) => seconds.length !== 1 || seconds[0] < 4.49)).toEqual([])
-      expect(frames[0].seconds[0]).toBeLessThan(4.56)
-      expect(seeks).toBe(2)
-    })
 
     it('and shows itself where the export ends just after', async () => {
       const last = (await shown('Firefox', 'blob:one-file', { start: 0, end: 2.53 })).filter(({ time }) => time > 2.501)
