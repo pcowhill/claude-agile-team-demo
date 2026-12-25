@@ -4745,7 +4745,6 @@ export async function exportTimeline(
         // The clip's sound stops at its Out point too, where a twin carries
         // it, however long the next clip is waited for (#1540).
         if (!still) primary.pause()
-        syncTwins()
         stillCarryover = 0
         continuing = false
       }
