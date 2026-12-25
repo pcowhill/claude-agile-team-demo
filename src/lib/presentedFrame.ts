@@ -3,7 +3,7 @@
  * Save frame (`frameSnapshot.ts`) and the clip thumbnails (`thumbnails.ts`,
  * #1015). It lives in its own module so that `thumbnails.ts` does not
  * depend on the snapshot module and the export code that module imports.
- * Moved here verbatim from `frameSnapshot.ts`; only the `export` is new.
+ * The export's own waits, `firstPicture` and `nextPicture`, are at the end.
  */
 
 /**
@@ -83,4 +83,89 @@ export const armPresentedFrame = (
         resolve()
       }
     })
+}
+
+/**
+ * Whether the browser says which picture an element shows. Firefox does not,
+ * and need not be waited for: it had the new picture on at every one of 7200
+ * seeks and in 4000 exports (#1513, CI run 51690391398). `mozCaptureStream`
+ * is its marker, as in `mediaGain.ts`.
+ */
+const saysItsPicture = (element: HTMLMediaElement): element is HTMLVideoElement =>
+  element instanceof HTMLVideoElement && typeof VideoFrame !== 'undefined' && !('mozCaptureStream' in element)
+
+/** The time (seconds) of the picture the element shows, as the browser says it, or null when it shows none. */
+const pictureTime = (element: HTMLVideoElement): number | null => {
+  try {
+    const frame = new VideoFrame(element)
+    const { timestamp } = frame
+    frame.close()
+    return timestamp / 1_000_000
+  } catch {
+    return null
+  }
+}
+
+/** Whether drawing the element paints anything. Just after a load it can paint nothing, and name its picture already. */
+const paintsPicture = (element: HTMLVideoElement): boolean => {
+  const canvas = document.createElement('canvas')
+  canvas.width = canvas.height = 1
+  const context = canvas.getContext('2d', { willReadFrequently: true })
+  if (context === null) return true
+  context.drawImage(element, 0, 0, 1, 1)
+  return context.getImageData(0, 0, 1, 1).data[3] > 0
+}
+
+/** Whether the element has played since its source was loaded. */
+const hasPlayed = (element: HTMLVideoElement) => element.played.length > 0
+
+/** How often, and for how many times at least, an element is asked for its new picture: for 60 ms or more. */
+const ASK_EVERY_MS = 4
+const ASKS = 15
+
+/** Resolves once `isOn` says so, or after `ASKS` times. At once in a hidden tab, whose timers are slow. */
+const untilOn = async (isOn: () => boolean) => {
+  for (let asked = 0; asked < ASKS && !document.hidden && !isOn(); asked++) {
+    await new Promise((resolve) => setTimeout(resolve, ASK_EVERY_MS))
+  }
+}
+
+/**
+ * Two waits for the export's cue (#1461, #1513). In Chromium `loadeddata` and
+ * `seeked` can fire while the element still shows nothing, or the picture
+ * from before: after 8 of 5760 seeks. An export then opened on a black frame,
+ * or on a trimmed-away one.
+ *
+ * They ask the element, and not `requestVideoFrameCallback` as
+ * `armPresentedFrame` does. The export's element goes on to play, and where a
+ * callback was asked for, Chromium held its picture for 0.2 s about a second
+ * later, in every clip (measured for #1513; 0.045 s at most without).
+ *
+ * After a load: resolves once drawing the element paints its first picture.
+ */
+export const firstPicture = async (element: HTMLMediaElement): Promise<void> => {
+  if (saysItsPicture(element) && !hasPlayed(element)) await untilOn(() => paintsPicture(element))
+}
+
+/** A picture that began this long (seconds) before the time sought, at most, is the sought one: a frame at 30 a second. */
+const SAME_PICTURE = 0.034
+
+/**
+ * After a seek to `sought` (see `firstPicture`). Call it right before the
+ * seek, and what it returns once `seeked` has fired: that resolves once the
+ * element shows another picture than before.
+ *
+ * Where that was the picture due at `sought` already, no other one comes. It
+ * is not waited for if it began a moment before, as where a clip was split in
+ * two. One from longer before can be that too: a screen recording's stands for
+ * as long as nothing moves. So that is waited for, for 60 ms in vain, only
+ * where the element has not played yet. Where it has, it is the picture that
+ * the export has just drawn, and a frame more of it does less harm than a gap
+ * at each such cut.
+ */
+export const nextPicture = (element: HTMLMediaElement, sought: number): (() => Promise<void>) => {
+  if (!saysItsPicture(element)) return () => Promise.resolve()
+  const before = pictureTime(element)
+  const canBeSought = before !== null && before <= sought && (hasPlayed(element) || sought - before <= SAME_PICTURE)
+  return () => untilOn(() => canBeSought || ![null, before].includes(pictureTime(element)))
 }

@@ -4198,6 +4198,7 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
       src: { get: () => src, set: (value: string) => { src = value; from = 0; since = null; later('loadedmetadata') } },
       currentSrc: { get: () => src },
       currentTime: {
+        configurable: true,
         get: time,
         set: (value: number) => {
           stoodAt.push(value)
@@ -4209,7 +4210,7 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
       play: { value: () => { since ??= now(); return Promise.resolve() } },
       pause: { value: () => { from = time(); since = null } },
       load: { value: () => {} },
-      tag: { get: () => `live at ${time().toFixed(2)}` },
+      tag: { configurable: true, get: () => `live at ${time().toFixed(2)}` },
     })
     return element
   }
@@ -4218,7 +4219,7 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
    * Exports `timeline`, the page answering at each of `ticks` (ms from the
    * first one asked for in its entry), and returns what each frame drew.
    */
-  const framesAt = async (timeline: TimelineState, ticks: number[], range?: { start: number; end: number }) => {
+  const framesAt = async (timeline: TimelineState, ticks: number[], range?: { start: number; end: number }, make = fakeClip) => {
     let now = 0
     vi.spyOn(performance, 'now').mockImplementation(() => now)
     const waiting: (() => void)[] = []
@@ -4229,6 +4230,8 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
       if (!contexts.has(this)) {
         const made = fakeComposerContext()
         made.context.fillText = (text: string) => made.ops.push(`text(${text})`)
+        // Whether drawing an element paints anything (`firstPicture`): it does.
+        Object.assign(made.context, { getImageData: () => ({ data: [0, 0, 0, 255] }) })
         // A canvas is named by what was last drawn on it, so a copy of a
         // clip's picture still says which second it is of.
         const draw = made.context.drawImage as (...args: unknown[]) => void
@@ -4248,7 +4251,7 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
     }
     const exported = exportTimeline(timeline, {
       range,
-      createVideo: () => fakeClip(() => now),
+      createVideo: () => make(() => now),
       createImage: image,
       sink: {
         frame: (canvas: HTMLCanvasElement, time: number) => {
@@ -4400,6 +4403,64 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
       shows(0)
       // Set at 0.99 s, where the picture on show is the one from 0.967 s.
       expect(await coveredAt('clip', 0.99, 2, [900, 933, 967, 1000])).toEqual([967, 1000])
+    })
+  })
+
+  describe('the first picture of a clip, in a browser where it comes on after `seeked` (Chromium, #1513)', () => {
+    /** The picture on show, in source seconds: the one from before a seek until it is presented. */
+    let shows = 0
+    /** Runs right after the browser has been asked `asks.left` more times which picture that is. */
+    let asks = { left: Infinity, then: () => {} }
+    beforeEach(() => {
+      shows = 0
+      asks = { left: Infinity, then: () => {} }
+      vi.stubGlobal('VideoFrame', class {
+        timestamp = shows * 1_000_000
+        constructor() {
+          if (--asks.left === 0) asks.then()
+        }
+        close() {}
+      })
+    })
+    /** `fakeClip`, with a picture of its own that a seek brings on `late` ms after it. */
+    const lateClip = (late: number) => (now: () => number) => {
+      const element = fakeClip(now)
+      const clock = Object.getOwnPropertyDescriptor(element, 'currentTime')!
+      Object.defineProperties(element, {
+        currentTime: {
+          get: () => clock.get!.call(element),
+          set: (value: number) => {
+            clock.set!.call(element, value)
+            setTimeout(() => (shows = value), late)
+          },
+        },
+        tag: { get: () => `live at ${shows.toFixed(2)}` },
+      })
+      return element
+    }
+    const from = (inPoint: number) => ({ ...clip('a', inPoint + 1), inPoint, redactions: undefined })
+
+    it('is not drawn before it is on', async () => {
+      const frames = await framesAt(sequence([from(2)]), [1150], undefined, lateClip(20))
+      expect(live(frames[0])).toBe('2.00')
+    })
+
+    // Close to its end a clip is drawn in another way (`pictureNearEnd`).
+    it.each([[3], [5]])('is drawn with the redactions of that very picture, in a clip that ends at %i s', async (outPoint) => {
+      // A hidden tab does not wait, so the export draws what is on, the picture
+      // from 0 s. The sought one, from inside the region, comes on just after
+      // the browser was asked for that draw: before and after it is copied.
+      vi.spyOn(document, 'hidden', 'get').mockReturnValue(true)
+      asks.then = () => { shows = 2 }
+      const redacted = { ...from(2.4), outPoint, redactions: [{ ...redactedFor(2.2)[0], start: 2 }] }
+      const frames = await framesAt(sequence([redacted]), [(outPoint - 2.4) * 1000 + 50], undefined, (now) => {
+        const element = lateClip(1e6)(now)
+        element.addEventListener('seeked', () => { asks.left = 2 }, { once: true })
+        return element
+      })
+      expect(shows).toBe(2)
+      // Uncovered, so it has to be the one from 0 s, not the one from 2 s.
+      expect([live(frames[0]), covered(frames[0])]).toEqual(['0.00', false])
     })
   })
 
