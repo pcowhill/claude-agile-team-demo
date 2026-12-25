@@ -1,0 +1,163 @@
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
+import { expect, test } from '@playwright/test'
+import type { Page } from '@playwright/test'
+import { scanExportedFrames } from './decodedFrame'
+import { holdSeeks, seeksHeld } from './holdSeeks'
+import { heardIn } from './previewSound'
+import { ADD_PROGRESS_BAR, chooseFromAddMenu } from './timelineMenu'
+import { chooseEffect } from './timelineRowMenu'
+
+/**
+ * An export from clip to clip, with every kind of clip (#1555). Each fix of
+ * how an export goes from one clip to the next was right for the clips it was
+ * tested with, and wrong for another kind: one without sound, one whose sound
+ * ends first, one that plays where an earlier clip of its file has played, or
+ * one in a video with a speed segment.
+ *
+ * So every video here is four clips of one file: a cut, a transition, and a
+ * second transition, whose clip comes in on the element that played the
+ * second clip. What is checked in it holds whatever the clips are.
+ *
+ * To add a kind of clip, make its file as below and name it in FILES.
+ */
+
+/**
+ * The files have four stretches to keep, CLIPS, with 0.8 s before, between and
+ * after them to trim away. What is trimmed away is red, with a tone of
+ * 2600 Hz. What is kept has green only, a step more in each stretch, and a
+ * tone of its own. A stretch's tone begins 0.1 s before its picture and ends
+ * 0.15 s after it, as Firefox stops a sound up to 0.11 s late anywhere
+ * (#1546).
+ *
+ *   green='60*between(N,24,53)+120*between(N,78,113)+180*between(N,138,179)+240*between(N,204,275)'
+ *   tone='500*between(t,0.7,1.95)+900*between(t,2.5,3.95)+1300*between(t,4.5,6.15)+1700*between(t,6.7,9.35)'
+ *   ffmpeg -f lavfi -i "color=black:size=320x180:rate=30:duration=10,format=gbrp,geq=r='255*not($green)':g='$green':b=0"
+ *     -f lavfi -i "aevalsrc='0.3*sin(2*PI*t*($tone+2600*not($tone)))':s=48000:d=10"
+ *     -c:v libvpx -b:v 60k -g 30 -auto-alt-ref 0 -c:a libopus -b:a 24k joins.webm
+ *
+ * `joins-silent.webm` is that without the second input. With
+ * `-af atrim=end=5.3` it is `joins-sound-ends-first.webm`, whose sound ends
+ * 0.7 s into the third clip.
+ */
+const FILES = [
+  { kind: 'with sound', name: 'joins.webm', heard: 4 },
+  { kind: 'without sound', name: 'joins-silent.webm', heard: 0 },
+  { kind: 'whose sound ends before the picture', name: 'joins-sound-ends-first.webm', heard: 2 },
+] as const
+/**
+ * The last one goes on for 1.8 s after its transition: a clip whose clock
+ * stopped in Firefox did so more than a second later (#1544).
+ */
+const CLIPS = [
+  { from: 0.8, to: 1.8 },
+  { from: 2.6, to: 3.8 },
+  { from: 4.6, to: 6 },
+  { from: 6.8, to: 9.2 },
+] as const
+const TONES = [500, 900, 1300, 1700]
+const TRIMMED_TONE = 2600
+const TRANSITION = 0.6
+
+const SEEKS = [
+  { how: 'that seek at once', ms: 0 },
+  // Its clip lands while the transition lasts, behind its place.
+  { how: 'that take 0.2 s to seek', ms: 200 },
+  // Its clip lands after the transition's end.
+  { how: 'that take 0.8 s to seek', ms: 800 },
+] as const
+
+const setField = async (page: Page, name: string, value: number) => {
+  const field = page.getByRole('spinbutton', { name, exact: true })
+  await field.fill(value.toFixed(1))
+  await field.blur()
+}
+
+/** The four clips, and a progress bar. Returns how long the video is, in seconds. */
+async function build(page: Page, name: string, speed: boolean): Promise<number> {
+  await page.goto('./')
+  await page.getByRole('heading', { name: 'Browser Video Editor' }).click()
+  await page.getByTestId('clip-file-input').setInputFiles([
+    { name, mimeType: 'video/webm', buffer: await readFile(join('e2e', 'fixtures', name)) },
+  ])
+  for (const [index, { from, to }] of CLIPS.entries()) {
+    await page.getByRole('button', { name: `Add ${name} to timeline` }).click()
+    await setField(page, `Trim out point of ${name} at position ${index + 1} in seconds`, to)
+    await setField(page, `Trim in point of ${name} at position ${index + 1} in seconds`, from)
+  }
+  for (const position of [2, 3]) {
+    const between = `between position ${position} and ${position + 1}`
+    await page.getByRole('button', { name: `Add transition ${between}` }).click()
+    await setField(page, `Transition duration ${between} in seconds`, TRANSITION)
+  }
+  if (speed) {
+    // In Firefox, one anywhere has all of the clips' sound come through
+    // elements of their own (#611).
+    const row = `${name} at position 4`
+    await chooseEffect(page, row, 'Speed segment')
+    await setField(page, `Speed segment 1 factor of ${row}`, 2)
+    await setField(page, `Speed segment 1 end of ${row} in seconds`, 1.4)
+    await setField(page, `Speed segment 1 start of ${row} in seconds`, 1)
+  }
+  // It is as full as the video has got, so it says what the time is in each frame.
+  await chooseFromAddMenu(page, ADD_PROGRESS_BAR)
+  await setField(page, 'Progress bar thickness (percent of frame height)', 5)
+  const total = speed ? 4.6 : 4.8
+  const slider = page.getByRole('slider', { name: 'Seek within sequence' })
+  await expect.poll(async () => Number(await slider.getAttribute('max'))).toBeCloseTo(total, 3)
+  return total
+}
+
+/** By how much each value is under the highest one before it, at most. */
+const furthestBack = (values: number[]) => {
+  let highest = -Infinity
+  return Math.max(...values.map((value) => (highest = Math.max(highest, value)) - value))
+}
+
+for (const { kind, name, heard } of FILES) {
+  for (const speed of [false, true]) {
+    for (const { how, ms } of SEEKS) {
+      test(`clips ${kind} ${how} follow one another in an export${speed ? ', with a speed segment' : ''} (#1555)`, async ({ page }) => {
+        test.setTimeout(90_000)
+        const total = await build(page, name, speed)
+        if (ms > 0) await holdSeeks(page, ms)
+        const download = page.waitForEvent('download', { timeout: 40_000 }).catch(() => null)
+        await page.getByRole('button', { name: 'Export Project…' }).click()
+        await page.getByRole('button', { name: 'Export', exact: true }).click()
+        const ended = await download
+        expect(ended, 'the file of the export, which ends').not.toBeNull()
+        const file = await readFile(await ended!.path())
+        if (ms > 0) expect(await seeksHeld(page)).toBeGreaterThan(2)
+
+        const { duration, frames } = await scanExportedFrames(page, file, {
+          picture: { x: 0.1, y: 0.1, width: 0.8, height: 0.7 },
+          bar: { x: 0, y: 0.97, width: 1, height: 0.02 },
+        }, 1 / 60)
+        const red = frames.map(({ bands: { picture } }) => picture.r)
+        const green = frames.map(({ bands: { picture } }) => picture.g)
+        const times = frames.map(({ bands: { bar } }) => (bar.b / 255) * total)
+        const sounds = await heardIn(page, file, [[TRIMMED_TONE], ...TONES.map((hz) => [hz])])
+        const [trimmed, ...clips] = sounds.map((heard) => heard.filter((at) => at === 0).length * 0.01)
+
+        // Soft, so that a fault does not hide another.
+        // The whole video, and no more than a wait for each of the four clips.
+        // Firefox takes up to 0.1 s longer for each (#1533).
+        expect.soft(duration).toBeGreaterThan(total - 0.2)
+        expect.soft(duration).toBeLessThan(total + 4 * (ms / 1000) + 1)
+        expect.soft(times.at(-1)).toBeGreaterThan(total - 0.2)
+        // Exactly 0. One level of the bar's colour is 0.02 s.
+        expect.soft(furthestBack(times), `the time in each frame: ${times.map((time) => time.toFixed(2)).join(' ')}`).toBeLessThan(0.03)
+        // Exactly 0, but for the codec. A crossfade only ever turns greener,
+        // so an earlier clip, or none, takes green away.
+        expect.soft(furthestBack(green), `green in each frame: ${green.map(Math.round).join(' ')}`).toBeLessThan(6)
+        expect.soft(Math.max(...red), `red in each frame, the parts trimmed away: ${red.map(Math.round).join(' ')}`).toBeLessThan(10)
+        // Exactly 0. In this one case Firefox can be up to 0.12 s over (#1558).
+        const ahead = test.info().project.name === 'firefox' && speed && ms === 200
+        expect.soft(trimmed, 'seconds of the tone that is trimmed away').toBeLessThanOrEqual(ahead ? 0.15 : 0)
+        for (const [index, seconds] of clips.entries()) {
+          if (index < heard) expect.soft(seconds, `seconds of the sound of clip ${index + 1}`).toBeGreaterThan(0.5)
+        }
+      })
+    }
+  }
+}

@@ -184,6 +184,30 @@ does. Do not write ADRs for trivial or easily reversed choices.
   session looking at something else (#1457 to #1480). The first test found
   an eleventh the day it was written: on a cropped clip, Glitch showed a
   line of the hidden picture, up to 102 of 255.
+- **A PR that changes how an export goes from one clip to the next runs the
+  test of every join** (#1555). That is any change to a cut, to a
+  transition's start or end, to the wait for a clip that is not ready, or to
+  how an element is cued, sought, started, stopped or given its rate or its
+  sound on the way. Most of what goes wrong there does so in Firefox, so the
+  author dispatches it on the branch before opening the PR:
+
+  ```sh
+  gh api -X POST repos/pcowhill/claude-agile-team-demo/actions/workflows/ci.yml/dispatches \
+    -f ref=<branch> -f 'inputs[playwright]=e2e/export-every-join.spec.ts --retries=0'
+  ```
+
+  It exports four clips of one file, over a cut and two transitions, for
+  every combination of a file (with sound, without, with sound that ends
+  first), a speed segment or none, and seeks that are quick or slow. It
+  checks what holds for all of them: the export ends, its time never goes
+  back, no earlier clip comes back, and nothing trimmed away is seen or
+  heard. **A fault found with a kind of clip that it does not have adds that
+  kind to it.** Where the product still fails it, the test names the issue,
+  and the PR that fixes that issue takes the allowance out. On 2026-12-25,
+  four of six PRs in a row that changed this were right for the clips they
+  were tested with and wrong for another kind. One of them was merged, and
+  for 4 h 41 min a Firefox export into a clip without sound could hang
+  (#1544).
 - Never state that tests passed unless they were actually run (locally or in
   CI). Report failures honestly.
 - **The author runs the browser specs the change touches; CI runs the
