@@ -96,7 +96,7 @@ import type { OverlayShadow } from '../lib/overlayShadow'
 import type { VideoOverlay } from '../lib/videoOverlay'
 import type { RedactablePicture, RedactionRegion } from '../lib/redaction'
 import { createSourceRedactor, drawRedactions } from '../lib/redaction'
-import { createPictureClock, createPictureSpans } from '../lib/pictureTime'
+import { createPictureClock, createPictureSpans, shownTime } from '../lib/pictureTime'
 import type { PictureSpan } from '../lib/pictureTime'
 import type { SpotlightRegion } from '../lib/spotlight'
 import { drawSpotlights } from '../lib/spotlight'
@@ -482,7 +482,7 @@ interface PreviewFilterMedia {
 
 /**
  * A media element's style under a canvas that draws its picture (a
- * pixelate's, #871, #872, or `RedactedPicture`'s, #1479, #1460): hidden, and
+ * pixelate's, #871, #872, or `CanvasPicture`'s, #1479, #1460): hidden, and
  * unfiltered, since the canvas draws the picture with its colour
  * adjustments and the look's other filters. It still plays, and the canvas
  * and the region overlays sample it.
@@ -680,18 +680,20 @@ function TextureLayerCanvas({ layer, aspect }: { layer: TextureLayer; aspect: nu
 }
 
 /**
- * Whether a layer's picture is drawn by `RedactedPicture`: it has a redaction,
- * and it is a video (#1460) or has a look that filters it (#1479). While a
- * pixelate canvas draws the picture (`pixelated`), that one redacts what it
- * samples.
+ * Whether a layer's picture is drawn by `CanvasPicture`: it has a redaction,
+ * and it is a video (#1460) or has a look that filters it (#1479), or it is
+ * cropped and has such a look (#1482). While a pixelate canvas draws the
+ * picture (`pixelated`), that one redacts and crops what it samples.
  */
-function needsRedactedPicture(
+function needsCanvasPicture(
   look: PictureLook,
-  regions: readonly RedactionRegion[] | undefined,
+  { crop, redactions }: Pick<TimelineEntry, 'crop' | 'redactions'>,
   pixelated: boolean,
   still: boolean,
 ): boolean {
-  return (!still || look.filters.length > 0) && !pixelated && (regions ?? []).length > 0
+  if (pixelated) return false
+  const filtered = look.filters.length > 0
+  return (filtered && crop !== undefined) || ((filtered || !still) && (redactions ?? []).length > 0)
 }
 
 /**
@@ -711,12 +713,21 @@ const readPictureClock = createPictureClock()
 const readPictureSpans = createPictureSpans()
 
 /**
- * The longest side a playing video's picture is copied at for its
- * redactions. A larger one is copied smaller, since the copies are what costs:
- * at 3840 × 2160, in Chromium without a GPU, the page made 22 frames a second
- * so, 16 with whole copies, and 60 without any. A paused one is copied whole.
+ * The longest side a playing video's picture is copied at (`CanvasPicture`).
+ * A larger one is copied smaller, since the copies are what costs: at 3840 ×
+ * 2160, in Chromium without a GPU, the page made 22 frames a second so, 16
+ * with whole copies, and 60 without any.
  */
 const PLAYING_COPY_SIDE = 1920
+/** The same for a still or a paused video, as in `createSourceRedactor`. */
+const STANDING_COPY_SIDE = 4096
+
+/** The size at which a layer's picture, `width` × `height`, is copied. */
+function previewCopySize(source: HTMLVideoElement | HTMLImageElement, { width, height }: SourceDimensions): SourceDimensions {
+  const longest = source instanceof HTMLVideoElement && !source.paused ? PLAYING_COPY_SIDE : STANDING_COPY_SIDE
+  const scale = Math.min(1, longest / Math.max(width, height))
+  return { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) }
+}
 
 /** What `createPreviewRedactor` needs to know of a layer. */
 interface PreviewRedactions {
@@ -743,8 +754,7 @@ function createPreviewRedactor() {
     if (!(source instanceof HTMLVideoElement) || (regions ?? []).length === 0) {
       return redact({ source, width, height }, { regions, sourceTime: at })
     }
-    const scale = source.paused ? 1 : Math.min(1, PLAYING_COPY_SIDE / Math.max(width, height))
-    const picture = { width: Math.max(1, Math.round(width * scale)), height: Math.max(1, Math.round(height * scale)) }
+    const picture = previewCopySize(source, { width, height })
     copy ??= document.createElement('canvas')
     const canvas = copy
     if (canvas.width !== picture.width) canvas.width = picture.width
@@ -760,10 +770,10 @@ function createPreviewRedactor() {
 }
 
 /**
- * A media element's picture with its redactions already on it, as a canvas
- * in the hidden element's place, with the element's own box, transforms and
- * `filter`. Two things need it, and `RegionOverlay` still draws above it, so
- * the region itself stays sharp:
+ * A media element's picture with its redactions already on it, and only what
+ * its crop keeps, as a canvas in the hidden element's place. It is styled as
+ * the element would be without a crop. Three things need it, and
+ * `RegionOverlay` still draws above it, so a region itself stays sharp:
  *
  * - **A playing video** (#1460). The browser puts its next picture on the
  *   screen whenever it is due, and a canvas over it only follows on the
@@ -773,11 +783,16 @@ function createPreviewRedactor() {
  * - **The look's filters** (#1479). A filter can move what a region hides
  *   out beside it, as Glitch's tears do, and `RegionOverlay` only covers
  *   where the region lies. The export gives its filters the same copy.
+ * - **The look's filters on a cropped picture** (#1482). CSS filters an
+ *   element before it clips it, so an effect brought what the crop cut away
+ *   back in at the crop's edge. Here it is not there to be moved, as in the
+ *   export.
  *
  * Painted before it is first shown, so that no frame lacks the picture.
  */
-function RedactedPicture({
+function CanvasPicture({
   sourceRef,
+  crop,
   regions,
   sourceTime,
   outPoint,
@@ -785,21 +800,24 @@ function RedactedPicture({
   testId,
 }: {
   sourceRef: RefObject<HTMLVideoElement | HTMLImageElement | null>
+  crop: Crop | undefined
   regions: readonly RedactionRegion[] | undefined
   /** The element's own source time, for sources that do not clock themselves. */
   sourceTime: number
   /** Where the clip or the overlay ends in its source (`pictureTime`). */
   outPoint: number
-  /** The style the media element would have: its placement and its filter. */
+  /** The style the media element would have without its crop: its placement and its filter. */
   style: CSSProperties | undefined
   testId: string
 }) {
   const canvasRef = useRef<HTMLCanvasElement | null>(null)
   const redactRef = useRef<ReturnType<typeof createPreviewRedactor> | null>(null)
-  const drawRef = useRef({ regions, sourceTime, outPoint })
-  drawRef.current = { regions, sourceTime, outPoint }
+  const drawRef = useRef({ crop, regions, sourceTime, outPoint })
+  drawRef.current = { crop, regions, sourceTime, outPoint }
   useLayoutEffect(() => {
     let paintFrame = 0
+    /** What was last drawn, where no region is on it: the same again is not drawn twice. */
+    let drawn: { src: string; time: number; crop: Crop | undefined; width: number } | null = null
     const paint = () => {
       paintFrame = requestAnimationFrame(paint)
       const canvas = canvasRef.current
@@ -812,13 +830,21 @@ function RedactedPicture({
       if (width <= 0 || height <= 0) return
       const context = canvas.getContext('2d')
       if (context === null) return
-      const { regions, sourceTime, outPoint } = drawRef.current
+      const { crop, regions, sourceTime, outPoint } = drawRef.current
+      const bare = (regions ?? []).length === 0
+      const copied = previewCopySize(source, { width, height })
+      const src = source.currentSrc
+      // Null where the browser does not say which picture a video shows.
+      const time = isVideo ? shownTime(source) : 0
+      if (bare && drawn !== null && drawn.src === src && drawn.time === time && drawn.crop === crop && drawn.width === copied.width) return
+      drawn = bare && time !== null ? { src, time, crop, width: copied.width } : null
       redactRef.current ??= createPreviewRedactor()
       const picture = redactRef.current(source, { width, height }, { regions, sourceTime, outPoint })
-      if (canvas.width !== picture.width) canvas.width = picture.width
-      if (canvas.height !== picture.height) canvas.height = picture.height
-      context.clearRect(0, 0, picture.width, picture.height)
-      context.drawImage(picture.source, 0, 0, picture.width, picture.height)
+      const size = croppedDimensions(bare ? copied : picture, crop)
+      if (canvas.width !== size.width) canvas.width = size.width
+      if (canvas.height !== size.height) canvas.height = size.height
+      context.clearRect(0, 0, size.width, size.height)
+      drawLayerSource(context, picture.source, crop, picture.width, picture.height, { x: 0, y: 0, ...size })
     }
     paint()
     return () => cancelAnimationFrame(paintFrame)
@@ -3865,14 +3891,14 @@ export function PreviewPlayer({
       zoom,
       filterMedia(entry),
     )
-  /** That style on the entry's media element, which hides where a `RedactedPicture` draws it (#1479). */
+  /** That style on the entry's media element, which hides where a `CanvasPicture` draws it (#1479). */
   const entryMediaStyle = (entry: TimelineEntry | undefined, look: PictureLook, zoom: ZoomState) => {
     const style = entryPictureStyle(entry, look, zoom)
-    return needsRedactedPicture(
-      look, entry?.redactions, previewPixelateGrid(look, frame) !== null, entry !== undefined && isStillEntry(entry),
-    ) ? hiddenUnderCanvas(style) : style
+    return entry !== undefined && needsCanvasPicture(look, entry, previewPixelateGrid(look, frame) !== null, isStillEntry(entry))
+      ? hiddenUnderCanvas(style)
+      : style
   }
-  const entryRedactedPicture = (
+  const entryCanvasPicture = (
     entry: TimelineEntry,
     look: PictureLook,
     zoom: ZoomState,
@@ -3880,13 +3906,14 @@ export function PreviewPlayer({
     sourceTime: number,
     testId: string,
   ) =>
-    needsRedactedPicture(look, entry.redactions, previewPixelateGrid(look, frame) !== null, isStillEntry(entry)) ? (
-      <RedactedPicture
+    needsCanvasPicture(look, entry, previewPixelateGrid(look, frame) !== null, isStillEntry(entry)) ? (
+      <CanvasPicture
         sourceRef={sourceRef}
+        crop={entry.crop}
         regions={entry.redactions}
         sourceTime={sourceTime}
         outPoint={entry.outPoint}
-        style={entryPictureStyle(entry, look, zoom)}
+        style={entryPictureStyle({ ...entry, crop: undefined }, look, zoom)}
         testId={testId}
       />
     ) : null
@@ -3910,7 +3937,7 @@ export function PreviewPlayer({
           card: { className: 'preview-video preview-video-idle' },
           media: {},
           backdrop: null,
-          redactedPicture: null,
+          canvasPicture: null,
           pixelate: null,
           redactions: null,
           layers: null,
@@ -3930,11 +3957,11 @@ export function PreviewPlayer({
           <PictureLayers look={primaryLook} zoom={primaryZoom} aspect={previewAspect} testId="preview-picture-layers" />
         ),
         backdrop: entryBackdrop(location?.entry, slotVideoRef, location?.sourceTime),
-        redactedPicture:
+        canvasPicture:
           location === null
             ? null
-            : entryRedactedPicture(
-                location.entry, primaryLook, primaryZoom, slotVideoRef, location.sourceTime, 'preview-redacted-picture',
+            : entryCanvasPicture(
+                location.entry, primaryLook, primaryZoom, slotVideoRef, location.sourceTime, 'preview-canvas-picture',
               ),
         pixelate:
           location === null ? null : (
@@ -3989,9 +4016,9 @@ export function PreviewPlayer({
         />
       ) : null,
       backdrop: videoOverlap ? entryBackdrop(overlap.entry, slotVideoRef, overlap.sourceTime) : null,
-      redactedPicture: videoOverlap
-        ? entryRedactedPicture(
-            overlap.entry, incomingLook, incomingZoom, slotVideoRef, overlap.sourceTime, 'preview-redacted-picture-incoming',
+      canvasPicture: videoOverlap
+        ? entryCanvasPicture(
+            overlap.entry, incomingLook, incomingZoom, slotVideoRef, overlap.sourceTime, 'preview-canvas-picture-incoming',
           )
         : null,
       pixelate: videoOverlap ? (
@@ -4076,7 +4103,7 @@ export function PreviewPlayer({
               <div {...slotA.card}>
                 {slotA.backdrop}
                 <video ref={videoARef} playsInline preload="auto" className="preview-media" {...slotA.media} />
-                {slotA.redactedPicture}
+                {slotA.canvasPicture}
                 {slotA.pixelate}
                 {slotA.redactions}
                 {slotA.layers}
@@ -4084,7 +4111,7 @@ export function PreviewPlayer({
               <div {...slotB.card}>
                 {slotB.backdrop}
                 <video ref={videoBRef} playsInline preload="auto" className="preview-media" {...slotB.media} />
-                {slotB.redactedPicture}
+                {slotB.canvasPicture}
                 {slotB.pixelate}
                 {slotB.redactions}
                 {slotB.layers}
@@ -4128,8 +4155,8 @@ export function PreviewPlayer({
                       src={location.entry.url}
                       style={entryMediaStyle(location.entry, primaryLook, primaryZoom)}
                     />
-                    {entryRedactedPicture(
-                      location.entry, primaryLook, primaryZoom, stillImageRef, location.sourceTime, 'preview-redacted-picture',
+                    {entryCanvasPicture(
+                      location.entry, primaryLook, primaryZoom, stillImageRef, location.sourceTime, 'preview-canvas-picture',
                     )}
                     <PixelateLayer
                       sourceRef={stillImageRef}
@@ -4196,9 +4223,9 @@ export function PreviewPlayer({
                       src={overlap.entry.url}
                       style={entryMediaStyle(overlap.entry, incomingLook, incomingZoom)}
                     />
-                    {entryRedactedPicture(
+                    {entryCanvasPicture(
                       overlap.entry, incomingLook, incomingZoom, stillIncomingImageRef, overlap.sourceTime,
-                      'preview-redacted-picture-incoming',
+                      'preview-canvas-picture-incoming',
                     )}
                     <PixelateLayer
                       sourceRef={stillIncomingImageRef}
@@ -4288,8 +4315,17 @@ export function PreviewPlayer({
                 // Their card is the outline: `overlayLookStyles` says how
                 // the preview draws them on it.
                 const look = overlayPictureLookAt(overlay, drawnTime, overlayTime)
+                // Pixelate (#872, step 3b(ii)): `OverlayPixelateLayer`'s
+                // canvas draws the picture, with its colour adjustments and
+                // every other filter, so the element is hidden under it
+                // and filters nothing, as an entry's is.
+                const pixelate = overlayPixelateGeometry(look, overlay, outline, overlayZoom, frame)
+                // Or `CanvasPicture` draws it, where an entry's would be:
+                // already cropped, so the styles for it have no crop.
+                const onCanvas = active && needsCanvasPicture(look, overlay, pixelate !== null, isImageOverlay(overlay))
+                const styledCrop = onCanvas ? undefined : overlay.crop
                 const overlayCrop = cropPlacementFor(
-                  overlay.crop,
+                  styledCrop,
                   overlay.orientation,
                   cardAspect,
                   sourceAspectOf(overlay.url),
@@ -4305,25 +4341,17 @@ export function PreviewPlayer({
                   },
                 })
                 const cardClipPath = clipPath ?? lookStyles.clipPath
-                // Pixelate (#872, step 3b(ii)): `OverlayPixelateLayer`'s
-                // canvas draws the picture, with its colour adjustments and
-                // every other filter, so the element is hidden under it
-                // and filters nothing, as an entry's is.
-                const pixelate = overlayPixelateGeometry(look, overlay, outline, overlayZoom, frame)
                 const pictureStyle = withColorFilter(
                   croppedOrientedMediaStyle(
-                    overlay.crop,
+                    styledCrop,
                     overlay.orientation,
                     cardAspect,
                     sourceAspectOf(overlay.url),
                   ),
                   overlay.colorAdjustments,
                 )
-                // With a redaction under a filter, `RedactedPicture` draws
-                // the picture (#1479), as an entry's.
-                const redacted = active && needsRedactedPicture(look, overlay.redactions, pixelate !== null, isImageOverlay(overlay))
                 const mediaStyle =
-                  pixelate !== null || redacted
+                  pixelate !== null || onCanvas
                     ? hiddenUnderCanvas(pictureStyle)
                     : withLookFilter(pictureStyle, lookStyles.filter)
                 const border = overlay.border
@@ -4390,14 +4418,15 @@ export function PreviewPlayer({
                           style={mediaStyle}
                         />
                       )}
-                      {redacted && (
-                        <RedactedPicture
+                      {onCanvas && (
+                        <CanvasPicture
                           sourceRef={overlayMediaRef(overlay.id)}
+                          crop={overlay.crop}
                           regions={overlay.redactions}
                           sourceTime={overlayTime}
                           outPoint={overlay.outPoint}
                           style={withLookFilter(pictureStyle, lookStyles.filter)}
-                          testId={`preview-overlay-redacted-picture-${index}`}
+                          testId={`preview-overlay-canvas-picture-${index}`}
                         />
                       )}
                       {active && pixelate !== null && (
