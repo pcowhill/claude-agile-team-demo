@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { chooseClipAction } from './clipMenu'
 import { ADD_SLATE, chooseFromAddMenu } from './timelineMenu'
@@ -93,6 +95,27 @@ test('an overlay renders at its rectangle within the frame, only during its wind
   // Past its window (the ~1.5s clip on the 5s slate) the element hides.
   await page.getByRole('slider', { name: 'Seek within sequence' }).fill('4')
   await expect(overlay).toBeHidden()
+})
+
+test('a paused overlay follows every step of the playhead, as the clip under it does (#1491)', async ({ page }) => {
+  await page.goto('./')
+  const name = 'trim-colours.webm'
+  const buffer = await readFile(join('e2e', 'fixtures', name))
+  await page.getByTestId('clip-file-input').setInputFiles([{ name, mimeType: 'video/webm', buffer }])
+  await page.getByRole('button', { name: `Add ${name} to timeline` }).click()
+  await chooseClipAction(page, name, 'Add as overlay')
+  // Both begin at 0 s, so both stand where the playhead does. It stayed on 1.9
+  // until the playhead was 0.25 s away.
+  const seek = page.getByRole('slider', { name: 'Seek within sequence' })
+  for (const time of ['1.9', '1.95', '2', '2.05', '2.1', '2.14', '2.16', '2.2', '2.19']) {
+    await seek.fill(time)
+    await expect.poll(() => page.evaluate(() =>
+      ['preview-video', 'preview-overlay-0'].map((id) => {
+        const video = document.querySelector<HTMLVideoElement>(`[data-testid="${id}"]`)!
+        return video.seeking ? 'seeking' : video.currentTime.toFixed(2)
+      }),
+    ), { message: `the clip and the overlay, at ${time} s` }).toEqual([Number(time).toFixed(2), Number(time).toFixed(2)])
+  }
 })
 
 test('the frame takes the export aspect from the base sources, pinning overlays to it (#176)', async ({

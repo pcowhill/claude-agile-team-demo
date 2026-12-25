@@ -1617,6 +1617,22 @@ describe('overlay video layers (#145)', () => {
     expect(playedElements()).toHaveLength(0)
   })
 
+  it('follows the playhead by any step while paused, and keeps its tolerance while it plays (#1491)', () => {
+    render(<PreviewPlayer timeline={withOverlays} />)
+    seekTo('2.5')
+    for (const [time, source] of [['2.55', 1.55], ['2.6', 1.6], ['2.59', 1.59]] as const) {
+      seekTo(time)
+      expect(overlayElement(0).currentTime).toBeCloseTo(source, 9)
+    }
+    fireEvent.click(screen.getByRole('button', { name: 'Play preview' }))
+    // The clip stands at 2.59 s, and the overlay is 0.2 s ahead of it: not sought.
+    ;(screen.getByTestId('preview-video') as HTMLVideoElement).currentTime = 2.59
+    overlayElement(0).currentTime = 1.79
+    act(() => frames.at(-1)!(performance.now()))
+    expect(overlayElement(0).paused).toBe(false)
+    expect(overlayElement(0).currentTime).toBe(1.79)
+  })
+
   it('honors the overlay volume and mute in the mixed audio', () => {
     const withGain: TimelineState = {
       entries: [baseEntry],
