@@ -86,6 +86,14 @@ describe('createPictureClock on a page that is held up (#1505)', () => {
     expect(lastOf(reads)).toBeLessThan(2.1)
   })
 
+  it('does so where the page was held up for less than that, two frames before', () => {
+    // As above (run 51762134690): 1.996 s at most, and the picture from 2.000 s.
+    expect(lastOf([
+      [8165, 1.72], [8178, 1.72], [8209, 1.812], [8224, 1.812], [8255, 1.852], [8263, 1.852], [8304, 1.852],
+      [8322, 1.852], [8354, 1.893], [8375, 1.893],
+    ])).toBeCloseTo(2.059, 9)
+  })
+
   it('does not run ahead of a clock that stood still or went back, once the page keeps up', () => {
     // It stood for 0.3 s while the page went on.
     const stood = Array.from({ length: 20 }, (_, index) => [1000 + index * 16, 2] as const)

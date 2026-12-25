@@ -135,13 +135,16 @@ export function shownTime(element: HTMLVideoElement): number | null {
 }
 
 /**
- * A page that did not read an element for this long (ms) was held up, and for
- * longer than the most it was not being read. What was waiting then may still
- * wait in the first frame after, which can read the element more than once.
+ * A page that did not read an element for this long (ms) was held up: a frame
+ * and a half, at 60 a second.
  */
-const HELD_UP_MS = 50
-const MOST_HELD_UP_MS = 500
-const FIRST_FRAME_MS = 16
+const HELD_UP_MS = 25
+/**
+ * For how long (ms) after that a new `currentTime` can be an old one, and by
+ * how much. In Firefox one had waited for 60 ms, over two frames of the page
+ * (#1505, CI run 51762134690).
+ */
+const OLD_BY_MS = 100
 
 /**
  * Reads the latest source time an element's picture can have, for a browser
@@ -152,15 +155,14 @@ const FIRST_FRAME_MS = 16
  * busy page can find the new value already old.
  *
  * It can be older than that read, too (#1505). Firefox tells the page of the
- * time in a task, and on a page that was held up the first frame after can
- * come before that task, and still find the value before. So the next value
- * counts from as early as the page was held up, unless the wall clock and the
- * value before say that it is newer.
+ * time in a task, which on a page that is held up waits for a frame or two,
+ * and those still find the value before. So the next value there counts from
+ * where the value before puts it, if that is earlier.
  *
  * A paused element shows what its clock says, once a seek has landed.
  */
 export function createPictureClock(): (element: HTMLVideoElement) => number {
-  const seen = new WeakMap<HTMLVideoElement, { time: number; read: number; since: number; heldUp?: { from: number; to: number } }>()
+  const seen = new WeakMap<HTMLVideoElement, { time: number; read: number; since: number; heldUp?: number }>()
   return (element) => {
     const time = element.currentTime
     const now = performance.now()
@@ -168,17 +170,14 @@ export function createPictureClock(): (element: HTMLVideoElement) => number {
     const last = seen.get(element)
     let since = now
     if (last !== undefined && !element.paused) {
-      const waited = last.heldUp !== undefined && last.read - last.heldUp.to <= FIRST_FRAME_MS
-      const earliest = waited ? last.heldUp!.from : last.read
+      const wasHeldUp = last.heldUp !== undefined && last.read - last.heldUp <= OLD_BY_MS
       const steady = last.since + ((time - last.time) / rate) * 1000
       since = time === last.time ? last.since
         // Back is a seek, which the page made after the last read.
-        : time < last.time ? last.read
-          : Math.max(earliest, Math.min(last.read, steady))
+        : time < last.time || !wasHeldUp ? last.read
+          : Math.max(last.read - OLD_BY_MS, Math.min(last.read, steady))
     }
-    const heldUp = last !== undefined && now - last.read >= HELD_UP_MS
-      ? { from: Math.max(last.read, now - MOST_HELD_UP_MS), to: now }
-      : last?.heldUp
+    const heldUp = last !== undefined && now - last.read >= HELD_UP_MS ? now : last?.heldUp
     seen.set(element, { time, read: now, since, heldUp })
     if (element.seeking) return Infinity
     if (element.paused) return time
