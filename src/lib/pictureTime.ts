@@ -134,8 +134,14 @@ export function shownTime(element: HTMLVideoElement): number | null {
   return time !== null && isNear(element, time) ? time : null
 }
 
-/** The longest (ms) that `createPictureClock` takes a page to have been held up: past it, the element was not being read. */
+/**
+ * A page that did not read an element for this long (ms) was held up, and for
+ * longer than the most it was not being read. What was waiting then may still
+ * wait in the first frame after, which can read the element more than once.
+ */
+const HELD_UP_MS = 50
 const MOST_HELD_UP_MS = 500
+const FIRST_FRAME_MS = 16
 
 /**
  * Reads the latest source time an element's picture can have, for a browser
@@ -146,35 +152,33 @@ const MOST_HELD_UP_MS = 500
  * busy page can find the new value already old.
  *
  * It can be older than that read, too (#1505). Firefox tells the page of the
- * time in a task, and on a page that was held up that task waits its turn: a
- * read can still find the value before. So where the time has moved on by
- * less than the wall clock, it counts from as far before that read as the
- * page was held up just before it.
+ * time in a task, and on a page that was held up the first frame after can
+ * come before that task, and still find the value before. So the next value
+ * counts from as early as the page was held up, unless the wall clock and the
+ * value before say that it is newer.
  *
  * A paused element shows what its clock says, once a seek has landed.
  */
 export function createPictureClock(): (element: HTMLVideoElement) => number {
-  const seen = new WeakMap<HTMLVideoElement, { time: number; read: number; since: number; heldUp: number }>()
+  const seen = new WeakMap<HTMLVideoElement, { time: number; read: number; since: number; heldUp?: { from: number; to: number } }>()
   return (element) => {
     const time = element.currentTime
     const now = performance.now()
     const rate = element.playbackRate || 1
     const last = seen.get(element)
     let since = now
-    let heldUp = 0
-    if (last !== undefined) {
-      // The longest time between two reads, for as long again. One frame can
-      // read an element more than once, so the last two do not tell.
-      const gap = now - last.read
-      heldUp = Math.max(Math.min(gap, MOST_HELD_UP_MS), last.heldUp - gap)
-      if (!element.paused) {
-        const steady = last.since + ((time - last.time) / rate) * 1000
-        since = time === last.time ? last.since
-          // Back is a seek, which the page made after the last read.
-          : time < last.time ? last.read
-            : Math.max(last.read - last.heldUp, Math.min(last.read, steady))
-      }
+    if (last !== undefined && !element.paused) {
+      const waited = last.heldUp !== undefined && last.read - last.heldUp.to <= FIRST_FRAME_MS
+      const earliest = waited ? last.heldUp!.from : last.read
+      const steady = last.since + ((time - last.time) / rate) * 1000
+      since = time === last.time ? last.since
+        // Back is a seek, which the page made after the last read.
+        : time < last.time ? last.read
+          : Math.max(earliest, Math.min(last.read, steady))
     }
+    const heldUp = last !== undefined && now - last.read >= HELD_UP_MS
+      ? { from: Math.max(last.read, now - MOST_HELD_UP_MS), to: now }
+      : last?.heldUp
     seen.set(element, { time, read: now, since, heldUp })
     if (element.seeking) return Infinity
     if (element.paused) return time
@@ -204,7 +208,14 @@ export type PictureSpanReader = (element: HTMLVideoElement, clock: number, draw?
  * a saved frame as it does while the video plays.
  */
 export function createPictureSpans(): PictureSpanReader {
-  const seen = new WeakMap<HTMLVideoElement, { src: string; at: number; spans: PictureSpan[]; played?: number }>()
+  const seen = new WeakMap<HTMLVideoElement, {
+    src: string
+    at: number
+    spans: PictureSpan[]
+    /** During a seek: how far it had played on before it, and the pictures of this seek and of those it replaced. */
+    played?: number
+    sought?: Map<number, PictureSpan>
+  }>()
   const read: PictureSpanReader = (element, clock, draw) => {
     const now = performance.now()
     const time = element.currentTime
@@ -223,12 +234,15 @@ export function createPictureSpans(): PictureSpanReader {
       // It went on playing from the last read until, at the latest, now.
       last.played ??= since
       const { played } = last
+      // The seek can be over, and the element playing on, before the page is
+      // told: 0.3 s before, on one that was held up for as long. And another
+      // seek can come in between, whose picture is then not on yet (#1505).
+      const sought = (last.sought ??= new Map<number, PictureSpan>())
+      sought.set(time, { from: earliestPicture(element, time), to: time + (element.paused ? 0 : since) + PICTURE_LEAD })
       return [
         ...said,
         ...last.spans.map(({ from, to }) => ({ from, to: to + played })),
-        // The seek can be over, and the element playing on, before the page
-        // is told: 0.3 s before, on one that was held up for as long (#1505).
-        { from: earliestPicture(element, time), to: time + (element.paused ? 0 : since) + PICTURE_LEAD },
+        ...sought.values(),
       ]
     }
     const latest = element.seeking ? time + PICTURE_LEAD : element.paused ? time + PICTURE_STANDS : clock
