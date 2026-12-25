@@ -98,6 +98,45 @@ export async function tonesWebm(
   return Buffer.from(base64, 'base64')
 }
 
+/**
+ * For each of `sounds`, a list of tones, which of them is heard in each 40 ms
+ * window of a file, 10 ms apart: its place in the list, or -1 for none.
+ */
+export async function heardIn(page: Page, media: Buffer, sounds: number[][]): Promise<number[][]> {
+  return await page.evaluate(
+    async ({ base64, sounds }) => {
+      const bytes = Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))
+      const context = new AudioContext()
+      const buffer = await context.decodeAudioData(bytes.buffer)
+      await context.close()
+      const samples = buffer.getChannelData(0)
+      const rate = buffer.sampleRate
+      const size = Math.round(0.04 * rate)
+      const amplitude = (start: number, hz: number) => {
+        let re = 0
+        let im = 0
+        for (let index = 0; index < size; index++) {
+          const hann = 0.5 - 0.5 * Math.cos((2 * Math.PI * index) / size)
+          const phase = (2 * Math.PI * hz * index) / rate
+          re += hann * samples[start + index] * Math.cos(phase)
+          im += hann * samples[start + index] * Math.sin(phase)
+        }
+        return (4 * Math.hypot(re, im)) / size
+      }
+      return sounds.map((tones) => {
+        const heard: number[] = []
+        for (let start = 0; start + size <= samples.length; start += Math.round(0.01 * rate)) {
+          const amplitudes = tones.map((hz) => amplitude(start, hz))
+          const loudest = Math.max(...amplitudes)
+          heard.push(loudest < 0.05 ? -1 : amplitudes.indexOf(loudest))
+        }
+        return heard
+      })
+    },
+    { base64: media.toString('base64'), sounds },
+  )
+}
+
 /** Listens in on whatever the page sends to the speakers through Web Audio. Before `goto`. */
 export async function tapPreviewSound(page: Page): Promise<void> {
   await page.addInitScript(() => {
