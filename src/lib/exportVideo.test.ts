@@ -1530,6 +1530,19 @@ describe('syncIncomingReplay (#144)', () => {
     syncIncomingReplay(element, 2, { sourceTime: 1.6, rate: 2, hold: null }, 5)
     expect([element.paused, element.currentTime, element.playbackRate]).toEqual([false, 3.6, 2])
   })
+
+  it('seeks a clip that stops on a pause once, to where it stands if that is close enough (#1510)', () => {
+    let stands = 3.4
+    const seeks: number[] = []
+    const element = Object.defineProperty(
+      Object.assign(fakeTrackElement({ paused: false }), { playbackRate: 1 }),
+      'currentTime',
+      { get: () => stands, set: (value: number) => { seeks.push(value); stands = value } },
+    )
+    const held = { sourceTime: 1.5, rate: 1, hold: { outputStart: 1.5, outputEnd: 4 } }
+    for (let frame = 0; frame < 3; frame++) syncIncomingReplay(element, 2, held, 5)
+    expect(seeks).toEqual([3.4])
+  })
 })
 
 describe('syncOverlayReplay (#146)', () => {
@@ -1631,6 +1644,18 @@ describe('an overlay\'s speed segments and pauses in the export (#700)', () => {
     expect(element.pauseCalls).toBe(1)
     expect(element.paused).toBe(true)
     expect(element.currentTime).toBe(3)
+  })
+
+  it('seeks once as the pause begins, on its very instant too: Firefox would skip the pause without (#1510)', () => {
+    let stands = 3
+    const seeks: number[] = []
+    const element = Object.defineProperty(
+      Object.assign(fakeTrackElement({ paused: false }), { playbackRate: 2 }),
+      'currentTime',
+      { get: () => stands, set: (value: number) => { seeks.push(value); stands = value } },
+    )
+    for (const time of [3, 3.3, 3.6]) syncOverlayReplay(remapped, element, time)
+    expect(seeks).toEqual([3])
   })
 
   it('returns to 1× after the pause, and scales its drift tolerance with the rate', () => {
@@ -4190,6 +4215,7 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
     let from = 0
     let since: number | null = null
     let src = ''
+    let played = 0
     const time = () => from + (since === null ? 0 : Math.max(0, (now() - since) / 1000 - slow))
     const later = (name: string) => queueMicrotask(() => element.dispatchEvent(new Event(name)))
     Object.defineProperties(element, {
@@ -4198,7 +4224,7 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
       videoWidth: { get: () => 320 },
       videoHeight: { get: () => 180 },
       paused: { get: () => since === null },
-      src: { get: () => src, set: (value: string) => { src = value; from = 0; since = null; later('loadedmetadata') } },
+      src: { get: () => src, set: (value: string) => { src = value; from = 0; since = null; played = 0; later('loadedmetadata') } },
       currentSrc: { get: () => src },
       currentTime: {
         configurable: true,
@@ -4210,7 +4236,8 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
           later('seeked')
         },
       },
-      play: { value: () => { since ??= now(); return Promise.resolve() } },
+      play: { value: () => { since ??= now(); played = 1; return Promise.resolve() } },
+      played: { get: () => ({ length: played }) },
       pause: { value: () => { from = time(); since = null } },
       load: { value: () => {} },
       tag: { configurable: true, get: () => `live at ${time().toFixed(2)}` },
@@ -4481,6 +4508,16 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
     // It stands just inside the end: the picture at 1.00 s is trimmed away.
     expect(Number(live(frames[frames.length - 1]))).toBeLessThanOrEqual(1)
     expect(stoodAt[stoodAt.length - 1]).toBeCloseTo(0.999, 6)
+  })
+
+  it('a clip that stops right where it is to stand is seeked there all the same (#1510)', async () => {
+    const paused = { ...sequence([clip('a', 2)]), remaps: [{ id: 'p', entryId: 'a', kind: 'pause', at: 0.5, hold: 1 }] }
+    await framesAt(paused as unknown as TimelineState, [500, 800, 1200, 1600, 2500, 3100])
+    expect(stoodAt).toEqual([0.5])
+    stoodAt.length = 0
+    // The two halves of a clip with a photo between them: one element, paused while the photo shows.
+    await framesAt(sequence([clip('a', 1), still('b', 1), { ...clip('c', 2), inPoint: 1 }]), [500, 1000, 1150])
+    expect(stoodAt).toEqual([1])
   })
 
   it('a range that starts inside that pause opens covered, on the last picture before the end', async () => {
