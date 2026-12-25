@@ -1,15 +1,14 @@
 import type { Page } from '@playwright/test'
 
 /**
- * Holds every seek of the page's videos back for 1.3 s, until an export's
+ * Holds every seek of the page's videos back for `ms`, until an export's
  * recording stops. A long recording with few key frames can take longer to
  * seek than a transition lasts, and this stands for one without its size: the
  * element stands on the picture from before, and says that it is seeking.
  * Sound elements seek as they do.
  */
-export async function holdSeeks(page: Page) {
-  await page.evaluate(() => {
-    const SEEK_MS = 1300
+export async function holdSeeks(page: Page, ms = 1300) {
+  await page.evaluate((ms) => {
     const proto = HTMLMediaElement.prototype
     const property = (name: string) => Object.getOwnPropertyDescriptor(proto, name)!
     const [time, ready, seeking, paused] = ['currentTime', 'readyState', 'seeking', 'paused'].map(property)
@@ -37,7 +36,7 @@ export async function holdSeeks(page: Page) {
             held.delete(this)
             time.set!.call(this, value)
             if (goesOn) play.call(this).catch(() => {})
-          }, SEEK_MS) })
+          }, ms) })
         },
       },
       readyState: { ...ready, get() { return held.has(this) ? Math.min(ready.get!.call(this), HTMLMediaElement.HAVE_METADATA) : ready.get!.call(this) } },
@@ -55,7 +54,7 @@ export async function holdSeeks(page: Page) {
       if (seek === undefined) pause.call(this)
       else seek.plays = false
     }
-  })
+  }, ms)
 }
 
 /** How many seeks `holdSeeks` has held back. */
