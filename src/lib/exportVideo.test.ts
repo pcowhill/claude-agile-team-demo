@@ -52,12 +52,17 @@ import {
   zoomRect,
   zoomRectWithin,
 } from './exportVideo'
+import type { readUrlPictureTimes } from './filePictureTimes'
 import { TRANSITION_TYPES } from './timeline'
 import { transitionRegistry } from './transitionRender'
 import { activate as activateShapedWipes } from '../plugins/shapedWipes'
 import { activate as activatePatternTransitions } from '../plugins/patternTransitions'
 import type { OverlayReplayElement, RemapReplayState, TrackReplayElement } from './exportVideo'
 import type { AudioTrack, RemapEffect, TextOverlay, VideoOverlay } from './timeline'
+
+/** When the pictures of a file begin; none can be read here unless a test says so. */
+const readTimes = vi.fn<typeof readUrlPictureTimes>(() => Promise.resolve(null))
+vi.mock('./filePictureTimes', () => ({ readUrlPictureTimes: (url: string) => readTimes(url) }))
 import {
   audioTrackGainAt,
   duckFactorAt,
@@ -4219,7 +4224,7 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
     const time = () => from + (since === null ? 0 : Math.max(0, (now() - since) / 1000 - slow))
     const later = (name: string) => queueMicrotask(() => element.dispatchEvent(new Event(name)))
     Object.defineProperties(element, {
-      readyState: { get: () => HTMLMediaElement.HAVE_ENOUGH_DATA },
+      readyState: { configurable: true, get: () => HTMLMediaElement.HAVE_ENOUGH_DATA },
       duration: { get: () => 6 },
       videoWidth: { get: () => 320 },
       videoHeight: { get: () => 180 },
@@ -4265,7 +4270,11 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
         // A canvas is named by what was last drawn on it, so a copy of a
         // clip's picture still says which second it is of.
         const draw = made.context.drawImage as (...args: unknown[]) => void
+        Object.assign(made.context, { canvas: this })
         made.context.drawImage = (source: unknown, ...args: unknown[]) => {
+          // A card composed on a canvas of its own says whether it is covered.
+          const card = contexts.get(source)?.ops.splice(0) ?? []
+          if (card.some((op) => op.startsWith(`fill(${REDACTION}`))) Object.assign(source as object, { tag: `${(source as { tag?: string }).tag}, covered` })
           Object.assign(this, { tag: (source as { tag?: string }).tag })
           return draw(source, ...args)
         }
@@ -4534,6 +4543,155 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
   it('a range that ends inside a clip shows nothing from after it', async () => {
     const frames = await framesAt(sequence([clip('a', 4)]), [500, 900, 1150], { start: 0, end: 1 })
     expect(frames.map(live)).toEqual(['0.00', '0.50', '0.90', '0.90'])
+  })
+
+  it('a clip that a transition brings in stays once it is there, while its element seeks too (#1535)', async () => {
+    // As in Firefox: for 20 ms after a seek an element still shows the picture
+    // from before it, and then for 40 ms it has none.
+    const seeker = (now: () => number) => {
+      const element = fakeClip(now)
+      const { get, set } = Object.getOwnPropertyDescriptor(element, 'currentTime')!
+      let sought = -Infinity
+      let before = 0
+      Object.defineProperties(element, {
+        currentTime: { get, set: (value: number) => { before = get!.call(element); sought = now(); set!.call(element, value) } },
+        seeking: { get: () => now() - sought < 60 },
+        readyState: { get: () => (now() - sought >= 20 && now() - sought < 60 ? HTMLMediaElement.HAVE_METADATA : HTMLMediaElement.HAVE_ENOUGH_DATA) },
+        tag: { get: () => `live at ${(now() - sought < 20 ? before : element.currentTime).toFixed(2)}` },
+      })
+      return element
+    }
+    const timeline = {
+      ...sequence([{ ...clip('a', 2), redactions: undefined }, { ...clip('b', 5), inPoint: 3, redactions: redactedFor(6) }]),
+      transitions: [{ beforeId: 'a', afterId: 'b', type: 'crossfade', duration: 1 }],
+      remaps: [{ id: 'p', entryId: 'b', kind: 'pause', at: 0.4, hold: 0.3 }],
+    } as unknown as TimelineState
+    const ticks = Array.from({ length: 300 }, (_, index) => index * 10 + 5)
+    const frames = (await framesAt(timeline, ticks, undefined, seeker)).filter(({ time }) => time > 1 && time < 1.95)
+    /** What each frame shows of the second clip: from 3 s on, or its file's first picture. */
+    const incoming = frames.map(({ ops }) => ops.filter((op) => /^draw\(live at [03-9]/.test(op)))
+    const first = incoming.findIndex((shown) => shown.length > 0)
+    // Its element is sought there, for 60 ms, as the transition begins.
+    expect(frames[first].time).toBeCloseTo(1.065, 2)
+    // It is sought again as its Pause begins and as it ends.
+    expect(incoming.slice(first).filter((shown) => shown.length === 0)).toEqual([])
+    expect(incoming.flat().filter((op) => op.startsWith('draw(live at 0'))).toEqual([])
+    expect(incoming.flat().filter((op) => !op.includes('covered'))).toEqual([])
+  })
+
+  it('a clip that a transition brings in never shows an earlier clip of its file (#1535)', async () => {
+    // As in Chromium: an element that seeks says at once, for 60 ms, that it has no picture.
+    const seeker = (now: () => number) => {
+      const element = fakeClip(now)
+      const { get, set } = Object.getOwnPropertyDescriptor(element, 'currentTime')!
+      let sought = -Infinity
+      const seeking = () => now() - sought < 60
+      Object.defineProperties(element, {
+        currentTime: { get, set: (value: number) => { sought = now(); set!.call(element, value) } },
+        seeking: { get: seeking },
+        readyState: { get: () => (seeking() ? HTMLMediaElement.HAVE_METADATA : HTMLMediaElement.HAVE_ENOUGH_DATA) },
+      })
+      return element
+    }
+    // Two elements take turns, so the third clip is on the first one's. Its
+    // Pause has begun by the time it is there, which seeks it again at once.
+    const cut = (id: string, inPoint: number, seconds: number) =>
+      ({ ...clip(id, inPoint + seconds), inPoint, url: 'blob:one-file', redactions: undefined })
+    const timeline = {
+      ...sequence([cut('a', 0, 1), cut('b', 2, 2), cut('c', 5, 1)]),
+      transitions: ['a', 'b'].map((beforeId, index) => ({ beforeId, afterId: 'bc'[index], type: 'crossfade', duration: 0.5 })),
+      remaps: [{ id: 'p', entryId: 'c', kind: 'pause', at: 0.03, hold: 0.3 }],
+    } as unknown as TimelineState
+    const frames = await framesAt(timeline, Array.from({ length: 300 }, (_, index) => index * 10 + 5), undefined, seeker)
+    // The second transition is from 2 to 2.5 s.
+    const drawn = frames.filter(({ time }) => time > 1.9).flatMap(({ ops }) => ops.filter((op) => op.startsWith('draw(live at')))
+    expect(drawn.filter((op) => op.startsWith('draw(live at 5')).length).toBeGreaterThan(20)
+    expect(drawn.filter((op) => /^draw\(live at [01]/.test(op))).toEqual([])
+
+    // Nor where the export ends just after it is there, in a browser that does
+    // not say which picture it shows: that one may be from past the end.
+    vi.stubGlobal('VideoFrame', undefined)
+    const ending = await framesAt(timeline, Array.from({ length: 300 }, (_, index) => index * 10 + 5), { start: 0, end: 2.1 }, seeker)
+    const last = ending.filter(({ time }) => time > 1.9).flatMap(({ ops }) => ops.filter((op) => op.startsWith('draw(live at')))
+    expect(last.some((op) => op.startsWith('draw(live at 5'))).toBe(true)
+    expect(last.filter((op) => /^draw\(live at [01]/.test(op))).toEqual([])
+  })
+
+  it('a clip that a transition brings in keeps its redaction when it is sought at once (#1535)', async () => {
+    // As in Firefox, which does not say which picture an element shows: for
+    // 20 ms after a seek that is still the one from before it, and then there
+    // is none until the seek is over. A recording with few key frames seeks
+    // this slowly, 0.4 s.
+    vi.stubGlobal('VideoFrame', undefined)
+    readTimes.mockResolvedValue([Array.from({ length: 180 }, (_, index) => index / 30)])
+    const seeker = (now: () => number) => {
+      const element = fakeClip(now, 0.4)
+      const { get, set } = Object.getOwnPropertyDescriptor(element, 'currentTime')!
+      let sought = -Infinity
+      let before = 0
+      const since = () => now() - sought
+      Object.defineProperties(element, {
+        currentTime: { get, set: (value: number) => { before = get!.call(element); sought = now(); set!.call(element, value) } },
+        seeking: { get: () => since() < 400 },
+        readyState: { get: () => (since() >= 20 && since() < 400 ? HTMLMediaElement.HAVE_METADATA : HTMLMediaElement.HAVE_ENOUGH_DATA) },
+        tag: { get: () => `live at ${(since() < 20 ? before : element.currentTime).toFixed(2)}` },
+      })
+      return element
+    }
+    // By the time the clip is there it is 0.4 s late, so it is sought again.
+    // Its region is over by where that goes, and not on the picture it was cued to.
+    const timeline = {
+      ...sequence([
+        { ...clip('a', 3), url: 'blob:first', redactions: undefined },
+        { ...clip('b', 6), url: 'blob:thirty-a-second', inPoint: 3, redactions: [{ ...redactedFor(3.1)[0], start: 3 }] },
+      ]),
+      transitions: [{ beforeId: 'a', afterId: 'b', type: 'crossfade', duration: 2 }],
+    } as unknown as TimelineState
+    const frames = await framesAt(timeline, Array.from({ length: 300 }, (_, index) => index * 20 + 5), undefined, seeker)
+    const cued = frames.filter(({ time }) => time > 1.3 && time < 1.78).flatMap(({ ops }) => ops.filter((op) => op.startsWith('draw(live at 3.0')))
+    expect(cued.length).toBeGreaterThan(15)
+    expect(cued.filter((op) => !op.includes('covered'))).toEqual([])
+  })
+
+  it('a clip that a transition brings in waits for its own picture when its seek is over sooner (#1535)', async () => {
+    // As now and then in Chromium: for 100 ms after a seek is over an element
+    // shows the picture from before it, and names that one.
+    vi.stubGlobal('VideoFrame', class {
+      timestamp: number
+      constructor(element: HTMLVideoElement & { shows: number }) {
+        this.timestamp = element.shows * 1_000_000
+      }
+      close() {}
+    })
+    const seeker = (now: () => number) => {
+      const element = fakeClip(now)
+      const { get, set } = Object.getOwnPropertyDescriptor(element, 'currentTime')!
+      let sought = -Infinity
+      let before = 0
+      const shows = () => (now() - sought < 100 ? before : get!.call(element))
+      Object.defineProperties(element, {
+        currentTime: { get, set: (value: number) => { before = shows(); sought = now(); set!.call(element, value) } },
+        shows: { get: shows },
+        tag: { get: () => `live at ${shows().toFixed(2)}` },
+      })
+      return element
+    }
+    // The first and the third are on one element, which has played by then.
+    const cut = (id: string, inPoint: number, seconds: number) =>
+      ({ ...clip(id, inPoint + seconds), inPoint, url: 'blob:one-file', redactions: undefined })
+    const timeline = {
+      ...sequence([cut('a', 1, 1), cut('b', 3, 1.5), cut('c', 5, 1)]),
+      transitions: ['a', 'b'].map((beforeId, index) => ({ beforeId, afterId: 'bc'[index], type: 'crossfade', duration: 0.5 })),
+    } as unknown as TimelineState
+    const frames = await framesAt(timeline, Array.from({ length: 200 }, (_, index) => index * 10 + 5), undefined, seeker)
+    /** What each frame shows, but for the cue of the first clip. */
+    const drawn = frames.filter(({ time }) => time > 0.3).map(({ time, ops }) => ({ time, ops: ops.filter((op) => op.startsWith('draw(live at')) }))
+    const early = drawn.filter(({ time, ops }) => ops.some((op) => op.startsWith('draw(live at 0')) || (time > 1 && ops.some((op) => op.startsWith('draw(live at 1'))))
+    expect(early).toEqual([])
+    // Both transitions still show two clips at once.
+    for (const [from, to] of [[0.5, 1], [1.5, 2]]) {
+      expect(drawn.some(({ time, ops }) => time > from && time < to && ops.length === 2), `from ${from} s`).toBe(true)
+    }
   })
 
   describe('a Pause on a clip that a 1 s transition brings in (#1494)', () => {

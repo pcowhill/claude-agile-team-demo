@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { firstFrame, frameAt, lastFrame, scanExportedFrames } from './decodedFrame'
 import type { ExportScan, SampleRect, ScannedFrame } from './decodedFrame'
@@ -601,6 +602,66 @@ test('a slide-from-above exports with the incoming clip covering from the top', 
   expect(mid['top-quarter'].r).toBeLessThan(ABSENT)
   expect(mid['bottom-quarter'].r).toBeGreaterThan(DOMINANT)
   expect(mid['bottom-quarter'].b).toBeLessThan(ABSENT)
+})
+
+test('the clip that comes in stays in every frame of the transition, while its element seeks too (#1535)', async ({ page }) => {
+  test.setTimeout(60_000)
+  // Red to 2 s, and blue from 4 s on: red gives way to blue.
+  const name = 'trim-colours.webm'
+  const setField = async (field: string, value: number) => {
+    const input = page.getByRole('spinbutton', { name: `${field} in seconds`, exact: true })
+    await input.fill(String(value))
+    await input.blur()
+  }
+  await page.goto('./')
+  await page.getByTestId('clip-file-input').setInputFiles([
+    { name, mimeType: 'video/webm', buffer: await readFile(join('e2e', 'fixtures', name)) },
+  ])
+  const add = page.getByRole('button', { name: `Add ${name} to timeline` })
+  await add.click()
+  await add.click()
+  await setField(`Trim out point of ${name} at position 1`, 1.9)
+  await setField(`Trim in point of ${name} at position 2`, 4.1)
+  await page.getByRole('button', { name: 'Add transition between position 1 and 2' }).click()
+
+  // The export's second element to play is the clip that comes in. A quarter
+  // of a second into the transition it is sought, and again as each seek
+  // lands, for 0.4 s: as a Pause or a correction does it once. A seeking
+  // element is without a picture for a moment in Firefox, and in Chromium it
+  // says so.
+  await page.evaluate(() => {
+    const probe = { seeks: 0, without: 0 }
+    Object.assign(window, { probe })
+    const played = new Set<HTMLMediaElement>()
+    const play = HTMLMediaElement.prototype.play
+    HTMLMediaElement.prototype.play = function (this: HTMLMediaElement) {
+      const comesIn = this instanceof HTMLVideoElement && !this.isConnected && !played.has(this) && played.add(this).size === 2
+      if (comesIn) {
+        const from = performance.now() + 250
+        const watching = setInterval(() => {
+          const now = performance.now()
+          if (now > from + 400) return clearInterval(watching)
+          if (now < from) return
+          if (this.readyState < HTMLMediaElement.HAVE_CURRENT_DATA) probe.without++
+          if (this.seeking) return
+          probe.seeks++
+          this.currentTime += 0.005
+        }, 4)
+      }
+      return play.call(this)
+    }
+  })
+  const exported = await exportOnce(page)
+  const probe = await page.evaluate(() => (window as unknown as { probe: { seeks: number; without: number } }).probe)
+  expect(probe.seeks).toBeGreaterThan(5)
+  expect(probe.without, 'times that its element was found without a picture').toBeGreaterThan(0)
+
+  const scan = await scanExportedFrames(page, exported, { middle: { x: 0.4, y: 0.4, width: 0.2, height: 0.2 } }, 1 / 60)
+  const blue = scan.frames.map(({ bands: { middle } }) => middle.b)
+  expect(Math.max(...blue)).toBeGreaterThan(200)
+  // A crossfade only ever turns bluer. Without the clip, a frame has no blue.
+  const drops = blue.map((b, index) => Math.max(0, ...blue.slice(0, index)) - b)
+  expect(Math.max(...drops), `blue in each frame: ${blue.map(Math.round).join(' ')}`).toBeLessThan(30)
 })
 
 test('a slide-from-left exports with the incoming clip covering from the left (#62)', async ({
