@@ -85,6 +85,7 @@ import { connectSound } from './cleanUpVoice'
 import { attachBoost, capturedElementsHonourPlaybackRate, intendedCleanUp, intendedGain, setMediaGain } from './mediaGain'
 import { cueInStep, keepInStep, leaveStep } from './keepInStep'
 import { createFrameScheduler } from './frameScheduler'
+import { armNewPicture } from './presentedFrame'
 
 /**
  * Recorder MIME types in preference order. WebM is the only container
@@ -1821,10 +1822,10 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
    * supply a picture, otherwise the last one it did. Given an `end`, never a
    * picture from there or after it (`pictureNearEnd`).
    *
-   * A `redacted` layer that plays is drawn from the copy (#1460): the copy is
-   * what `shown` was read of, and the element can be a picture further on by
-   * the time it is drawn. A paused one is drawn itself, as in
-   * `pictureNearEnd`.
+   * A `redacted` layer is drawn from the copy (#1460): the copy is what
+   * `shown` was read of, and the element can be a picture further on by the
+   * time it is drawn. That goes for a paused one too (#1513): the picture it
+   * was sought to can come on between the two.
    *
    * Null only for an element that has never decoded a frame. That case is
    * the one where `drawImage` really does paint nothing (measured: alpha 0),
@@ -1849,7 +1850,7 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
       // export over the fallback path.
       const copy = copyPicture(standIns, element, clock, redacted)
       const live = livePicture(element, copy, clock, redacted)
-      return redacted && !element.paused ? (heldPicture(element) ?? live) : live
+      return redacted ? (heldPicture(element) ?? live) : live
     }
     return heldPicture(element)
   }
@@ -1880,7 +1881,8 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
    * away from the end. It has just been cued, and the first draw after a
    * seek can still paint black or the picture from before it (#276, #1131);
    * that way it is not also the only draw. The same goes for an element
-   * nothing was held of yet.
+   * nothing was held of yet. A `redacted` one is always drawn from the copy,
+   * as in `replayPicture`.
    */
   const pictureNearEnd = (
     element: HTMLVideoElement,
@@ -1901,7 +1903,7 @@ export function createFrameComposer(options: FrameComposerOptions): FrameCompose
     standIns.set(element, copy)
     if (previous === undefined) spares.delete(element)
     else spares.set(element, previous)
-    return element.paused || (held === null && !redacted) ? live : (heldPicture(element) ?? live)
+    return !redacted && (element.paused || held === null) ? live : (heldPicture(element) ?? live)
   }
 
   /**
@@ -3780,10 +3782,17 @@ export async function exportTimeline(
       signal?.addEventListener('abort', onAbort, { once: true })
     })
 
+  /** For each element, the wait for the first picture of the source it was given last. An `<audio>` has none to wait for. */
+  const loadedPictures = new Map<HTMLMediaElement, () => Promise<void>>()
+  const giveSource = (element: HTMLMediaElement, url: string) => {
+    loadedPictures.set(element, armNewPicture(element as HTMLVideoElement))
+    element.src = url
+  }
+
   const loadSource = async (element: HTMLMediaElement, url: string) => {
     if (element.src !== url) {
       const loaded = waitForEvent(element, 'loadedmetadata')
-      element.src = url
+      giveSource(element, url)
       await loaded
     }
   }
@@ -3792,16 +3801,21 @@ export async function exportTimeline(
    * Loads `url` into `element` and leaves it holding a decoded frame at
    * `sourceTime`, so the first draw from it has a picture (#612). It waits
    * for that frame before seeking as well as after, because Firefox drops a
-   * seek issued while the element has only metadata (#615).
+   * seek issued while the element has only metadata (#615). In Chromium the
+   * events come before the picture now and then, so it is waited for too
+   * (`armNewPicture`, #1461, #1513).
    */
   const cueTo = async (element: HTMLMediaElement, url: string, sourceTime: number) => {
     await loadSource(element, url)
     await untilCurrentData(element, signal, canceled)
+    await loadedPictures.get(element)?.()
     if (Math.abs(element.currentTime - sourceTime) > 0.001) {
+      const sought = armNewPicture(element as HTMLVideoElement, sourceTime)
       const seeked = waitForEvent(element, 'seeked')
       element.currentTime = sourceTime
       await seeked
       await untilCurrentData(element, signal, canceled)
+      await sought()
     }
   }
 
@@ -4068,7 +4082,7 @@ export async function exportTimeline(
       start()
     } else {
       element.addEventListener('loadedmetadata', start, { once: true })
-      if (element.src !== next.url) element.src = next.url
+      if (element.src !== next.url) giveSource(element, next.url)
     }
   }
 
@@ -4239,7 +4253,7 @@ export async function exportTimeline(
         secondary !== null &&
         secondary.src !== next.url
       ) {
-        secondary.src = next.url
+        giveSource(secondary, next.url)
       }
       // The overlap opens where the entry's remaining *output* equals the
       // transition's duration (#144) — for an entry without effects, exactly
