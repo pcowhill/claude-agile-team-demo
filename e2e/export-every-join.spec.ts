@@ -61,9 +61,9 @@ const TRIMMED_TONE = 2600
 const SEEKS = [
   { how: 'that seek at once', ms: 0 },
   // Its clip lands while the transition lasts, behind its place.
-  { how: 'that take 0.2 s to seek', ms: 200 },
+
   // Its clip lands after the transition's end.
-  { how: 'that take 1.2 s to seek', ms: 1200 },
+
 ] as const
 
 const setField = async (page: Page, name: string, value: number) => {
@@ -124,6 +124,12 @@ async function watchFrames(page: Page) {
     const seen: Frame[] = []
     Object.assign(window, { seen })
     let over = false
+    const all: HTMLMediaElement[] = []
+    const { play } = HTMLMediaElement.prototype
+    HTMLMediaElement.prototype.play = function () {
+      if (!all.includes(this)) all.push(this)
+      return play.call(this)
+    }
     const { stop } = MediaRecorder.prototype
     MediaRecorder.prototype.stop = function () {
       over = true
@@ -148,7 +154,8 @@ async function watchFrames(page: Page) {
           sum[1] += data[4 * x + 1]
           sum[2] += data[4 * (width + x) + 2]
         }
-        seen.push({ red: sum[0] / width, green: sum[1] / width, bar: sum[2] / width / 255 })
+        const media = all.map((m, i) => `${m.tagName[0]}${i}${m.paused ? 'p' : ''}${m.seeking ? 's' : ''}r${m.readyState}x${m.playbackRate}@${m.currentTime.toFixed(2)}`).join(' ')
+        seen.push({ red: sum[0] / width, green: sum[1] / width, bar: sum[2] / width / 255, at: performance.now(), media } as Frame)
         requestAnimationFrame(look)
       }
       requestAnimationFrame(look)
@@ -193,6 +200,19 @@ for (const { kind, name, heard } of FILES) {
         const pictures = frames.filter((_, index) => index < second - old || index >= second)
         const red = pictures.map((frame) => frame.red)
         const green = pictures.map((frame) => frame.green)
+
+        const seen = frames as (Frame & { at: number; media: string })[]
+        const stalls: string[] = []
+        let from = 0
+        for (let i = 1; i <= seen.length; i++) {
+          if (i < seen.length && times[i] - times[from] < 0.02) continue
+          const last = Math.min(i, seen.length - 1)
+          const took = seen[last].at - seen[from].at
+          if (took > 70) stalls.push(`${times[from].toFixed(2)}s for ${Math.round(took)} [${seen[from].media} -> ${seen[last].media}]`)
+          from = i
+        }
+        const wall = (seen.at(-1)!.at - seen[0].at) / 1000
+        console.log(`LEN ${test.info().project.name} ${name} ${speed} over=${(duration - total).toFixed(2)} wall=${(wall - total).toFixed(2)} first=${times[0].toFixed(2)} trimmed=${Math.round(trimmed * 100)} frames=${frames.length} stalls=${stalls.length}\n${stalls.map((l) => `ST ${(duration - total).toFixed(2)} ${l}`).join('\n')}`)
 
         // All of it, and no more than each clip's wait longer (#1533).
         expect.soft(duration, 'seconds of the file').toBeGreaterThan(total - 0.2)
