@@ -4237,8 +4237,8 @@ export async function exportTimeline(
   /**
    * Whether `element` plays at the rate it is given. In Firefox one in the
    * audio graph does not where its file has no sound (#1428): it plays at 1x,
-   * and its clock stops for good when the file would have ended at the rate it
-   * was given (measured for #1544).
+   * and its clock stops for good, at the earliest when the file would have
+   * ended at the rate it was given (measured for #1544).
    */
   const keepsRate = (element: HTMLVideoElement) =>
     (options.capturedRateHonoured ?? capturedElementsHonourPlaybackRate()) ||
