@@ -5,15 +5,16 @@
  * `export-…` and `redaction-…` stand together. Firefox's slowest of 5 took
  * 12.7 minutes on average over 19 runs, while all 5 together were 10.0 each.
  *
- * To work them out again, take each shard's mean job time less about 0.6
- * minutes of setup, and its number of tests. Go through the tests in order,
- * at each shard's own time per test, and cut where a fifth of the whole time
- * is reached, two fifths, and so on. The numbers of tests between the cuts
- * are the new weights.
+ * To work them out again, set CI's reporter to `list` on a branch
+ * (playwright.config.ts) and dispatch the whole suite there twice: the logs
+ * then have each test's time. Add the times up in the order that `--list`
+ * gives, and cut where a fifth of the whole is reached, two fifths, and so
+ * on. The numbers of tests between the cuts are the weights. These are from
+ * runs 51737743844 and 51737752996.
  */
 export const SHARD_WEIGHTS: Record<string, readonly number[]> = {
-  chromium: [204, 298, 264, 246],
-  firefox: [177, 236, 157, 224, 205],
+  chromium: [181, 303, 254, 274],
+  firefox: [173, 239, 132, 249, 206],
 }
 
 /**
