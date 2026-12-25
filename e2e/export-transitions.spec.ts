@@ -666,16 +666,29 @@ test('the clip that comes in stays in every frame of the transition, while its e
   expect(Math.max(...drops), `blue in each frame: ${blue.map(Math.round).join(' ')}`).toBeLessThan(30)
 })
 
-test('an export goes on after a transition into a clip without sound that is slow to seek (#1544)', async ({ page }) => {
+for (const [what, soundEndsFirst] of [
+  ['a clip without sound', false],
+  ['a clip whose sound ends before its picture', true],
+] as const) test(`an export goes on after a transition into ${what} that is slow to seek (#1544)`, async ({ page }) => {
   test.setTimeout(90_000)
   await page.goto('./')
   await activate(page)
-  // In Firefox, a clip without sound does not play at 4x in the export's audio
-  // graph, and its clock stops for good when the file would have ended at 4x:
-  // here before the transition's end, 1 s into the second clip.
+  // In Firefox, a clip in the export's audio graph that has no sound left does
+  // not play at 4x, and once it is given 4x its clock stops for good later on:
+  // without sound here before the transition's end, 1 s into the second clip.
+  // The sound of the fixture ends at 1 s, and its picture at 3.5 s: `ffmpeg
+  // -f lavfi -i color=c=0x2060c0:size=320x180:rate=30:duration=3.5 -f lavfi
+  // -i sine=frequency=440:duration=1 -c:v libvpx -b:v 60k -c:a libopus
+  // -b:a 24k sound-ends-first.webm`.
   const files = [['first.webm', 2000], ['second.webm', 3500]] as const
   await page.getByTestId('clip-file-input').setInputFiles(
-    await Promise.all(files.map(async ([name, ms]) => ({ name, mimeType: 'video/webm', buffer: await tonesWebm(page, [], 0, ms) }))),
+    await Promise.all(files.map(async ([name, ms]) => ({
+      name,
+      mimeType: 'video/webm',
+      buffer: soundEndsFirst && name === 'second.webm'
+        ? await readFile(join('e2e', 'fixtures', 'sound-ends-first.webm'))
+        : await tonesWebm(page, [], 0, ms),
+    }))),
   )
   for (const [name] of files) await page.getByRole('button', { name: `Add ${name} to timeline` }).click()
   const inPoint = page.getByRole('spinbutton', { name: 'Trim in point of second.webm at position 2 in seconds' })

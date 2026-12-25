@@ -82,7 +82,7 @@ import type { ZoomState } from './zoom'
 import { rateControlledCandidates, recorderOptions, sizeLimitBitrates } from './sizeLimit'
 import type { SizeLimitBitrates } from './sizeLimit'
 import { connectSound } from './cleanUpVoice'
-import { attachBoost, capturedElementsHonourPlaybackRate, intendedCleanUp, intendedGain, playsSound, setMediaGain } from './mediaGain'
+import { attachBoost, capturedElementsHonourPlaybackRate, intendedCleanUp, intendedGain, setMediaGain } from './mediaGain'
 import { cueInStep, keepInStep, leaveStep } from './keepInStep'
 import { createFrameScheduler } from './frameScheduler'
 import { firstPicture, nextPicture } from './presentedFrame'
@@ -4235,16 +4235,14 @@ export async function exportTimeline(
   }
 
   /**
-   * Whether `element` plays at the rate it is given. In Firefox one in the
-   * audio graph does not where its file has no sound (#1428): it plays at 1x,
-   * and its clock stops for good, at the earliest when the file would have
-   * ended at the rate it was given (measured for #1544).
+   * Whether the base replays play at the rate they are given. In Firefox one
+   * in the audio graph does not once its file has no sound left to play, be
+   * it that it never had any (#1428): it plays at 1x. And once it has been
+   * given 4x, its clock stops for good later on, at 1x again too, so it is
+   * never given that (measured for #1544).
    */
-  const keepsRate = (element: HTMLVideoElement) =>
-    (options.capturedRateHonoured ?? capturedElementsHonourPlaybackRate()) ||
-    audioCapture === null ||
-    audioTwins.length > 0 ||
-    playsSound(element)
+  const keepsRate =
+    (options.capturedRateHonoured ?? capturedElementsHonourPlaybackRate()) || audioCapture === null || audioTwins.length > 0
 
   /**
    * Brings a paused element forward to `sourceTime` by playing, unheard, and
@@ -4254,7 +4252,7 @@ export async function exportTimeline(
    */
   const playOnTo = async (element: HTMLVideoElement, sourceTime: number, cleanUp: TimelineEntry['cleanUpHz']) => {
     setMediaGain(element, 0, cleanUp)
-    element.playbackRate = keepsRate(element) ? 4 : 1
+    element.playbackRate = keepsRate ? 4 : 1
     await playReplay(element)
     let at = element.currentTime
     let since = performance.now()
