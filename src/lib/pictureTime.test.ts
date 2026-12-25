@@ -63,6 +63,47 @@ describe('createPictureClock (#1457, #1460)', () => {
   })
 })
 
+describe('createPictureClock on a page that is held up (#1505)', () => {
+  /** Reads an element at each of `reads`, [wall clock in ms, its `currentTime`], and gives the last answer. */
+  const lastOf = (reads: readonly (readonly [number, number])[]) => {
+    const { element, video } = fake()
+    const read = createPictureClock()
+    return reads.map(([at, time]) => {
+      now = at
+      element.currentTime = time
+      return read(video)
+    }).at(-1)!
+  }
+
+  it('counts from before the last read where the new time was already old then', () => {
+    // Measured in Firefox (run 51755878619): the picture from 2.000 s was on
+    // at the last of these, and the clock read as 1.998 at most.
+    const reads = [
+      [12056, 1.741], [12058, 1.741], [12102, 1.741], [12104, 1.741], [12110, 1.821], [12112, 1.821], [12125, 1.821],
+      [12127, 1.821], [12143, 1.821], [12146, 1.821], [12210, 1.821], [12211, 1.821], [12293, 1.864], [12295, 1.864],
+    ] as const
+    expect(lastOf(reads)).toBeGreaterThan(2.03)
+    expect(lastOf(reads)).toBeLessThan(2.1)
+  })
+
+  it('does so where the page was held up for less than that, two frames before', () => {
+    // As above (run 51762134690): 1.996 s at most, and the picture from 2.000 s.
+    expect(lastOf([
+      [8165, 1.72], [8178, 1.72], [8209, 1.812], [8224, 1.812], [8255, 1.852], [8263, 1.852], [8304, 1.852],
+      [8322, 1.852], [8354, 1.893], [8375, 1.893],
+    ])).toBeCloseTo(2.059, 9)
+  })
+
+  it('does not run ahead of a clock that stood still or went back, once the page keeps up', () => {
+    // It stood for 0.3 s while the page went on.
+    const stood = Array.from({ length: 20 }, (_, index) => [1000 + index * 16, 2] as const)
+    expect(lastOf([...stood, [1320, 2.01]])).toBeCloseTo(2.076, 9)
+    // Not read for 10 s, and then sought back.
+    expect(lastOf([[1000, 2], [11000, 12], [11016, 3]])).toBeCloseTo(3.066, 9)
+    expect(lastOf([[1000, 2], [11000, 12], [11016, 3], [11032, 3.016]])).toBeCloseTo(3.082, 9)
+  })
+})
+
 describe('createPictureSpans (#1460)', () => {
   it('gives the browser’s answer from before and after the picture is drawn (Chromium)', () => {
     const { video } = fake()
@@ -96,14 +137,20 @@ describe('createPictureSpans (#1460)', () => {
     read(video, 2.05)
     now += 20
     Object.assign(element, { currentTime: 5, seeking: true })
-    const during = [{ from: 1.95, to: expect.closeTo(2.07, 9) }, { from: 4.95, to: 5.05 }]
-    expect(read(video, Infinity)).toEqual(during)
-    // The picture stands while the seek lasts, and the one sought can come on
-    // before it ends, from up to as far before 5 s as after the seek (#1500).
+    const during = (since: number) => [{ from: 1.95, to: expect.closeTo(2.07, 9) }, { from: 4.95, to: expect.closeTo(5.05 + since, 9) }]
+    expect(read(video, Infinity)).toEqual(during(0.02))
+    // The picture stands while the seek lasts. The one sought can come on
+    // before the page is told that it is over, from up to 0.05 s before 5 s
+    // (#1500) to as far after it as it can have played since (#1505).
     now += 300
-    expect(read(video, Infinity)).toEqual(during)
+    expect(read(video, Infinity)).toEqual(during(0.32))
+    element.paused = true
+    expect(read(video, Infinity)).toEqual(during(0))
+    // Another seek before that one is over: its picture may be on by now.
+    Object.assign(element, { currentTime: 7, paused: false })
+    expect(read(video, Infinity)).toEqual([...during(0), { from: 6.95, to: expect.closeTo(7.37, 9) }])
     element.seeking = false
-    expect(read(video, 5.06)).toEqual([{ from: 4.95, to: 5.06 }])
+    expect(read(video, 7.06)).toEqual([{ from: 6.95, to: 7.06 }])
     // Another source has none of the first one's pictures.
     Object.assign(element, { currentTime: 1, seeking: true, currentSrc: 'blob:b' })
     expect(read(video, Infinity)).toEqual([{ from: 0.95, to: 1.05 }])
