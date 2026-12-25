@@ -85,7 +85,7 @@ import { connectSound } from './cleanUpVoice'
 import { attachBoost, capturedElementsHonourPlaybackRate, intendedCleanUp, intendedGain, setMediaGain } from './mediaGain'
 import { cueInStep, keepInStep, leaveStep } from './keepInStep'
 import { createFrameScheduler } from './frameScheduler'
-import { armNewPicture } from './presentedFrame'
+import { firstPicture, nextPicture } from './presentedFrame'
 
 /**
  * Recorder MIME types in preference order. WebM is the only container
@@ -3782,17 +3782,10 @@ export async function exportTimeline(
       signal?.addEventListener('abort', onAbort, { once: true })
     })
 
-  /** For each element, the wait for the first picture of the source it was given last. An `<audio>` has none to wait for. */
-  const loadedPictures = new Map<HTMLMediaElement, () => Promise<void>>()
-  const giveSource = (element: HTMLMediaElement, url: string) => {
-    loadedPictures.set(element, armNewPicture(element as HTMLVideoElement))
-    element.src = url
-  }
-
   const loadSource = async (element: HTMLMediaElement, url: string) => {
     if (element.src !== url) {
       const loaded = waitForEvent(element, 'loadedmetadata')
-      giveSource(element, url)
+      element.src = url
       await loaded
     }
   }
@@ -3803,19 +3796,19 @@ export async function exportTimeline(
    * for that frame before seeking as well as after, because Firefox drops a
    * seek issued while the element has only metadata (#615). In Chromium the
    * events come before the picture now and then, so it is waited for too
-   * (`armNewPicture`, #1461, #1513).
+   * (`firstPicture`, #1461, #1513).
    */
   const cueTo = async (element: HTMLMediaElement, url: string, sourceTime: number) => {
     await loadSource(element, url)
     await untilCurrentData(element, signal, canceled)
-    await loadedPictures.get(element)?.()
+    await firstPicture(element)
     if (Math.abs(element.currentTime - sourceTime) > 0.001) {
-      const sought = armNewPicture(element as HTMLVideoElement, sourceTime)
+      const next = nextPicture(element, sourceTime)
       const seeked = waitForEvent(element, 'seeked')
       element.currentTime = sourceTime
       await seeked
       await untilCurrentData(element, signal, canceled)
-      await sought()
+      await next()
     }
   }
 
@@ -4082,7 +4075,7 @@ export async function exportTimeline(
       start()
     } else {
       element.addEventListener('loadedmetadata', start, { once: true })
-      if (element.src !== next.url) giveSource(element, next.url)
+      if (element.src !== next.url) element.src = next.url
     }
   }
 
@@ -4253,7 +4246,7 @@ export async function exportTimeline(
         secondary !== null &&
         secondary.src !== next.url
       ) {
-        giveSource(secondary, next.url)
+        secondary.src = next.url
       }
       // The overlap opens where the entry's remaining *output* equals the
       // transition's duration (#144) — for an entry without effects, exactly

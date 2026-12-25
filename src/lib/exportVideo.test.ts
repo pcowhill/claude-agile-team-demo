@@ -4230,7 +4230,7 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
       if (!contexts.has(this)) {
         const made = fakeComposerContext()
         made.context.fillText = (text: string) => made.ops.push(`text(${text})`)
-        // Whether drawing an element paints anything (`armNewPicture`): it does.
+        // Whether drawing an element paints anything (`firstPicture`): it does.
         Object.assign(made.context, { getImageData: () => ({ data: [0, 0, 0, 255] }) })
         // A canvas is named by what was last drawn on it, so a copy of a
         // clip's picture still says which second it is of.
@@ -4431,22 +4431,13 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
           get: () => clock.get!.call(element),
           set: (value: number) => {
             clock.set!.call(element, value)
-            setTimeout(() => {
-              shows = value
-              const callbacks = waiting.splice(0)
-              for (const callback of callbacks) callback(0, { presentationTime: now() })
-            }, late)
+            setTimeout(() => (shows = value), late)
           },
         },
-        requestVideoFrameCallback: { value: (callback: (typeof waiting)[number]) => waiting.push(callback) },
         tag: { get: () => `live at ${shows.toFixed(2)}` },
       })
       return element
     }
-    let waiting: ((now: number, metadata: { presentationTime: number }) => void)[] = []
-    beforeEach(() => {
-      waiting = []
-    })
     const from = (inPoint: number) => ({ ...clip('a', inPoint + 1), inPoint, redactions: undefined })
 
     it('is not drawn before it is on', async () => {
