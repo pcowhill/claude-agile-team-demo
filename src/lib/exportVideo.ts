@@ -3269,7 +3269,11 @@ function alignReplayClock(
     }
   } else {
     leaveStep(element)
-    if (!element.paused) element.pause()
+    if (!element.paused) {
+      element.pause()
+      const w = globalThis as unknown as { __force?: boolean; __o?: number[] }
+      if (drift === HOLD_SEEK_EPSILON) { (w.__o ??= []).push(Math.round((element.currentTime - sourceTime) * 1e5) / 1e2); if (w.__force) element.currentTime = sourceTime }
+    }
     // Keep the paused element cued to the position (its in-point while the
     // clock is before the window) so starting is only ever a play().
     if (Math.abs(element.currentTime - sourceTime) > drift) {
@@ -4338,9 +4342,15 @@ export async function exportTimeline(
                 // Entering (or holding) a pause plateau: freeze the element on
                 // the exact configured instant. Setting currentTime reflects
                 // synchronously, so this seeks once, not every frame.
-                if (!primary.paused) primary.pause()
                 const at = insideEnd(entry.inPoint + frame.action.relSource, entry)
+                const w = globalThis as unknown as { __force?: boolean; __c?: number[]; __o?: number[] }
+                if (!primary.paused) {
+                  primary.pause()
+                  w.__c = [Math.round((primary.currentTime - at) * 1e5) / 1e2]
+                  if (w.__force) primary.currentTime = at
+                }
                 if (Math.abs(primary.currentTime - at) > 0.001) primary.currentTime = at
+                w.__c?.splice(1, 9, performance.now(), primary.currentTime)
                 break
               }
               case 'resume':
@@ -4349,6 +4359,7 @@ export async function exportTimeline(
                 break
             }
           }
+          if (!still && !primary.paused) { const c = (globalThis as unknown as { __c?: number[] }).__c; if (c !== undefined && c.length === 3) c.push(Math.round((primary.currentTime - c[2] - (performance.now() - c[1]) / 1000) * 1000), 0); else if (c !== undefined && c.length < 9) c.push(Math.round((primary.currentTime - c[2] - (performance.now() - c[1]) / 1000) * 1000)) }
           lastOutputInto = outputInto
           const sequenceTime = startTime + outputInto
           // The shared mix factor at this frame — ducking (#241) and the end
