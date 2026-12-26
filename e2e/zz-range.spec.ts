@@ -17,9 +17,11 @@ test('RANGE', async ({ page, browserName }) => {
     const url = URL.createObjectURL(new Blob(parts))
     const r = await fetch(url, { headers: { Range: 'bytes=0-0' } })
     const said = `${r.status} ${r.headers.get('content-range')} ${(await r.arrayBuffer()).byteLength} bytes`
-    const { readUrlPictureTimes } = await import(/* @vite-ignore */ new URL('src/lib/filePictureTimes.ts', document.baseURI).href)
+    const { readUrlPictureTimes, readPictureTimes } = await import(/* @vite-ignore */ new URL('src/lib/filePictureTimes.ts', document.baseURI).href)
     const out: string[] = []
     for (let i = 0; i < 3; i++) { const a = performance.now(); const l = await readUrlPictureTimes(url); out.push(`${l?.[0].length} pictures, last ${l?.[0].at(-1)} in ${Math.round(performance.now() - a)} ms`) }
+    const { blobSource } = await import(/* @vite-ignore */ new URL('src/lib/containerInfo.ts', document.baseURI).href)
+    for (let i = 0; i < 3; i++) { const a = performance.now(); try { const l = await readPictureTimes(blobSource(await (await fetch(url)).blob())); out.push(`WHOLE ${l?.[0].length} in ${Math.round(performance.now() - a)} ms`) } catch (e) { out.push(`WHOLE ${e}`) } }
     return `${said}; ${out.join('; ')}`
   })}`)
 })
