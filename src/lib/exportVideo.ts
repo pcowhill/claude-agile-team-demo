@@ -85,7 +85,6 @@ import { connectSound } from './cleanUpVoice'
 import { attachBoost, capturedElementsHonourPlaybackRate, intendedCleanUp, intendedGain, playsSound, setMediaGain } from './mediaGain'
 import { cueInStep, keepInStep, leaveStep } from './keepInStep'
 import { createSteadyClock } from './steadyClock'
-import type { SteadyClock } from './steadyClock'
 import { createFrameScheduler, createWorkerTimer } from './frameScheduler'
 import { firstPicture, nextPicture, readDuePictures } from './presentedFrame'
 
@@ -3208,41 +3207,17 @@ export interface TrackReplayElement {
  * `duckFactor` is the shared mix factor at this instant — ducking (#241)
  * and the end fades' sound (#1234), 1 when neither applies; the caller
  * exempts duck-enabled tracks from the ducking via `trackMixFactorAt`,
- * exactly as the preview does. `clock` says where the element stands.
+ * exactly as the preview does.
  */
 export function syncTrackReplay(
   track: AudioTrack,
-  element: TrackReplayElement & { playbackRate?: number },
+  element: TrackReplayElement,
   sequenceTime: number,
   duckFactor = 1,
-  clock: SteadyClock = (target) => target.currentTime,
 ): void {
   const { shouldPlay, sourceTime } = audioTrackPlaybackAt(track, sequenceTime)
   setMediaGain(element, audioTrackGainAt(track, sequenceTime) * duckFactor, track.cleanUpHz)
   alignReplayClock(element, shouldPlay, sourceTime)
-  if (shouldPlay && !element.paused && element.seeking !== true) keepPace(element, clock(element) - sourceTime)
-}
-
-/** How far (seconds) a track may be off before it is played slower or faster, and how close it is then brought. */
-const PACE_FROM = 0.04
-const PACE_TO = 0.01
-/** By how much, of its rate. Its pitch stays, as browsers keep that by themselves. */
-const PACE = 0.04
-
-/**
- * Brings a playing track that is `ahead` of the video, or behind it, back in
- * step by playing it a little slower or faster (#1533). The picture stands for
- * a moment at every cut and Pause, up to a frame or so, and the music plays on.
- * Left alone it got ahead until it was sought back by `AUDIO_DRIFT_EPSILON`,
- * after some seven cuts in Firefox, and a quarter of a second of it was heard
- * twice.
- */
-function keepPace(element: { playbackRate?: number }, ahead: number): void {
-  if (element.playbackRate === undefined) return
-  const bent = element.playbackRate - 1
-  const goesOn = bent * ahead < 0 && Math.abs(ahead) > PACE_TO
-  const rate = Math.abs(ahead) > PACE_FROM ? 1 - Math.sign(ahead) * PACE : goesOn ? element.playbackRate : 1
-  if (rate !== element.playbackRate) element.playbackRate = rate
 }
 
 /**
@@ -4235,7 +4210,7 @@ export async function exportTimeline(
 
   let primary = replays[0]
   let secondary: HTMLVideoElement | null = replays[1] ?? null
-  // Where the clip that is on stands, and each track (#1533).
+  // Where the clip that is on stands, which is the export's own clock (#1533).
   const clock = createSteadyClock()
   // Each tick is requested from an animation frame or a worker timer,
   // whichever fires first, so a hidden tab still draws every frame and
@@ -4712,7 +4687,6 @@ export async function exportTimeline(
               recorded.element,
               sequenceTime,
               trackMixFactorAt(recorded.track, mixing, sequenceTime),
-              clock,
             )
           }
           // The base replays' sound, where it is carried by twins (#611):
