@@ -83,6 +83,7 @@ import { rateControlledCandidates, recorderOptions, sizeLimitBitrates } from './
 import type { SizeLimitBitrates } from './sizeLimit'
 import { connectSound } from './cleanUpVoice'
 import { attachBoost, capturedElementsHonourPlaybackRate, intendedCleanUp, intendedGain, playsSound, setMediaGain } from './mediaGain'
+import { createSteadyClock } from './steadyClock'
 import { cueInStep, keepInStep, leaveStep } from './keepInStep'
 import { createFrameScheduler, createWorkerTimer } from './frameScheduler'
 import { firstPicture, nextPicture, readDuePictures } from './presentedFrame'
@@ -3268,6 +3269,8 @@ export function syncOverlayReplay(
  * an overlay held up for half a second stayed frozen and silent for the
  * rest of the file (#1445).
  */
+const flag = (name: string) => (globalThis as Record<string, unknown>)[name] === true
+const steady = createSteadyClock()
 function alignReplayClock(
   element: TrackReplayElement,
   shouldPlay: boolean,
@@ -3295,6 +3298,12 @@ function alignReplayClock(
       // outcome, matching the video replay elements.
       element.play().catch(() => {})
     } else {
+      if (flag('__nudge') && element instanceof HTMLAudioElement && rate === 1) {
+        const ahead = steady(element) - sourceTime
+        const now = element.playbackRate
+        const want = Math.abs(ahead) > 0.04 ? 1 - Math.sign(ahead) * 0.04 : (now - 1) * ahead < 0 && Math.abs(ahead) > 0.005 ? now : 1
+        if (want !== now) element.playbackRate = want
+      }
       keepInStep(element, sourceTime, drift, rate)
     }
   } else {
@@ -4510,7 +4519,7 @@ export async function exportTimeline(
               trimmed,
               effects,
               replayState,
-              primary.currentTime - entry.inPoint,
+              (flag('__steady') ? steady(primary, now) : primary.currentTime) - entry.inPoint,
               primary.ended,
               dt,
             )
