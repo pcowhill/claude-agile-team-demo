@@ -518,6 +518,43 @@ for (const { what, transition } of [
   })
 }
 
+/**
+ * A click on the slider near a transition seeks twice: as it is pressed, and
+ * to the transition's start as it is let go. Where the clip that comes in is
+ * still loading then, the second one is where that clip begins, and at 0 it
+ * takes no seek. The Preview once waited for one for ever (#1567).
+ */
+for (const { what, from } of [{ what: 'from its start', from: 0 }, { what: 'trimmed', from: 2.1 }]) {
+  test(`let go at a transition while the clip that comes in loads, ${what}, the Preview plays on through it (#1541)`, async ({ page }) => {
+    await open(page, clips([
+      { name: 'blue', kind: 'video', from: 4.1, to: 5.8, look: {} },
+      { name: 'loads', kind: 'video', from, to: from + 1.7, look: {} },
+    ], 1))
+    await watch(page)
+    await seekTo(page, 0)
+    await page.getByRole('button', { name: 'Play preview' }).click()
+    await page.evaluate(() => {
+      const slider = document.querySelector('input[aria-label="Seek within sequence"]')!
+      const letGo = () => {
+        slider.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))
+        Object.assign(window, { letGoAt: (slider as HTMLInputElement).value })
+      }
+      document.querySelectorAll('.preview-frame video')[1].addEventListener('loadstart', letGo, { once: true })
+    })
+    // 0.05 s into the transition, which is from 0.7 s to 1.7 s of 2.4 s. The slider's thumb is 16 px wide.
+    const box = (await seek(page).boundingBox())!
+    await page.mouse.move(box.x + 8 + (0.75 / 2.4) * (box.width - 16), box.y + box.height / 2)
+    await page.mouse.down()
+    await expect(page.getByRole('button', { name: 'Play preview' })).toBeVisible({ timeout: 15_000 })
+    await page.mouse.up()
+    expect(await page.evaluate(() => (window as unknown as { letGoAt?: string }).letGoAt)).toBeDefined()
+    const incoming = (await seenSince(page)).filter(({ layer }) => layer === 'preview-video-incoming-card')
+    expect(incoming.length).toBeGreaterThan(5)
+    // The file begins red, which is trimmed away in the second case.
+    if (from > 0) expect(found(incoming, isRed)).toEqual({})
+  })
+}
+
 /** The last green picture, from 2.9 s or from 2 s, is on show to 3 s, for longer than its region. */
 for (const { rate, source, end } of [
   { rate: 'ten pictures a second (#1500)', source: TEN, end: 2.92 },
