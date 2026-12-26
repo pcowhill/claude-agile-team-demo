@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { readUrlPictureTimes } from './filePictureTimes'
-import { firstPicture, nextPicture, readDuePictures, whenShown } from './presentedFrame'
+import { firstPicture, nextPicture, readDuePictures } from './presentedFrame'
 
 /** When each file's pictures begin, or null where that cannot be read. */
 const readTimes = vi.fn<typeof readUrlPictureTimes>()
@@ -124,34 +124,6 @@ describe('the waits for a picture that a load or a seek brings on (#1461, #1513)
       }
       expect(readTimes).not.toHaveBeenCalled()
     })
-  })
-
-  it('tells the Preview once a seek has landed, with none after it, and its picture is on the page (#1541)', async () => {
-    vi.stubGlobal('requestAnimationFrame', (then: () => void) => setTimeout(then, 16))
-    const element = video()
-    const seeking = vi.spyOn(element, 'seeking', 'get').mockReturnValue(true)
-    const shown = vi.fn()
-    whenShown(element, 2.4, shown)
-    // The end of a seek that another one has replaced.
-    element.dispatchEvent(new Event('seeked'))
-    await vi.advanceTimersByTimeAsync(200)
-    expect(shown).not.toHaveBeenCalled()
-    seeking.mockReturnValue(false)
-    element.dispatchEvent(new Event('seeked'))
-    await vi.advanceTimersByTimeAsync(20)
-    shows = 2
-    await vi.advanceTimersByTimeAsync(20)
-    expect(shown).not.toHaveBeenCalled()
-    await vi.advanceTimersByTimeAsync(20)
-    expect(shown).toHaveBeenCalledTimes(1)
-
-    const calledOff = vi.fn()
-    const callOff = whenShown(element, 1, calledOff)
-    element.dispatchEvent(new Event('seeked'))
-    callOff()
-    element.dispatchEvent(new Event('seeked'))
-    await vi.advanceTimersByTimeAsync(200)
-    expect(calledOff).not.toHaveBeenCalled()
   })
 
   it('gives up after 60 ms, where no other picture comes', async () => {

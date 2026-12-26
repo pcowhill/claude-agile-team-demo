@@ -186,28 +186,3 @@ export const nextPicture = (element: HTMLMediaElement, sought: number, patient =
     (before <= sought && ((hasPlayed(element) && !patient) || sought - before <= SAME_PICTURE)))
   return () => untilOn(() => isSought || ![null, before].includes(pictureTime(element)))
 }
-
-/**
- * For the Preview (#1541): calls `shown` once the page shows the element's
- * picture of `sought`, a seek that is about to begin, or that begins once a
- * source just set has loaded. Until then it shows what it played before, or
- * the first picture of its file. A seek that replaces this one counts for it.
- * What it returns calls that off.
- */
-export const whenShown = (video: HTMLVideoElement, sought: number, shown: () => void): (() => void) => {
-  let off = false
-  const isOn = nextPicture(video, sought, true)
-  const landed = async () => {
-    if (off || video.seeking) return
-    video.removeEventListener('seeked', landed)
-    await isOn()
-    // In Firefox the page can have the picture from before for two frames more (#1490).
-    for (let frames = 0; frames < 2; frames++) await new Promise((resolve) => requestAnimationFrame(resolve))
-    if (!off) shown()
-  }
-  video.addEventListener('seeked', landed)
-  return () => {
-    off = true
-    video.removeEventListener('seeked', landed)
-  }
-}

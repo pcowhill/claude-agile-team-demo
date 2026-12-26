@@ -97,7 +97,6 @@ import type { VideoOverlay } from '../lib/videoOverlay'
 import type { RedactablePicture, RedactionRegion } from '../lib/redaction'
 import { activeRedactions, createSourceRedactor, drawRedactions } from '../lib/redaction'
 import { createPictureClock, createPictureSpans, shownTime } from '../lib/pictureTime'
-import { whenShown } from '../lib/presentedFrame'
 import type { PictureSpan } from '../lib/pictureTime'
 import type { SpotlightRegion } from '../lib/spotlight'
 import { drawSpotlights } from '../lib/spotlight'
@@ -325,14 +324,6 @@ const playGain = (
  * overshoot into the next clip's source material before switching.
  */
 const BOUNDARY_EPSILON = 0.02
-
-/** Stops a clip that has played out, on its last picture: the clock runs a little past the Out point. */
-function standAtEnd(video: HTMLVideoElement, entry: TimelineEntry) {
-  if (video.paused) return
-  video.pause()
-  const last = insideEnd(video.currentTime, entry)
-  if (last !== video.currentTime) video.currentTime = last
-}
 
 /**
  * How long a snapped release ignores the slider's own value events when no
@@ -2246,14 +2237,8 @@ export function PreviewPlayer({
   // the overlay on, so a role swap hides the outgoing element immediately
   // even while the published sequence time still trails inside the overlap
   // (#61 — element clocks drift, so that happens routinely at handover).
-  // For an incoming video the mirror follows only once the element has a
-  // picture of that clip on (#1541), so until then the outgoing clip is drawn
-  // alone. `arrivedRef` is the entry that has, for the engagement there is.
   const engagedForRef = useRef<number | null>(null)
   const [engagedFor, setEngagedFor] = useState<number | null>(null)
-  const arrivedRef = useRef<string | null>(null)
-  /** Calls off the wait for that picture. */
-  const arrivalRef = useRef<(() => void) | null>(null)
   // Loop's wrap target, cued paused in the idle secondary element (#585):
   // the sequence time it stands for and what the swap at the wrap needs to
   // take over from there. Null while nothing is cued.
@@ -2647,15 +2632,12 @@ export function PreviewPlayer({
     }
   }, [])
 
-  /** Single writer for the engagement, keeping the ref and its state mirror in step. An incoming video goes through `engageVideo`. */
+  /** Single writer for the engagement, keeping the ref and its state mirror in step. */
   const setEngaged = useCallback((value: number | null) => {
     // An engaged overlap cues the secondary element to its incoming entry,
     // so whatever Loop had cued there is gone (#585).
     if (value !== null) loopCueRef.current = null
     engagedForRef.current = value
-    arrivedRef.current = null
-    arrivalRef.current?.()
-    arrivalRef.current = null
     setEngagedFor(value)
   }, [])
 
@@ -2710,40 +2692,6 @@ export function PreviewPlayer({
       }
     },
     [playedRate],
-  )
-
-  /**
-   * Engages the overlap after entry `index` for the video that comes in
-   * through it, and cues that. Its element has played an earlier clip, or has
-   * only just loaded the file. Until its seek is over it shows that clip, or
-   * the file's first picture, and what has to be hidden there is not covered
-   * by this clip's regions (#1541). So the overlap shows once the element has
-   * a picture of this clip on. Cued again for the same clip, as by the slider
-   * inside the overlap, it keeps showing.
-   */
-  const engageVideo = useCallback(
-    (video: HTMLVideoElement, index: number, next: TimelineEntry, sourceTime: number, thenPlay: boolean, rate: number) => {
-      if (engagedForRef.current === index && arrivedRef.current === next.id) {
-        cueElement(video, next.url, sourceTime, thenPlay, rate)
-        return
-      }
-      setEngaged(null)
-      loopCueRef.current = null
-      engagedForRef.current = index
-      const wait = () => {
-        arrivalRef.current = whenShown(video, sourceTime, () => {
-          arrivedRef.current = next.id
-          setEngagedFor(index)
-        })
-      }
-      // The wait looks at the picture that is on before the seek. With another
-      // source that is none.
-      const sameSource = video.currentSrc === next.url
-      if (sameSource) wait()
-      cueElement(video, next.url, sourceTime, thenPlay, rate)
-      if (!sameSource) wait()
-    },
-    [cueElement, setEngaged],
   )
 
   /**
@@ -2826,8 +2774,8 @@ export function PreviewPlayer({
             location.entry.cleanUpHz,
           )
         }
+        setEngaged(location.index)
         if (isStillEntry(overlap.entry)) {
-          setEngaged(location.index)
           // The incoming still renders declaratively — nothing to cue, and
           // whatever clip the secondary element held must not keep playing.
           if (!secondary.paused) secondary.pause()
@@ -2851,10 +2799,9 @@ export function PreviewPlayer({
             remapsForEntry(timeline, overlap.entry.id),
             overlap.progress * duration,
           )
-          engageVideo(
+          cueElement(
             secondary,
-            location.index,
-            overlap.entry,
+            overlap.entry.url,
             insideEnd(overlap.sourceTime, overlap.entry),
             thenPlay && inState.hold === null,
             inState.hold === null ? inState.rate : 1,
@@ -2870,7 +2817,7 @@ export function PreviewPlayer({
         }
       }
     },
-    [engageVideo, setEngaged, timeline, mixing],
+    [cueElement, setEngaged, timeline, mixing],
   )
 
   const stopLoop = useCallback(() => {
@@ -3128,20 +3075,6 @@ export function PreviewPlayer({
         // the secondary element — promote it to primary instead of re-cueing.
         const incoming = secondaryVideo()
         if (!incoming) return
-        if (engagedForRef.current !== index) {
-          // The overlap was shorter than a frame.
-          const into = remapPlaybackAt(effectiveDuration(next), remapsForEntry(timeline, next.id), overlap.duration)
-          engageVideo(incoming, index, next, insideEnd(next.inPoint + into.sourceTime, next), into.hold === null, into.hold === null ? into.rate : 1)
-        }
-        if (arrivedRef.current !== next.id && !incoming.error) {
-          // The clip is not there yet (#1541): the last picture stands, as in
-          // an export, and the playhead with it.
-          if (!still) standAtEnd(video, entry)
-          syncAudioTracks(sequenceTimeRef.current, true)
-          syncVideoOverlays(sequenceTimeRef.current, true)
-          frameRef.current = requestAnimationFrame(tick)
-          return
-        }
         const wasEngaged = engagedForRef.current === index
         if (!still) video.pause()
         // The incoming entry leaves its transition ramp for its own gain at
@@ -3282,11 +3215,11 @@ export function PreviewPlayer({
               )
               const expected = insideEnd(next.inPoint + inState.sourceTime, next)
               if (engagedForRef.current !== index) {
+                setEngaged(index)
                 leaveStep(secondary)
-                engageVideo(
+                cueElement(
                   secondary,
-                  index,
-                  next,
+                  next.url,
                   expected,
                   inState.hold === null,
                   inState.hold === null ? inState.rate : 1,
@@ -3335,7 +3268,7 @@ export function PreviewPlayer({
     // Last, so a frame that engaged an overlap above leaves the element to it.
     if (loopRef.current) preCueLoopTarget()
     frameRef.current = requestAnimationFrame(tick)
-  }, [timeline, total, cuePrimary, setEngaged, engageVideo, setIndex, syncAudioTracks, syncVideoOverlays, pauseAudioTracks, mixing, playedRate, preCueLoopTarget, wrapToLoopCue])
+  }, [timeline, total, cueElement, cuePrimary, setEngaged, setIndex, syncAudioTracks, syncVideoOverlays, pauseAudioTracks, mixing, playedRate, preCueLoopTarget, wrapToLoopCue])
 
   const play = useCallback(() => {
     // Play from the end restarts the sequence; with Loop on (#459), Play
