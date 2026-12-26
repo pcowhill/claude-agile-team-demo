@@ -37,7 +37,45 @@ describe('createSteadyClock (#1533)', () => {
     const clock = createSteadyClock(true)
     const element = play({ playbackRate: 2 })
     clock(element, 0)
-    expect(clock(element, 30)).toBeCloseTo(0.06, 6)
+    expect(clock(element, 15)).toBeCloseTo(0.03, 6)
+  })
+
+  it('fills in a step of the clip, which takes longer where it is slow', () => {
+    const clock = createSteadyClock(true)
+    const element = play({ playbackRate: 0.25 })
+    for (let ms = 0; ms <= 1600; ms += 16) {
+      element.currentTime = Math.floor(ms / 160) * 0.04
+      expect(clock(element, ms)).toBeCloseTo(ms / 4000, 6)
+    }
+  })
+
+  it('does not go back where the rate changes, wherever in a step that is', () => {
+    for (const [before, after] of [[10, 1], [1, 10], [1, 0.25], [0.25, 1], [4, 0.5]]) {
+      for (let phase = 0; phase < 40; phase++) {
+        const clock = createSteadyClock(true)
+        const element = play({ playbackRate: before })
+        // Where it plays into the export, a fast one's steps are 20 ms apart at least.
+        const every = () => Math.max(20, 40 / element.playbackRate)
+        let stands = 0
+        let steps = phase / 2
+        let said = 0
+        for (let ms = 0; ms <= 700; ms++) {
+          stands += element.playbackRate / 1000
+          if (ms >= steps) {
+            element.currentTime = stands
+            steps += every()
+          }
+          if (ms % 17 !== 0) continue
+          const next = clock(element, ms)
+          expect(next, `${before}x to ${after}x, ${ms} ms, ${phase}`).toBeGreaterThanOrEqual(said)
+          expect(next - stands).toBeLessThan(0.05)
+          said = next
+          // As the export does: in the tick in which it has read the clock.
+          if (ms === 340) element.playbackRate = after
+        }
+        expect(stands - said).toBeLessThan(0.05 + 0.02 * after)
+      }
+    }
   })
 
   it('is one step ahead at most, and does not go back, where the element is held up', () => {

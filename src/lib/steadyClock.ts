@@ -2,7 +2,7 @@
  * Where a playing media element stands, between the steps of its clock
  * (#1533).
  *
- * Firefox moves an element's `currentTime` on only every 40 ms, while it
+ * Firefox moves an element's `currentTime` on only every 40 ms at 1x, while it
  * plays steadily: measured in CI run 51874308775, at the start of 960 clips.
  * An export that went by it alone passed each clip's end and each Pause by up
  * to such a step, and took a clip that had started for one that stood still.
@@ -22,7 +22,12 @@ export interface ClockTarget {
   readonly playbackRate?: number
 }
 
-/** How long (seconds) Firefox leaves `currentTime` as it is, at 1×. An element that is held up is taken to have played on for that long at most. */
+/**
+ * How far (seconds of the clip) Firefox moves `currentTime` on at a time. It
+ * is as much at 0.25x, where that is every 160 ms, as at 2x, where it is every
+ * 20 ms: measured in CI run 51885532126. An element that is held up is taken
+ * to have played on for that far at most.
+ */
 const STEP = 0.04
 
 /** Whether this browser's clock goes in steps. `mozCaptureStream` is Firefox's marker, as in `mediaGain.ts`. */
@@ -32,13 +37,20 @@ const goesInSteps = () => typeof HTMLMediaElement !== 'undefined' && 'mozCapture
 export type SteadyClock = (element: ClockTarget, now?: number) => number
 
 /**
- * The clock never goes back while the element plays on, and never says more
- * than one step past `currentTime`. For an element that is paused, seeking or
- * at its end it says `currentTime`.
+ * The clock never goes back while the element plays on, also where its rate
+ * changes, and runs ahead of `currentTime` by one step at most. For an element
+ * that is paused, seeking or at its end it says `currentTime`.
  */
 export function createSteadyClock(inSteps = goesInSteps()): SteadyClock {
-  /** `since` is when the clock came to `time`, as far as is known, and `said` what was last answered. */
-  const seen = new WeakMap<ClockTarget, { time: number; since: number; read: number; said: number }>()
+  /**
+   * What was last read of an element, `time` at `read`, and `said` of it. It
+   * has played at `rate` since it stood at `from`, which was at `since`, as
+   * far as is known.
+   */
+  const seen = new WeakMap<
+    ClockTarget,
+    { time: number; read: number; said: number; rate: number; from: number; since: number }
+  >()
   return (element, now = performance.now()) => {
     const time = element.currentTime
     if (!inSteps || element.paused === true || element.seeking === true || element.ended === true) {
@@ -49,15 +61,25 @@ export function createSteadyClock(inSteps = goesInSteps()): SteadyClock {
     const known = seen.get(element)
     // Back is a seek that is over already.
     const last = known !== undefined && time >= known.time ? known : undefined
-    // It stepped at some moment since the last read: where the steps before
-    // put it, if that is within.
-    const since = last === undefined ? now
-      : time === last.time ? last.since
-        : Math.min(now, Math.max(last.read, last.since + ((time - last.time) / rate) * 1000))
-    const stands = time + Math.min((now - since) / 1000, STEP) * rate
+    let from = time
+    let since = now
+    if (last !== undefined) {
+      // The export changes the rate as it reads the clock. What is ahead of
+      // `currentTime` by then was played at the rate before, and stays.
+      const changed = rate !== last.rate
+      from = changed ? last.said : last.from
+      since = changed ? last.read : last.since
+      if (time !== last.time) {
+        // It stepped at some moment since the last read: where the steps
+        // before put it, if that is within.
+        since = Math.min(now, Math.max(last.read, since + ((time - from) / rate) * 1000))
+        from = time
+      }
+    }
+    const stands = Math.min(from + ((now - since) / 1000) * rate, time + STEP)
     // A step can be a few milliseconds shorter than the others.
-    const said = last !== undefined && last.said - time <= STEP * rate ? Math.max(stands, last.said) : stands
-    seen.set(element, { time, since, read: now, said })
+    const said = Math.max(stands, last?.said ?? stands)
+    seen.set(element, { time, read: now, said, rate, from, since })
     return said
   }
 }
