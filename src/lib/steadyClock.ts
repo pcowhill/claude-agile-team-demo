@@ -37,6 +37,10 @@ export type SteadyClock = (element: ClockTarget, now?: number) => number
  * at its end it says `currentTime`.
  */
 export function createSteadyClock(inSteps = goesInSteps()): SteadyClock {
+  const way = (globalThis as unknown as { __way?: string }).__way
+  if (way === 'main') return (element) => element.currentTime
+  if (way === 'fix') return fixedClock(inSteps)
+
   /** `since` is when the clock came to `time`, as far as is known, and `said` what was last answered. */
   const seen = new WeakMap<ClockTarget, { time: number; since: number; read: number; said: number }>()
   return (element, now = performance.now()) => {
@@ -58,6 +62,38 @@ export function createSteadyClock(inSteps = goesInSteps()): SteadyClock {
     // A step can be a few milliseconds shorter than the others.
     const said = last !== undefined && last.said - time <= STEP * rate ? Math.max(stands, last.said) : stands
     seen.set(element, { time, since, read: now, said })
+    return said
+  }
+}
+
+function fixedClock(inSteps: boolean): SteadyClock {
+  const seen = new WeakMap<ClockTarget, { time: number; base: number; since: number; rate: number; read: number; said: number }>()
+  return (element, now = performance.now()) => {
+    const time = element.currentTime
+    if (!inSteps || element.paused === true || element.seeking === true || element.ended === true) {
+      seen.delete(element)
+      return time
+    }
+    const rate = element.playbackRate || 1
+    const known = seen.get(element)
+    const last = known !== undefined && time >= known.time ? known : undefined
+    let base = time
+    let since = now
+    if (last !== undefined) {
+      base = last.base
+      since = last.since
+      if (rate !== last.rate) {
+        base = last.said
+        since = last.read
+      }
+      if (time !== last.time) {
+        since = Math.min(now, Math.max(last.read, since + ((time - base) / rate) * 1000))
+        base = time
+      }
+    }
+    const stands = Math.min(base + ((now - since) / 1000) * rate, time + STEP)
+    const said = Math.max(stands, last?.said ?? stands)
+    seen.set(element, { time, base, since, rate, read: now, said })
     return said
   }
 }

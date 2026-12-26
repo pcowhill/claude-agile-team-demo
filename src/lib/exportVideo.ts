@@ -4672,6 +4672,7 @@ export async function exportTimeline(
           // A frame sink (#198) sees exactly what the recorder would have:
           // the same canvas, right after the same composition.
           sink?.frame(canvas, sequenceTime)
+          ;(globalThis as unknown as { __log?: (t: number, e: number, r: number) => void }).__log?.(sequenceTime, primary.currentTime, primary.playbackRate)
           // Every frame re-syncs the audio tracks against the export clock,
           // exactly as the preview's rAF loop does (#105): windows open and
           // close on time and fades record as continuous ramps — the clock
