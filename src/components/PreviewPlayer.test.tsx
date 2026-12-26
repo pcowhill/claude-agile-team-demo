@@ -2837,6 +2837,26 @@ describe('transition handovers (#318)', () => {
     })
   })
 
+  it('a clip cued again while its file loads is sought once that is there, without loading it anew (#1567)', () => {
+    render(<PreviewPlayer timeline={{ entries: [rotated, incoming], transitions: [{ beforeId: 'r1', afterId: 'v1', type: 'crossfade', duration: 1 }] }} />)
+    const video = [...document.querySelectorAll<HTMLVideoElement>('.preview-frame video')].find((element) => element !== screen.getByTestId('preview-video'))!
+    // The load has begun: `currentSrc` names the file, whose metadata is not there.
+    Object.defineProperty(video, 'currentSrc', { get: () => video.src })
+    const loads: string[] = []
+    const { set, get } = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src')!
+    Object.defineProperty(video, 'src', { get, set(value: string) { loads.push(value); set!.call(this, value) } })
+    const sought: number[] = []
+    Object.defineProperty(video, 'currentTime', { get: () => sought.at(-1) ?? 0, set: (value: number) => void sought.push(value) })
+    const seekTo = (value: string) =>
+      fireEvent.change(screen.getByRole('slider', { name: 'Seek within sequence' }), { target: { value } })
+    seekTo('4.5')
+    seekTo('4')
+    expect(loads).toEqual([incoming.url])
+    expect(sought).toEqual([])
+    fireEvent(video, new Event('loadedmetadata'))
+    expect(sought).toEqual([incoming.inPoint])
+  })
+
   it('scrubbing backwards into an overlap still renders the transition', () => {
     const timeline: TimelineState = {
       entries: [slate, incoming],
