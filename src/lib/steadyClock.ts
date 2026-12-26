@@ -41,7 +41,7 @@ export function createSteadyClock(inSteps = goesInSteps()): SteadyClock {
   const seen = new WeakMap<ClockTarget, { time: number; since: number; read: number; said: number }>()
   return (element, now = performance.now()) => {
     const time = element.currentTime
-    if (!inSteps || element.paused === true || element.seeking === true || element.ended === true) {
+    if (!inSteps || (globalThis as Record<string, unknown>).__plain === true || element.paused === true || element.seeking === true || element.ended === true) {
       seen.delete(element)
       return time
     }

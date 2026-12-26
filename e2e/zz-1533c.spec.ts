@@ -31,6 +31,7 @@ async function run(page: Page, kind: string, n: number, N: number, sound = false
     MediaRecorder.prototype.stop = function () { times.push(performance.now()); return stop.call(this) }
     const rows: string[] = []
     for (let k = 0; k < N; k++) {
+      Object.assign(window, { __plain: k % 2 === 0 })
       jumps = []; rates = 0
       const blob: Blob = await exportTimeline(state)
       let row = `${Math.round(times[1] - times[0] - total * 1000)}(${jumps.join(',')};${rates})`
@@ -55,13 +56,8 @@ async function run(page: Page, kind: string, n: number, N: number, sound = false
     return rows.join('  ')
   }, { files, wav, kind, n, N, sound })
 }
-for (const [kind, ns] of [['cuts', [1, 5, 10, 20]], ['twins', [1, 10, 20]], ['pauses', [1, 5, 10, 20]], ['joins', [1, 5, 10]], ['over', [14]]] as const) test(kind, async ({ page, browserName }) => {
+for (const [kind, n] of [['cuts', 20], ['twins', 20], ['pauses', 20], ['joins', 10]] as const) test(kind, async ({ page, browserName }) => {
   test.setTimeout(400_000)
   await page.goto('./')
-  for (const n of ns) console.log(`@@ ${browserName} ${kind} ${n}: ${await run(page, kind, n, 2)}`)
-})
-test('sound', async ({ page, browserName }) => {
-  test.setTimeout(400_000)
-  await page.goto('./')
-  console.log(`@@ ${browserName} sound: ${await run(page, 'cuts', 14, 3, true)}`)
+  console.log(`@@ ${browserName} ${kind} ${n}: ${await run(page, kind, n, 8)}`)
 })
