@@ -2676,15 +2676,11 @@ export function PreviewPlayer({
    * The latest cue wins (#607). A cue still waiting on loadedmetadata is
    * withdrawn when a newer one arrives for the same element. Otherwise the
    * old cue runs when metadata lands and overwrites the newer one. The
-   * window is open once the load has begun (currentSrc already reads `url`)
-   * and before metadata arrives. In Firefox, a paused seek just after adding
-   * a clip fell into it: the add's cue to 0 ran after the seek's cue and left
-   * the element on frame 0 under a playhead at the seek's position.
-   *
-   * The newer cue waits for the metadata in its place. A time set before that
-   * is only where the file will begin, and at 0 that takes no seek: no
-   * `seeked` came, and the end of a transition waited for one for ever
-   * (#1567).
+   * window is open once the load has begun (currentSrc already reads `url`,
+   * so the newer cue seeks at once) and before metadata arrives. In
+   * Firefox, a paused seek just after adding a clip fell into it: the add's
+   * cue to 0 ran after the seek's cue and left the element on frame 0 under
+   * a playhead at the seek's position.
    */
   const cueElement = useCallback(
     (video: HTMLVideoElement, url: string, sourceTime: number, thenPlay: boolean, rate = 1) => {
@@ -2701,9 +2697,8 @@ export function PreviewPlayer({
         video.removeEventListener('loadedmetadata', superseded)
         pending.delete(video)
       }
-      if (superseded || video.currentSrc !== url) {
-        // The load that the cue before began goes on, where it is of this file.
-        if (!superseded || video.src !== url) video.src = url
+      if (video.currentSrc !== url) {
+        video.src = url
         const deferred = () => {
           pending.delete(video)
           start()
