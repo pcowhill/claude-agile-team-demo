@@ -245,9 +245,9 @@ test('music plays on over cuts between clips that are quick to seek (#1543)', as
   const [music] = await heardIn(page, await exportFile(page), [MUSIC])
   const steps = music.slice(music.findIndex((step) => step >= 0), music.findLastIndex((step) => step >= 0) + 1)
   expect(steps.length).toBeGreaterThan(180)
-  // No silence after which it goes on from where it was. In Firefox the music
-  // gets ahead at each cut, and now and then jumps back a step or more with a
-  // short silence, which is another fault (#1533).
+  // No silence after which it goes on from where it was. After many more cuts
+  // than these the music jumps back a step or more with a short silence, which
+  // is another fault (#1562).
   const gaps = steps.flatMap((step, at) => {
     if (step >= 0 || steps[at - 1] < 0) return []
     const next = steps.slice(at).find((later) => later >= 0)!

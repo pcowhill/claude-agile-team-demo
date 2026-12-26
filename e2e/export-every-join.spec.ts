@@ -188,9 +188,9 @@ for (const { kind, name, heard } of FILES) {
         const red = frames.map((frame) => frame.red)
         const green = frames.map((frame) => frame.green)
 
-        // All of it, and no more than each clip's wait longer (#1533).
+        // All of it, and each wait for a clip. Firefox adds some 0.02 s at each start (#1533).
         expect.soft(duration, 'seconds of the file').toBeGreaterThan(total - 0.2)
-        expect.soft(duration, 'seconds of the file').toBeLessThan(total + 4 * (ms / 1000) + 1)
+        expect.soft(duration, 'seconds of the file').toBeLessThan(total + 4 * (ms / 1000) + 0.6)
         const inEach = `the time in each frame: ${times.map((time) => time.toFixed(2)).join(' ')}`
         // To the end, but for the last frames of a machine that is held up.
         expect.soft(times.at(-1), inEach).toBeGreaterThan(total - 0.4)
