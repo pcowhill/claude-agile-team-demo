@@ -85,7 +85,7 @@ import { connectSound } from './cleanUpVoice'
 import { attachBoost, capturedElementsHonourPlaybackRate, intendedCleanUp, intendedGain, playsSound, setMediaGain } from './mediaGain'
 import { cueInStep, keepInStep, leaveStep } from './keepInStep'
 import { createFrameScheduler, createWorkerTimer } from './frameScheduler'
-import { firstPicture, nextPicture } from './presentedFrame'
+import { firstPicture, nextPicture, readDuePictures } from './presentedFrame'
 
 /**
  * Recorder MIME types in preference order. WebM is the only container
@@ -3666,6 +3666,10 @@ export async function exportTimeline(
     await unlessAborted(loadPictureTimes(redactedVideoUrls(timeline)), signal)
   }
   const boundaries = boundaryTransitions(timeline)
+  // At a cut the export waits for the clip's first picture, and for no longer
+  // than it takes if it knows when the file's pictures begin (#1515, #1517).
+  const cutTo = entries.filter((entry, index) => index > 0 && boundaries[index - 1] === undefined && !isStillEntry(entry))
+  await unlessAborted(readDuePictures(new Set(cutTo.map(({ url }) => url))), signal)
   const createVideo = options.createVideo ?? (() => document.createElement('video'))
   const createImage = options.createImage ?? (() => new Image())
   // The second replay element exists only when a transition will need it; a
