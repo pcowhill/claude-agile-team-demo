@@ -1,7 +1,7 @@
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { describe, expect, it } from 'vitest'
 import cuelessClustersBase64 from './fixtures/cueless-clusters.webm.base64?raw'
 import { bytesSource } from './containerInfo'
-import { readPictureTimes, readUrlPictureTimes } from './filePictureTimes'
+import { readPictureTimes } from './filePictureTimes'
 
 // Files built byte by byte, so that each case says what the file holds. That
 // Firefox shows the pictures by these times was measured in #1496.
@@ -47,7 +47,7 @@ describe('readPictureTimes of a WebM (#1496)', () => {
   })
 
   it('reads a file that is longer than what it reads at a time', async () => {
-    const long = (time: number) => el(0xa3, [0x82, ...signed(time, 2), 0x80], Array.from({ length: 700_000 }, () => 7))
+    const long = (time: number) => el(0xa3, [0x82, ...signed(time, 2), 0x80], Array.from({ length: 90_000 }, () => 7))
     const file = [ebml, el(0x18538067, info(), tracks, el(0x1f43b675, ...cluster(0, ...Array.from({ length: 9 }, (_, k) => long(k * 100)))))]
     expect(await read(...file)).toEqual([[0, 0.1, 0.2, 0.3, 0.4, 0.5, 0.6, 0.7, 0.8]])
   })
@@ -64,39 +64,6 @@ describe('readPictureTimes of a WebM (#1496)', () => {
     expect(await read(ebml, el(0x18538067, info(), tracks), [0, 0, 0, 0])).toBeNull()
     expect(await read(ascii('OggS and more of it'))).toBeNull()
     expect(await read([1, 2])).toBeNull()
-  })
-})
-
-describe('readUrlPictureTimes (#1515)', () => {
-  const file = Uint8Array.from(atob(cuelessClustersBase64.replace(/\s+/g, '')), (char) => char.charCodeAt(0))
-  afterEach(() => void vi.unstubAllGlobals())
-
-  it('fetches a stretch at a time, so that a long recording is not copied', async () => {
-    const asked: string[] = []
-    vi.stubGlobal('fetch', async (_url: string, { headers }: { headers: { Range: string } }) => {
-      asked.push(headers.Range)
-      const [from, to] = /(\d+)-(\d+)/.exec(headers.Range)!.slice(1).map(Number)
-      const part = file.slice(from, to + 1)
-      return new Response(part, {
-        status: 206,
-        headers: { 'Content-Range': `bytes ${from}-${from + part.length - 1}/${file.length}` },
-      })
-    })
-    expect((await readUrlPictureTimes('blob:a'))![0]).toHaveLength(180)
-    expect(asked[0]).toBe('bytes=0-0')
-    expect(asked.length).toBeGreaterThan(1)
-  })
-
-  it('reads the whole file where the browser gives that', async () => {
-    vi.stubGlobal('fetch', async () => new Response(file, { status: 200 }))
-    expect((await readUrlPictureTimes('blob:a'))![0]).toHaveLength(180)
-  })
-
-  it('gives nothing for a file that cannot be fetched', async () => {
-    vi.stubGlobal('fetch', async () => new Response(null, { status: 404 }))
-    expect(await readUrlPictureTimes('blob:a')).toBeNull()
-    vi.stubGlobal('fetch', async () => Promise.reject(new TypeError('Failed to fetch')))
-    expect(await readUrlPictureTimes('blob:a')).toBeNull()
   })
 })
 

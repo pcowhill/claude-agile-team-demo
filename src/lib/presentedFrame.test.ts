@@ -1,10 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import type { readUrlPictureTimes } from './filePictureTimes'
-import { firstPicture, nextPicture, readDuePictures } from './presentedFrame'
-
-/** When each file's pictures begin, or null where that cannot be read. */
-const readTimes = vi.fn<typeof readUrlPictureTimes>()
-vi.mock('./filePictureTimes', () => ({ readUrlPictureTimes: (url: string) => readTimes(url) }))
+import { firstPicture, nextPicture } from './presentedFrame'
 
 describe('the waits for a picture that a load or a seek brings on (#1461, #1513)', () => {
   /** What Chromium says of the element's picture, in seconds, and whether drawing it paints anything. */
@@ -78,52 +73,6 @@ describe('the waits for a picture that a load or a seek brings on (#1461, #1513)
     expect(await lasts(nextPicture(video(), 1.35)())).toBe(60)
     // One that stands long, in an element that has shown it already.
     expect(await lasts(nextPicture(video(1), 1.9)())).toBe(0)
-  })
-
-  describe('where the file says when its pictures begin (#1515, #1517)', () => {
-    /** An element of a file of its own, whose pictures begin at `times`. */
-    const of = async (times: number[] | null, played = 0) => {
-      const element = video(played)
-      element.src = `blob:${times?.join() ?? 'unread'}-${played}`
-      readTimes.mockResolvedValue(times === null ? null : [times])
-      await readDuePictures([element.src])
-      return element
-    }
-
-    it('waits in an element that has played too, where another picture is due', async () => {
-      shows = 1
-      const next = nextPicture(await of([0, 1, 2, 3], 1), 3.4)
-      expect(await lasts(next(), () => (shows = 3))).toBe(12)
-      // Also where it is the very next one, a moment later.
-      shows = 1
-      expect(await lasts(nextPicture(await of([0, 1, 1.02], 1), 1.03)(), () => (shows = 1.02))).toBe(12)
-    })
-
-    it('does not wait where the picture on show is the one due, however long ago it began', async () => {
-      for (const played of [0, 1]) {
-        for (const patient of [false, true]) {
-          shows = 0
-          expect(await lasts(nextPicture(await of([0, 1, 2], played), 0.9, patient)())).toBe(0)
-        }
-      }
-    })
-
-    it('goes by what it can see where the file cannot be read', async () => {
-      shows = 1
-      expect(await lasts(nextPicture(await of(null), 1.9)())).toBe(60)
-      expect(await lasts(nextPicture(await of(null, 1), 3.4)())).toBe(0)
-    })
-
-    it('reads no file in Firefox, where nothing waits', async () => {
-      readTimes.mockClear()
-      Object.assign(HTMLMediaElement.prototype, { mozCaptureStream: () => {} })
-      try {
-        await readDuePictures(['blob:firefox'])
-      } finally {
-        delete (HTMLMediaElement.prototype as { mozCaptureStream?: unknown }).mozCaptureStream
-      }
-      expect(readTimes).not.toHaveBeenCalled()
-    })
   })
 
   it('gives up after 60 ms, where no other picture comes', async () => {

@@ -63,11 +63,10 @@ const beingRead = new Map<string, Promise<void>>()
 /**
  * Reads when the pictures of these sources begin (`filePictureTimes.ts`), for
  * a browser that does not say which one it shows (#1496). An export and a
- * saved frame wait for it. Never rejects. `always` is for `isPictureDue`,
- * which needs them in a browser that says it too.
+ * saved frame wait for it. Never rejects.
  */
-export async function loadPictureTimes(urls: Iterable<string>, always = false): Promise<void> {
-  if (browserSays && !always) return
+export async function loadPictureTimes(urls: Iterable<string>): Promise<void> {
+  if (browserSays) return
   await Promise.all([...urls].map((url) => {
     let reading = beingRead.get(url)
     if (reading === undefined) {
@@ -108,29 +107,6 @@ function lastAt(times: readonly number[], time: number): number {
   }
   return low === 0 ? time : times[low - 1]
 }
-
-/**
- * Whether the picture that begins at `shown` is the one due at `time`, in a
- * source that `loadPictureTimes` has read, or null where the file does not
- * tell (#1515, #1517). `shown` is what Chromium calls it, a whole number of
- * microseconds, and is the file's own time for it to within one. A file whose
- * times are not those of the element, as an MP4's with an edit list can be,
- * tells nothing: then `shown` is not among them.
- *
- * Chromium leaves out what `time` has past the microsecond. So the picture
- * from 2 s is not due at 1.9999999999 s, which is what a sum can come to.
- */
-export function isPictureDue(src: string, shown: number, time: number): boolean | null {
-  const micro = Math.trunc(time * 1_000_000)
-  for (const times of pictureTimes.get(src) ?? []) {
-    if (!times.some((from) => Math.abs(from - shown) <= SAME_TIME)) continue
-    const next = times.find((from) => from > shown + SAME_TIME)
-    return Math.round(shown * 1_000_000) <= micro && (next === undefined || Math.round(next * 1_000_000) > micro)
-  }
-  return null
-}
-/** Two times (seconds) this close are one picture's: no video has 2000 a second. */
-const SAME_TIME = 0.0005
 
 /**
  * The source time of the picture the element shows now, or null where the

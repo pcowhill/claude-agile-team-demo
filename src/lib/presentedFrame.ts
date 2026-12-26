@@ -5,7 +5,6 @@
  * depend on the snapshot module and the export code that module imports.
  * The export's own waits, `firstPicture` and `nextPicture`, are at the end.
  */
-import { isPictureDue, loadPictureTimes } from './pictureTime'
 
 /**
  * How far behind the sought time a presented frame's timestamp may lie and
@@ -148,16 +147,6 @@ export const firstPicture = async (element: HTMLMediaElement): Promise<void> => 
   if (saysItsPicture(element) && !hasPlayed(element)) await untilOn(() => paintsPicture(element))
 }
 
-/**
- * Reads what `nextPicture` asks of these sources' files, which lets it wait
- * no longer than it has to. At a cut that wait is a gap, with nothing new
- * seen or heard. Not in Firefox, where there is none.
- */
-export const readDuePictures = (urls: Iterable<string>): Promise<void> =>
-  typeof VideoFrame === 'undefined' || 'mozCaptureStream' in HTMLMediaElement.prototype
-    ? Promise.resolve()
-    : loadPictureTimes(urls, true)
-
 /** A picture that began this long (seconds) before the time sought, at most, is the sought one: a frame at 30 a second. */
 const SAME_PICTURE = 0.034
 
@@ -166,23 +155,18 @@ const SAME_PICTURE = 0.034
  * seek, and what it returns once `seeked` has fired: that resolves once the
  * element shows another picture than before.
  *
- * Where that was the picture due at `sought` already, no other one comes, and
- * it is not waited for. Which it is, the file says, where the export has read
- * it (`isPictureDue`, #1515, #1517).
- *
- * Where the file does not say, the picture from before is taken for the one
- * due if it began a moment before, as where a clip was split in two. One from
- * longer before can be that too: a screen recording's stands for as long as
- * nothing moves. So that is waited for, for 60 ms in vain, only where the
- * element has not played yet. Where it has, it is the picture that the export
- * has just drawn, and a frame more of it does less harm than a gap at each
- * such cut. A `patient` caller, for which waiting makes no gap, waits for that
- * one too.
+ * Where that was the picture due at `sought` already, no other one comes. It
+ * is not waited for if it began a moment before, as where a clip was split in
+ * two. One from longer before can be that too: a screen recording's stands for
+ * as long as nothing moves. So that is waited for, for 60 ms in vain, only
+ * where the element has not played yet. Where it has, it is the picture that
+ * the export has just drawn, and a frame more of it does less harm than a gap
+ * at each such cut. A `patient` caller, for which waiting makes no gap, waits
+ * for that one too.
  */
 export const nextPicture = (element: HTMLMediaElement, sought: number, patient = false): (() => Promise<void>) => {
   if (!saysItsPicture(element)) return () => Promise.resolve()
   const before = pictureTime(element)
-  const isSought = before !== null && (isPictureDue(element.src, before, sought) ??
-    (before <= sought && ((hasPlayed(element) && !patient) || sought - before <= SAME_PICTURE)))
-  return () => untilOn(() => isSought || ![null, before].includes(pictureTime(element)))
+  const canBeSought = before !== null && before <= sought && ((hasPlayed(element) && !patient) || sought - before <= SAME_PICTURE)
+  return () => untilOn(() => canBeSought || ![null, before].includes(pictureTime(element)))
 }
