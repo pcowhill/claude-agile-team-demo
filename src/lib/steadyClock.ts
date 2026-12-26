@@ -42,6 +42,7 @@ export type SteadyClock = (element: ClockTarget, now?: number) => number
  * that is paused, seeking or at its end it says `currentTime`.
  */
 export function createSteadyClock(inSteps = goesInSteps()): SteadyClock {
+  if ((globalThis as unknown as { __way?: string }).__way === 'main') return (element) => element.currentTime
   /**
    * What was last read of an element, `time` at `read`, and `said` of it. It
    * has played at `rate` since it stood at `from`, which was at `since`, as
