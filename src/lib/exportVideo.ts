@@ -85,6 +85,7 @@ import { connectSound } from './cleanUpVoice'
 import { attachBoost, capturedElementsHonourPlaybackRate, intendedCleanUp, intendedGain, playsSound, setMediaGain } from './mediaGain'
 import { cueInStep, keepInStep, leaveStep } from './keepInStep'
 import { createSteadyClock } from './steadyClock'
+import { oldClock } from './oldClock'
 import { createFrameScheduler, createWorkerTimer } from './frameScheduler'
 import { firstPicture, nextPicture, readDuePictures } from './presentedFrame'
 
@@ -4211,7 +4212,8 @@ export async function exportTimeline(
   let primary = replays[0]
   let secondary: HTMLVideoElement | null = replays[1] ?? null
   // Where the clip that is on stands, which is the export's own clock (#1533).
-  const clock = createSteadyClock()
+  const way = (globalThis as unknown as { __way?: string }).__way ?? 'pr'
+  const clock = way === 'main' ? (element: HTMLVideoElement) => element.currentTime : way === 'pr' ? oldClock() : createSteadyClock()
   // Each tick is requested from an animation frame or a worker timer,
   // whichever fires first, so a hidden tab still draws every frame and
   // reaches each entry boundary on time (#1073).
