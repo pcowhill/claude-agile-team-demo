@@ -3333,7 +3333,6 @@ export interface AudioTwinSource {
   readonly currentSrc: string
   readonly currentTime: number
   readonly paused: boolean
-  readonly seeking?: boolean
   readonly playbackRate: number
   readonly volume: number
 }
@@ -3371,18 +3370,7 @@ export function syncAudioTwin(replay: AudioTwinSource, twin: AudioTwinElement): 
   setMediaGain(twin, intendedGain(replay), intendedCleanUp(replay))
   const rate = replay.playbackRate
   if (twin.playbackRate !== rate) twin.playbackRate = rate
-  // A replay that seeks says already that it is where it will land, and stands
-  // until it does. A twin that played on meanwhile stayed ahead by as long,
-  // which is within the tolerance: up to 0.22 s, to past the clip's Out point
-  // (#1558). So it stands there too, and starts with the replay.
-  const seeks = replay.seeking === true
-  alignReplayClock(
-    twin,
-    !replay.paused && !seeks,
-    replay.currentTime,
-    seeks ? START_SEEK_EPSILON : AUDIO_DRIFT_EPSILON * rate,
-    rate,
-  )
+  alignReplayClock(twin, !replay.paused, replay.currentTime, AUDIO_DRIFT_EPSILON * rate, rate)
 }
 
 /**
