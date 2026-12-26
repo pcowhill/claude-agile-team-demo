@@ -1694,7 +1694,7 @@ describe('an overlay\'s speed segments and pauses in the export (#700)', () => {
 })
 
 describe('syncAudioTwin (#611)', () => {
-  const replay = (overrides: Partial<{ currentSrc: string; currentTime: number; paused: boolean; playbackRate: number; volume: number }> = {}) => ({
+  const replay = (overrides: Partial<{ currentSrc: string; currentTime: number; paused: boolean; seeking: boolean; playbackRate: number; volume: number }> = {}) => ({
     currentSrc: 'blob:clip',
     currentTime: 4,
     paused: false,
@@ -1775,6 +1775,19 @@ describe('syncAudioTwin (#611)', () => {
     const element = twin({ src: 'blob:clip', paused: false, currentTime: 4 + AUDIO_DRIFT_EPSILON / 2 })
     syncAudioTwin(replay(), element)
     expect(element.currentTime).toBe(4 + AUDIO_DRIFT_EPSILON / 2)
+  })
+
+  it('stands where a seek of the replay goes until that is over, and starts with it (#1558)', () => {
+    const element = twin({ src: 'blob:clip', paused: false, currentTime: 4.1 })
+    // It says where it will land from the start, and is not paused.
+    for (let frame = 0; frame < 3; frame++) {
+      syncAudioTwin(replay({ seeking: true }), element)
+      expect([element.paused, element.currentTime]).toEqual([true, 4])
+    }
+    expect(element.playCalls).toBe(0)
+    syncAudioTwin(replay({ currentTime: 4.02 }), element)
+    // No seek of its own then, which would hold it up.
+    expect([element.paused, element.currentTime]).toEqual([false, 4])
   })
 
   it('follows the replay onto the next clip', () => {
