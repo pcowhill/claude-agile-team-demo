@@ -84,6 +84,7 @@ import type { SizeLimitBitrates } from './sizeLimit'
 import { connectSound } from './cleanUpVoice'
 import { attachBoost, capturedElementsHonourPlaybackRate, intendedCleanUp, intendedGain, playsSound, setMediaGain } from './mediaGain'
 import { cueInStep, keepInStep, leaveStep } from './keepInStep'
+import { createSteadyClock } from './steadyClock'
 import { createFrameScheduler, createWorkerTimer } from './frameScheduler'
 import { firstPicture, nextPicture, readDuePictures } from './presentedFrame'
 
@@ -4209,6 +4210,8 @@ export async function exportTimeline(
 
   let primary = replays[0]
   let secondary: HTMLVideoElement | null = replays[1] ?? null
+  // Where the clip that is on stands, which is the export's own clock (#1533).
+  const clock = createSteadyClock()
   // Each tick is requested from an animation frame or a worker timer,
   // whichever fires first, so a hidden tab still draws every frame and
   // reaches each entry boundary on time (#1073).
@@ -4510,7 +4513,7 @@ export async function exportTimeline(
               trimmed,
               effects,
               replayState,
-              primary.currentTime - entry.inPoint,
+              clock(primary) - entry.inPoint,
               primary.ended,
               dt,
             )
@@ -4615,6 +4618,8 @@ export async function exportTimeline(
                 )
                 const incoming = secondary
                 syncIncomingReplay(incoming, next.inPoint, inState, handoverAt, () => playReplay(incoming))
+                // Read here already, so that it is right from the handover on.
+                clock(incoming)
                 // The transition crossfade rides each entry's own gain (#104),
                 // so a muted or half-volume entry stays that way mid-effect —
                 // fade envelopes included (#220), each over its own window.
