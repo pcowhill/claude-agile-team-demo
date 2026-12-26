@@ -8,6 +8,7 @@ let createPictureClock: (typeof import('./pictureTime'))['createPictureClock']
 let createPictureSpans: (typeof import('./pictureTime'))['createPictureSpans']
 let loadPictureTimes: (typeof import('./pictureTime'))['loadPictureTimes']
 let shownTime: (typeof import('./pictureTime'))['shownTime']
+let isPictureDue: (typeof import('./pictureTime'))['isPictureDue']
 
 /** A <video>'s clock as these read it, set by hand, and the wall clock. */
 let now = 0
@@ -33,7 +34,7 @@ beforeEach(async () => {
   readTimes.mockReset().mockResolvedValue([Array.from({ length: 1000 }, (_, index) => index / 100)])
   // A module of its own for each test: it keeps what it learns of the browser and of files.
   vi.resetModules()
-  ;({ createPictureClock, createPictureSpans, loadPictureTimes, shownTime } = await import('./pictureTime'))
+  ;({ createPictureClock, createPictureSpans, isPictureDue, loadPictureTimes, shownTime } = await import('./pictureTime'))
 })
 
 afterEach(() => {
@@ -101,6 +102,41 @@ describe('createPictureClock on a page that is held up (#1505)', () => {
     // Not read for 10 s, and then sought back.
     expect(lastOf([[1000, 2], [11000, 12], [11016, 3]])).toBeCloseTo(3.066, 9)
     expect(lastOf([[1000, 2], [11000, 12], [11016, 3], [11032, 3.016]])).toBeCloseTo(3.082, 9)
+  })
+})
+
+describe('isPictureDue (#1515, #1517)', () => {
+  it('says whether a picture is the one that the file has on at a time', async () => {
+    readTimes.mockResolvedValue([[0, 1, 1.0333333333, 4]])
+    expect(isPictureDue('blob:a', 1, 1.02)).toBeNull()
+    await loadPictureTimes(['blob:a'])
+    expect(isPictureDue('blob:a', 1, 1.02)).toBe(true)
+    expect(isPictureDue('blob:a', 1, 0.99)).toBe(false)
+    expect(isPictureDue('blob:a', 1, 1.04)).toBe(false)
+    // Chromium's own number for it, in whole microseconds.
+    expect(isPictureDue('blob:a', 1.033333, 3.9)).toBe(true)
+    expect(isPictureDue('blob:a', 4, 90)).toBe(true)
+    // It is due from its first microsecond, and one that is only begun does not count.
+    expect(isPictureDue('blob:a', 1.033333, 1.033333)).toBe(true)
+    expect(isPictureDue('blob:a', 4, 3.9999999999)).toBe(false)
+    expect(isPictureDue('blob:a', 1.033333, 3.9999999999)).toBe(true)
+  })
+
+  it('takes the reading of an MP4 that has the picture, and says nothing if none has', async () => {
+    readTimes.mockResolvedValue([[0, 0.0233, 0.0566], [0, 0.0333, 0.0667]])
+    await loadPictureTimes(['blob:a'])
+    expect(isPictureDue('blob:a', 0.0333, 0.06)).toBe(true)
+    expect(isPictureDue('blob:a', 0.0233, 0.06)).toBe(false)
+    expect(isPictureDue('blob:a', 0.045, 0.06)).toBeNull()
+  })
+
+  it('has its files read in a browser that says which picture is on, too', async () => {
+    showing(2.9)
+    shownTime(fake().video)
+    await loadPictureTimes(['blob:a'])
+    expect(isPictureDue('blob:a', 2, 2.005)).toBeNull()
+    await loadPictureTimes(['blob:a'], true)
+    expect(isPictureDue('blob:a', 2, 2.005)).toBe(true)
   })
 })
 

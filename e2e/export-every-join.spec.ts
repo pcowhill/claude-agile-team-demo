@@ -185,14 +185,8 @@ for (const { kind, name, heard } of FILES) {
         const sounds = await heardIn(page, file, [[TRIMMED_TONE], ...TONES.map((hz) => [hz])])
         const [trimmed, ...clips] = sounds.map((loud) => loud.filter((at) => at === 0).length * 0.01)
         const times = frames.map(({ bar }) => bar * total)
-        // In Chromium, the last frame before the second clip can be the picture
-        // that its element had before, trimmed away or not: in 1 of some 1000
-        // exports (#1515). That is two or three of the frames seen here.
-        const second = frames.findIndex(({ green }) => green > 90)
-        const old = test.info().project.name === 'chromium' ? 3 : 0
-        const pictures = frames.filter((_, index) => index < second - old || index >= second)
-        const red = pictures.map((frame) => frame.red)
-        const green = pictures.map((frame) => frame.green)
+        const red = frames.map((frame) => frame.red)
+        const green = frames.map((frame) => frame.green)
 
         // All of it, and no more than each clip's wait longer (#1533).
         expect.soft(duration, 'seconds of the file').toBeGreaterThan(total - 0.2)

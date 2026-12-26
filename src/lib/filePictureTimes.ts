@@ -17,8 +17,11 @@ import { readHeader } from './webmCues'
  * anything else, and for a file that is malformed, the answer is null.
  */
 
-/** Read at a time. Headers lie close together, so most of them are in the last read. */
-const CHUNK = 256 * 1024
+/**
+ * Read at a time. Headers lie close together, so most of them are in the last
+ * read. Fetched 256 KB at a time, a 1 GB recording took over 5 s, not 4.
+ */
+const CHUNK = 4 * 1024 * 1024
 /** No header read here is longer. */
 const LONGEST_HEADER = 32
 
@@ -303,11 +306,34 @@ function readFragment(bytes: Uint8Array, moof: Box, tracks: Mp4Track[]) {
   }
 }
 
+/**
+ * The file behind an object URL, fetched a stretch at a time. Fetched whole
+ * it is a copy, and Chromium had no room for a second one of 1 GB (#1515). A
+ * browser that does not give a stretch gives the whole file, and then that is
+ * read.
+ */
+async function urlSource(url: string): Promise<ByteSource | null> {
+  const stretch = (from: number, length: number) =>
+    fetch(url, { headers: { Range: `bytes=${from}-${from + length - 1}` } })
+  const first = await stretch(0, 1)
+  if (!first.ok) return null
+  const size = /^bytes 0-0\/(\d+)$/.exec(first.headers.get('Content-Range') ?? '')?.[1]
+  if (first.status !== 206 || size === undefined) return blobSource(await first.blob())
+  return {
+    size: Number(size),
+    read: async (offset, length) => {
+      const response = await stretch(offset, length)
+      if (response.status !== 206) throw new Error(`The file could not be read (${response.status}).`)
+      return new Uint8Array(await response.arrayBuffer())
+    },
+  }
+}
+
 /** The picture times of the file behind an object URL, or null when they cannot be read. */
 export async function readUrlPictureTimes(url: string): Promise<number[][] | null> {
   try {
-    const response = await fetch(url)
-    return response.ok ? await readPictureTimes(blobSource(await response.blob())) : null
+    const source = await urlSource(url)
+    return source === null ? null : await readPictureTimes(source)
   } catch {
     return null
   }
