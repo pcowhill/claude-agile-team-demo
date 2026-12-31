@@ -461,3 +461,23 @@ test('ended', async ({ page, browserName }) => {
   }, video)
   console.log(`@@ ended ${browserName} ${read.join(' | ')}`)
 })
+
+for (const hold of [0, 200, 1300]) for (const transition of [0.001, 0.6]) test(`loop ${hold} ${transition}`, async ({ page, browserName }) => {
+  test.setTimeout(120_000)
+  await open(page, clips([PIECES[0], PIECES[1], PIECES[2]], transition))
+  if (hold > 0) await holdSeeks(page, hold)
+  await watch(page)
+  await page.getByRole('button', { name: /^Loop/ }).first().click()
+  await page.getByRole('button', { name: 'Play preview' }).click()
+  let wraps = 0, last = 0
+  const until = Date.now() + (hold > 1000 ? 40_000 : 20_000)
+  while (Date.now() < until) {
+    const now = Number(await seek(page).inputValue())
+    if (now < last - 2) wraps++
+    last = now
+    await page.waitForTimeout(50)
+  }
+  const incoming = (await seenSince(page)).filter(({ layer }) => layer === 'preview-video-incoming-card')
+  console.log(`@@ loop ${browserName} ${hold} ${transition} wraps ${wraps} incoming ${incoming.length} red ${JSON.stringify(found(incoming, isRed))}`)
+  expect(wraps).toBeGreaterThan(1)
+})
