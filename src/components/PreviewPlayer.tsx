@@ -1,5 +1,6 @@
 import { Fragment, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import type { CSSProperties, PointerEvent as ReactPointerEvent, RefObject } from 'react'
+import { flushSync } from 'react-dom'
 import type { TimelineEntry, TimelineState, ChapterMarker } from '../lib/timeline'
 import { clampToSequence } from '../lib/playheadStore'
 import {
@@ -2754,7 +2755,10 @@ export function PreviewPlayer({
       const before = clipsOnRef.current[slot].filter(({ id, redactions }) => id !== entry.id && (redactions ?? []).length > 0)
       clipWaitRef.current[slot]?.()
       clipWaitRef.current[slot] = undefined
-      put([...before, entry])
+      // At a cut a frame loop cues it, and React may render that only after a
+      // quick seek is over. So what has to be covered is on the page first.
+      if (thenPlay && (before.length > 0 || (entry.redactions ?? []).length > 0)) flushSync(() => put([...before, entry]))
+      else put([...before, entry])
       const wait = () => {
         if (before.length > 0) clipWaitRef.current[slot] = whenShown(video, sourceTime, () => put([entry]))
       }
