@@ -100,13 +100,15 @@ function earliestPicture(element: HTMLVideoElement, time: number): number {
 }
 
 /**
- * The latest moment that the picture a seek brings on can be from, when it
- * goes to `time` at most. That is `time`, except in Firefox where the last
- * picture in the file before that is one that is never shown: then the next
- * one comes on, however long before its own time that is (#1509). Known only
- * once the file is read.
+ * The latest moment that the picture on show can be from, when the clock is
+ * at `time` at most. That is `time`, except in Firefox where the last picture
+ * in the file before that is one that is never shown (#1509). A seek there
+ * always brings the next one on, however long before its own time that is.
+ * Where the video plays on to there, it comes at its own time nearly always:
+ * in one of some 100 exports it was on 0.2 s before (CI run 53055979957). So
+ * it counts then too. Known only once the file is read.
  */
-function soughtPicture(element: HTMLVideoElement, time: number): number {
+function latestPicture(element: HTMLVideoElement, time: number): number {
   const readings = 'mozCaptureStream' in element ? (pictureTimes.get(element.currentSrc) ?? []) : []
   return Math.max(time, ...readings.map(({ shown, hidden }) => {
     const begun = countUpTo(shown, time)
@@ -231,24 +233,6 @@ export function createPictureClock(): (element: HTMLVideoElement) => number {
   }
 }
 
-/** What was read of an element last. */
-interface LastRead {
-  src: string
-  at: number
-  time: number
-  paused: boolean
-  /**
-   * The latest moment that its last seek can have gone to. What it has played
-   * since comes on at its own time, but the picture of the seek stays until
-   * then (`soughtPicture`).
-   */
-  latest: number
-  spans: PictureSpan[]
-  /** During a seek: how far it had played on before it, and the pictures of this seek and of those it replaced. */
-  played?: number
-  sought?: Map<number, PictureSpan>
-}
-
 /** Reads `PictureSpan`s off elements; see `createPictureSpans`. */
 export type PictureSpanReader = (element: HTMLVideoElement, clock: number, draw?: () => void) => PictureSpan[]
 
@@ -276,7 +260,15 @@ export type PictureSpanReader = (element: HTMLVideoElement, clock: number, draw?
  */
 export function createPictureSpans({ onPage = false } = {}): PictureSpanReader {
   const pastSeeks = onPage ? createPastSeeks() : null
-  const seen = new WeakMap<HTMLVideoElement, LastRead>()
+  const seen = new WeakMap<HTMLVideoElement, {
+    src: string
+    at: number
+    time: number
+    spans: PictureSpan[]
+    /** During a seek: how far it had played on before it, and the pictures of this seek and of those it replaced. */
+    played?: number
+    sought?: Map<number, PictureSpan>
+  }>()
   return (element, clock, draw) => {
     const now = performance.now()
     const time = element.currentTime
@@ -301,21 +293,18 @@ export function createPictureSpans({ onPage = false } = {}): PictureSpanReader {
       const sought = (last.sought ??= new Map<number, PictureSpan>())
       sought.set(time, {
         from: earliestPicture(element, time),
-        to: soughtPicture(element, time + (element.paused ? 0 : since) + PICTURE_LEAD),
+        to: latestPicture(element, time + (element.paused ? 0 : since) + PICTURE_LEAD),
       })
       return [
         ...said,
-        ...last.spans.map(({ from, to }) => ({ from, to: to + played })),
+        ...last.spans.map(({ from, to }) => ({ from, to: latestPicture(element, to + played) })),
         ...sought.values(),
       ]
     }
-    if (last !== undefined && !near && !element.seeking) pastSeeks?.note(element, last, now)
+    if (last !== undefined && !near && !element.seeking) pastSeeks?.note(element, last, time, now)
     const latest = element.seeking ? time + PICTURE_LEAD : element.paused ? time + PICTURE_STANDS : clock
-    const playsOn = last !== undefined && !last.paused && !element.paused && !hasJumped(last, element, now)
-    const sought = playsOn ? last.latest : latest
-    const spans = near ? said
-      : [...said, { from: earliestPicture(element, time), to: Math.max(latest, soughtPicture(element, sought)) }]
-    seen.set(element, { src: element.currentSrc, at: now, time, paused: element.paused, latest: sought, spans })
+    const spans = near ? said : [...said, { from: earliestPicture(element, time), to: latestPicture(element, latest) }]
+    seen.set(element, { src: element.currentSrc, at: now, time, spans })
     return near || pastSeeks === null ? spans : [...spans, ...pastSeeks.read(element)]
   }
 }
@@ -324,11 +313,6 @@ export function createPictureSpans({ onPage = false } = {}): PictureSpanReader {
 const LAGS_FRAMES = 3
 /** How far (seconds) an element's clock can be from where it plays on to by the next read, without a seek. */
 const PLAYS_ON = 0.1
-
-/** Whether there was a seek since `last` was read of an element, which is not seeking now. */
-const hasJumped = (last: LastRead, { currentTime: time, playbackRate }: HTMLVideoElement, now: number) =>
-  last.played !== undefined || time < last.time ||
-  time > last.time + ((now - last.at) / 1000) * (playbackRate || 1) + PLAYS_ON
 
 /**
  * What the pictures of an element were from before its last seeks, for as
@@ -346,12 +330,18 @@ function createPastSeeks() {
     return frame
   }
   return {
-    /** Told of each read of an element, with what was read `last`: was there a seek in between? */
-    note(element: HTMLVideoElement, last: LastRead, now: number) {
-      if (!hasJumped(last, element, now)) return
+    /** Told of each read of an element that stands at `time`, with what was read `last`: was there a seek in between? */
+    note(
+      element: HTMLVideoElement,
+      last: { at: number; time: number; spans: PictureSpan[]; played?: number; sought?: Map<number, PictureSpan> },
+      time: number,
+      now: number,
+    ) {
       const since = ((now - last.at) / 1000) * (element.playbackRate || 1)
+      const jumped = last.played !== undefined || time < last.time || time > last.time + since + PLAYS_ON
+      if (!jumped) return
       const spans = [
-        ...last.spans.map(({ from, to }) => ({ from, to: to + (last.played ?? since) })),
+        ...last.spans.map(({ from, to }) => ({ from, to: latestPicture(element, to + (last.played ?? since)) })),
         ...(last.sought?.values() ?? []),
       ]
       past.set(element, [...(past.get(element) ?? []), { src: element.currentSrc, frames: frameNow() + LAGS_FRAMES, spans }])

@@ -365,29 +365,16 @@ describe('createPictureSpans (#1460)', () => {
       expect(createPictureSpans()(video, 2.12)[0].to).toBeCloseTo(2.15, 9)
     })
 
-    it('has that picture come on at its own time where the element plays on to there (#1509)', async () => {
+    it('counts the picture that plays on to such a place while a seek begins (#1509)', async () => {
       showing(FIREFOX)
       readTimes.mockResolvedValue([{ shown: [0, 2, 2.4, 4], hidden: [2.1] }])
       await loadPictureTimes(['blob:a'])
-      const { element, video } = fake({ currentTime: 1.9, ...{ mozCaptureStream: () => {} } })
+      const { element, video } = fake({ currentTime: 2, ...{ mozCaptureStream: () => {} } })
       const read = createPictureSpans()
-      const readAt = (time: number) => {
-        now += (time - element.currentTime) * 1000
-        element.currentTime = time
-        return Number(read(video, time + 0.05)[0].to.toFixed(9))
-      }
-      for (const time of [1.9, 2.04, 2.1, 2.2, 2.3]) expect(readAt(time), `played on to ${time}`).toBe(Number((time + 0.05).toFixed(9)))
-      // After a seek it is on, and stays when the element plays on from there.
-      element.currentTime = 1.5
-      for (const time of [2.2, 2.25, 2.3]) expect(readAt(time), `from a seek on, at ${time}`).toBe(2.4)
-      expect(readAt(2.45)).toBe(2.5)
-      // A Pause there can have sought it.
-      element.currentTime = 1.8
-      for (const time of [2, 2.05, 2.15]) expect(readAt(time), `played on again to ${time}`).toBe(Number((time + 0.05).toFixed(9)))
-      element.paused = true
-      expect(readAt(2.15)).toBe(2.4)
-      element.paused = false
-      for (const time of [2.16, 2.2]) expect(readAt(time), `after the Pause, at ${time}`).toBe(2.4)
+      expect(read(video, 2.05)).toEqual([{ from: 0, to: 2.05 }])
+      now += 60
+      Object.assign(element, { currentTime: 4.5, seeking: true })
+      expect(read(video, Infinity)[0]).toEqual({ from: 0, to: 2.4 })
     })
 
     it('goes back to the start while the file is read, and where it cannot be (#1514)', async () => {
