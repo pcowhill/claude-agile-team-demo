@@ -31,7 +31,7 @@ for (const { name, size, gop, rate } of FILES) test(`stand ${name}`, async ({ pa
       const took: number[] = []
       for (const at of [7.5, 23, 40]) {
         const v = document.createElement('video')
-        v.muted = true; v.src = url
+        v.muted = true; v.preload = 'auto'; v.src = url
         await new Promise((r) => v.addEventListener('loadeddata', r, { once: true }))
         v.currentTime = at
         await new Promise((r) => v.addEventListener('seeked', r, { once: true }))
