@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
+import { holdSeeks } from './holdSeeks'
 import { tonesWav } from './previewSound'
 
 /**
@@ -9,18 +10,25 @@ import { tonesWav } from './previewSound'
  * quarter of a second ahead it was sought back, so that much of it was heard
  * twice (#1562). The video makes up for it instead, at the next one. All the
  * clips here are muted: what is heard is the music alone, a steady tone.
+ *
+ * A clip after a cut is cued while the one before it plays, so that a slow
+ * seek is no gap (#1575). `seek` is how long each seek is held back, in
+ * milliseconds. `holdSeeks` says which files take that long.
  */
 const KINDS = [
-  { kind: '20 cuts', length: 14.7 },
-  { kind: '20 Pauses', length: 10.4 },
-  { kind: '10 transitions', length: 11.4 },
+  { kind: '20 cuts', length: 14.7, seek: 0 },
+  { kind: '20 cuts', length: 14.7, seek: 100 },
+  { kind: '20 cuts', length: 14.7, seek: 200 },
+  { kind: '20 Pauses', length: 10.4, seek: 0 },
+  { kind: '10 transitions', length: 11.4, seek: 0 },
 ] as const
 
-for (const { kind, length } of KINDS) {
-  test(`the music goes through an export with ${kind} once, in step with the picture (#1562)`, async ({ page }) => {
+for (const { kind, length, seek } of KINDS) {
+  test(`the music goes through an export with ${kind}${seek ? ` to clips that take ${seek / 1000} s to seek` : ''} once, in step with the picture (#1562)`, async ({ page }) => {
     test.setTimeout(120_000)
     await page.goto('./')
-    const { total, lasted, sought, quietest, median } = await page.evaluate(async ({ video, music, kind }) => {
+    if (seek > 0) await holdSeeks(page, seek)
+    const { total, lasted, sought, quietest, median } = await page.evaluate(async ({ video, music, kind, seek }) => {
       const { exportTimeline } = (await import(
         /* @vite-ignore */ new URL('src/lib/exportVideo.ts', document.baseURI).href
       )) as typeof import('../src/lib/exportVideo')
@@ -75,14 +83,15 @@ for (const { kind, length } of KINDS) {
       }
       const file = await exportTimeline(timeline)
 
-      // How loud the tone is in each 10 ms, but for the file's first and last moments.
+      // How loud the tone is in each 10 ms, but for the file's first and last
+      // moments. The first clip has nothing before it, so its own seek is one.
       const context = new AudioContext()
       const buffer = await context.decodeAudioData(await file.arrayBuffer())
       await context.close()
       const samples = buffer.getChannelData(0)
       const size = Math.round(buffer.sampleRate / 100)
       const loudness: number[] = []
-      for (let at = 20 * size; at + 20 * size < samples.length; at += size) {
+      for (let at = (20 + seek / 10) * size; at + 20 * size < samples.length; at += size) {
         loudness.push(Math.sqrt(samples.subarray(at, at + size).reduce((sum, sample) => sum + sample * sample, 0) / size))
       }
       loudness.sort((a, b) => a - b)
@@ -91,12 +100,57 @@ for (const { kind, length } of KINDS) {
       video: (await readFile(join('e2e', 'fixtures', 'trim-colours.webm'))).toString('base64'),
       music: tonesWav([440], 0.2, 20).toString('base64'),
       kind,
+      seek,
     })
     expect(total).toBeCloseTo(length, 5)
     expect(sought, 'the times that the music was sought, and by how many seconds').toEqual([])
-    // As far as the music is ahead at the end, and the time that the recorder takes.
-    expect(lasted - total, 'seconds longer than the video').toBeLessThan(0.2)
-    expect(lasted - total, 'seconds longer than the video').toBeGreaterThan(-0.1)
+    // As far as the music is ahead at the end, and the time that the recorder
+    // takes, which is running while the first clip is cued.
+    expect(lasted - total - seek / 1000, 'seconds longer than the video').toBeLessThan(0.2)
+    expect(lasted - total - seek / 1000, 'seconds longer than the video').toBeGreaterThan(-0.1)
     expect(quietest / median, 'the quietest moment of the tone').toBeGreaterThan(0.7)
   })
 }
+
+/**
+ * In Firefox an element that has stood for some 4.5 s takes as long to start
+ * as to seek (`CUE_AHEAD`). Where a clip was cued as the one before it began,
+ * 7 s and more before the cut, the cut was a longer gap than without any cue.
+ */
+test('the clip after a cut is cued shortly before it, however long the one before it is (#1575)', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.goto('./')
+  const stood = await page.evaluate(async (video) => {
+    const { exportTimeline } = (await import(
+      /* @vite-ignore */ new URL('src/lib/exportVideo.ts', document.baseURI).href
+    )) as typeof import('../src/lib/exportVideo')
+    const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(video), (char) => char.charCodeAt(0))], { type: 'video/webm' }))
+    const clip = (id: string, inPoint: number, outPoint: number) => ({
+      id, clipId: 'c', name: 'clip', url, kind: 'video', duration: 10.5, inPoint, outPoint,
+    })
+    // How long each clip has stood where it was cued to when it is played, in seconds.
+    const stood: number[] = []
+    const cued = new WeakMap<HTMLMediaElement, number>()
+    const { play } = HTMLMediaElement.prototype
+    HTMLMediaElement.prototype.play = function () {
+      if (this instanceof HTMLVideoElement && this.paused) stood.push((performance.now() - (cued.get(this) ?? NaN)) / 1000)
+      return play.call(this)
+    }
+    await exportTimeline(
+      { entries: [clip('a', 0.5, 7.5), clip('b', 2, 9), clip('c', 6, 7)] } as unknown as Parameters<typeof exportTimeline>[0],
+      {
+        createVideo: () => {
+          const element = document.createElement('video')
+          element.addEventListener('seeked', () => cued.set(element, performance.now()))
+          return element
+        },
+      },
+    )
+    return stood
+  }, (await readFile(join('e2e', 'fixtures', 'joins.webm'))).toString('base64'))
+  expect(stood, 'the clips played').toHaveLength(3)
+  for (const seconds of stood.slice(1)) {
+    expect(seconds, 'seconds that a clip has stood before its cut').toBeGreaterThan(1)
+    expect(seconds, 'seconds that a clip has stood before its cut').toBeLessThan(4)
+  }
+})

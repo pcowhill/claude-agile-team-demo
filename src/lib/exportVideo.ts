@@ -3411,6 +3411,17 @@ const PAUSE_GIVES = 0.1
  */
 const TRANSITION_GIVES = 0.2
 
+/**
+ * How long before a cut the clip after it is cued, in seconds of the video
+ * (#1575). Longer than nearly every seek takes (`e2e/holdSeeks.ts`), and well
+ * under the time after which Firefox no longer has a paused element ready to
+ * play. One that has stood for up to 4 s starts there within 0.05 s. One that
+ * has stood for 4.5 s and more took 0.35 to 0.57 s with a key frame every
+ * 8.3 s, as long as a seek, and does not say that it is seeking (measured in
+ * CI run 53037674595; in Chromium it makes no difference).
+ */
+const CUE_AHEAD = 3
+
 /** How far the music may be behind before a cut waits for it, in seconds (#1562). */
 const BEHIND_AT_CUT = 0.03
 
@@ -3650,12 +3661,13 @@ export function advanceRemapReplay(
  * elements' audio is captured through Web Audio and recorded as a second
  * track, so trims apply to sound and picture alike — both come from the same
  * playback between the entry's in- and out-points. A transition overlap
- * (#41) plays two entries at once, so a timeline with transitions uses two
- * replay elements: during the overlap the incoming clip's frame is
+ * (#41) plays two entries at once, so there are two replay elements where
+ * there is a clip after the first: during the overlap the incoming clip's frame is
  * composited over the outgoing one per the effect, the two audio streams
  * crossfade via the elements' volumes, and at the boundary the elements swap
  * roles so the incoming clip never has to be re-cued (the same handover the
- * preview player performs). Timeline audio tracks replay through one
+ * preview player performs). At a cut they swap roles too, and the next clip
+ * has been cued by then (#1575). Timeline audio tracks replay through one
  * off-DOM <audio> element each, mixed into the same capture (#105); every
  * element volume — entry volume/mute, transition ramps, track volume and
  * fades — comes from the shared gain functions (#104), so the recording
@@ -3709,9 +3721,10 @@ export async function exportTimeline(
   await unlessAborted(readDuePictures(new Set(cutTo.map(({ url }) => url))), signal)
   const createVideo = options.createVideo ?? (() => document.createElement('video'))
   const createImage = options.createImage ?? (() => new Image())
-  // The second replay element exists only when a transition will need it; a
-  // transition-free timeline keeps the single-element pipeline unchanged.
-  const replays = boundaries.some((transition) => transition !== undefined)
+  // The second replay element exists only where a clip will need it: the one
+  // that a transition brings in, or the one after a cut, which is cued there
+  // while the clip before it plays (#1575).
+  const replays = cutTo.length > 0 || boundaries.some((transition) => transition !== undefined)
     ? [createVideo(), createVideo()]
     : [createVideo()]
   for (const replay of replays) {
@@ -4340,6 +4353,27 @@ export async function exportTimeline(
   /** Has the twins of the base replays play or stand as those do now. */
   const syncTwins = () => recordedTwins.forEach((twin, i) => syncAudioTwin(replays[i], twin))
 
+  /**
+   * Cues the clip of entry `index`, which comes after a cut, in the element
+   * that is free while the entry before it plays, `CUE_AHEAD` before its end
+   * (#1575). So the cut has only to start it. A seek there is a gap, and
+   * where one took 0.1 s the music beside the clips was ahead by a quarter of
+   * a second every few cuts.
+   */
+  const cueAhead = async (element: HTMLVideoElement, index: number) => {
+    const entry = entries[index]
+    const { relSource } = initialRemapReplay(effectiveDuration(entry), remapsForEntry(timeline, entry.id), 0)
+    const due = insideEnd(entry.inPoint + relSource, entry)
+    await cueTo(element, entry.url, due, true)
+    // Its sound stands there too, where a twin carries it. Not sooner: until
+    // the clip has loaded, `syncAudioTwin` gives the twin the file from before.
+    const twin = recordedTwins[replays.indexOf(element)]
+    if (twin !== undefined) {
+      if (twin.src !== entry.url) twin.src = entry.url
+      twin.currentTime = due
+    }
+  }
+
   /** Resolves once `isSo` says so, asked as often as a frame is drawn. Rejects as `waitForEvent` does. */
   const until = async (element: HTMLMediaElement, isSo: () => boolean) => {
     while (!isSo()) {
@@ -4408,6 +4442,8 @@ export async function exportTimeline(
     // Seconds of the upcoming still already shown inside the previous
     // boundary's overlap (#140) — its wall clock starts that far in.
     let stillCarryover = 0
+    // The cue of the next clip after a cut, under way or done, in `secondary`.
+    let cued: Promise<void> | null = null
     // Replay state carried across a transition handover into a remapped
     // entry (#144): where the incoming element landed in the mapping, and
     // any pause plateau it landed inside of.
@@ -4474,16 +4510,21 @@ export async function exportTimeline(
         // transition handover uses, so remaps map exactly as playback does.
         const initial = initialRemapReplay(trimmed, effects, startInto)
         replayState = initial.state
-        const due = insideEnd(entry.inPoint + initial.relSource, entry)
-        const twin = recordedTwins[replays.indexOf(primary)]
-        if (twin !== undefined && index > startCue.index) {
-          // Its sound is cued while the clip is, so that it starts with it. A
-          // seek of its own at the first tick would leave it silent for longer.
-          if (twin.src !== entry.url) twin.src = entry.url
-          twin.currentTime = due
-        }
         standBy()
-        await cueTo(primary, entry.url, due)
+        if (cued !== null && secondary !== null) {
+          const incoming = secondary
+          secondary = primary
+          primary = incoming
+          await cued
+          cued = null
+          // What it showed before, whose redactions are not this clip's.
+          forgetPicture(primary)
+          // Read while it stands, or its clock would go on from the clip that
+          // it played before (`createSteadyClock`).
+          clock(primary)
+        } else {
+          await cueTo(primary, entry.url, insideEnd(entry.inPoint + initial.relSource, entry))
+        }
         throwIfAborted()
         // The entry's gain at its start (#104/#220): volume × mute × fade
         // envelope at the cue point, no ramp outside a transition. The draw
@@ -4553,6 +4594,8 @@ export async function exportTimeline(
       // Whether another entry comes after it in the export. The last one is
       // not cut short: nothing after it could be out of step.
       const endsAtCut = index + 1 < entries.length && startTime + outDuration < windowEnd
+      // The element to cue the clip after that cut in, if one comes after it.
+      const free = endsAtCut && overlap === undefined && !isStillEntry(entries[index + 1]) ? secondary : null
       // The frame loop's latest output position into the entry, read by the
       // engage closure below (it fires on a later metadata load).
       let lastOutputInto = 0
@@ -4629,6 +4672,11 @@ export async function exportTimeline(
           }
           outputInto = Math.max(outputInto, takenOverInto)
           lastOutputInto = outputInto
+          if (free !== null && cued === null && (finished || outDuration - outputInto <= CUE_AHEAD)) {
+            cued = cueAhead(free, index + 1)
+            // Its failure ends the export at the cut, where it is waited for.
+            cued.catch(() => {})
+          }
           const sequenceTime = startTime + outputInto
           reachedTime = sequenceTime
           // The shared mix factor at this frame — ducking (#241) and the end
