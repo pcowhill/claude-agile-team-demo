@@ -3,8 +3,6 @@ import type { readUrlPictureTimes } from './filePictureTimes'
 
 /** When a file's pictures begin: one every 0.01 s, except in the files a test sets. */
 const readTimes = vi.fn<typeof readUrlPictureTimes>()
-/** As the file is read when all of its pictures are shown. */
-const shown = (...lists: number[][]) => lists.map((times) => ({ shown: times, hidden: [] }))
 vi.mock('./filePictureTimes', () => ({ readUrlPictureTimes: (url: string) => readTimes(url) }))
 let createPictureClock: (typeof import('./pictureTime'))['createPictureClock']
 let createPictureSpans: (typeof import('./pictureTime'))['createPictureSpans']
@@ -33,7 +31,7 @@ const FIREFOX = 2 / 1_000_000
 beforeEach(async () => {
   now = 1000
   vi.spyOn(performance, 'now').mockImplementation(() => now)
-  readTimes.mockReset().mockResolvedValue(shown(Array.from({ length: 1000 }, (_, index) => index / 100)))
+  readTimes.mockReset().mockResolvedValue([Array.from({ length: 1000 }, (_, index) => index / 100)])
   // A module of its own for each test: it keeps what it learns of the browser and of files.
   vi.resetModules()
   ;({ createPictureClock, createPictureSpans, isPictureDue, loadPictureTimes, shownTime } = await import('./pictureTime'))
@@ -109,7 +107,7 @@ describe('createPictureClock on a page that is held up (#1505)', () => {
 
 describe('isPictureDue (#1515, #1517)', () => {
   it('says whether a picture is the one that the file has on at a time', async () => {
-    readTimes.mockResolvedValue(shown([0, 1, 1.0333333333, 4]))
+    readTimes.mockResolvedValue([[0, 1, 1.0333333333, 4]])
     expect(isPictureDue('blob:a', 1, 1.02)).toBeNull()
     await loadPictureTimes(['blob:a'])
     expect(isPictureDue('blob:a', 1, 1.02)).toBe(true)
@@ -124,15 +122,8 @@ describe('isPictureDue (#1515, #1517)', () => {
     expect(isPictureDue('blob:a', 1.033333, 3.9999999999)).toBe(true)
   })
 
-  it('leaves out the pictures that are never shown (#1509)', async () => {
-    readTimes.mockResolvedValue([{ shown: [0, 1, 4], hidden: [2] }])
-    await loadPictureTimes(['blob:a'])
-    expect(isPictureDue('blob:a', 1, 3)).toBe(true)
-    expect(isPictureDue('blob:a', 1, 4)).toBe(false)
-  })
-
   it('takes the reading of an MP4 that has the picture, and says nothing if none has', async () => {
-    readTimes.mockResolvedValue(shown([0, 0.0233, 0.0566], [0, 0.0333, 0.0667]))
+    readTimes.mockResolvedValue([[0, 0.0233, 0.0566], [0, 0.0333, 0.0667]])
     await loadPictureTimes(['blob:a'])
     expect(isPictureDue('blob:a', 0.0333, 0.06)).toBe(true)
     expect(isPictureDue('blob:a', 0.0233, 0.06)).toBe(false)
@@ -309,7 +300,7 @@ describe('createPictureSpans (#1460)', () => {
 
     it('goes back to the picture due 0.05 s before the clock', async () => {
       showing(FIREFOX)
-      readTimes.mockResolvedValue(shown(ten))
+      readTimes.mockResolvedValue([ten])
       await loadPictureTimes(['blob:a'])
       expect(earliest(2.98)).toBe(2.9)
       expect(earliest(3.04)).toBe(2.9)
@@ -323,7 +314,7 @@ describe('createPictureSpans (#1460)', () => {
 
     it('takes the earlier of two readings of a file', async () => {
       showing(FIREFOX)
-      readTimes.mockResolvedValue(shown(ten, ten.map((time) => time + 0.04)))
+      readTimes.mockResolvedValue([ten, ten.map((time) => time + 0.04)])
       await loadPictureTimes(['blob:a'])
       expect(earliest(2.98)).toBe(2.84)
       expect(earliest(3)).toBe(2.9)
@@ -331,50 +322,12 @@ describe('createPictureSpans (#1460)', () => {
 
     it('goes back to a picture that stands long, however long that is (#1506)', async () => {
       showing(FIREFOX)
-      readTimes.mockResolvedValue(shown([0, 1, 40]))
+      readTimes.mockResolvedValue([[0, 1, 40]])
       await loadPictureTimes(['blob:a'])
       expect(earliest(1.4)).toBe(1)
       expect(earliest(39)).toBe(1)
       expect(earliest(39, { paused: false, playbackRate: 2 })).toBe(1)
       expect(earliest(40.06)).toBe(40)
-    })
-
-    it('goes on to the picture after one that is never shown, from that one’s time on (#1509)', async () => {
-      showing(FIREFOX)
-      // Shown at 2.0, 2.4 and 2.7 s, and hidden ones at 2.1 and 2.7 s.
-      readTimes.mockResolvedValue([{ shown: [0, 2, 2.4, 2.7], hidden: [2.1, 2.7] }])
-      await loadPictureTimes(['blob:a'])
-      const firefox = { mozCaptureStream: () => {} } as Partial<HTMLVideoElement>
-      const span = (time: number, state: Partial<HTMLVideoElement> = {}) => {
-        const { video } = fake({ paused: true, currentTime: time, ...firefox, ...state })
-        const { from, to } = createPictureSpans()(video, time + 0.05)[0]
-        return { from, to: Number(to.toFixed(9)) }
-      }
-      expect(span(2.06)).toEqual({ from: 2, to: 2.09 })
-      expect(span(2.12)).toEqual({ from: 2, to: 2.4 })
-      expect(span(2.3)).toEqual({ from: 2.1, to: 2.4 })
-      expect(span(2.42)).toEqual({ from: 2.1, to: 2.45 })
-      expect(span(2.5)).toEqual({ from: 2.4, to: 2.53 })
-      // One at the same time as the next picture changes nothing.
-      expect(span(2.8)).toEqual({ from: 2.7, to: 2.83 })
-      // Playing, the picture can be ahead of the clock, and a seek can be over already.
-      expect(span(2.06, { paused: false }).to).toBe(2.4)
-      expect(span(2.12, { seeking: true }).to).toBe(2.4)
-      // Other browsers put it on at its own time.
-      const { video } = fake({ paused: true, currentTime: 2.12 })
-      expect(createPictureSpans()(video, 2.12)[0].to).toBeCloseTo(2.15, 9)
-    })
-
-    it('counts the picture that plays on to such a place while a seek begins (#1509)', async () => {
-      showing(FIREFOX)
-      readTimes.mockResolvedValue([{ shown: [0, 2, 2.4, 4], hidden: [2.1] }])
-      await loadPictureTimes(['blob:a'])
-      const { element, video } = fake({ currentTime: 2, ...{ mozCaptureStream: () => {} } })
-      const read = createPictureSpans()
-      expect(read(video, 2.05)).toEqual([{ from: 0, to: 2.05 }])
-      now += 60
-      Object.assign(element, { currentTime: 4.5, seeking: true })
-      expect(read(video, Infinity)[0]).toEqual({ from: 0, to: 2.4 })
     })
 
     it('goes back to the start while the file is read, and where it cannot be (#1514)', async () => {
@@ -402,7 +355,7 @@ describe('createPictureSpans (#1460)', () => {
     })
 
     it('does not believe Firefox’s number at any speed (#1508)', async () => {
-      readTimes.mockResolvedValue(shown(ten))
+      readTimes.mockResolvedValue([ten])
       await loadPictureTimes(['blob:a'])
       for (const playbackRate of [1, 2, 2.5, 4, 8, 16]) {
         for (const [time, from] of [[1.18, 1.1], [1.98, 1.9], [2.98, 2.9]]) {

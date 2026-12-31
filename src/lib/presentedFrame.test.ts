@@ -85,7 +85,7 @@ describe('the waits for a picture that a load or a seek brings on (#1461, #1513)
     const of = async (times: number[] | null, played = 0) => {
       const element = video(played)
       element.src = `blob:${times?.join() ?? 'unread'}-${played}`
-      readTimes.mockResolvedValue(times === null ? null : [{ shown: times, hidden: [] }])
+      readTimes.mockResolvedValue(times === null ? null : [times])
       await readDuePictures([element.src])
       return element
     }
