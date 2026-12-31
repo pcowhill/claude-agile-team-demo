@@ -355,8 +355,10 @@ const PIECES: Piece[] = [
   { name: 'fast', kind: 'video', from: 2.1, to: 3.9, look: {}, fast: { after: 2.6, factor: 1.5 } },
   { name: 'to the file\'s end', kind: 'video', from: 4.2, to: 6, look: {} },
 ]
-const CASES = [[1300, 2, 2, 22762], [1300, 1, 0, 25116]] as const
-for (const [hold, seed, repeat, salt] of CASES) test(`fuzz hold ${hold} seed ${seed}`, async ({ page, browserName }) => {
+const CASES = [[1300, 2, 2, 22762], [1300, 1, 0, 25116],
+  ...[0, 200, 1300].flatMap((hold) => Array.from({ length: 6 }, (_, seed) => [hold, seed, 100 * Number(process.env.SHARD ?? 0), Number(process.env.GITHUB_RUN_ID ?? 0) % 100_000]))]
+for (const [hold, seed, first, salt] of CASES) test(`fuzz hold ${hold} seed ${seed} ${first}`, async ({ page, browserName }, info) => {
+  const repeat = first + info.repeatEachIndex
   test.setTimeout(400_000)
   const random = rng(seed * 1000 + hold + repeat * 77_777 + salt)
   const pick = <T,>(of: readonly T[]) => of[Math.floor(random() * of.length)]
@@ -430,4 +432,32 @@ for (const [hold, seed, repeat, salt] of CASES) test(`fuzz hold ${hold} seed ${s
   console.log(`@@ ${stuck > 0 ? 'HANG' : 'ok'} ${said}: incoming ${incoming.length}, red ${JSON.stringify(red)}`)
   expect.soft(red, did.join(', ')).toEqual({})
   expect(stuck, did.join(', ')).toBe(0)
+})
+
+test('ended', async ({ page, browserName }) => {
+  await page.goto('./')
+  const video = (await readFile(join('e2e', 'fixtures', VIDEO))).toString('base64')
+  const read = await page.evaluate(async (video) => {
+    const v = document.createElement('video')
+    v.src = URL.createObjectURL(new Blob([Uint8Array.from(atob(video), (c) => c.charCodeAt(0))], { type: 'video/webm' }))
+    v.muted = true
+    await new Promise((r) => (v.onloadeddata = r))
+    const out: string[] = []
+    for (let k = 0; k < 20; k++) {
+      v.currentTime = 5.8
+      await v.play()
+      await new Promise((r) => (v.onended = r))
+      const before = v.ended
+      v.currentTime = 1.2
+      const at = v.ended
+      v.play().catch(() => {})
+      const after = v.ended
+      let later = 0
+      for (let n = 0; n < 5; n++) { await new Promise(requestAnimationFrame); if (v.ended) later++ }
+      v.pause()
+      out.push(`${before},${at},${after},${later}`)
+    }
+    return [...new Set(out)]
+  }, video)
+  console.log(`@@ ended ${browserName} ${read.join(' | ')}`)
 })

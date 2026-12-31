@@ -11,7 +11,7 @@ export async function holdSeeks(page: Page, ms = 1300) {
   await page.evaluate((ms) => {
     const proto = HTMLMediaElement.prototype
     const property = (name: string) => Object.getOwnPropertyDescriptor(proto, name)!
-    const [time, ready, seeking, paused] = ['currentTime', 'readyState', 'seeking', 'paused'].map(property)
+    const [time, ready, seeking, paused, ended] = ['currentTime', 'readyState', 'seeking', 'paused', 'ended'].map(property)
     const { play, pause } = proto
     const held = new WeakMap<HTMLMediaElement, { to: number; plays: boolean; timer: number }>()
     const holding = { seeks: 0, over: false }
@@ -40,6 +40,7 @@ export async function holdSeeks(page: Page, ms = 1300) {
         },
       },
       readyState: { ...ready, get() { return held.has(this) ? Math.min(ready.get!.call(this), HTMLMediaElement.HAVE_METADATA) : ready.get!.call(this) } },
+      ended: { ...ended, get() { return !held.has(this) && ended.get!.call(this) } },
       seeking: { ...seeking, get() { return held.has(this) || seeking.get!.call(this) } },
       paused: { ...paused, get() { const seek = held.get(this); return seek ? !seek.plays : paused.get!.call(this) } },
     })
