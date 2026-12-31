@@ -4,6 +4,7 @@ import { PreviewPlayer } from './PreviewPlayer'
 import type { TimelineState } from '../lib/timeline'
 import type { LibraryClip } from '../lib/mediaLibrary'
 import { snapshotTimelineFrame } from '../lib/frameSnapshot'
+import { whenShown } from '../lib/presentedFrame'
 import { automaticExportFrame } from '../lib/exportSettings'
 import { pictureEffectRegistry } from '../lib/pictureEffect'
 import { createPlayheadStore } from '../lib/playheadStore'
@@ -20,6 +21,15 @@ vi.mock('../lib/frameSnapshot', async (importOriginal) => ({
 vi.mock('../lib/exportSettings', async (importOriginal) => ({
   ...(await importOriginal<typeof import('../lib/exportSettings')>()),
   automaticExportFrame: vi.fn(),
+}))
+// Nothing is ever sought in jsdom, so a transition's incoming clip has its
+// picture on at once here. A test that wants it later says so (#1541).
+vi.mock('../lib/presentedFrame', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('../lib/presentedFrame')>()),
+  whenShown: vi.fn((_video: HTMLVideoElement, _sought: number, shown: () => void) => {
+    shown()
+    return () => {}
+  }),
 }))
 const snapshotMock = vi.mocked(snapshotTimelineFrame)
 const exportFrameMock = vi.mocked(automaticExportFrame)
@@ -2755,6 +2765,96 @@ describe('transition handovers (#318)', () => {
     }
     rerender(<PreviewPlayer timeline={edited} />)
     expect(screen.getByTestId('preview-now-playing')).toHaveTextContent('Clip 1 of 2: long.webm')
+  })
+
+  describe('an incoming clip whose picture is not on yet (#1541)', () => {
+    const timeline: TimelineState = {
+      entries: [rotated, incoming, { ...incoming, id: 'v2', name: 'third.webm', url: 'blob:third' }],
+      transitions: [
+        { beforeId: 'r1', afterId: 'v1', type: 'crossfade', duration: 1 },
+        { beforeId: 'v1', afterId: 'v2', type: 'crossfade', duration: 1 },
+      ],
+    }
+    /** The waits begun, in order, and whether each was called off. */
+    let waits: { shown: () => void; off: boolean }[]
+    beforeEach(() => {
+      waits = []
+      vi.mocked(whenShown).mockImplementation((_video, _sought, shown) => {
+        const wait = { shown, off: false }
+        waits.push(wait)
+        return () => void (wait.off = true)
+      })
+    })
+    afterEach(() => {
+      vi.mocked(whenShown).mockImplementation((_video, _sought, shown) => {
+        shown()
+        return () => {}
+      })
+    })
+    const seekTo = (value: string) =>
+      fireEvent.change(screen.getByRole('slider', { name: 'Seek within sequence' }), { target: { value } })
+
+    it('is not drawn, and the outgoing clip is drawn alone, until it is', () => {
+      render(<PreviewPlayer timeline={timeline} />)
+      seekTo('4.5')
+      expect(screen.queryByTestId('preview-video-incoming-card')).toBeNull()
+      expect(screen.getByTestId('preview-video-card').style.opacity).toBe('')
+      act(() => waits[0].shown())
+      expect(screen.getByTestId('preview-video-incoming-card')).toHaveStyle({ opacity: '0.5' })
+      // The same clip sought again, inside the transition, stays.
+      seekTo('4.7')
+      expect(waits).toHaveLength(1)
+      expect(Number(screen.getByTestId('preview-video-incoming-card').style.opacity)).toBeCloseTo(0.7, 6)
+      // Another clip in that element does not.
+      seekTo('7.5')
+      expect(waits).toHaveLength(2)
+      expect(screen.queryByTestId('preview-video-incoming-card')).toBeNull()
+      // And one that has been left again is not waited for any more.
+      seekTo('6')
+      expect(waits[1].off).toBe(true)
+    })
+
+    it('is waited for at the end of the transition, where the outgoing clip stands on its last picture', () => {
+      render(<PreviewPlayer timeline={timeline} />)
+      fireEvent.click(screen.getByRole('button', { name: 'Play preview' }))
+      const outgoing = screen.getByTestId('preview-video') as HTMLVideoElement
+      fireEvent(outgoing, new Event('loadedmetadata'))
+      outgoing.currentTime = 4.5
+      runTick()
+      outgoing.currentTime = 5.02
+      runTick()
+      runTick()
+      expect(screen.getByTestId('preview-video')).toBe(outgoing)
+      expect(outgoing.paused).toBe(true)
+      expect(outgoing.currentTime).toBeCloseTo(4.999, 6)
+      expect(screen.getByTestId('preview-now-playing')).toHaveTextContent('Clip 1 of 3: rotated.webm')
+      expect(screen.getByRole('slider', { name: 'Seek within sequence' })).toHaveValue('4.5')
+      act(() => waits[0].shown())
+      runTick()
+      expect(screen.getByTestId('preview-video')).not.toBe(outgoing)
+      expect(screen.getByTestId('preview-now-playing')).toHaveTextContent('Clip 2 of 3: second.webm')
+      expect(waits).toHaveLength(1)
+    })
+  })
+
+  it('a clip cued again while its file loads is sought once that is there, without loading it anew (#1567)', () => {
+    render(<PreviewPlayer timeline={{ entries: [rotated, incoming], transitions: [{ beforeId: 'r1', afterId: 'v1', type: 'crossfade', duration: 1 }] }} />)
+    const video = [...document.querySelectorAll<HTMLVideoElement>('.preview-frame video')].find((element) => element !== screen.getByTestId('preview-video'))!
+    // The load has begun: `currentSrc` names the file, whose metadata is not there.
+    Object.defineProperty(video, 'currentSrc', { get: () => video.src })
+    const loads: string[] = []
+    const { set, get } = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'src')!
+    Object.defineProperty(video, 'src', { get, set(value: string) { loads.push(value); set!.call(this, value) } })
+    const sought: number[] = []
+    Object.defineProperty(video, 'currentTime', { get: () => sought.at(-1) ?? 0, set: (value: number) => void sought.push(value) })
+    const seekTo = (value: string) =>
+      fireEvent.change(screen.getByRole('slider', { name: 'Seek within sequence' }), { target: { value } })
+    seekTo('4.5')
+    seekTo('4')
+    expect(loads).toEqual([incoming.url])
+    expect(sought).toEqual([])
+    fireEvent(video, new Event('loadedmetadata'))
+    expect(sought).toEqual([incoming.inPoint])
   })
 
   it('scrubbing backwards into an overlap still renders the transition', () => {

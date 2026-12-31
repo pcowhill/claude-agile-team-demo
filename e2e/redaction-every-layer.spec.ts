@@ -3,6 +3,7 @@ import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { TimelineEntry, TimelineState, TimelineTransition } from '../src/lib/timeline'
 import type { VideoOverlay } from '../src/lib/videoOverlay'
+import { holdSeeks, seeksHeld } from './holdSeeks'
 
 type Page = import('@playwright/test').Page
 
@@ -476,6 +477,83 @@ test('a jump of the playhead and a cut leave what a region covers on for no more
   expect(playing.filter(isBlue).length).toBeGreaterThan(20)
   expect(longest(playing), 'playing').toBeLessThanOrEqual(known)
 })
+
+/**
+ * The clip that comes in uses the element that played the clip before the last
+ * one. Until its seek is over, that one's picture is still on there (#1541).
+ * The first clip ends well before the red does, so what it leaves is red.
+ */
+for (const { what, transition } of [
+  { what: 'a transition', transition: 1 },
+  { what: 'a transition that is over before a frame is drawn in it', transition: 0.001 },
+]) {
+  test(`${what} into a clip that is slow to seek shows nothing of an earlier clip (#1541)`, async ({ page }) => {
+    test.setTimeout(120_000)
+    await open(page, clips([
+      { name: 'covered', kind: 'video', from: 0.2, to: 1.7, look: {}, region: solid(0, 6, '#000000') },
+      { name: 'green', kind: 'video', from: 2.1, to: 3.9, look: {} },
+      { name: 'blue', kind: 'video', from: 4.1, to: 5.8, look: {} },
+    ], transition))
+    await holdSeeks(page)
+    await watch(page)
+    const seen = await played(page)
+    expect(await seeksHeld(page)).toBeGreaterThan(2)
+    expect(found(seen, isRed)).toEqual({})
+    // Each of the others was on, up to where the video ends.
+    expect(seen.filter(isGreen).length).toBeGreaterThan(20)
+    expect(seen.filter((frame) => isBlue(frame) && frame.time > 5 - 2 * transition - 0.5).length).toBeGreaterThan(5)
+    if (transition < 1) return
+
+    // Paused, from the second clip into the transition to the third.
+    await seekTo(page, 0.3)
+    await page.getByRole('button', { name: 'Play preview' }).click()
+    await expect.poll(async () => Number(await seek(page).inputValue()), { timeout: 15_000 }).toBeGreaterThan(1.55)
+    await page.getByRole('button', { name: 'Pause preview' }).click()
+    await seenSince(page)
+    await seekTo(page, 1.9)
+    const paused = await seenSince(page)
+    expect(paused.length).toBeGreaterThan(20)
+    expect(found(paused, isRed), 'paused').toEqual({})
+    expect(paused.slice(-10).some((frame) => frame.layer === 'preview-video-incoming-card' && isBlue(frame))).toBe(true)
+  })
+}
+
+/**
+ * A click on the slider near a transition seeks twice: as it is pressed, and
+ * to the transition's start as it is let go. Where the clip that comes in is
+ * still loading then, the second one is where that clip begins, and at 0 it
+ * takes no seek. The Preview once waited for one for ever (#1567).
+ */
+for (const { what, from } of [{ what: 'from its start', from: 0 }, { what: 'trimmed', from: 2.1 }]) {
+  test(`let go at a transition while the clip that comes in loads, ${what}, the Preview plays on through it (#1541)`, async ({ page }) => {
+    await open(page, clips([
+      { name: 'blue', kind: 'video', from: 4.1, to: 5.8, look: {} },
+      { name: 'loads', kind: 'video', from, to: from + 1.7, look: {} },
+    ], 1))
+    await watch(page)
+    await seekTo(page, 0)
+    await page.getByRole('button', { name: 'Play preview' }).click()
+    await page.evaluate(() => {
+      const slider = document.querySelector('input[aria-label="Seek within sequence"]')!
+      const letGo = () => {
+        slider.dispatchEvent(new PointerEvent('pointerup', { bubbles: true }))
+        Object.assign(window, { letGoAt: (slider as HTMLInputElement).value })
+      }
+      document.querySelectorAll('.preview-frame video')[1].addEventListener('loadstart', letGo, { once: true })
+    })
+    // 0.05 s into the transition, which is from 0.7 s to 1.7 s of 2.4 s. The slider's thumb is 16 px wide.
+    const box = (await seek(page).boundingBox())!
+    await page.mouse.move(box.x + 8 + (0.75 / 2.4) * (box.width - 16), box.y + box.height / 2)
+    await page.mouse.down()
+    await expect(page.getByRole('button', { name: 'Play preview' })).toBeVisible({ timeout: 15_000 })
+    await page.mouse.up()
+    expect(await page.evaluate(() => (window as unknown as { letGoAt?: string }).letGoAt)).toBeDefined()
+    const incoming = (await seenSince(page)).filter(({ layer }) => layer === 'preview-video-incoming-card')
+    expect(incoming.length).toBeGreaterThan(5)
+    // The file begins red, which is trimmed away in the second case.
+    if (from > 0) expect(found(incoming, isRed)).toEqual({})
+  })
+}
 
 /** The last green picture, from 2.9 s or from 2 s, is on show to 3 s, for longer than its region. */
 for (const { rate, source, end } of [
