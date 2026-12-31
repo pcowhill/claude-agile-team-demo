@@ -3,6 +3,7 @@ import { exportedDuration } from './exportVideo'
 import {
   BLUR_BITS_PER_PIXEL,
   BYTES_PER_MB,
+  FIREFOX_OVERSHOOT_BITS_PER_PIXEL,
   MAX_AUDIO_ONLY_BITRATE,
   RESERVED_AUDIO_BITRATE,
   SIZE_LIMIT_MARGIN,
@@ -12,6 +13,7 @@ import {
   formatSizeAgainstLimit,
   rateControlledCandidates,
   recorderOptions,
+  recorderOvershoot,
   sizeLimitBitrates,
   smallerBitrates,
   videoBitrateReading,
@@ -131,6 +133,37 @@ describe('sizeLimitBitrates (#726)', () => {
     expect(sizeLimitBitrates({ limitBytes: 0, durationSeconds: 60, audio: false }).ok).toBe(false)
     expect(sizeLimitBitrates({ limitBytes: -5, durationSeconds: 60, audio: false }).ok).toBe(false)
     expect(sizeLimitBitrates({ limitBytes, durationSeconds: 0, audio: false }).ok).toBe(false)
+  })
+})
+
+describe('a recorder that writes more than it is asked for (#955)', () => {
+  const video = (limitBytes: number, overshoot: number, audio = true) => {
+    const result = sizeLimitBitrates({ limitBytes, durationSeconds: 100, audio, overshoot })
+    return result.ok ? result.bitrates.videoBitsPerSecond : result.error
+  }
+
+  it('is Firefox’s, by the pixels it records in a second', () => {
+    expect(FIREFOX_OVERSHOOT_BITS_PER_PIXEL).toBe(0.008)
+    expect(recorderOvershoot({ width: 1280, height: 720, frameRate: 30 }, true)).toBeCloseTo(221_184, 6)
+    expect(recorderOvershoot({ width: 1280, height: 720, frameRate: 30 }, false)).toBe(0)
+  })
+
+  it('is asked for that much less than the limit has room for, after the sound and the file around them', () => {
+    // 10 MB over 100 s is 800 kbit/s, 784 without the file's 2 %.
+    // Less the sound's 128 and the 220 that it writes over: 436.
+    expect(video(10_000_000, 220_000)).toBe(436_000)
+    expect(video(10_000_000, 220_000, false)).toBe(564_000)
+  })
+
+  it('is asked for no less than half of the rate without that', () => {
+    // 720 less 128 is 592.
+    expect(video(10_000_000, 500_000)).toBe(296_000)
+  })
+
+  it('is asked for what it was where the margin has room for it', () => {
+    // 100 MB over 100 s: the margin is 800 kbit/s.
+    expect(video(100_000_000, 220_000)).toBe(7_072_000)
+    expect(video(10_000_000, 0)).toBe(592_000)
   })
 })
 

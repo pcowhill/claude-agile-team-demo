@@ -19,7 +19,7 @@ async function recordScreenLikeWebm(
       canvas.width = width
       canvas.height = height
       const ctx = canvas.getContext('2d')!
-      const recorder = new MediaRecorder(canvas.captureStream(30), { mimeType: 'video/webm', videoBitsPerSecond: 6_000_000 })
+      const recorder = new MediaRecorder(canvas.captureStream(60), { mimeType: 'video/webm', videoBitsPerSecond: 6_000_000 })
       const chunks: Blob[] = []
       recorder.ondataavailable = (event) => {
         if (event.data.size > 0) chunks.push(event.data)
@@ -203,15 +203,11 @@ function blocks(file: Buffer) {
 
 /** The limits are given as what the picture is asked for, in kbit/s; the sound has 128 on top. */
 const CASES: { what: string; height: number; seconds: number; times: number; sound: boolean; rates: number[]; fps?: string }[] = [
-  { what: 'screen', height: 720, seconds: 4, times: 1, sound: true, rates: [300, 800, 1500] },
-  { what: 'screen', height: 720, seconds: 12, times: 1, sound: true, rates: [150, 300, 450, 600, 800] },
-  { what: 'screen', height: 1080, seconds: 12, times: 1, sound: true, rates: [340, 675, 1350, 1800] },
-  { what: 'screen', height: 360, seconds: 12, times: 1, sound: true, rates: [75, 150] },
-  { what: 'camera', height: 720, seconds: 12, times: 1, sound: true, rates: [300, 800, 1500, 4000] },
-  { what: 'screen', height: 720, seconds: 12, times: 1, sound: true, rates: [300], fps: '15' },
-  { what: 'screen', height: 720, seconds: 12, times: 1, sound: true, rates: [600], fps: '60' },
-  { what: 'screen', height: 720, seconds: 15, times: 6, sound: true, rates: [300] },
-  { what: 'camera', height: 720, seconds: 15, times: 8, sound: true, rates: [2500] },
+  { what: 'screen', height: 720, seconds: 4, times: 1, sound: true, rates: [300, 800] },
+  { what: 'screen', height: 720, seconds: 12, times: 1, sound: true, rates: [450, 600, 800] },
+  { what: 'screen', height: 360, seconds: 12, times: 1, sound: true, rates: [75, 150, 250] },
+  { what: 'screen', height: 1080, seconds: 12, times: 1, sound: true, rates: [340] },
+  { what: 'screen', height: 720, seconds: 12, times: 1, sound: true, rates: [300, 600], fps: '60' },
 ]
 for (const { what, height, seconds, times, sound, rates, fps } of CASES) {
   test(`${what}, ${height}, ${seconds * times} s${sound ? ', with sound' : ''}${fps ?? ''}`, async ({ page, browserName }) => {

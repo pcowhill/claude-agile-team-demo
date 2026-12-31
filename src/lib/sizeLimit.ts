@@ -71,7 +71,7 @@ export const BLUR_BITS_PER_PIXEL = 0.03
  * that at a low rate, and what covered it was the reserve of a sound that
  * was silent.
  */
-export const FIREFOX_OVERSHOOT_BITS_PER_PIXEL = 0.008
+export const FIREFOX_OVERSHOOT_BITS_PER_PIXEL = 0.01
 
 /**
  * The share of the limit that is left for the file around the picture and
@@ -82,15 +82,15 @@ const CONTAINER_SHARE = 0.02
 
 /**
  * How many bits per second over what it is asked for this browser's recorder
- * can write for a picture of these settings (#955). Chromium's VP8 stayed
- * under what it was asked for in all of 224 exports, so it is 0 there.
+ * can write for a picture of these settings (#955). In Chromium the margin
+ * has room for it: the same exports came to 77 % of their limit at most.
  * `mozCaptureStream` is Firefox's marker, as in `mediaGain.ts`.
  */
 export function recorderOvershoot(
   { width, height, frameRate }: { width: number; height: number; frameRate: number },
   inFirefox = typeof HTMLMediaElement !== 'undefined' && 'mozCaptureStream' in HTMLMediaElement.prototype,
 ): number {
-  return inFirefox ? width * height * frameRate * FIREFOX_OVERSHOOT_BITS_PER_PIXEL : 0
+  return inFirefox ? width * height * Math.min(frameRate, 30) * FIREFOX_OVERSHOOT_BITS_PER_PIXEL : 0
 }
 
 /** What the recorder is given for a limit: both rates in bits per second. */
