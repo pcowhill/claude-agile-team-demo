@@ -59,6 +59,22 @@ describe('setMediaGain (#692)', () => {
     expect([element.volume, node.gain.value]).toEqual([1, 4])
   })
 
+  it('silences an element by its boost, at a volume above 0, where Chromium starts it on time (#1561)', () => {
+    const element = { volume: 1 }
+    const node = boost()
+    attachBoost(element, node)
+    for (const gain of [0, -1]) {
+      setMediaGain(element, 1, undefined)
+      setMediaGain(element, gain, undefined)
+      expect(element.volume).toBeGreaterThan(0)
+      expect(node.gain.value).toBe(0)
+      expect(intendedGain(element)).toBe(0)
+    }
+    // As a fade goes up from there, the volume carries it again.
+    setMediaGain(element, 0.01, undefined)
+    expect([element.volume, node.gain.value]).toEqual([0.01, 1])
+  })
+
   it('never sets a negative or non-finite gain', () => {
     const element = { volume: 1 }
     setMediaGain(element, -1, undefined)

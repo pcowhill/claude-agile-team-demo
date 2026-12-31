@@ -16,7 +16,8 @@ import { connectSound } from './cleanUpVoice'
  * - a Web Audio `GainNode` after the element (its **boost**) carries the
  *   rest: 1 while the gain is at or below 1, the gain itself above it.
  *
- * Their product is the composed gain. An element has a boost only once
+ * Their product is the composed gain. At a gain of 0 the boost is what
+ * silences the element (`SILENCED`). An element has a boost only once
  * something has routed it into an audio graph: the export routes every
  * element it records (`createAudioCapture`), and the preview routes one
  * lazily, the first time its gain passes 1 (`PreviewPlayer.tsx`). An element
@@ -43,6 +44,16 @@ export interface GainTarget {
 
 /** Routes an element into a graph and returns its boost; null when it cannot. */
 export type BoostRoute = (element: GainTarget) => BoostNode | null
+
+/**
+ * The `volume` of an element that its boost silences (#1561). At exactly 0
+ * Chromium starts an element that has sound some 40 ms late, and an export
+ * stood still for that long at each cut to a muted clip. At 0.001 it starts
+ * at once. With a boost of 0 after it, nothing of it is heard. It is not left
+ * at the gain from before, so that no moment is loud should the one change be
+ * heard before the other.
+ */
+const SILENCED = 0.001
 
 const boosts = new WeakMap<object, BoostNode>()
 const intended = new WeakMap<object, number>()
@@ -102,9 +113,10 @@ export function setMediaGain(
     boost = route(element) ?? undefined
     if (boost !== undefined) boosts.set(element, boost)
   }
-  element.volume = Math.min(wanted, 1)
+  const silenced = wanted === 0 && boost !== undefined
+  element.volume = silenced ? SILENCED : Math.min(wanted, 1)
   if (boost !== undefined) {
-    const value = Math.max(wanted, 1)
+    const value = silenced ? 0 : Math.max(wanted, 1)
     if (boost.gain.value !== value) {
       boost.gain.value = value
       // Readable from the page (#692's preview criterion): a GainNode is
