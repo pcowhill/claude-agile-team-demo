@@ -6,7 +6,7 @@ import { tonesWav } from './previewSound'
 
 // Not to be merged (#1562): how far the music strays from the picture, both ways in turn in one page.
 const N = Number(process.env.N ?? 6)
-for (const [kind, n] of [['cuts', 20], ['joins', 10]] as [string, number][]) for (const ms of [50, 100, 200]) for (const w of ['main', 'fix']) test(`${kind} held ${ms} ${w}`, async ({ page, browserName }) => {
+for (const [kind, n] of [['joins', 10]] as [string, number][]) for (const ms of [100, 150, 200, 300]) for (const w of ['main', 'fix']) test(`${kind} held ${ms} ${w}`, async ({ page, browserName }) => {
   test.setTimeout(900_000)
   await page.goto('./')
   await holdSeeks(page, ms)

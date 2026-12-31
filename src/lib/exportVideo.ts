@@ -4658,7 +4658,7 @@ export async function exportTimeline(
                 // The incoming entry starts at the foot of its ramp — which is
                 // 0 whatever its volume, and stays 0 throughout if it is muted.
                 setMediaGain(secondary, videoEntryGain(next, 0), next.cleanUpHz)
-                engageIncoming(secondary, () => lastOutputInto - overlapStartOut, () => Math.min(Math.max(ahead, 0), PAUSE_GIVES, overlap.duration / 2), next, () => (landed = true))
+                engageIncoming(secondary, () => lastOutputInto - overlapStartOut, () => Math.min(Math.max(ahead, 0), 0.2, overlap.duration / 2), next, () => (landed = true))
               }
               // Until the incoming element has the picture it was cued to, keep
               // drawing (and sounding) the outgoing clip alone — a late engage
