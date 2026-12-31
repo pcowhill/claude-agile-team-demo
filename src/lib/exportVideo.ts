@@ -3413,10 +3413,12 @@ const TRANSITION_GIVES = 0.2
 
 /**
  * How long before a cut the clip after it is cued, in seconds of the video
- * (#1575). Longer than nearly every seek takes (`e2e/holdSeeks.ts`), and no
- * longer than it has to be: an element that has stood for 5 s gives up its
- * decoder in Firefox. It then seeks again as it is played, and says neither
- * that nor that its clock stands, so the cut was a longer gap than without.
+ * (#1575). Longer than nearly every seek takes (`e2e/holdSeeks.ts`), and well
+ * under the time after which Firefox no longer has a paused element ready to
+ * play. One that has stood for up to 4 s starts there within 0.05 s. One that
+ * has stood for 4.5 s and more took 0.35 to 0.57 s with a key frame every
+ * 8.3 s, as long as a seek, and does not say that it is seeking (measured in
+ * CI run 53037674595; in Chromium it makes no difference).
  */
 const CUE_AHEAD = 3
 

@@ -113,9 +113,9 @@ for (const { kind, length, seek } of KINDS) {
 }
 
 /**
- * Firefox takes the decoder from an element that has stood for 5 s. One that
- * was cued as the clip before it began, 7 s and more before the cut, had to
- * seek again there: the cut was a longer gap than without any cue (#1596).
+ * In Firefox an element that has stood for some 4.5 s takes as long to start
+ * as to seek (`CUE_AHEAD`). Where a clip was cued as the one before it began,
+ * 7 s and more before the cut, the cut was a longer gap than without any cue.
  */
 test('the clip after a cut is cued shortly before it, however long the one before it is (#1575)', async ({ page }) => {
   test.setTimeout(120_000)
