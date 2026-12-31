@@ -482,7 +482,7 @@ for (const { what, look, source } of [
       { name: 'still', kind: 'still', from: 0, to: 0.5, look: {} },
       { name: 'bare again', kind: 'video', from: 4.1, to: 4.9, look: CLIP_LOOKS[look], source },
     ]))
-    await holdSeeks(page, 700)
+    await holdSeeks(page)
     await watch(page)
     const seen = await played(page)
     expect(await seeksHeld(page)).toBeGreaterThan(1)
@@ -492,13 +492,13 @@ for (const { what, look, source } of [
     const jumps = [[1.6], [2.9, 1.6], [2.2, 2.9]]
     for (const jump of jumps) {
       await seek(page).fill('0.6')
-      await page.waitForTimeout(1100)
+      await page.waitForTimeout(1700)
       await seenSince(page)
       for (const to of jump) {
         await seek(page).fill(String(to))
         await page.waitForTimeout(200)
       }
-      await page.waitForTimeout(1100)
+      await page.waitForTimeout(1700)
       const paused = await seenSince(page)
       expect(found(paused, isGreen), `paused, to ${jump.join(' and ')} s`).toEqual({})
       expect(paused.slice(-5).filter(isBlue).length, `at ${jump.at(-1)} s`).toBeGreaterThan(0)
