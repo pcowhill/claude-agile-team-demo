@@ -727,10 +727,11 @@ test.describe('Film grain (#870)', () => {
     const grained = fromStill.map((distance) => distance > encoding + GRAIN_VISIBLE / 2)
     const first = grained.indexOf(true)
     const last = grained.lastIndexOf(true)
-    // The preview step that each frame is closest to, and whether it shows it.
-    // Of the frames with the grain at its full weight, by some 0.2 s: the still
-    // alone, and with a faint grain on it, is as close as 18.3 to a step.
-    const full = grids.filter((_, index) => scan.frames[index].time > 1.5 && scan.frames[index].time < 2.5)
+    // The frames with the grain at its full weight, by some 0.2 s.
+    const isFull = scan.frames.map(({ time }) => time > 1.5 && time < 2.5)
+    const full = grids.filter((_, index) => isFull[index])
+    // The preview step that each of them is closest to, and whether it shows
+    // it. The still alone, and with a faint grain on it, is as close as 18.3.
     const closest = full.map((grid) => {
       const [best] = steps
         .map(({ step, grid: preview }) => ({ step, distance: gridDistance(grid, preview) }))
@@ -749,19 +750,25 @@ test.describe('Film grain (#870)', () => {
       encoding,
       grainedFrames: grained.filter(Boolean).length,
       grainedSpan: [scan.frames[first]?.time, scan.frames[last]?.time],
+      plainInSpan: scan.frames
+        .map(({ time }, index) => ({ time, index }))
+        .filter(({ index }) => index > first && index < last && !grained[index])
+        .map(({ time, index }) => `${time.toFixed(2)} s: ${fromStill[index].toFixed(2)}`),
       stretch: stretch.map(({ step, distance }) => `${step}: ${distance.toFixed(2)}`).join(', '),
       closest: steps.map(({ step, grid }) => `${step}: ${Math.min(...full.map((frame) => gridDistance(frame, grid))).toFixed(2)}`).join(', '),
     }
     console.log(`[${testInfo.project.name}] film grain export: ${JSON.stringify(report)}`)
 
     // Outside the window the file shows the still: the first and last
-    // frames are within the encoder's error, and grain occupies one
-    // stretch: the window's 2 s less the faint first and last 0.2 s or so
-    // of its 0.3 s eases, give or take the recording's stretching (#370).
+    // frames are within the encoder's error, and the grain is there for the
+    // window's 2 s less the faint first and last 0.2 s or so of its 0.3 s
+    // eases, give or take the recording's stretching (#370). At its full
+    // weight it is on every frame. In an ease a faint step can read as plain
+    // after one that did not, since each step is another pattern (#1161).
     expect(encoding, 'the encoder\'s error on the still').toBeLessThan(GRAIN_ENCODING_LIMIT)
     expect(first, 'a grained frame').toBeGreaterThan(0)
     expect(last, 'the last frame plain').toBeLessThan(grids.length - 1)
-    expect(grained.slice(first, last + 1).every(Boolean), 'grain in one unbroken stretch').toBe(true)
+    expect(grained.filter((_, index) => isFull[index]).every(Boolean), `grain on every frame at its full weight; plain: ${report.plainInSpan}`).toBe(true)
     const span = scan.frames[last].time - scan.frames[first].time
     expect(span).toBeGreaterThan(GRAIN.end - GRAIN.start - 1)
     expect(span).toBeLessThan(GRAIN.end - GRAIN.start + 0.3)
