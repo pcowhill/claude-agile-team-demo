@@ -201,11 +201,9 @@ for (const { kind, name, heard } of FILES) {
         expect.soft(furthestBack(green), `green in each frame: ${green.map(Math.round).join(' ')}`).toBeLessThan(6)
         // Exactly 0, but for that codec.
         expect.soft(Math.max(...red), `red in each frame, the parts trimmed away: ${red.map(Math.round).join(' ')}`).toBeLessThan(10)
-        // Exactly 0. With a speed segment, a clip's sound in Firefox can run up to
-        // 0.25 s ahead of it (#1558) and stop up to 0.11 s late (#1546), of which
-        // the file's own tones hide 0.15 s.
-        const early = test.info().project.name === 'firefox' && speed ? 0.21 : 0
-        expect.soft(trimmed, 'seconds of the tone that is trimmed away').toBeLessThanOrEqual(early)
+        // Exactly 0. In Firefox a clip's sound stops up to 0.11 s late (#1546) and
+        // can be a little ahead of it, which the file's own tones hide 0.15 s of.
+        expect.soft(trimmed, 'seconds of the tone that is trimmed away').toBe(0)
         for (const [index, seconds] of clips.entries()) {
           if (index < heard) expect.soft(seconds, `seconds of the sound of clip ${index + 1}`).toBeGreaterThan(0.5)
           else if (kind === 'without sound') expect.soft(seconds, `seconds of the sound of clip ${index + 1}`).toBe(0)
