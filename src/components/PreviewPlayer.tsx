@@ -95,7 +95,7 @@ import type { OverlayBorder } from '../lib/overlayBorder'
 import type { OverlayShadow } from '../lib/overlayShadow'
 import type { VideoOverlay } from '../lib/videoOverlay'
 import type { RedactablePicture, RedactionRegion } from '../lib/redaction'
-import { activeRedactions, createSourceRedactor, drawRedactions } from '../lib/redaction'
+import { activeRedactions, createSourceRedactor, drawRedactions, redactionsEqual } from '../lib/redaction'
 import { createPictureClock, createPictureSpans, shownTime } from '../lib/pictureTime'
 import { whenShown } from '../lib/presentedFrame'
 import type { PictureSpan } from '../lib/pictureTime'
@@ -723,7 +723,19 @@ function pictureTime(source: HTMLVideoElement | HTMLImageElement, sourceTime: nu
 
 /** When the picture a video shows is from (`pictureTime.ts`, #1460): one reader for every layer. */
 const readPictureClock = createPictureClock()
-const readPictureSpans = createPictureSpans()
+const readPictureSpans = createPictureSpans({ onPage: true })
+
+/** For the Preview's two video elements, the clips whose pictures each can have on, in the order it was cued to them. */
+type ClipsOn = Readonly<Record<'a' | 'b', readonly TimelineEntry[]>>
+
+/** `entry` with the redactions of the other `clips` too: before its own, which are drawn last and so on top. */
+function withRedactionsOf(clips: readonly TimelineEntry[], entry: TimelineEntry): TimelineEntry {
+  const own = entry.redactions ?? []
+  // The halves of a split clip can have the same one.
+  const others = clips.flatMap(({ id, redactions }) => (id === entry.id ? [] : (redactions ?? [])))
+    .filter((region) => !own.some((other) => redactionsEqual([region], [other])))
+  return others.length === 0 ? entry : { ...entry, redactions: [...others, ...own] }
+}
 
 /**
  * The longest side a playing video's picture is copied at (`CanvasPicture`).
@@ -2261,6 +2273,14 @@ export function PreviewPlayer({
   // The cue each video element is still waiting to apply on loadedmetadata
   // (cueElement). At most one per element: a newer cue removes it (#607).
   const pendingCueRef = useRef(new WeakMap<HTMLVideoElement, () => void>())
+  // The clips whose pictures each video element can have on: the one it was
+  // cued to last, and before it any with redactions whose picture may still
+  // be there, since a seek takes as long as it takes (#1565, `cueClip`). The
+  // render draws the redactions of all of them over the primary element.
+  const clipsOnRef = useRef<ClipsOn>({ a: [], b: [] })
+  const [clipsOn, setClipsOn] = useState<ClipsOn>(clipsOnRef.current)
+  /** Calls off each element's wait for its clip's own picture. */
+  const clipWaitRef = useRef<{ a?: () => void; b?: () => void }>({})
   const [playing, setPlaying] = useState(false)
   // A Preview opened again starts where the playhead stands (#1268): the
   // playhead outlives a closed Preview panel, and the Timeline's ruler moves
@@ -2718,6 +2738,36 @@ export function PreviewPlayer({
   )
 
   /**
+   * Cues one element to a clip (`cueElement`). Until the seek is over the
+   * element shows the clip it was on before, whose redactions this one need
+   * not have (#1565). So that one's stay on with this one's own, until the
+   * element has a picture of this clip on: `clipsOn` names both. Which of
+   * them cover the picture is then a matter of when it is from, as always.
+   */
+  const cueClip = useCallback(
+    (video: HTMLVideoElement, entry: TimelineEntry, sourceTime: number, thenPlay: boolean, rate = 1) => {
+      const slot = video === videoARef.current ? 'a' : 'b'
+      const put = (clips: readonly TimelineEntry[]) => {
+        clipsOnRef.current = { ...clipsOnRef.current, [slot]: clips }
+        setClipsOn(clipsOnRef.current)
+      }
+      const before = clipsOnRef.current[slot].filter(({ id, redactions }) => id !== entry.id && (redactions ?? []).length > 0)
+      clipWaitRef.current[slot]?.()
+      clipWaitRef.current[slot] = undefined
+      put([...before, entry])
+      const wait = () => {
+        if (before.length > 0) clipWaitRef.current[slot] = whenShown(video, sourceTime, () => put([entry]))
+      }
+      // As in `engageVideo`: with another source there is no picture from before to look at.
+      const sameSource = video.currentSrc === entry.url
+      if (sameSource) wait()
+      cueElement(video, entry.url, sourceTime, thenPlay, rate)
+      if (!sameSource) wait()
+    },
+    [cueElement],
+  )
+
+  /**
    * Engages the overlap after entry `index` for the video that comes in
    * through it, and cues that. Its element has played an earlier clip, or has
    * only just loaded the file. Until its seek is over it shows that clip, or
@@ -2729,7 +2779,7 @@ export function PreviewPlayer({
   const engageVideo = useCallback(
     (video: HTMLVideoElement, index: number, next: TimelineEntry, sourceTime: number, thenPlay: boolean, rate: number) => {
       if (engagedForRef.current === index && arrivedRef.current === next.id) {
-        cueElement(video, next.url, sourceTime, thenPlay, rate)
+        cueClip(video, next, sourceTime, thenPlay, rate)
         return
       }
       setEngaged(null)
@@ -2745,10 +2795,10 @@ export function PreviewPlayer({
       // source that is none.
       const sameSource = video.currentSrc === next.url
       if (sameSource) wait()
-      cueElement(video, next.url, sourceTime, thenPlay, rate)
+      cueClip(video, next, sourceTime, thenPlay, rate)
       if (!sameSource) wait()
     },
-    [cueElement, setEngaged],
+    [cueClip, setEngaged],
   )
 
   /**
@@ -2787,18 +2837,18 @@ export function PreviewPlayer({
           lastNow: performance.now(),
         }
         if (!video.paused) video.pause()
-        cueElement(video, location.entry.url, insideEnd(location.entry.inPoint + state.sourceTime, location.entry), false)
+        cueClip(video, location.entry, insideEnd(location.entry.inPoint + state.sourceTime, location.entry), false)
       } else {
-        cueElement(
+        cueClip(
           video,
-          location.entry.url,
+          location.entry,
           insideEnd(location.entry.inPoint + state.sourceTime, location.entry),
           thenPlay,
           state.rate,
         )
       }
     },
-    [cueElement, setIndex, timeline],
+    [cueClip, setIndex, timeline],
   )
 
   /**
@@ -2923,7 +2973,7 @@ export function PreviewPlayer({
     if (state.hold !== null) return
     const sourceTime = location.entry.inPoint + state.sourceTime
     if (!secondary.paused) secondary.pause()
-    cueElement(secondary, location.entry.url, sourceTime, false, state.rate)
+    cueClip(secondary, location.entry, sourceTime, false, state.rate)
     loopCueRef.current = {
       element: secondary,
       time: target,
@@ -2934,7 +2984,7 @@ export function PreviewPlayer({
       relSource: state.sourceTime,
       rate: state.rate,
     }
-  }, [cueElement, timeline])
+  }, [cueClip, timeline])
 
   /**
    * The wrap through the pre-cue (#585): when the idle secondary element
@@ -3993,6 +4043,15 @@ export function PreviewPlayer({
     }
   }
 
+  // The clip under the playhead, as its element is drawn: with the redactions
+  // of the clips before it whose picture can still be on there (#1565).
+  const primaryClips = primaryIsA ? clipsOn.a : clipsOn.b
+  const primaryEntry = location?.entry
+  const drawnEntry = useMemo(
+    () => primaryEntry && withRedactionsOf(primaryClips, primaryEntry),
+    [primaryClips, primaryEntry],
+  )
+
   // Each element's zoom (#64) at its entry's current source time: the
   // primary element renders `location`'s entry, the incoming element (only
   // while the overlay is active) the transition's incoming entry — so a zoom
@@ -4084,28 +4143,28 @@ export function PreviewPlayer({
         },
         media: {
           'data-testid': 'preview-video',
-          style: entryMediaStyle(location?.entry, primaryLook, primaryZoom),
+          style: entryMediaStyle(drawnEntry, primaryLook, primaryZoom),
         },
         layers: (
           <PictureLayers look={primaryLook} zoom={primaryZoom} aspect={previewAspect} testId="preview-picture-layers" />
         ),
-        backdrop: entryBackdrop(location?.entry, slotVideoRef, location?.sourceTime),
+        backdrop: entryBackdrop(drawnEntry, slotVideoRef, location?.sourceTime),
         canvasPicture:
-          location === null
+          location === null || drawnEntry === undefined
             ? null
             : entryCanvasPicture(
-                location.entry, primaryLook, primaryZoom, slotVideoRef, location.sourceTime, 'preview-canvas-picture',
+                drawnEntry, primaryLook, primaryZoom, slotVideoRef, location.sourceTime, 'preview-canvas-picture',
               ),
         pixelate:
-          location === null ? null : (
+          location === null || drawnEntry === undefined ? null : (
             <PixelateLayer
               sourceRef={slotVideoRef}
-              crop={location.entry.crop}
-              orientation={location.entry.orientation}
-              colorAdjustments={location.entry.colorAdjustments}
-              regions={location.entry.redactions}
+              crop={drawnEntry.crop}
+              orientation={drawnEntry.orientation}
+              colorAdjustments={drawnEntry.colorAdjustments}
+              regions={drawnEntry.redactions}
               sourceTime={location.sourceTime}
-              outPoint={location.entry.outPoint}
+              outPoint={drawnEntry.outPoint}
               look={primaryLook}
               zoom={primaryZoom}
               frame={frame}
@@ -4113,15 +4172,15 @@ export function PreviewPlayer({
             />
           ),
         redactions:
-          location === null ? null : (
+          location === null || drawnEntry === undefined ? null : (
             <RegionOverlay
               sourceRef={slotVideoRef}
-              crop={location.entry.crop}
-              orientation={location.entry.orientation}
-              regions={location.entry.redactions}
-              spotlights={location.entry.spotlights}
+              crop={drawnEntry.crop}
+              orientation={drawnEntry.orientation}
+              regions={drawnEntry.redactions}
+              spotlights={drawnEntry.spotlights}
               sourceTime={location.sourceTime}
-              outPoint={location.entry.outPoint}
+              outPoint={drawnEntry.outPoint}
               testId="preview-redactions"
             />
           ),

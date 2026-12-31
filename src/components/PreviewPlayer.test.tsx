@@ -2837,6 +2837,58 @@ describe('transition handovers (#318)', () => {
     })
   })
 
+  describe('a cut from a clip with redactions (#1565)', () => {
+    const covered: TimelineState['entries'][number] = {
+      ...incoming, id: 'c', name: 'covered.webm',
+      redactions: [{ id: 'r', left: 0, top: 0, width: 0.5, height: 1, start: 0, end: 60, style: 'solid', color: '#000000' }],
+    }
+    const bare: typeof covered = { ...incoming, id: 'b', name: 'bare.webm' }
+    const seekTo = (value: number) =>
+      fireEvent.change(screen.getByRole('slider', { name: 'Seek within sequence' }), { target: { value: String(value) } })
+    const length = covered.outPoint - covered.inPoint
+    let shown: (() => void)[]
+    beforeEach(() => {
+      shown = []
+      vi.mocked(whenShown).mockImplementation((_video, _sought, on) => {
+        const wait = { off: false }
+        shown.push(() => !wait.off && on())
+        return () => void (wait.off = true)
+      })
+    })
+    afterEach(() => {
+      vi.mocked(whenShown).mockImplementation((_video, _sought, on) => {
+        on()
+        return () => {}
+      })
+    })
+
+    it('leaves them on until the next clip has its own picture on', () => {
+      render(<PreviewPlayer timeline={{ entries: [covered, bare, { ...bare, id: 'b2' }] }} />)
+      expect(screen.getByTestId('preview-redactions')).toBeInTheDocument()
+      seekTo(length + 0.5)
+      expect(screen.getByTestId('preview-now-playing')).toHaveTextContent('Clip 2 of 3: bare.webm')
+      expect(screen.getByTestId('preview-redactions')).toBeInTheDocument()
+      // On to a third one before that: the first one's picture is still there.
+      seekTo(2 * length + 0.5)
+      act(() => shown[0]())
+      expect(screen.getByTestId('preview-redactions')).toBeInTheDocument()
+      act(() => shown[1]())
+      expect(screen.queryByTestId('preview-redactions')).toBeNull()
+      // From a clip without any there is nothing to wait for.
+      seekTo(length + 0.5)
+      expect(shown).toHaveLength(2)
+      expect(screen.queryByTestId('preview-redactions')).toBeNull()
+    })
+
+    it('leaves them on where the clip is removed from under the playhead', () => {
+      const { rerender } = render(<PreviewPlayer timeline={{ entries: [covered, bare] }} />)
+      rerender(<PreviewPlayer timeline={{ entries: [bare] }} />)
+      expect(screen.getByTestId('preview-redactions')).toBeInTheDocument()
+      act(() => shown.at(-1)!())
+      expect(screen.queryByTestId('preview-redactions')).toBeNull()
+    })
+  })
+
   it('a clip cued again while its file loads is sought once that is there, without loading it anew (#1567)', () => {
     render(<PreviewPlayer timeline={{ entries: [rotated, incoming], transitions: [{ beforeId: 'r1', afterId: 'v1', type: 'crossfade', duration: 1 }] }} />)
     const video = [...document.querySelectorAll<HTMLVideoElement>('.preview-frame video')].find((element) => element !== screen.getByTestId('preview-video'))!

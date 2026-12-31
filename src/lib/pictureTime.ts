@@ -230,11 +230,17 @@ export type PictureSpanReader = (element: HTMLVideoElement, clock: number, draw?
  * An element that stands still goes by the same rule (#1488), so that a
  * redaction covers the same pictures in a Pause, in the paused Preview and in
  * a saved frame as it does while the video plays.
+ *
+ * `onPage` is for a caller whose picture is the element itself on the page,
+ * and not a copy that it draws. In Firefox the page can show the picture from
+ * before a seek for two frames after it (#1490).
  */
-export function createPictureSpans(): PictureSpanReader {
+export function createPictureSpans({ onPage = false } = {}): PictureSpanReader {
+  const pastSeeks = onPage ? createPastSeeks() : null
   const seen = new WeakMap<HTMLVideoElement, {
     src: string
     at: number
+    time: number
     spans: PictureSpan[]
     /** During a seek: how far it had played on before it, and the pictures of this seek and of those it replaced. */
     played?: number
@@ -269,9 +275,59 @@ export function createPictureSpans(): PictureSpanReader {
         ...sought.values(),
       ]
     }
+    if (last !== undefined && !near && !element.seeking) pastSeeks?.note(element, last, time, now)
     const latest = element.seeking ? time + PICTURE_LEAD : element.paused ? time + PICTURE_STANDS : clock
     const spans = near ? said : [...said, { from: earliestPicture(element, time), to: latest }]
-    seen.set(element, { src: element.currentSrc, at: now, spans })
-    return spans
+    seen.set(element, { src: element.currentSrc, at: now, time, spans })
+    return near || pastSeeks === null ? spans : [...spans, ...pastSeeks.read(element)]
+  }
+}
+
+/** For how many frames of the page, after a seek is over, the picture from before it counts: one more than was seen. */
+const LAGS_FRAMES = 3
+/** How far (seconds) an element's clock can be from where it plays on to by the next read, without a seek. */
+const PLAYS_ON = 0.1
+
+/**
+ * What the pictures of an element were from before its last seeks, for as
+ * long as the page can still have them on (#1490).
+ */
+function createPastSeeks() {
+  const past = new WeakMap<HTMLVideoElement, { src: string; frames: number; spans: PictureSpan[] }[]>()
+  let frame = 0
+  let frameTime: unknown
+  /** How many frames of the page there have been, of those in which this was called. */
+  const frameNow = () => {
+    const time = document.timeline?.currentTime ?? performance.now()
+    if (time !== frameTime) frame++
+    frameTime = time
+    return frame
+  }
+  return {
+    /** Told of each read of an element that stands at `time`, with what was read `last`: was there a seek in between? */
+    note(
+      element: HTMLVideoElement,
+      last: { at: number; time: number; spans: PictureSpan[]; played?: number; sought?: Map<number, PictureSpan> },
+      time: number,
+      now: number,
+    ) {
+      const since = ((now - last.at) / 1000) * (element.playbackRate || 1)
+      const jumped = last.played !== undefined || time < last.time || time > last.time + since + PLAYS_ON
+      if (!jumped) return
+      const spans = [
+        ...last.spans.map(({ from, to }) => ({ from, to: to + (last.played ?? since) })),
+        ...(last.sought?.values() ?? []),
+      ]
+      past.set(element, [...(past.get(element) ?? []), { src: element.currentSrc, frames: frameNow() + LAGS_FRAMES, spans }])
+    },
+    read(element: HTMLVideoElement): PictureSpan[] {
+      const known = past.get(element)
+      if (known === undefined) return []
+      const now = frameNow()
+      const left = known.filter(({ src, frames }) => src === element.currentSrc && now < frames)
+      if (left.length === 0) past.delete(element)
+      else past.set(element, left)
+      return left.flatMap(({ spans }) => spans)
+    },
   }
 }
