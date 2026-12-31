@@ -729,6 +729,17 @@ const readPictureSpans = createPictureSpans({ onPage: true })
 /** For the Preview's two video elements, the clips whose pictures each can have on, in the order it was cued to them. */
 type ClipsOn = Readonly<Record<'a' | 'b', readonly TimelineEntry[]>>
 
+/**
+ * The clips of `entries` that have the picture of `clip`, which an element was cued to
+ * before. Where an edit has changed it since, that is `clip` as it was, and each clip that
+ * has a part of it now: with a redaction given meanwhile, or as one half of it (#1582).
+ */
+function asEdited(clip: TimelineEntry, entries: readonly TimelineEntry[]): readonly TimelineEntry[] {
+  if (entries.includes(clip)) return [clip]
+  return [clip, ...entries.filter(({ url, inPoint, outPoint }) =>
+    url === clip.url && inPoint < clip.outPoint && outPoint > clip.inPoint)]
+}
+
 /** `entry` with the redactions of the other `clips` too: before its own, which are drawn last and so on top. */
 function withRedactionsOf(clips: readonly TimelineEntry[], entry: TimelineEntry): TimelineEntry {
   const own = entry.redactions ?? []
@@ -2752,7 +2763,9 @@ export function PreviewPlayer({
         clipsOnRef.current = { ...clipsOnRef.current, [slot]: clips }
         setClipsOn(clipsOnRef.current)
       }
-      const before = clipsOnRef.current[slot].filter(({ id, redactions }) => id !== entry.id && (redactions ?? []).length > 0)
+      // An edit cues the element again, but not under a still.
+      const before = clipsOnRef.current[slot].flatMap((clip) => asEdited(clip, timeline.entries))
+        .filter(({ id, redactions }) => id !== entry.id && (redactions ?? []).length > 0)
       clipWaitRef.current[slot]?.()
       clipWaitRef.current[slot] = undefined
       // At a cut a frame loop cues it, and React may render that only after a
@@ -2768,7 +2781,7 @@ export function PreviewPlayer({
       cueElement(video, entry.url, sourceTime, thenPlay, rate)
       if (!sameSource) wait()
     },
-    [cueElement],
+    [cueElement, timeline],
   )
 
   /**

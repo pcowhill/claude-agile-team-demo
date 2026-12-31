@@ -2880,6 +2880,25 @@ describe('transition handovers (#318)', () => {
       expect(screen.queryByTestId('preview-redactions')).toBeNull()
     })
 
+    it.each([
+      ['the clip', [covered]],
+      ['one half of it', [
+        { ...bare, id: 'c', outPoint: bare.inPoint + 1 },
+        { ...covered, id: 'c2', inPoint: bare.inPoint + 1 },
+      ]],
+    ])('has those that %s was given while the playhead was on a still (#1582)', (_what, given) => {
+      const still: typeof covered = { ...rotated, id: 's', name: 's.png', kind: 'image' }
+      const { rerender } = render(<PreviewPlayer timeline={{ entries: [{ ...bare, id: 'c' }, still, bare] }} />)
+      seekTo(length + 0.5)
+      rerender(<PreviewPlayer timeline={{ entries: [...given, still, bare] }} />)
+      expect(screen.queryByTestId('preview-redactions')).toBeNull()
+      seekTo(length + still.outPoint - still.inPoint + 0.5)
+      expect(screen.getByTestId('preview-now-playing')).toHaveTextContent('bare.webm')
+      expect(screen.getByTestId('preview-redactions')).toBeInTheDocument()
+      act(() => shown.at(-1)!())
+      expect(screen.queryByTestId('preview-redactions')).toBeNull()
+    })
+
     it('leaves them on where the clip is removed from under the playhead', () => {
       const { rerender } = render(<PreviewPlayer timeline={{ entries: [covered, bare] }} />)
       rerender(<PreviewPlayer timeline={{ entries: [bare] }} />)
