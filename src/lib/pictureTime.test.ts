@@ -192,6 +192,40 @@ describe('createPictureSpans (#1460)', () => {
     expect(read(video, Infinity)).toEqual([{ from: 0.95, to: 1.05 }])
   })
 
+  it('counts the picture from before a seek for three more frames of a page that shows the element itself (Firefox, #1490)', async () => {
+    const { element, video } = fake()
+    showing(FIREFOX)
+    await loadPictureTimes(['blob:a', 'blob:b'])
+    const read = createPictureSpans({ onPage: true })
+    const before = { from: 1.95, to: expect.closeTo(2.07, 9) }
+    const after = { from: 4.95, to: 5.06 }
+    read(video, 2.05)
+    now += 20
+    Object.assign(element, { currentTime: 5, seeking: true })
+    read(video, Infinity)
+    element.seeking = false
+    // Each layer reads it in each frame.
+    for (const spans of [[after, before], [after, before], [after, before], [after]]) {
+      now += 16
+      const [first] = read(video, 5.06)
+      expect(first).toEqual(after)
+      expect(read(video, 5.06).filter(({ to }) => to < 3)).toEqual(spans.slice(1))
+    }
+    // A seek that was over before the page read it, and one step of the playing clock, which is none.
+    element.currentTime = 7
+    expect(read(video, 7.05).slice(1)).toEqual([{ from: 4.95, to: expect.closeTo(5.06, 9) }])
+    now += 100
+    read(video, 7.05)
+    now += 100
+    read(video, 7.05)
+    now += 40
+    element.currentTime = 7.04
+    expect(read(video, 7.09)).toHaveLength(1)
+    // Another source has none of the first one's pictures.
+    Object.assign(element, { currentTime: 1, currentSrc: 'blob:b' })
+    expect(read(video, 1.05)).toHaveLength(1)
+  })
+
   it('gives the picture an element stands on, however long it has stood there (#1488)', () => {
     const { video } = fake({ paused: true })
     // It can be the one before the moment the clock is at.
