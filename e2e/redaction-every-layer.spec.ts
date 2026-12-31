@@ -4,6 +4,7 @@ import { expect, test } from '@playwright/test'
 import type { TimelineEntry, TimelineState, TimelineTransition } from '../src/lib/timeline'
 import type { VideoOverlay } from '../src/lib/videoOverlay'
 import { holdSeeks, seeksHeld } from './holdSeeks'
+import { openPicture } from './pictureDisclosure'
 
 type Page = import('@playwright/test').Page
 
@@ -505,6 +506,29 @@ for (const { what, look, source } of [
     }
   })
 }
+
+/** An edit cues the clip under the playhead anew, but not behind a still (#1582). */
+test('a redaction that a clip is given while the playhead is on a still is on it until the next one shows (#1582)', async ({ page }) => {
+  await open(page, clips([
+    { name: 'covered', kind: 'video', from: 2.2, to: 3.4, look: {}, region: solid(2, 4, '#000000') },
+    { name: 'still', kind: 'still', from: 0, to: 0.5, look: {} },
+    { name: 'bare', kind: 'video', from: 4.1, to: 4.9, look: {} },
+  ]))
+  await openPicture(page, 'covered at position 1')
+  await page.getByRole('button', { name: 'Remove redaction region 1 of covered at position 1' }).click()
+  await seekTo(page, 0.6)
+  await seekTo(page, 1.4)
+  await page.getByRole('button', { name: 'Undo last timeline edit' }).click()
+  await expect(page.getByRole('button', { name: 'Remove redaction region 1 of covered at position 1' })).toBeVisible()
+  await holdSeeks(page)
+  await watch(page)
+  await seek(page).fill('2')
+  await page.waitForTimeout(2000)
+  const seen = await seenSince(page)
+  expect(await seeksHeld(page)).toBeGreaterThan(0)
+  expect(found(seen, isGreen)).toEqual({})
+  expect(seen.slice(-5).filter(isBlue).length).toBeGreaterThan(0)
+})
 
 /**
  * The clip that comes in uses the element that played the clip before the last
