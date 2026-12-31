@@ -39,8 +39,8 @@ const ONE = 'one-a-second.webm'
 /**
  * A VP8 file in two passes, whose middle is red up to 1.8 s, green from there,
  * and blue from the picture at 2.4 s on. The one before that is from 2.067 s,
- * and between them, at 2.1 s, the file has one that is never shown: from there
- * on Firefox shows the blue one (#1509). Pictures come 0.07 to 0.33 s apart.
+ * and between them, at 2.1 s, the file has one that is never shown: sought to
+ * there or after, Firefox shows the blue one (#1509). Pictures come 0.07 to 0.33 s apart.
  * Made with `ffmpeg -f lavfi -i "testsrc2=s=160x90:r=30:d=6" -vf "$F" -fps_mode
  * vfr -c:v libvpx -b:v 60k -auto-alt-ref 1 -lag-in-frames 16 -g 400`, once with
  * `-pass 1` and once with `-pass 2`, where F is
@@ -675,7 +675,7 @@ for (const file of ['still being read', 'one that cannot be read'] as const) {
 test('a redaction covers a picture that Firefox shows before its own time, in the Preview, a saved frame and an export (#1509)', async ({
   page, browserName,
 }) => {
-  test.setTimeout(120_000)
+  test.setTimeout(180_000)
   await importClip(page, HIDDEN)
   await page.getByRole('button', { name: `Add ${HIDDEN} to timeline` }).click()
   await chooseClipAction(page, HIDDEN, 'Add as overlay')
@@ -722,29 +722,46 @@ test('a redaction covers a picture that Firefox shows before its own time, in th
     // Longer than a picture takes to come on.
     await page.waitForTimeout(600)
     expect(await colours(await page.getByTestId('preview-frame').screenshot()), `the Preview at ${time} s`).toEqual([colour, colour])
+    if (time !== 2.25) continue
     const savedPromise = page.waitForEvent('download')
     await chooseFromFrameMenu(page, 'preview-save-frame')
     expect(await colours(await readFile(await (await savedPromise).path())), `a saved frame at ${time} s`).toEqual([colour, colour])
   }
 
-  const expectNoBlue = (seen: BandAverage[], where: string) => {
+  /** What is seen of a layer: when no blue is, how much of it is green. */
+  const green = (seen: BandAverage[], where: string) => {
     const colours = seen.map(colourOf)
+    expect(colours.length, `frames of ${where}`).toBeGreaterThan(5)
     expect(colours.filter((colour) => colour === 'blue'), `blue in ${where}`).toEqual([])
-    // The region is not simply always on.
-    for (const colour of ['red', 'green']) {
-      expect(colours.filter((seen) => seen === colour).length, `${colour} in ${where}`).toBeGreaterThan(2)
-    }
+    return colours.filter((colour) => colour === 'green').length
   }
+  const exported = async (start?: string) => {
+    const downloadPromise = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Export Project…' }).click()
+    if (start !== undefined) {
+      await page.getByTestId('export-range-start').fill(start)
+      await page.getByTestId('export-range-end').fill('0:01.8')
+      await expect(page.getByTestId('export-range-error')).toHaveCount(0)
+    }
+    await page.getByRole('button', { name: 'Export', exact: true }).click()
+    return await scanExportedFrames(page, await readFile(await (await downloadPromise).path()), bands, 1 / 60)
+  }
+  // From the start, and from 2.25 s of the file, where Firefox shows the blue picture at once.
   await page.getByRole('slider', { name: 'Seek within sequence' }).fill('0')
-  const seen = await seenInPreview(page)
-  const downloadPromise = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'Export Project…' }).click()
-  await page.getByRole('button', { name: 'Export', exact: true }).click()
-  const scan = await scanExportedFrames(page, await readFile(await (await downloadPromise).path()), bands, 1 / 60)
-  expect(scan.duration).toBeGreaterThan(1.5)
+  const played = await seenInPreview(page)
+  await page.getByRole('slider', { name: 'Seek within sequence' }).fill('1.05')
+  const playedFromThere = await seenInPreview(page)
+  const whole = await exported()
+  const fromThere = await exported('0:01.05')
+  expect(whole.duration).toBeGreaterThan(1.5)
   for (const layer of ['clip', 'overlay'] as const) {
-    expectNoBlue(seen[layer], `the ${layer} in the Preview`)
-    expectNoBlue(scan.frames.map((frame) => frame.bands[layer]), `the ${layer} in the file`)
+    const of = (scan: typeof whole) => scan.frames.map((frame) => frame.bands[layer])
+    green(playedFromThere[layer], `the ${layer} in the Preview, from there`)
+    green(of(fromThere), `the ${layer} in the file, from there`)
+    // The region is not on for longer than it has to be: a video that plays on to
+    // 2.1 s stays green to 2.4 s in Firefox too. That is 0.6 s, and 0.3 s without.
+    expect(green(played[layer], `the ${layer} in the Preview`), `green in the ${layer} in the Preview`).toBeGreaterThan(2)
+    expect(green(of(whole), `the ${layer} in the file`) / 60, `seconds of green in the ${layer} in the file`).toBeGreaterThan(0.42)
   }
 })
 

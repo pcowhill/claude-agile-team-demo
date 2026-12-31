@@ -45,8 +45,8 @@ export interface PictureTimes {
   shown: number[]
   /**
    * Of those that never are, and only help to decode the ones after them, as
-   * a VP8 file made in two passes can hold. Firefox puts the picture after
-   * such a one on at this time already, before its own (#1509).
+   * a VP8 file made in two passes can hold. Sought to such a time, or to
+   * between it and the next picture's, Firefox shows that next one (#1509).
    */
   hidden: number[]
 }
