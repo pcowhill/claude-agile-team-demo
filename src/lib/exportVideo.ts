@@ -2826,6 +2826,11 @@ export interface ExportOptions {
    * means {@link capturedElementsHonourPlaybackRate}; injectable for tests.
    */
   capturedRateHonoured?: boolean
+  /**
+   * For how long a paused element stays ready to play, in seconds (#1597).
+   * Absent means {@link readyFor}; injectable for tests.
+   */
+  readyFor?: number
 }
 
 /** An audio track to record, plus the teardown for the graph behind it. */
@@ -3422,6 +3427,24 @@ const TRANSITION_GIVES = 0.2
  */
 const CUE_AHEAD = 3
 
+/**
+ * For how long a paused element stays ready to play, in seconds: in Firefox
+ * for 4 s and a little more (`CUE_AHEAD`), a video's as well as a sound's
+ * (#1597). In Chromium for as long as it stands.
+ */
+const readyFor = () => (capturedElementsHonourPlaybackRate() ? Infinity : 4)
+
+/**
+ * In how many seconds of the video a track or an overlay plays that stands at
+ * `sequenceTime`: at its start, or at the end of a Pause of its own.
+ */
+function playsIn(layer: Pick<VideoOverlay, 'offset' | 'inPoint' | 'outPoint' | 'remaps'>, sequenceTime: number): number {
+  const into = sequenceTime - layer.offset
+  if (into < 0) return -into
+  const { hold } = remapPlaybackAt(layer.outPoint - layer.inPoint, layer.remaps ?? [], into)
+  return hold === null ? Infinity : hold.outputEnd - into
+}
+
 /** How far the music may be behind before a cut waits for it, in seconds (#1562). */
 const BEHIND_AT_CUT = 0.03
 
@@ -3918,6 +3941,28 @@ export async function exportTimeline(
       await untilCurrentData(element, signal, canceled)
       await next()
     }
+    stoodSince.set(element, performance.now())
+  }
+
+  /** Since when each element stands, as far as `keepReady` knows. */
+  const stoodSince = new WeakMap<HTMLMediaElement, number>()
+  const staysReady = options.readyFor ?? readyFor()
+
+  /**
+   * Asked on every frame: has an element that stands play on time in
+   * `seconds` (#1597). In Firefox one that has stood for long takes as long
+   * to start as to seek, and more with the file of a recording: an overlay or
+   * a track that began later than some 4.5 s started a quarter of a second
+   * late, was sought, and could stay frozen or silent for seconds. So it is
+   * cued again where it stands, `CUE_AHEAD` before it plays.
+   */
+  const keepReady = (element: HTMLMediaElement, seconds: number) => {
+    const now = performance.now()
+    const since = element.paused && !element.seeking ? (stoodSince.get(element) ?? now) : now
+    const isDue = seconds <= CUE_AHEAD && (now - since) / 1000 + seconds > staysReady
+    // To where it is already, which is a seek all the same.
+    if (isDue) element.currentTime = element.currentTime + 0
+    stoodSince.set(element, isDue ? now : since)
   }
 
   const releaseVideos = () => {
@@ -4836,6 +4881,21 @@ export async function exportTimeline(
           recordedOverlayTwins.forEach((twin, i) => {
             if (twin !== null) syncAudioTwin(overlayReplays[i].element, twin)
           })
+          // What stands now and will play: a clip in a Pause, and the overlays
+          // and the tracks. Each has a twin where that carries its sound.
+          const { hold } = replayState
+          replays.forEach((element, i) => {
+            const seconds = element === primary && hold !== null ? hold.outputEnd - hold.outputNow : Infinity
+            keepReady(element, seconds)
+            if (recordedTwins.length > 0) keepReady(recordedTwins[i], seconds)
+          })
+          overlayReplays.forEach(({ overlay, element }, i) => {
+            const seconds = playsIn(overlay, sequenceTime)
+            const twin = recordedOverlayTwins[i] ?? null
+            keepReady(element, seconds)
+            if (twin !== null) keepReady(twin, seconds)
+          })
+          for (const { track, element } of recordedTracks) keepReady(element, playsIn(track, sequenceTime))
           // Progress is measured against the exported window (#385) — for a
           // whole-sequence export that is [0, total], the old fraction.
           reportProgress(exportProgressFraction(sequenceTime, windowStart, windowEnd))
