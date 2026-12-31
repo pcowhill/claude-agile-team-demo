@@ -328,6 +328,26 @@ async function sampleScreenRect(
   }, png.toString('base64'))
 }
 
+/**
+ * Seeks (paused) in a sequence whose transition runs from 0.5 to 1 s, waits
+ * for a decodable frame on each clip that is on there, and pins the column's
+ * scroll again, so that the coordinates measured stay valid to sample. Inside
+ * the transition the incoming clip is waited for: it comes on some frames
+ * after the seek, once its element has its own picture (#1541, #1573).
+ */
+async function seekAndSettle(page: Page, time: string) {
+  await page.getByRole('slider', { name: 'Seek within sequence' }).fill(time)
+  const hasFrame = (testId: string) =>
+    expect
+      .poll(() => page.getByTestId(testId).evaluate((el: HTMLVideoElement) => el.readyState))
+      .toBeGreaterThanOrEqual(2)
+  await hasFrame('preview-video')
+  const inTransition = Number(time) >= 0.5 && Number(time) < 1
+  await expect(page.getByTestId('preview-video-incoming')).toHaveCount(inTransition ? 1 : 0)
+  if (inTransition) await hasFrame('preview-video-incoming')
+  await pinScroll(page)
+}
+
 test('a crossfade between different aspect ratios fades the uncovered margins to black (#66)', async ({
   page,
 }) => {
@@ -400,29 +420,8 @@ test('a crossfade between different aspect ratios fades the uncovered margins to
     height: blueBox.height * 0.2,
   }
 
-  /** Seeks (paused), waits for decodable frames on both live elements. */
-  const seekAndSettle = async (time: string) => {
-    await seek.fill(time)
-    await expect
-      .poll(() =>
-        page
-          .getByTestId('preview-video')
-          .evaluate((el: HTMLVideoElement) => el.readyState),
-      )
-      .toBeGreaterThanOrEqual(2)
-    if ((await page.getByTestId('preview-video-incoming').count()) > 0) {
-      await expect
-        .poll(() =>
-          page
-            .getByTestId('preview-video-incoming')
-            .evaluate((el: HTMLVideoElement) => el.readyState),
-        )
-        .toBeGreaterThanOrEqual(2)
-    }
-    await pinScroll(page)
-  }
   const marginRedAt = async (time: string) => {
-    await seekAndSettle(time)
+    await seekAndSettle(page, time)
     return (await sampleScreenRect(page, margin)).r
   }
 
@@ -542,36 +541,15 @@ test('a slide between different aspect ratios slides a black card over the margi
   // zeros like "0.70" as malformed.
   const overlapTime = (progress: number) => String(Math.round((0.5 + 0.5 * progress) * 100) / 100)
 
-  /** Seeks (paused), waits for decodable frames on both live elements, and
-   * re-pins the column's scroll so the measured coordinates stay valid to sample. */
-  const seekAndSettle = async (time: string) => {
-    await seek.fill(time)
-    await expect
-      .poll(() =>
-        page.getByTestId('preview-video').evaluate((el: HTMLVideoElement) => el.readyState),
-      )
-      .toBeGreaterThanOrEqual(2)
-    if ((await page.getByTestId('preview-video-incoming').count()) > 0) {
-      await expect
-        .poll(() =>
-          page
-            .getByTestId('preview-video-incoming')
-            .evaluate((el: HTMLVideoElement) => el.readyState),
-        )
-        .toBeGreaterThanOrEqual(2)
-    }
-    await pinScroll(page)
-  }
-
   // Solo: both strips show the outgoing clip at full brightness.
-  await seekAndSettle('0.25')
+  await seekAndSettle(page, '0.25')
   const soloUpper = (await sampleScreenRect(page, upper)).r
   const soloLower = (await sampleScreenRect(page, lower)).r
   expect(soloUpper).toBeGreaterThan(120)
   expect(soloLower).toBeGreaterThan(120)
 
   // Mid-overlap: black behind the card's edge, undimmed red ahead of it.
-  await seekAndSettle(overlapTime(midProgress))
+  await seekAndSettle(page, overlapTime(midProgress))
   const midUpper = await sampleScreenRect(page, upper)
   const midLower = await sampleScreenRect(page, lower)
   expect(midUpper.r).toBeLessThan(15)
@@ -593,11 +571,11 @@ test('a slide between different aspect ratios slides a black card over the margi
   expect((await sampleScreenRect(page, blueProbe)).b).toBeGreaterThan(100)
 
   // Late in the overlap the edge has passed the lower strip too.
-  await seekAndSettle(overlapTime(passLower + 0.03))
+  await seekAndSettle(page, overlapTime(passLower + 0.03))
   expect((await sampleScreenRect(page, lower)).r).toBeLessThan(15)
 
   // Past the handover the margins stay black — nothing pops back or lingers.
-  await seekAndSettle('1.2')
+  await seekAndSettle(page, '1.2')
   expect((await sampleScreenRect(page, upper)).r).toBeLessThan(15)
   expect((await sampleScreenRect(page, lower)).r).toBeLessThan(15)
 })
