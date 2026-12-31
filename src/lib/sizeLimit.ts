@@ -20,7 +20,8 @@ export const SIZE_LIMIT_PRESETS_MB = [10, 25, 100] as const
  * The share of the limit the export does **not** aim at. A recorder treats
  * its bitrate as a target, not a ceiling: it encodes at a variable rate, and
  * the container adds its own bytes. The value was set from the overshoot
- * measured in Chromium and Firefox for #726 (the PR states the runs); see
+ * measured in Chromium and Firefox for #726 (the PR states the runs), and
+ * Firefox's at a low rate is `FIREFOX_OVERSHOOT_BITS_PER_PIXEL`; see
  * `docs/guide/export.md`, which tells the user the limit is aimed at, not
  * guaranteed.
  */
@@ -61,6 +62,37 @@ export const MIN_AUDIO_ONLY_BITRATE = 6_000
  */
 export const BLUR_BITS_PER_PIXEL = 0.03
 
+/**
+ * How much more than it is asked for Firefox's recorder can write for the
+ * picture, in bits per pixel per frame (#955). Measured in CI on 4 to 90 s of
+ * scrolling text at 640×360, 1280×720 and 1920×1080, asked for 0.005 to 0.03
+ * bits per pixel. Up to 0.02 it came out over by 0.002 to 0.006 in the
+ * median, whatever it was asked for, and by 0.011 at the most. So a low rate
+ * was doubled, and a high one hardly noticed. The margin does not cover that
+ * at a low rate, unless the sound is silent and leaves its reserve unused.
+ */
+export const FIREFOX_OVERSHOOT_BITS_PER_PIXEL = 0.01
+
+/**
+ * The share of the limit that is left for the file around the picture and
+ * the sound, where the overshoot has been allowed for by itself. Measured
+ * with the above at 2.4 % at most, for a 0.3 MB file, and less for larger ones.
+ */
+const CONTAINER_SHARE = 0.02
+
+/**
+ * How many bits per second over what it is asked for this browser's recorder
+ * can write for a picture of these settings (#955). At 60 frames a second it
+ * was no more than at 30. In Chromium the margin has room for it.
+ * `mozCaptureStream` is Firefox's marker, as in `mediaGain.ts`.
+ */
+export function recorderOvershoot(
+  { width, height, frameRate }: { width: number; height: number; frameRate: number },
+  inFirefox = typeof HTMLMediaElement !== 'undefined' && 'mozCaptureStream' in HTMLMediaElement.prototype,
+): number {
+  return inFirefox ? width * height * Math.min(frameRate, 30) * FIREFOX_OVERSHOOT_BITS_PER_PIXEL : 0
+}
+
 /** What the recorder is given for a limit: both rates in bits per second. */
 export interface SizeLimitBitrates {
   /** Absent for an audio-only export, which records no video track. */
@@ -83,6 +115,10 @@ export type SizeLimitResult =
  * - **a video export without sound** gives the video all of it;
  * - **an audio-only export** gives the sound all of it, within Opus's range.
  *
+ * Where the recorder overshoots by more than the margin holds, the picture is
+ * asked for that much less, but for no less than half: below that the file
+ * hardly gets smaller.
+ *
  * A limit too small to leave any video bitrate after the sound's reserve
  * (or, for sound alone, less than Opus's floor) is refused with a message.
  * It is never sent to the recorder as a zero or negative rate.
@@ -92,6 +128,7 @@ export function sizeLimitBitrates({
   durationSeconds,
   audio,
   audioOnly = false,
+  overshoot = 0,
 }: {
   limitBytes: number
   durationSeconds: number
@@ -99,6 +136,8 @@ export function sizeLimitBitrates({
   audio: boolean
   /** Whether it records sound alone (#245). */
   audioOnly?: boolean
+  /** The picture's `recorderOvershoot`, in bits per second. */
+  overshoot?: number
 }): SizeLimitResult {
   if (!(limitBytes > 0) || !Number.isFinite(limitBytes)) {
     return { ok: false, error: 'The size limit must be a number of MB above 0.' }
@@ -127,11 +166,13 @@ export function sizeLimitBitrates({
         : `A ${limit} limit is too small for ${length} of video. Choose a larger limit or a shorter range.`,
     }
   }
+  const room = (limitBytes * 8 * (1 - CONTAINER_SHARE)) / durationSeconds - (audio ? RESERVED_AUDIO_BITRATE : 0)
+  const asked = Math.ceil(Math.min(video, Math.max(video / 2, room - overshoot)))
   return {
     ok: true,
     bitrates: audio
-      ? { videoBitsPerSecond: video, audioBitsPerSecond: RESERVED_AUDIO_BITRATE }
-      : { videoBitsPerSecond: video },
+      ? { videoBitsPerSecond: asked, audioBitsPerSecond: RESERVED_AUDIO_BITRATE }
+      : { videoBitsPerSecond: asked },
   }
 }
 
