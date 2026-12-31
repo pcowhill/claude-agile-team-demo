@@ -1,12 +1,11 @@
 import { basename } from 'node:path'
 import type { FullConfig, Reporter, Suite } from '@playwright/test/reporter'
-import { TEST_TIMES } from './shardWeights.ts'
+import { testTimesLine } from './shardWeights.ts'
 
 /**
  * Ends a CI shard's log with one line that has the time of each of its
- * tests, in the order in which Playwright deals them out to the shards. From
- * it `tools/runShardWeights.ts` works out how many tests each shard should
- * get (#1587), so any run of the suite will do for that.
+ * tests. From it `tools/runShardWeights.ts` works out how many tests each
+ * shard should get (#1587), so any run of the suite will do for that.
  */
 export default class TestTimesReporter implements Reporter {
   private suite: Suite | undefined
@@ -16,11 +15,14 @@ export default class TestTimesReporter implements Reporter {
   }
 
   onEnd() {
-    const times: Record<string, number[]> = {}
-    for (const test of this.suite?.allTests() ?? []) {
-      (times[basename(test.location.file)] ??= []).push(test.results.reduce((sum, { duration }) => sum + duration, 0))
-    }
-    console.log(TEST_TIMES + JSON.stringify(times))
+    const times = (this.suite?.allTests() ?? []).map((test) => ({
+      file: basename(test.location.file),
+      // Not in Playwright's documentation: which tests can share a worker.
+      // Without it the weights come out a little less even.
+      worker: (test as { _workerHash?: string })._workerHash ?? '',
+      ms: test.results.reduce((sum, { duration }) => sum + duration, 0),
+    }))
+    console.log(testTimesLine(times))
   }
 
   /** Or Playwright would leave its dots out. */

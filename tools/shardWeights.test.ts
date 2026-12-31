@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { evenShards, meanTimes, sameTests, SHARD_WEIGHTS, shardWeightsFor, TEST_TIMES, testTimesIn } from './shardWeights.ts'
+import { evenShards, inDealtOrder, meanTimes, sameTests, SHARD_WEIGHTS, shardWeightsFor, testTimesIn, testTimesLine } from './shardWeights.ts'
 
 describe('the tests of a CI shard (#1587)', () => {
   it('has a weight for each of the shards that CI splits a browser into', () => {
@@ -27,14 +27,20 @@ describe('the tests of a CI shard (#1587)', () => {
 })
 
 describe('working the weights out again', () => {
-  const tests = (...times: number[]) => times.map((ms) => ({ file: 'a.spec.ts', ms }))
+  const tests = (...times: number[]) => times.map((ms) => ({ file: 'a.spec.ts', worker: 'w', ms }))
 
   it('reads the times from the end of a shard’s log', () => {
-    const line = `2026-12-31T18:00:00.0000000Z ${TEST_TIMES}{"a.spec.ts":[12,3],"b.spec.ts":[40]}`
-    expect(testTimesIn(`···\n${line}\n2026-12-31T18:00:01.0000000Z Post job cleanup.`)).toEqual([
-      { file: 'a.spec.ts', ms: 12 }, { file: 'a.spec.ts', ms: 3 }, { file: 'b.spec.ts', ms: 40 },
-    ])
+    const shard = [...tests(12, 3), { file: 'b.spec.ts', worker: 'w', ms: 40 }, { file: 'b.spec.ts', worker: 'camera', ms: 5 }]
+    const line = `2026-12-31T18:00:00.0000000Z ${testTimesLine(shard)}`
+    expect(testTimesIn(`···\n${line}\n2026-12-31T18:00:01.0000000Z Post job cleanup.`)).toEqual(shard)
     expect(testTimesIn('···')).toBeUndefined()
+  })
+
+  it('puts the tests that need a worker of their own last, as Playwright does', () => {
+    // A shard lists its own tests by the alphabet, whichever worker they need.
+    const [camera, first, last] = [['camera.spec.ts', 'camera'], ['a.spec.ts', 'w'], ['z.spec.ts', 'w']]
+      .map(([file, worker]) => ({ file, worker, ms: 1 }))
+    expect(inDealtOrder([[first], [camera, last]])).toEqual([first, last, camera])
   })
 
   it('takes each test’s mean over the runs', () => {
@@ -44,7 +50,7 @@ describe('working the weights out again', () => {
   it('knows runs of different tests, and those whose logs have no times', () => {
     expect(sameTests([tests(10, 20), tests(30, 20)])).toBe(true)
     expect(sameTests([tests(10, 20), tests(30)])).toBe(false)
-    expect(sameTests([tests(10), [{ file: 'b.spec.ts', ms: 10 }]])).toBe(false)
+    expect(sameTests([tests(10), [{ file: 'b.spec.ts', worker: 'w', ms: 10 }]])).toBe(false)
     expect(sameTests([undefined, undefined])).toBe(false)
   })
 

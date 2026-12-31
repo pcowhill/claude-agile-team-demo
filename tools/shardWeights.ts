@@ -6,11 +6,12 @@
  *
  * `node tools/runShardWeights.ts <run id>…` works them out again from any
  * runs of the whole suite. Old weights cost time only: every test still runs
- * in exactly one shard. These are from runs 53010832733 and 53010835511.
+ * in exactly one shard. These are from five runs, 53010832733 and 53015229770
+ * the first and the last.
  */
 export const SHARD_WEIGHTS: Record<string, readonly number[]> = {
-  chromium: [197, 278, 253, 336],
-  firefox: [176, 199, 187, 276, 213],
+  chromium: [198, 290, 255, 321],
+  firefox: [177, 193, 196, 260, 225],
 }
 
 /**
@@ -30,20 +31,44 @@ export function shardWeightsFor(argv: readonly string[]): string | undefined {
 }
 
 /** What the line of `testTimesReporter.ts` begins with. */
-export const TEST_TIMES = 'Test times (ms): '
+const TEST_TIMES = 'Test times (ms): '
 
-/** One test's file and how long it took, in milliseconds. */
+/** One test's file, which workers can run it, and how long it took, in milliseconds. */
 export interface TestTime {
   file: string
+  worker: string
   ms: number
+}
+
+/** The line that `testTimesIn` reads: the tests as [worker, file, times], for each run of tests that share the first two. */
+export function testTimesLine(tests: readonly TestTime[]): string {
+  const rows: [worker: string, file: string, times: number[]][] = []
+  for (const { file, worker, ms } of tests) {
+    const last = rows.at(-1)
+    if (last?.[0] === worker && last[1] === file) last[2].push(ms)
+    else rows.push([worker, file, [ms]])
+  }
+  return TEST_TIMES + JSON.stringify(rows)
 }
 
 /** The tests of one shard, from its log. Undefined where the line is not there. */
 export function testTimesIn(log: string): TestTime[] | undefined {
   const at = log.lastIndexOf(TEST_TIMES)
   if (at === -1) return undefined
-  const files = JSON.parse(log.slice(at + TEST_TIMES.length).split('\n')[0]) as Record<string, number[]>
-  return Object.entries(files).flatMap(([file, times]) => times.map((ms) => ({ file, ms })))
+  const rows = JSON.parse(log.slice(at + TEST_TIMES.length).split('\n')[0]) as [string, string, number[]][]
+  return rows.flatMap(([worker, file, times]) => times.map((ms) => ({ file, worker, ms })))
+}
+
+/**
+ * All of a browser's tests, from its `shards`, in the order in which
+ * Playwright deals them out: by the alphabet, but those that need a worker
+ * with options of its own, such as a fake camera, after all the others.
+ */
+export function inDealtOrder(shards: readonly (readonly TestTime[])[]): TestTime[] {
+  const byWorker = new Map<string, TestTime[]>()
+  // The first test of all needs none, so those that need none come first here too.
+  for (const test of shards.flat()) byWorker.set(test.worker, [...(byWorker.get(test.worker) ?? []), test])
+  return [...byWorker.values()].flat()
 }
 
 /** Whether each of `runs` has its tests' times, and they are the same tests in the same order. */
@@ -55,7 +80,7 @@ export function sameTests(runs: readonly (readonly TestTime[] | undefined)[]): r
 
 /** Each test's mean time over several `runs` of the same tests. */
 export function meanTimes(runs: readonly (readonly TestTime[])[]): TestTime[] {
-  return runs[0].map(({ file }, index) => ({ file, ms: runs.reduce((sum, run) => sum + run[index].ms, 0) / runs.length }))
+  return runs[0].map((test, index) => ({ ...test, ms: runs.reduce((sum, run) => sum + run[index].ms, 0) / runs.length }))
 }
 
 /** How many tests each of `shards` gets for all to take about the same time, and how long each then takes. */

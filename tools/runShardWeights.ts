@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { evenShards, meanTimes, sameTests, testTimesIn } from './shardWeights.ts'
+import { evenShards, inDealtOrder, meanTimes, sameTests, testTimesIn } from './shardWeights.ts'
 import type { TestTime } from './shardWeights.ts'
 
 /**
@@ -46,7 +46,7 @@ for (const run of runs) {
     browsers.set(project, browser)
     browser.took.push(own.map(({ started_at, completed_at }) => Date.parse(completed_at) - Date.parse(started_at)))
     const tests = own.map(({ id }) => testTimesIn(gh(`${REPO}/actions/jobs/${id}/logs`)))
-    browser.tests.push(tests.every((times) => times !== undefined) ? tests.flat() : undefined)
+    browser.tests.push(tests.every((times) => times !== undefined) ? inDealtOrder(tests) : undefined)
   }
 }
 
