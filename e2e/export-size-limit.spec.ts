@@ -3,6 +3,7 @@ import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { expectNoWrap, expectWithin } from './layout'
 import { sizeResultProblems } from './sizeResult'
+import { sineWav } from './sineWav'
 import { ADD_SLATE, chooseFromAddMenu } from './timelineMenu'
 
 /**
@@ -81,6 +82,24 @@ async function recordScreenLikeWebm(
   return Buffer.from(base64, 'base64')
 }
 
+/**
+ * A WAV of a wavering noise under two tones, which takes Opus all of the rate
+ * that it is asked for. A silent sound takes next to none, and what the limit
+ * reserves for it then hides how far over the picture comes out (#955).
+ */
+function noiseWav(seconds: number, rate = 48_000): Buffer {
+  const samples = Buffer.alloc(seconds * rate * 2)
+  for (let i = 0; i < seconds * rate; i++) {
+    const wave = (hertz: number) => Math.sin((2 * Math.PI * hertz * i) / rate)
+    const noise = (0.3 + 0.2 * wave(3)) * (Math.random() * 2 - 1)
+    samples.writeInt16LE(Math.round((noise + 0.3 * wave(440) + 0.2 * wave(1210)) * 0x5000), i * 2)
+  }
+  const header = sineWav(0, rate)
+  header.writeUInt32LE(36 + samples.length, 4)
+  header.writeUInt32LE(samples.length, 40)
+  return Buffer.concat([header, samples])
+}
+
 /** Imports the clip and puts it on the timeline `times` times. */
 async function placeClip(page: Page, webm: Buffer, times: number) {
   await page
@@ -103,15 +122,6 @@ async function openExport(page: Page, megabytes: number | null) {
   return dialog
 }
 
-/**
- * How far over its limit a Firefox export may land in the half-size test
- * (#760). The worst of 15 measured CI tries was 105.7 % of the limit, and
- * 10 % covers it with room to spare. A limit that did nothing would leave
- * the file at twice the limit, which the separate 0.6 × unlimited check
- * catches whatever this tolerance is.
- */
-const FIREFOX_OVERSHOOT_TOLERANCE = 0.1
-
 /** Presses Export and returns the downloaded file's bytes. */
 async function exportBytes(page: Page): Promise<Buffer> {
   const download = page.waitForEvent('download', { timeout: 180_000 })
@@ -131,6 +141,10 @@ test('a Custom limit at half an unlimited export’s size brings the file under 
   // 12 s of screen-like content at 1280×720: the clip, recorded at the
   // browser's own default rate, is the unlimited export's material.
   await placeClip(page, await recordScreenLikeWebm(page, { seconds: 12, width: 1280, height: 720 }), 1)
+  await page
+    .getByTestId('clip-file-input')
+    .setInputFiles([{ name: 'noise.wav', mimeType: 'audio/wav', buffer: noiseWav(12) }])
+  await page.getByRole('button', { name: 'Add noise.wav to timeline', exact: true }).click()
 
   await openExport(page, null)
   const unlimited = await exportBytes(page)
@@ -148,26 +162,10 @@ test('a Custom limit at half an unlimited export’s size brings the file under 
   // The unlimited file exceeded the limit (it is twice it), so the limit is
   // what brought the second one under.
   expect(unlimited.length).toBeGreaterThan(limitBytes)
-  // The limit did the work: the rates it chose cut the file to about half.
-  // Measured over 15 CI tries per browser (#760): Firefox at most 52.9 % of
-  // the unlimited file, Chromium at most 43.6 %.
-  expect(limited.length, `limited ${limited.length} B against unlimited ${unlimited.length} B`).toBeLessThanOrEqual(
-    unlimited.length * 0.6,
-  )
-  // Under the limit, as aimed. Firefox's recorder treats the rate as a
-  // target and overshoots it: across the same tries it landed at 80.2 % to
-  // 105.7 % of the limit (Chromium: 73.2 % to 87.1 %), so the 10 % margin
-  // does not always absorb it. The guide says the limit is aimed at, not
-  // guaranteed, and Export again smaller (#727) is the remedy. Firefox gets
-  // a stated tolerance over the worst try seen; Chromium stays exact (#760).
-  const tolerance = browserName === 'firefox' ? FIREFOX_OVERSHOOT_TOLERANCE : 0
-  expect(
-    limited.length,
-    `limited ${limited.length} B against a ${limitBytes} B limit (tolerance ${tolerance * 100} %)`,
-  ).toBeLessThanOrEqual(Math.floor(limitBytes * (1 + tolerance)))
-  // A limited export stays open to state what the file came to, on
-  // whichever side of the limit it landed: a Firefox file within the
-  // tolerance above can be over it, and is then said to be (#905).
+  // Under the limit, as aimed, in both browsers. Firefox's recorder writes
+  // more than it is asked for, which `recorderOvershoot` allows for (#955).
+  expect(limited.length, `limited ${limited.length} B against a ${limitBytes} B limit`).toBeLessThanOrEqual(limitBytes)
+  // A limited export stays open to state what the file came to (#905).
   const result = dialog.getByTestId('export-size-result')
   await expect
     .poll(async () => sizeResultProblems((await result.textContent()) ?? '', limited.length, limitBytes))
