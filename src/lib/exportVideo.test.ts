@@ -760,6 +760,13 @@ describe('advanceRemapReplay (#144)', () => {
     expect(done.action).toEqual({ kind: 'finished' })
   })
 
+  it('ends an entry earlier when asked to, with the Pause at its very end held first (#1562)', () => {
+    const start = { hold: null, lastRelSource: 0 }
+    expect(advanceRemapReplay(10, [], start, 9.95, false, DT).action.kind).toBe('play')
+    expect(advanceRemapReplay(10, [], start, 9.95, false, DT, 0.06).action.kind).toBe('finished')
+    expect(advanceRemapReplay(10, [pauseEffect(10, 1)], start, 9.95, false, DT, 0.06).action).toEqual({ kind: 'freeze', relSource: 10 })
+  })
+
   it('drives the segment factor as the rate and stretches the output', () => {
     const effects = [speedEffect(2, 4, 0.5)]
     // Source 3 is mid-segment: output 2 + (3−2)/0.5 = 4, at half speed.
