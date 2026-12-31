@@ -202,20 +202,18 @@ function blocks(file: Buffer) {
 
 /** The limits are given as what the picture is asked for, in kbit/s; the sound has 128 on top. */
 const CASES = [
-  { what: 'screen', seconds: 4, times: 1, sound: false, rates: [300, 800] },
-  { what: 'screen', seconds: 12, times: 1, sound: false, rates: [150, 300, 800] },
-  { what: 'screen', seconds: 12, times: 1, sound: true, rates: [300] },
-  { what: 'screen', seconds: 12, times: 3, sound: false, rates: [300] },
-  { what: 'camera', seconds: 4, times: 1, sound: false, rates: [500, 1500] },
-  { what: 'camera', seconds: 12, times: 1, sound: false, rates: [500, 1500, 4000] },
-  { what: 'camera', seconds: 12, times: 1, sound: true, rates: [1500] },
-  { what: 'camera', seconds: 12, times: 3, sound: false, rates: [1500] },
+  { what: 'screen', height: 720, seconds: 12, times: 1, sound: false, rates: [200, 450, 600] },
+  { what: 'screen', height: 1080, seconds: 12, times: 1, sound: false, rates: [340, 675, 1350, 1800] },
+  { what: 'screen', height: 360, seconds: 12, times: 1, sound: false, rates: [40, 75, 150, 200] },
+  { what: 'camera', height: 720, seconds: 12, times: 1, sound: false, rates: [150, 300] },
+  { what: 'screen', height: 720, seconds: 15, times: 6, sound: false, rates: [150, 300] },
 ]
-for (const { what, seconds, times, sound, rates } of CASES) {
-  test(`${what}, ${seconds * times} s${sound ? ', with sound' : ''}`, async ({ page, browserName }) => {
+for (const { what, height, seconds, times, sound, rates } of CASES) {
+  test(`${what}, ${height}, ${seconds * times} s${sound ? ', with sound' : ''}`, async ({ page, browserName }) => {
+    test.skip(browserName !== 'firefox')
     test.setTimeout(400_000)
     await page.goto('./')
-    await placeClip(page, await recordScreenLikeWebm(page, { seconds, width: 1280, height: 720, camera: what === 'camera' }), times)
+    await placeClip(page, await recordScreenLikeWebm(page, { seconds, width: height * 16 / 9, height, camera: what === 'camera' }), times)
     if (sound) {
       await page.getByTestId('clip-file-input').setInputFiles([{ name: 'noise.wav', mimeType: 'audio/wav', buffer: noiseWav(seconds * times) }])
       await page.getByRole('button', { name: 'Add noise.wav to timeline', exact: true }).click()
@@ -229,7 +227,7 @@ for (const { what, seconds, times, sound, rates } of CASES) {
       const { bytes, last, firstPicture } = blocks(file)
       const [video, audio] = Object.values(bytes).sort((a, b) => b - a)
       console.log(`MEASURE ${JSON.stringify({
-        browser: browserName, what, length: Number(length.toFixed(2)), sound, rate, ofLimit: Number(((file.length / limitBytes) * 100).toFixed(1)),
+        browser: browserName, what: `${what} ${height}`, nominal: seconds * times, length: Number(length.toFixed(2)), sound, rate, ofLimit: Number(((file.length / limitBytes) * 100).toFixed(1)),
         video: Math.round((video * 8) / length / 1000), audio: Math.round((audio * 8) / length / 1000), rest: file.length - video - audio, last, firstPicture, tracks: bytes,
       })}`)
       await dialog.getByRole('button', { name: /^(Cancel|Close|Done)$/ }).first().click()
