@@ -224,11 +224,13 @@ intended product behavior or scope, in which case ask first.
 is, such as seeks held back or a page kept busy. The issue says what real
 file, machine or project is of that size, with a measurement or a link to
 one, and takes its priority from that. For seeks, `e2e/holdSeeks.ts` has the
-table: 0.1 s is what this app's own 1920×1080 recordings take, and 1.3 s
-takes a large file from elsewhere, or a long one. Seven issues of December
-2026 left it at "a real slow file was not measured", so a fault that ordinary
-recordings are slow enough for (#1575) stood at the same priority as
-those that need a rare file.
+table: this app's own 1920×1080 recordings take 0.05 s in Chromium and 0.1 to
+0.15 s in Firefox, and 1.3 s takes a large file from elsewhere, or a long one.
+Seven issues of December 2026 left it at "a real slow file was not measured",
+so a fault that ordinary recordings are slow enough for (#1575) stood at the
+same priority as those that need a rare file. **A measurement of what the app
+itself makes asks for it as the app does**: the first one here recorded VP8 in
+Chromium, where the app asks for VP9, and read up to twice the time.
 
 When such a problem is discovered while an implementation PR is in flight and
 it is unrelated to that PR's issue: do not expand the PR. Create a linked
