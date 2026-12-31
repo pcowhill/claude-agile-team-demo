@@ -3401,12 +3401,15 @@ export const OUT_POINT_EPSILON = 0.02
  */
 const CUT_GIVES = 0.04
 
-/**
- * The same for a Pause, which is shorter or longer by it, and for a
- * transition, whose incoming clip starts by as much further on, while hardly
- * anything of it shows.
- */
+/** The same for a Pause, which is shorter or longer by it. */
 const PAUSE_GIVES = 0.1
+
+/**
+ * The same for a transition, whose incoming clip starts by as much further on,
+ * while hardly anything of it shows. It is as long as the slowest seeks that
+ * it pays for.
+ */
+const TRANSITION_GIVES = 0.2
 
 /** How far the music may be behind before a cut waits for it, in seconds (#1562). */
 const BEHIND_AT_CUT = 0.03
@@ -4668,7 +4671,7 @@ export async function exportTimeline(
                 engageIncoming(
                   secondary,
                   () => lastOutputInto - overlapStartOut,
-                  () => Math.min(Math.max(ahead, 0), PAUSE_GIVES, overlap.duration / 2),
+                  () => Math.min(Math.max(ahead, 0), TRANSITION_GIVES, overlap.duration / 2),
                   next,
                   () => (landed = true),
                 )
