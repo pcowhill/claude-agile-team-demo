@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { evenShards, meanTimes, testTimesIn } from './shardWeights.ts'
+import { evenShards, meanTimes, sameTests, testTimesIn } from './shardWeights.ts'
 import type { TestTime } from './shardWeights.ts'
 
 /**
@@ -9,8 +9,9 @@ import type { TestTime } from './shardWeights.ts'
  *
  *     node tools/runShardWeights.ts <run id>…
  *
- * The runs are of the whole suite and of one commit. Two or three are better
- * than one, since CI's machines differ. Needs `gh`.
+ * The runs are of the whole suite. For the weights they are of one commit,
+ * and two or three are better than one, since CI's machines differ. Needs
+ * `gh`.
  */
 const REPO = 'repos/pcowhill/claude-agile-team-demo'
 const gh = (path: string) => execFileSync('gh', ['api', path], { encoding: 'utf8', maxBuffer: 2 ** 28 })
@@ -29,8 +30,8 @@ if (runs.length === 0) {
   console.error('Usage: node tools/runShardWeights.ts <run id>…')
   process.exit(1)
 }
-/** By browser: how many shards it has, how long each took in each run, and each run's tests. */
-const browsers = new Map<string, { shards: number; took: number[][]; tests: TestTime[][] }>()
+/** By browser: how many shards it has, how long each took in each run, and each run's tests where its logs have them. */
+const browsers = new Map<string, { shards: number; took: number[][]; tests: (TestTime[] | undefined)[] }>()
 for (const run of runs) {
   const { jobs } = JSON.parse(gh(`${REPO}/actions/runs/${run}/jobs?per_page=100`)) as { jobs: Job[] }
   const shardJobs = jobs
@@ -44,18 +45,19 @@ for (const run of runs) {
     const browser = browsers.get(project) ?? { shards: own[0].shards, took: [], tests: [] }
     browsers.set(project, browser)
     browser.took.push(own.map(({ started_at, completed_at }) => Date.parse(completed_at) - Date.parse(started_at)))
-    browser.tests.push(own.flatMap(({ id, name }) => {
-      const times = testTimesIn(gh(`${REPO}/actions/jobs/${id}/logs`))
-      if (times === undefined) throw new Error(`No test times in the log of ${name} in run ${run}.`)
-      return times
-    }))
+    const tests = own.map(({ id }) => testTimesIn(gh(`${REPO}/actions/jobs/${id}/logs`)))
+    browser.tests.push(tests.every((times) => times !== undefined) ? tests.flat() : undefined)
   }
 }
 
 for (const [project, { shards, took, tests }] of browsers) {
   console.log(`${project}: minutes that each shard's job took`)
   took.forEach((run, index) => console.log(`  ${runs[index]}: ${run.map(minutes).join('  ')}`))
+  if (!sameTests(tests)) {
+    console.log('  no weights: for those, take runs of one commit whose logs have the times of the tests')
+    continue
+  }
   const even = evenShards(meanTimes(tests), shards)
-  console.log(`  even, by the time of the tests: [${even.map((shard) => shard.tests).join(', ')}]`)
+  console.log(`  weights for an equal time: [${even.map((shard) => shard.tests).join(', ')}]`)
   console.log(`  minutes of tests in each then: ${even.map(({ ms }) => minutes(ms)).join('  ')}`)
 }

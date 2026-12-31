@@ -46,15 +46,16 @@ export function testTimesIn(log: string): TestTime[] | undefined {
   return Object.entries(files).flatMap(([file, times]) => times.map((ms) => ({ file, ms })))
 }
 
-/** Each test's mean time over several `runs` of the same suite, which list the same tests in the same order. */
+/** Whether each of `runs` has its tests' times, and they are the same tests in the same order. */
+export function sameTests(runs: readonly (readonly TestTime[] | undefined)[]): runs is TestTime[][] {
+  const [first] = runs
+  return first !== undefined && runs.every((run) =>
+    run?.length === first.length && run.every(({ file }, index) => file === first[index].file))
+}
+
+/** Each test's mean time over several `runs` of the same tests. */
 export function meanTimes(runs: readonly (readonly TestTime[])[]): TestTime[] {
-  const [first, ...rest] = runs
-  for (const run of rest) {
-    if (run.length !== first.length || run.some(({ file }, index) => file !== first[index].file)) {
-      throw new Error('These runs do not have the same tests. Take runs of one commit.')
-    }
-  }
-  return first.map(({ file }, index) => ({ file, ms: runs.reduce((sum, run) => sum + run[index].ms, 0) / runs.length }))
+  return runs[0].map(({ file }, index) => ({ file, ms: runs.reduce((sum, run) => sum + run[index].ms, 0) / runs.length }))
 }
 
 /** How many tests each of `shards` gets for all to take about the same time, and how long each then takes. */

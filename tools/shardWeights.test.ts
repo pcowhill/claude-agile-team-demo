@@ -1,6 +1,6 @@
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { evenShards, meanTimes, SHARD_WEIGHTS, shardWeightsFor, TEST_TIMES, testTimesIn } from './shardWeights.ts'
+import { evenShards, meanTimes, sameTests, SHARD_WEIGHTS, shardWeightsFor, TEST_TIMES, testTimesIn } from './shardWeights.ts'
 
 describe('the tests of a CI shard (#1587)', () => {
   it('has a weight for each of the shards that CI splits a browser into', () => {
@@ -37,10 +37,15 @@ describe('working the weights out again', () => {
     expect(testTimesIn('···')).toBeUndefined()
   })
 
-  it('takes each test’s mean over the runs, which have to be of the same tests', () => {
+  it('takes each test’s mean over the runs', () => {
     expect(meanTimes([tests(10, 20), tests(30, 20)])).toEqual(tests(20, 20))
-    expect(() => meanTimes([tests(10, 20), tests(30)])).toThrow('same tests')
-    expect(() => meanTimes([tests(10), [{ file: 'b.spec.ts', ms: 10 }]])).toThrow('same tests')
+  })
+
+  it('knows runs of different tests, and those whose logs have no times', () => {
+    expect(sameTests([tests(10, 20), tests(30, 20)])).toBe(true)
+    expect(sameTests([tests(10, 20), tests(30)])).toBe(false)
+    expect(sameTests([tests(10), [{ file: 'b.spec.ts', ms: 10 }]])).toBe(false)
+    expect(sameTests([undefined, undefined])).toBe(false)
   })
 
   it('cuts the tests, in their order, where each shard has its share of the time', () => {
