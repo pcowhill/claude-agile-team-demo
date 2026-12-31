@@ -6,6 +6,29 @@ import type { Page } from '@playwright/test'
  * seek than a transition lasts, and this stands for one without its size: the
  * element stands on the picture from before, and says that it is seeking.
  * Sound elements seek as they do.
+ *
+ * **Which real files take that long** (#1588). Seconds from setting
+ * `currentTime` to `seeked`, to random places in VP8 files of 30 pictures a
+ * second, on 4 of CI's machines in Chromium and 5 in Firefox, without a GPU.
+ * The machines' medians, and the longest of all seeks:
+ *
+ * | File | Chromium | Firefox |
+ * |---|---|---|
+ * | 1920×1080, a key frame each second | 0.06 to 0.08, 0.14 | 0.04 to 0.06, 0.09 |
+ * | 1920×1080, one every 8.3 s | 0.40 to 0.58, 0.97 | 0.23 to 0.37, 0.55 |
+ * | 1920×1080, 30 s with only the first | 1.3 to 1.8, 3.0 | 0.7 to 1.0, 1.7 |
+ * | 3840×2160, a key frame each second | 0.16 to 0.23, 0.38 | 0.08 to 0.11, 0.21 |
+ * | 3840×2160, one every 8.3 s | 0.8 to 1.2, 2.7 | 0.37 to 0.55, 1.0 |
+ * | 1920×1080, recorded in the browser as this app does | 0.04 to 0.06, 0.10 | 0.10 to 0.16, 0.24 |
+ * | 3840×2160, the same | 0.12 to 0.15, 0.35 | 0.20 to 0.28, 0.54 |
+ *
+ * So this app's own 1920×1080 recordings take 0.05 s in Chromium and 0.1 to
+ * 0.15 s in Firefox, and 1.3 s takes a large file from elsewhere, or a long
+ * one. The app's recordings are VP9 in Chromium and VP8 in Firefox, which
+ * makes a key frame only every 7 to 9 s, though the app asks for one each
+ * second. `e2e/zz-seek-times.spec.ts` made this: the last two rows on
+ * `claude/issue-1588-measure-vp9`, in CI's run 53024730765, and the others on
+ * `claude/issue-1588-measure`, in 53011846374.
  */
 export async function holdSeeks(page: Page, ms = 1300) {
   await page.evaluate((ms) => {
