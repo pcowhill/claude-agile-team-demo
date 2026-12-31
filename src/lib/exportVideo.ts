@@ -4147,15 +4147,15 @@ export async function exportTimeline(
   const engageIncoming = (
     element: HTMLVideoElement,
     elapsedInOverlap: () => number,
+    lead: () => number,
     next: TimelineEntry,
     landed: () => void,
   ) => {
     const start = () => {
-      const into = remapPlaybackAt(
-        effectiveDuration(next),
-        remapsForEntry(timeline, next.id),
-        Math.max(0, elapsedInOverlap()),
-      )
+      const intoAt = (elapsed: number) =>
+        remapPlaybackAt(effectiveDuration(next), remapsForEntry(timeline, next.id), Math.max(0, elapsed))
+      const led = intoAt(elapsedInOverlap() + lead())
+      const into = led.hold === null ? led : intoAt(elapsedInOverlap())
       const instant = insideEnd(next.inPoint + into.sourceTime, next)
       // The outgoing clip is on meanwhile, so waiting in vain leaves no gap.
       const sought = nextPicture(element, instant, true)
@@ -4566,7 +4566,7 @@ export async function exportTimeline(
           // in (#144). For an effect-free entry it equals the source elapsed.
           let outputInto: number
           let finished: boolean
-          const early = OUT_POINT_EPSILON + (endsAtCut ? Math.min(Math.max(ahead, 0), CUT_GIVES, trimmed / 10) : 0)
+          const early = OUT_POINT_EPSILON + (endsAtCut ? Math.min(Math.max(ahead, 0), CUT_GIVES, trimmed / 10) * (still ? 1 : primary.playbackRate) : 0)
           if (still) {
             const sourceTime = sourceTimeNow()
             outputInto = sourceTime - entry.inPoint
@@ -4658,7 +4658,7 @@ export async function exportTimeline(
                 // The incoming entry starts at the foot of its ramp — which is
                 // 0 whatever its volume, and stays 0 throughout if it is muted.
                 setMediaGain(secondary, videoEntryGain(next, 0), next.cleanUpHz)
-                engageIncoming(secondary, () => lastOutputInto - overlapStartOut, next, () => (landed = true))
+                engageIncoming(secondary, () => lastOutputInto - overlapStartOut, () => Math.min(Math.max(ahead, 0), PAUSE_GIVES, overlap.duration / 2), next, () => (landed = true))
               }
               // Until the incoming element has the picture it was cued to, keep
               // drawing (and sounding) the outgoing clip alone — a late engage
@@ -4776,7 +4776,7 @@ export async function exportTimeline(
           reportProgress(exportProgressFraction(sequenceTime, windowStart, windowEnd))
           ahead = soundAhead(sequenceTime)
           ;(globalThis as any).__ahead?.push(ahead)
-          if ((globalThis as any).__way === 'main') ahead = 0
+          ahead = 0.1
           if (sequenceTime >= windowEnd) {
             // The window ends here (#385): this frame — drawn and handed to
             // the sink above — is the last one. Checked before `finished` so
