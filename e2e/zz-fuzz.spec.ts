@@ -356,9 +356,9 @@ const PIECES: Piece[] = [
   { name: 'to the file\'s end', kind: 'video', from: 4.2, to: 6, look: {} },
 ]
 const CASES = [[1300, 2, 2, 22762], [1300, 1, 0, 25116],
-  ...[0, 200, 1300].flatMap((hold) => Array.from({ length: 6 }, (_, seed) => [hold, seed, 100 * Number(process.env.SHARD ?? 0), Number(process.env.GITHUB_RUN_ID ?? 0) % 100_000]))]
-for (const [hold, seed, first, salt] of CASES) test(`fuzz hold ${hold} seed ${seed} ${first}`, async ({ page, browserName }, info) => {
-  const repeat = first + info.repeatEachIndex
+  ...[0, 200, 1300].flatMap((hold) => Array.from({ length: 6 }, (_, seed) => [hold, seed, -1, 0]))]
+for (const [hold, seed, first, salt] of CASES) test(`fuzz hold ${hold} seed ${seed} ${first}`, async ({ page, browserName }) => {
+  const repeat = first < 0 ? Math.floor(Math.random() * 1e6) : first
   test.setTimeout(400_000)
   const random = rng(seed * 1000 + hold + repeat * 77_777 + salt)
   const pick = <T,>(of: readonly T[]) => of[Math.floor(random() * of.length)]
