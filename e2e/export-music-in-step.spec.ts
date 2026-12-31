@@ -111,3 +111,46 @@ for (const { kind, length, seek } of KINDS) {
     expect(quietest / median, 'the quietest moment of the tone').toBeGreaterThan(0.7)
   })
 }
+
+/**
+ * Firefox takes the decoder from an element that has stood for 5 s. One that
+ * was cued as the clip before it began, 7 s and more before the cut, had to
+ * seek again there: the cut was a longer gap than without any cue (#1596).
+ */
+test('the clip after a cut is cued shortly before it, however long the one before it is (#1575)', async ({ page }) => {
+  test.setTimeout(120_000)
+  await page.goto('./')
+  const stood = await page.evaluate(async (video) => {
+    const { exportTimeline } = (await import(
+      /* @vite-ignore */ new URL('src/lib/exportVideo.ts', document.baseURI).href
+    )) as typeof import('../src/lib/exportVideo')
+    const url = URL.createObjectURL(new Blob([Uint8Array.from(atob(video), (char) => char.charCodeAt(0))], { type: 'video/webm' }))
+    const clip = (id: string, inPoint: number, outPoint: number) => ({
+      id, clipId: 'c', name: 'clip', url, kind: 'video', duration: 10.5, inPoint, outPoint,
+    })
+    // How long each clip has stood where it was cued to when it is played, in seconds.
+    const stood: number[] = []
+    const cued = new WeakMap<HTMLMediaElement, number>()
+    const { play } = HTMLMediaElement.prototype
+    HTMLMediaElement.prototype.play = function () {
+      if (this instanceof HTMLVideoElement && this.paused) stood.push((performance.now() - (cued.get(this) ?? NaN)) / 1000)
+      return play.call(this)
+    }
+    await exportTimeline(
+      { entries: [clip('a', 0.5, 7.5), clip('b', 2, 9), clip('c', 6, 7)] } as unknown as Parameters<typeof exportTimeline>[0],
+      {
+        createVideo: () => {
+          const element = document.createElement('video')
+          element.addEventListener('seeked', () => cued.set(element, performance.now()))
+          return element
+        },
+      },
+    )
+    return stood
+  }, (await readFile(join('e2e', 'fixtures', 'joins.webm'))).toString('base64'))
+  expect(stood, 'the clips played').toHaveLength(3)
+  for (const seconds of stood.slice(1)) {
+    expect(seconds, 'seconds that a clip has stood before its cut').toBeGreaterThan(1)
+    expect(seconds, 'seconds that a clip has stood before its cut').toBeLessThan(4)
+  }
+})

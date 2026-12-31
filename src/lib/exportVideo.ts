@@ -3411,6 +3411,15 @@ const PAUSE_GIVES = 0.1
  */
 const TRANSITION_GIVES = 0.2
 
+/**
+ * How long before a cut the clip after it is cued, in seconds of the video
+ * (#1575). Longer than nearly every seek takes (`e2e/holdSeeks.ts`), and no
+ * longer than it has to be: an element that has stood for 5 s gives up its
+ * decoder in Firefox. It then seeks again as it is played, and says neither
+ * that nor that its clock stands, so the cut was a longer gap than without.
+ */
+const CUE_AHEAD = 3
+
 /** How far the music may be behind before a cut waits for it, in seconds (#1562). */
 const BEHIND_AT_CUT = 0.03
 
@@ -4344,9 +4353,10 @@ export async function exportTimeline(
 
   /**
    * Cues the clip of entry `index`, which comes after a cut, in the element
-   * that is free while the entry before it plays (#1575). So the cut has only
-   * to start it. A seek there is a gap, and where one took 0.1 s the music
-   * beside the clips was ahead by a quarter of a second every few cuts.
+   * that is free while the entry before it plays, `CUE_AHEAD` before its end
+   * (#1575). So the cut has only to start it. A seek there is a gap, and
+   * where one took 0.1 s the music beside the clips was ahead by a quarter of
+   * a second every few cuts.
    */
   const cueAhead = async (element: HTMLVideoElement, index: number) => {
     const entry = entries[index]
@@ -4556,13 +4566,6 @@ export async function exportTimeline(
       ) {
         secondary.src = next.url
       }
-      // A clip after a cut is cued meanwhile, if the export gets to it.
-      if (overlap === undefined && secondary !== null && index + 1 < entries.length &&
-        !isStillEntry(entries[index + 1]) && startTime + outDuration < windowEnd) {
-        cued = cueAhead(secondary, index + 1)
-        // Its failure ends the export at the cut, where it is waited for.
-        cued.catch(() => {})
-      }
       // The overlap opens where the entry's remaining *output* equals the
       // transition's duration (#144) — for an entry without effects, exactly
       // the old source-time math.
@@ -4589,6 +4592,8 @@ export async function exportTimeline(
       // Whether another entry comes after it in the export. The last one is
       // not cut short: nothing after it could be out of step.
       const endsAtCut = index + 1 < entries.length && startTime + outDuration < windowEnd
+      // The element to cue the clip after that cut in, if one comes after it.
+      const free = endsAtCut && overlap === undefined && !isStillEntry(entries[index + 1]) ? secondary : null
       // The frame loop's latest output position into the entry, read by the
       // engage closure below (it fires on a later metadata load).
       let lastOutputInto = 0
@@ -4665,6 +4670,11 @@ export async function exportTimeline(
           }
           outputInto = Math.max(outputInto, takenOverInto)
           lastOutputInto = outputInto
+          if (free !== null && cued === null && (finished || outDuration - outputInto <= CUE_AHEAD)) {
+            cued = cueAhead(free, index + 1)
+            // Its failure ends the export at the cut, where it is waited for.
+            cued.catch(() => {})
+          }
           const sequenceTime = startTime + outputInto
           reachedTime = sequenceTime
           // The shared mix factor at this frame — ducking (#241) and the end
