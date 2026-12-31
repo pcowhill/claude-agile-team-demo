@@ -39,34 +39,48 @@ function chunked(source: ByteSource): (offset: number, length?: number) => Promi
   }
 }
 
+/** When a file's pictures begin, in seconds, ascending. */
+export interface PictureTimes {
+  /** Of those that are shown. */
+  shown: number[]
+  /**
+   * Of those that never are, and only help to decode the ones after them, as
+   * a VP8 file made in two passes can hold. Firefox puts the picture after
+   * such a one on at this time already, before its own (#1509).
+   */
+  hidden: number[]
+}
+
 /**
- * The times (seconds, ascending) at which the file's pictures begin, on the
- * clock of the element that plays it: zero is where its first picture or its
- * first sound is, whichever comes first. That is Firefox's clock, measured in
- * #1496 for sound or pictures that start late, and for its own recordings.
+ * The times at which the file's pictures begin, on the clock of the element
+ * that plays it: zero is where its first shown picture or its first sound is,
+ * whichever comes first. That is Firefox's clock, measured in #1496 for sound
+ * or pictures that start late, and for its own recordings.
  *
- * More than one list where browsers read the file differently, which they do
+ * More than one answer where browsers read the file differently, which they do
  * an MP4's edit list (`mp4Times`).
  */
-export async function readPictureTimes(source: ByteSource): Promise<number[][] | null> {
+export async function readPictureTimes(source: ByteSource): Promise<PictureTimes[] | null> {
   const head = await source.read(0, 8)
   if (head.length < 8) return null
   const readings = u32(head, 0) === EBML.Header ? await matroskaTimes(source) : await mp4Times(source)
   if (readings === null || readings.some(({ pictures }) => pictures.length === 0)) return null
-  const lists = readings.map(({ pictures, sound }) => {
-    const times = [...pictures].sort((a, b) => a - b)
-    const start = Math.min(times[0], sound ?? Infinity)
-    return times.map((time) => time - start)
+  const answers = readings.map(({ pictures, hidden = [], sound }) => {
+    const [shown, unseen] = [pictures, hidden].map((times) => [...times].sort((a, b) => a - b))
+    const start = Math.min(shown[0], sound ?? Infinity)
+    return { shown: shown.map((time) => time - start), hidden: unseen.map((time) => time - start) }
   })
-  const [first, ...others] = lists
-  const same = (list: readonly number[]) =>
-    list.length === first.length && list.every((time, index) => Math.abs(time - first[index]) < 0.001)
-  return [first, ...others.filter((list) => !same(list))]
+  const [first, ...others] = answers
+  const same = ({ shown }: PictureTimes) =>
+    shown.length === first.shown.length && shown.every((time, index) => Math.abs(time - first.shown[index]) < 0.001)
+  return [first, ...others.filter((answer) => !same(answer))]
 }
 
 interface TrackTimes {
-  /** When each picture begins, in the file's own time. */
+  /** When each picture that is shown begins, in the file's own time. */
   pictures: number[]
+  /** The same of those that are not (`PictureTimes`). */
+  hidden?: number[]
   /** When the sound begins, or null without any. */
   sound: number | null
 }
@@ -80,6 +94,7 @@ const EBML = {
   TrackEntry: 0xae,
   TrackNumber: 0xd7,
   TrackType: 0x83,
+  CodecID: 0x86,
   Cluster: 0x1f43b675,
   Timecode: 0xe7,
   SimpleBlock: 0xa3,
@@ -89,15 +104,22 @@ const EBML = {
 /** Elements whose children are read in turn, as if they stood beside it. A live recording's have no size. */
 const ENTERED = new Set<number>([EBML.Segment, EBML.Info, EBML.Tracks, EBML.TrackEntry, EBML.Cluster, EBML.BlockGroup])
 
+interface MatroskaTrack {
+  number?: number
+  type?: number
+  isVp8?: boolean
+}
+
 async function matroskaTimes(source: ByteSource): Promise<TrackTimes[] | null> {
   const read = chunked(source)
   const pictures: number[] = []
+  const hidden: number[] = []
   let sound: number | null = null
   let scale = 1_000_000
   let cluster = 0
-  /** The numbers of the first track of each type: 1 is video, 2 is audio. */
-  const numbers = new Map<number, number>()
-  let entry: { number?: number; type?: number } = {}
+  /** The first track of each type: 1 is video, 2 is audio. */
+  const tracks = new Map<number, MatroskaTrack>()
+  let entry: MatroskaTrack = {}
   for (let pos = 0; pos < source.size; ) {
     const bytes = await read(pos)
     const header = readHeader(bytes, 0)
@@ -114,7 +136,9 @@ async function matroskaTimes(source: ByteSource): Promise<TrackTimes[] | null> {
     else if (id === EBML.Timecode) cluster = uint()
     else if (id === EBML.TrackNumber || id === EBML.TrackType) {
       entry[id === EBML.TrackNumber ? 'number' : 'type'] = uint()
-      if (entry.number !== undefined && entry.type !== undefined && !numbers.has(entry.type)) numbers.set(entry.type, entry.number)
+      if (entry.number !== undefined && entry.type !== undefined && !tracks.has(entry.type)) tracks.set(entry.type, entry)
+    } else if (id === EBML.CodecID) {
+      entry.isVp8 = String.fromCharCode(...bytes.subarray(header.data, header.data + size)).startsWith('V_VP8')
     } else if (id === EBML.SimpleBlock || id === EBML.Block) {
       // The track's number, as a size is written, and 16 signed bits of time.
       const wide = Math.clz32(bytes[header.data]) - 23
@@ -123,12 +147,16 @@ async function matroskaTimes(source: ByteSource): Promise<TrackTimes[] | null> {
       const at = header.data + wide
       const relative = ((bytes[at] << 24) >> 16) + bytes[at + 1]
       const time = ((cluster + relative) * scale) / 1e9
-      if (track === numbers.get(1)) pictures.push(time)
-      else if (track === numbers.get(2)) sound = Math.min(sound ?? Infinity, time)
+      const video = tracks.get(1)
+      // After the time comes a byte of flags, and then the picture. The fifth
+      // bit of a VP8 one says whether it is shown (RFC 6386, 9.1).
+      const isHidden = video?.isVp8 === true && size > wide + 3 && (bytes[at + 3] & 0x10) === 0
+      if (track === video?.number) (isHidden ? hidden : pictures).push(time)
+      else if (track === tracks.get(2)?.number) sound = Math.min(sound ?? Infinity, time)
     }
     pos += header.data + size
   }
-  return [{ pictures, sound }]
+  return [{ pictures, hidden, sound }]
 }
 
 /** One track of an MP4, as its samples are timed. */
@@ -330,7 +358,7 @@ async function urlSource(url: string): Promise<ByteSource | null> {
 }
 
 /** The picture times of the file behind an object URL, or null when they cannot be read. */
-export async function readUrlPictureTimes(url: string): Promise<number[][] | null> {
+export async function readUrlPictureTimes(url: string): Promise<PictureTimes[] | null> {
   try {
     const source = await urlSource(url)
     return source === null ? null : await readPictureTimes(source)

@@ -1,4 +1,5 @@
 import { readUrlPictureTimes } from './filePictureTimes'
+import type { PictureTimes } from './filePictureTimes'
 
 /**
  * Which moment of its source the picture of a <video> is from (#1460).
@@ -57,7 +58,7 @@ let browserSays = false
 const BROWSER_SAYS = 0.1
 
 /** When the pictures of each source begin, by its URL; null while that is read, and where it cannot be. */
-const pictureTimes = new Map<string, number[][] | null>()
+const pictureTimes = new Map<string, PictureTimes[] | null>()
 const beingRead = new Map<string, Promise<void>>()
 
 /**
@@ -94,11 +95,30 @@ function earliestPicture(element: HTMLVideoElement, time: number): number {
   if (!beingRead.has(src)) void loadPictureTimes([src])
   const readings = pictureTimes.get(src) ?? null
   if (readings === null) return -Infinity
-  return Math.min(due, ...readings.map((times) => lastAt(times, due)))
+  return Math.min(due, ...readings.map(({ shown, hidden }) =>
+    Math.max(lastAt(shown, due) ?? due, lastAt(hidden, due) ?? -Infinity)))
 }
 
-/** The last of `times`, which ascend, at or before `time`; `time` itself if there is none. */
-function lastAt(times: readonly number[], time: number): number {
+/**
+ * The latest moment that the picture on show can be from, when the clock is
+ * at `time` at most. That is `time`, except in Firefox where the file has a
+ * picture that is never shown: the next one is on from there, however long
+ * before its own time that is (#1509). Known only once the file is read.
+ */
+function latestPicture(element: HTMLVideoElement, time: number): number {
+  const readings = 'mozCaptureStream' in element ? (pictureTimes.get(element.currentSrc) ?? []) : []
+  return Math.max(time, ...readings.map(({ shown, hidden }) => {
+    const begun = countUpTo(shown, time)
+    const isNextOn = (lastAt(hidden, time) ?? -Infinity) > (shown[begun - 1] ?? -Infinity)
+    return isNextOn ? (shown[begun] ?? time) : time
+  }))
+}
+
+/** The last of `times`, which ascend, at or before `time`, if there is one. */
+const lastAt = (times: readonly number[], time: number): number | undefined => times[countUpTo(times, time) - 1]
+
+/** How many of `times`, which ascend, are at or before `time`. */
+function countUpTo(times: readonly number[], time: number): number {
   let low = 0
   let high = times.length
   while (low < high) {
@@ -106,7 +126,7 @@ function lastAt(times: readonly number[], time: number): number {
     if (times[middle] <= time) low = middle + 1
     else high = middle
   }
-  return low === 0 ? time : times[low - 1]
+  return low
 }
 
 /**
@@ -122,7 +142,7 @@ function lastAt(times: readonly number[], time: number): number {
  */
 export function isPictureDue(src: string, shown: number, time: number): boolean | null {
   const micro = Math.trunc(time * 1_000_000)
-  for (const times of pictureTimes.get(src) ?? []) {
+  for (const { shown: times } of pictureTimes.get(src) ?? []) {
     if (!times.some((from) => Math.abs(from - shown) <= SAME_TIME)) continue
     const next = times.find((from) => from > shown + SAME_TIME)
     return Math.round(shown * 1_000_000) <= micro && (next === undefined || Math.round(next * 1_000_000) > micro)
@@ -268,16 +288,19 @@ export function createPictureSpans({ onPage = false } = {}): PictureSpanReader {
       // told: 0.3 s before, on one that was held up for as long. And another
       // seek can come in between, whose picture is then not on yet (#1505).
       const sought = (last.sought ??= new Map<number, PictureSpan>())
-      sought.set(time, { from: earliestPicture(element, time), to: time + (element.paused ? 0 : since) + PICTURE_LEAD })
+      sought.set(time, {
+        from: earliestPicture(element, time),
+        to: latestPicture(element, time + (element.paused ? 0 : since) + PICTURE_LEAD),
+      })
       return [
         ...said,
-        ...last.spans.map(({ from, to }) => ({ from, to: to + played })),
+        ...last.spans.map(({ from, to }) => ({ from, to: latestPicture(element, to + played) })),
         ...sought.values(),
       ]
     }
     if (last !== undefined && !near && !element.seeking) pastSeeks?.note(element, last, time, now)
     const latest = element.seeking ? time + PICTURE_LEAD : element.paused ? time + PICTURE_STANDS : clock
-    const spans = near ? said : [...said, { from: earliestPicture(element, time), to: latest }]
+    const spans = near ? said : [...said, { from: earliestPicture(element, time), to: latestPicture(element, latest) }]
     seen.set(element, { src: element.currentSrc, at: now, time, spans })
     return near || pastSeeks === null ? spans : [...spans, ...pastSeeks.read(element)]
   }
@@ -315,7 +338,7 @@ function createPastSeeks() {
       const jumped = last.played !== undefined || time < last.time || time > last.time + since + PLAYS_ON
       if (!jumped) return
       const spans = [
-        ...last.spans.map(({ from, to }) => ({ from, to: to + (last.played ?? since) })),
+        ...last.spans.map(({ from, to }) => ({ from, to: latestPicture(element, to + (last.played ?? since)) })),
         ...(last.sought?.values() ?? []),
       ]
       past.set(element, [...(past.get(element) ?? []), { src: element.currentSrc, frames: frameNow() + LAGS_FRAMES, spans }])
