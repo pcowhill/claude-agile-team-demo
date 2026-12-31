@@ -88,6 +88,20 @@ one goes is unchanged.
    1 min 51 s. It found all three of the period's flaky retries, including
    the one in a push run on `main` that went unread for about 38 hours
    (#1274), and #1262's two real failures at 360 px.
+
+   The shards of a browser get unequal numbers of tests, so that they take
+   the same time (`tools/shardWeights.ts`, #1587), and each spec that is
+   added shifts that. So look at how long they took, in a few of the same
+   runs:
+
+   ```sh
+   node tools/runShardWeights.ts <run id>…
+   ```
+
+   When one shard is the slowest of its browser in most of them, by two
+   minutes or more over the browser's mean, dispatch `ci.yml` on `main`
+   three times without input, give the command those three runs, and put
+   the weights that it prints into `tools/shardWeights.ts` in a PR.
 2. Write a short summary in `docs/retrospectives/` (see its README):
    what went well, what went poorly, and specific proposed changes.
 3. For each change worth making, open a `process` issue describing the

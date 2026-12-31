@@ -229,8 +229,8 @@ does. Do not write ADRs for trivial or easily reversed choices.
   CI then runs every spec in both browsers, and that run is the suite
   evidence the reviewer checks, as it already was. The whole Chromium
   suite took about 19 minutes on a session's 4-core machine (#1178, from
-  #1177's two runs), and CI takes about 11 with the suite split into
-  shards (#1189; 10.3, 10.7 and 12.3 minutes for the slowest job of #1499's
+  #1177's two runs), and CI takes about 13 with the suite split into
+  shards (#1189; 12.5, 13.6 and 14.2 minutes for the slowest job of #1587's
   three measured runs). **A change that touches many specs at once, or the shared test
   infrastructure** (`playwright.config.ts`, an `e2e/` helper or fixture
   that many specs import, `src/test/`), still runs the whole suite
