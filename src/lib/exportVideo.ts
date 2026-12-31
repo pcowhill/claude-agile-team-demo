@@ -3393,6 +3393,22 @@ export function syncAudioTwin(replay: AudioTwinSource, twin: AudioTwinElement): 
 export const OUT_POINT_EPSILON = 0.02
 
 /**
+ * What a cut may give, in seconds, to bring the video back in step with the
+ * music beside it (#1562): a clip ends by as much before its Out point, on
+ * top of `OUT_POINT_EPSILON`, or the next one starts by as much later. A cut
+ * takes some 15 to 35 ms, which is the time that a clip needs to seek and to
+ * start. The music plays on meanwhile. So this pays for one cut, and a clip
+ * loses a frame or two at most.
+ */
+const CUT_GIVES = 0.04
+
+/** The same for a Pause, which can be longer or shorter without a frame of the clip being lost (#1562). */
+const PAUSE_GIVES = 0.1
+
+/** How far the music may be behind before a cut waits for it, in seconds. */
+const BEHIND_AT_CUT = 0.03
+
+/**
  * Tolerance (seconds) between the incoming replay element's clock and the
  * source position the remapped mapping expects during a transition overlap
  * (#144) — the export-side twin of the preview's constant (#141): with the
@@ -3547,6 +3563,8 @@ export function advanceRemapReplay(
   elementRelSource: number,
   elementEnded: boolean,
   dt: number,
+  /** How long before its Out point the clip ends, in source seconds. */
+  early = OUT_POINT_EPSILON,
 ): RemapReplayFrame {
   if (state.hold !== null) {
     const outputNow = state.hold.outputNow + Math.max(0, dt)
@@ -3584,7 +3602,7 @@ export function advanceRemapReplay(
     }
   }
   const { relSource, outputInto } = playingPosition(trimmed, effects, elementRelSource, state.lastRelSource)
-  const sourceDone = relSource >= trimmed - OUT_POINT_EPSILON || elementEnded
+  const sourceDone = relSource >= trimmed - early || elementEnded
   // Crossing a pause instant between frames starts its hold. An
   // end-of-entry pause is reached through `sourceDone` — element clocks
   // stop just short of the exact out-point.
@@ -4289,6 +4307,27 @@ export async function exportTimeline(
     return true
   }
 
+  /**
+   * How far the sound beside the clips is ahead of the video as it stands at
+   * `sequenceTime`, in seconds; less than 0 where it is behind. The video
+   * stands for a moment at each cut, Pause and transition, and the music does
+   * not. Sought back each time that it is `AUDIO_DRIFT_EPSILON` ahead, it was
+   * heard twice for as long (#1562). So the video makes up for it instead, a
+   * little at each cut and Pause, where it is not seen. Read off what plays:
+   * with nothing beside the clips, nothing has to be made up for.
+   */
+  const soundAhead = (sequenceTime: number): number => {
+    for (const { track, element } of recordedTracks) {
+      const { shouldPlay, sourceTime } = audioTrackPlaybackAt(track, sequenceTime)
+      if (shouldPlay && !element.paused && !element.seeking && !element.ended) return clock(element) - sourceTime
+    }
+    for (const { overlay, element } of overlayReplays) {
+      const { shouldPlay, sourceTime, rate, holding } = videoOverlayPlaybackAt(overlay, sequenceTime)
+      if (shouldPlay && !holding && !element.paused && !element.seeking && !element.ended) return (clock(element) - sourceTime) / rate
+    }
+    return 0
+  }
+
   /** Has the twins of the base replays play or stand as those do now. */
   const syncTwins = () => recordedTwins.forEach((twin, i) => syncAudioTwin(replays[i], twin))
 
@@ -4366,6 +4405,8 @@ export async function exportTimeline(
     let carriedState: RemapReplayState = { hold: null, lastRelSource: 0 }
     // Where the sequence stood at the last tick.
     let reachedTime = 0
+    // How far the sound beside the clips was ahead of it then.
+    let ahead = 0
     // Set inside the tick when the window's end is reached (#385): the entry
     // loop then stops before any handover work for a boundary the export
     // never plays through.
@@ -4451,6 +4492,12 @@ export async function exportTimeline(
           // The rate at the cue point (#144): 1 for an unremapped entry,
           // the segment's factor when the entry starts inside one.
           primary.playbackRate = initial.rate
+          // In Chromium a clip ends a few milliseconds early more often than
+          // it starts late, and the music falls behind (#1562).
+          if (index > startCue.index && soundAhead(startTime) < -BEHIND_AT_CUT) {
+            const since = performance.now()
+            await until(primary, () => soundAhead(startTime) >= 0 || performance.now() - since >= 1000 * CUT_GIVES)
+          }
           beginWindow()
           await playReplay(primary)
         } else if (!primary.paused) {
@@ -4494,6 +4541,9 @@ export async function exportTimeline(
       // redaction, text and overlay that lasts to the end is already gone.
       // A clip's own picture stops at `end`, in source seconds.
       const lastInto = Math.min(outDuration, windowEnd - startTime) - LAST_INSTANT
+      // Whether another entry comes after it in the export. The last one is
+      // not cut short: nothing after it could be out of step.
+      const endsAtCut = index + 1 < entries.length && startTime + outDuration < windowEnd
       // The frame loop's latest output position into the entry, read by the
       // engage closure below (it fires on a later metadata load).
       let lastOutputInto = 0
@@ -4516,11 +4566,13 @@ export async function exportTimeline(
           // in (#144). For an effect-free entry it equals the source elapsed.
           let outputInto: number
           let finished: boolean
+          const early = OUT_POINT_EPSILON + (endsAtCut ? Math.min(Math.max(ahead, 0), CUT_GIVES, trimmed / 10) : 0)
           if (still) {
             const sourceTime = sourceTimeNow()
             outputInto = sourceTime - entry.inPoint
-            finished = sourceTime >= entry.outPoint - OUT_POINT_EPSILON
+            finished = sourceTime >= entry.outPoint - early
           } else {
+            const held = replayState.hold !== null
             const frame = advanceRemapReplay(
               trimmed,
               effects,
@@ -4528,9 +4580,19 @@ export async function exportTimeline(
               clock(primary) - entry.inPoint,
               primary.ended,
               dt,
+              early,
             )
             replayState = frame.state
             outputInto = frame.outputInto
+            if (!held && replayState.hold !== null) {
+              // The Pause is as much shorter as the music is ahead, or longer.
+              const { outputNow, outputEnd } = replayState.hold
+              const given = Math.min(Math.max(ahead, -PAUSE_GIVES), PAUSE_GIVES, (outputEnd - outputNow) / 2)
+              replayState = { ...replayState, hold: { ...replayState.hold, outputNow: outputNow + given } }
+              outputInto += Math.max(given, 0)
+            } else if (replayState.hold !== null) {
+              outputInto = Math.max(outputInto, lastOutputInto)
+            }
             finished = frame.action.kind === 'finished'
             switch (frame.action.kind) {
               case 'play':
@@ -4712,6 +4774,7 @@ export async function exportTimeline(
           // Progress is measured against the exported window (#385) — for a
           // whole-sequence export that is [0, total], the old fraction.
           reportProgress(exportProgressFraction(sequenceTime, windowStart, windowEnd))
+          ahead = soundAhead(sequenceTime)
           if (sequenceTime >= windowEnd) {
             // The window ends here (#385): this frame — drawn and handed to
             // the sink above — is the last one. Checked before `finished` so
