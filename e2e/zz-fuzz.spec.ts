@@ -355,15 +355,32 @@ const PIECES: Piece[] = [
   { name: 'fast', kind: 'video', from: 2.1, to: 3.9, look: {}, fast: { after: 2.6, factor: 1.5 } },
   { name: 'to the file\'s end', kind: 'video', from: 4.2, to: 6, look: {} },
 ]
-const SEEDS = Number(process.env.SEEDS ?? 6)
-for (const hold of [0, 200, 1300]) for (let seed = 0; seed < SEEDS; seed++) test(`fuzz hold ${hold} seed ${seed}`, async ({ page, browserName }, info) => {
+const CASES = [[1300, 2, 2, 22762], [1300, 1, 0, 25116]] as const
+for (const [hold, seed, repeat, salt] of CASES) test(`fuzz hold ${hold} seed ${seed}`, async ({ page, browserName }) => {
   test.setTimeout(400_000)
-  const random = rng(seed * 1000 + hold + info.repeatEachIndex * 77_777 + Number(process.env.GITHUB_RUN_ID ?? 0) % 100_000)
+  const random = rng(seed * 1000 + hold + repeat * 77_777 + salt)
   const pick = <T,>(of: readonly T[]) => of[Math.floor(random() * of.length)]
   const pieces = Array.from({ length: 4 }, () => pick(PIECES))
   const transition = pick([0.001, 0.3, 0.6, 0.6])
-  const said = `${browserName} hold ${hold} seed ${seed}.${info.repeatEachIndex} [${pieces.map(({ name }) => name).join(' > ')}] ${transition}`
+  const said = `${browserName} hold ${hold} seed ${seed}.${repeat} [${pieces.map(({ name }) => name).join(' > ')}] ${transition}`
   await open(page, clips(pieces, transition))
+  await page.evaluate(() => {
+    const log: string[] = []
+    Object.assign(window, { log })
+    const which = (v: HTMLVideoElement) => [...document.querySelectorAll('.preview-frame video')].indexOf(v)
+    const say = (what: string, v: HTMLVideoElement) => {
+      const { paused, seeking, readyState, currentTime, ended, error } = v
+      if (which(v) >= 0) log.push(`${Math.round(performance.now())} ${which(v)} ${what} [t ${currentTime.toFixed(3)}${paused ? ' paused' : ''}${seeking ? ' seeking' : ''}${ended ? ' ended' : ''} rs${readyState}${error ? ' ERR ' + error.message : ''}]`)
+    }
+    Object.assign(window, { say })
+    for (const name of ['loadstart', 'loadedmetadata', 'seeking', 'seeked', 'playing', 'play', 'pause', 'waiting', 'stalled', 'error', 'ended']) document.addEventListener(name, (event) => say(`(${name})`, event.target as HTMLVideoElement), true)
+    const proto = HTMLMediaElement.prototype
+    const time = Object.getOwnPropertyDescriptor(proto, 'currentTime')!
+    Object.defineProperty(proto, 'currentTime', { ...time, set(v) { say(`native time=${v.toFixed(3)}`, this); time.set!.call(this, v) } })
+    const { play, pause } = proto
+    proto.play = function () { say('native play', this as HTMLVideoElement); return play.call(this).catch((e: Error) => { say(`play failed ${e.name}`, this as HTMLVideoElement); throw e }) }
+    proto.pause = function () { say('native pause', this as HTMLVideoElement); pause.call(this) }
+  })
   if (hold > 0) await holdSeeks(page, hold)
   await watch(page)
   const max = Number(await seek(page).getAttribute('max'))
@@ -401,7 +418,7 @@ for (const hold of [0, 200, 1300]) for (let seed = 0; seed < SEEDS; seed++) test
     while (!(await playButton.isVisible())) {
       const now = Number(await seek(page).inputValue())
       if (now !== last) { last = now; since = Date.now() }
-      if (Date.now() - since > 9000) { stuck++; console.log(`@@ STUCK ${said} at ${now} of ${max} after ${did.join(', ')}`); break }
+      if (Date.now() - since > 9000) { stuck++; console.log('@@ LOG ' + (await page.evaluate(() => { const w = window as any; for (const v of document.querySelectorAll('.preview-frame video')) w.say('NOW', v); return w.log.slice(-70) as string[] })).join(' | ')); console.log(`@@ STUCK ${said} at ${now} of ${max} after ${did.join(', ')}`); break }
       await page.waitForTimeout(100)
     }
     if (stuck > 0) break
