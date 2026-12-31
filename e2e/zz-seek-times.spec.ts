@@ -5,7 +5,7 @@ import type { AddressInfo } from 'node:net'
 import { expect, test } from '@playwright/test'
 
 /** How long real files take to seek (#1588). Not to be merged. */
-const FILES = [
+export const FILES = [
   { name: 'hd-1s', size: '1920x1080', gop: 30, seconds: 60, rate: '4M' },
   { name: 'hd-8s', size: '1920x1080', gop: 250, seconds: 60, rate: '4M' },
   { name: 'uhd-1s', size: '3840x2160', gop: 30, seconds: 30, rate: '12M' },
@@ -56,36 +56,22 @@ const seeks = async (page: import('@playwright/test').Page, url: string, count: 
     return times
   }, { url, count })
 
-for (const { name, size, gop, seconds, rate } of FILES) {
-  test(`seeks in ${name}`, async ({ page, browserName }, info) => {
-    test.setTimeout(900_000)
-    const path = info.outputPath(`${name}.webm`)
-    execSync(`ffmpeg -hide_banner -loglevel error -y -f lavfi -i "testsrc2=s=${size}:r=30:d=${seconds}" -c:v libvpx -deadline realtime -cpu-used 8 -b:v ${rate} -g ${gop} -keyint_min ${gop} -auto-alt-ref 0 -threads 4 -pix_fmt yuv420p ${path}`)
-    const server = createServer((_request, response) => {
-      response.setHeader('access-control-allow-origin', '*')
-      response.setHeader('content-type', 'video/webm')
-      response.setHeader('content-length', statSync(path).size)
-      createReadStream(path).pipe(response)
-    }).listen(0)
-    await page.goto('./')
-    const times = await seeks(page, `http://localhost:${(server.address() as AddressInfo).port}/`, name === 'hd-one' ? 15 : 40)
-    server.close()
-    console.log(`SEEKS ${JSON.stringify({ browser: browserName, name, keys: keyFrames(path), ...summary(times) })}`)
-  })
-}
-
-for (const [width, height] of [[1920, 1080], [3840, 2160]]) {
-  test(`seeks in what the browser records itself, ${height}`, async ({ page, browserName }, info) => {
+// The app asks for the first of these that the browser supports (recording.ts,
+// VIDEO_ONLY_MIME_CANDIDATES); '' is what the first measurement recorded.
+const APP = ['video/webm;codecs=vp9', 'video/webm;codecs=vp8', 'video/webm']
+for (const asked of ['app', 'none']) for (const [width, height] of [[1920, 1080], [3840, 2160]]) {
+  test(`seeks in what the browser records itself, ${height}, ${asked}`, async ({ page, browserName }, info) => {
     test.setTimeout(900_000)
     await page.goto('./')
-    const base64 = await page.evaluate(async ({ width, height }) => {
+    const base64 = await page.evaluate(async ({ width, height, types }) => {
+      const mimeType = types.find((type) => MediaRecorder.isTypeSupported(type))
       const canvas = document.createElement('canvas')
       canvas.width = width
       canvas.height = height
       canvas.style.width = '320px'
       document.body.prepend(canvas)
       const context = canvas.getContext('2d')!
-      const recorder = new MediaRecorder(canvas.captureStream(30), { videoKeyFrameIntervalDuration: 1000 } as MediaRecorderOptions)
+      const recorder = new MediaRecorder(canvas.captureStream(30), { ...(mimeType === undefined ? {} : { mimeType }), videoKeyFrameIntervalDuration: 1000 } as MediaRecorderOptions)
       const chunks: Blob[] = []
       recorder.ondataavailable = ({ data }) => chunks.push(data)
       const stopped = new Promise((resolve) => { recorder.onstop = resolve })
@@ -113,7 +99,7 @@ for (const [width, height] of [[1920, 1080], [3840, 2160]]) {
       Object.assign(window, { url: URL.createObjectURL(blob), type: recorder.mimeType })
       const reader = new FileReader()
       return await new Promise<string>((resolve) => { reader.onload = () => resolve(String(reader.result).split(',').at(-1)!); reader.readAsDataURL(blob) })
-    }, { width, height })
+    }, { width, height, types: asked === 'app' ? APP : [] })
     const path = info.outputPath('own.webm')
     const { writeFileSync } = await import('node:fs')
     writeFileSync(path, Buffer.from(base64, 'base64'))
@@ -121,6 +107,6 @@ for (const [width, height] of [[1920, 1080], [3840, 2160]]) {
     const [url, type] = await page.evaluate(() => { const w = window as unknown as { url: string; type: string }; return [w.url, w.type] })
     const times = await seeks(page, url, 40)
     expect(readFileSync(path).length).toBeGreaterThan(0)
-    console.log(`SEEKS ${JSON.stringify({ browser: browserName, name: `own-${height}`, type, pictures: packets.length, keys: packets.filter((line) => line.includes('K')).map((line) => Number(line.split(',')[0]).toFixed(1)).join(' '), ...summary(times) })}`)
+    console.log(`SEEKS ${JSON.stringify({ browser: browserName, name: `own-${height}-${asked}`, type, pictures: packets.length, keys: packets.filter((line) => line.includes('K')).map((line) => Number(line.split(',')[0]).toFixed(1)).join(' '), ...summary(times) })}`)
   })
 }
