@@ -6,11 +6,11 @@
  *
  * `node tools/runShardWeights.ts <run id>…` works them out again from any
  * runs of the whole suite. Old weights cost time only: every test still runs
- * in exactly one shard.
+ * in exactly one shard. These are from runs 53010832733 and 53010835511.
  */
 export const SHARD_WEIGHTS: Record<string, readonly number[]> = {
-  chromium: [1, 1, 1, 1],
-  firefox: [1, 1, 1, 1, 1],
+  chromium: [197, 278, 253, 336],
+  firefox: [176, 199, 187, 276, 213],
 }
 
 /**
