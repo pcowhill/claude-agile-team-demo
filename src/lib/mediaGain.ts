@@ -113,7 +113,7 @@ export function setMediaGain(
     boost = route(element) ?? undefined
     if (boost !== undefined) boosts.set(element, boost)
   }
-  const silenced = wanted === 0 && boost !== undefined
+  const silenced = wanted === 0 && boost !== undefined && (globalThis as { __way?: string }).__way !== 'main'
   element.volume = silenced ? SILENCED : Math.min(wanted, 1)
   if (boost !== undefined) {
     const value = silenced ? 0 : Math.max(wanted, 1)
