@@ -104,9 +104,10 @@ for (const { kind, length, seek } of KINDS) {
     })
     expect(total).toBeCloseTo(length, 5)
     expect(sought, 'the times that the music was sought, and by how many seconds').toEqual([])
-    // As far as the music is ahead at the end, and the time that the recorder takes.
-    expect(lasted - total, 'seconds longer than the video').toBeLessThan(0.2)
-    expect(lasted - total, 'seconds longer than the video').toBeGreaterThan(-0.1)
+    // As far as the music is ahead at the end, and the time that the recorder
+    // takes, which is running while the first clip is cued.
+    expect(lasted - total - seek / 1000, 'seconds longer than the video').toBeLessThan(0.2)
+    expect(lasted - total - seek / 1000, 'seconds longer than the video').toBeGreaterThan(-0.1)
     expect(quietest / median, 'the quietest moment of the tone').toBeGreaterThan(0.7)
   })
 }
