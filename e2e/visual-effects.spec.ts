@@ -433,20 +433,20 @@ const GRAIN_RENDERER_TOLERANCE = 2
 const GRAIN_MATCH_ALLOWANCE = 10
 const GRAIN_VISIBLE = 18
 /**
- * The WebM: the encoder's error on the plain still measured 3.6. On
- * grained frames it is larger, because the grain doubles the cells'
- * spread and the encoder spends least on the finest detail: the closest
- * exported frame to a preview step measured 10.3 to 15.4 over five runs,
- * and the next closest 22 or more in the two runs that listed them. Nine
- * later local Chromium runs of six steps each read 6.1 to 16.8 for a
- * matched step, against 23.2 and 23.9 for the two steps the file skipped
- * and 24.2 to 26.3 when the export drew other steps' patterns (a mutation).
- * So an exported frame matches a step within the still's error plus 16,
- * and the still's error itself must stay under 8, or the comparison says
- * nothing.
+ * The WebM: the encoder's error on the plain still measured 3.6 in
+ * Chromium. It must stay under this limit, or the comparison says nothing.
  */
 const GRAIN_ENCODING_LIMIT = 8
-const GRAIN_WEBM_ALLOWANCE = 16
+/**
+ * A frame of the WebM shows a preview step when it is closer to it than
+ * this. On grained frames the encoder's error is larger than on the still,
+ * because the grain doubles the cells' spread and the encoder spends least
+ * on the finest detail. In 43 CI runs (#1022) the closest frame to a step
+ * that the file has read 4.2 to 16.2 (479 steps), and to one that it has
+ * not, 21.2 to 24.2 (43 steps). On loaded machines it read up to 17.9 and
+ * from 20.9.
+ */
+const GRAIN_WEBM_MATCH = 19
 /** Two instants one texture step apart: steps 50 and 51 at 24 a second. */
 const STEP_50 = 2.1
 const STEP_51 = 2.15
@@ -454,15 +454,13 @@ const STEP_51 = 2.15
  * The WebM test's preview steps: six in a row, 2.0 to 2.25 s, inside the
  * window's full-weight middle (1.3 to 2.7 s), each previewed at its
  * midpoint. The export is a real-time recording at 30 frames a second, and
- * a step lasts 1/24 s, 41.7 ms. One recorded frame late or dropped leaves a
- * 67 ms gap that can skip a step entirely, so no single step is certain to
- * be in the file. #933's CI measured it: in Firefox the closest exported
- * frame to step 51 read 21.70, in the 22-or-more range of unrelated frames,
- * while step 50 read 9.03; the retry read 12.03 and 7.94. So the test asks
- * for most of the six, not each of two.
+ * a step lasts 1/24 s, 41.7 ms, so a frame that is late or dropped can skip
+ * one. How many the file has says how busy the machine was: in 44 Firefox
+ * exports in CI, most had five of the six, and one had every other step
+ * only (#1022). So the test does not count them. It asks that every frame
+ * between the first and the last one found shows one of them, in order.
  */
 const WEBM_STEPS = [48, 49, 50, 51, 52, 53]
-const WEBM_STEPS_MATCHED = 4
 
 /** The textured still, 960 × 540: each 5 px cell one seeded grey in [96, 160]. */
 async function makeNoiseStill(page: Page): Promise<Buffer> {
@@ -729,24 +727,30 @@ test.describe('Film grain (#870)', () => {
     const grained = fromStill.map((distance) => distance > encoding + GRAIN_VISIBLE / 2)
     const first = grained.indexOf(true)
     const last = grained.lastIndexOf(true)
-    const grainedGrids = grids.filter((_, index) => grained[index])
-    // For each preview step: its closest grained frame, and a typical one.
-    const matches = steps.map(({ step, grid }) => {
-      const distances = grainedGrids.map((frame) => gridDistance(frame, grid)).sort((a, b) => a - b)
-      return { step, best: distances[0], median: distances[Math.floor(distances.length / 2)] }
+    // The preview step that each frame is closest to, and whether it shows it.
+    // Of the frames with the grain at its full weight, by some 0.2 s: the still
+    // alone, and with a faint grain on it, is as close as 18.3 to a step.
+    const full = grids.filter((_, index) => scan.frames[index].time > 1.5 && scan.frames[index].time < 2.5)
+    const closest = full.map((grid) => {
+      const [best] = steps
+        .map(({ step, grid: preview }) => ({ step, distance: gridDistance(grid, preview) }))
+        .sort((a, b) => a.distance - b.distance)
+      return { ...best, shows: best.distance < GRAIN_WEBM_MATCH }
     })
-    const bound = encoding + GRAIN_WEBM_ALLOWANCE
-    const matched = matches.filter((match) => match.best < bound)
+    const stretch = closest.slice(
+      closest.findIndex(({ shows }) => shows),
+      closest.findLastIndex(({ shows }) => shows) + 1,
+    )
+    const shown = stretch.map(({ step }) => step)
     const report = {
       size: `${scan.width}x${scan.height}`,
       duration: scan.duration,
       frames: grids.length,
       encoding,
-      bound,
-      grainedFrames: grainedGrids.length,
+      grainedFrames: grained.filter(Boolean).length,
       grainedSpan: [scan.frames[first]?.time, scan.frames[last]?.time],
-      steps: matches.map(({ step, best, median }) => `${step}: best ${best.toFixed(2)}, median ${median.toFixed(2)}`),
-      matched: matched.length,
+      stretch: stretch.map(({ step, distance }) => `${step}: ${distance.toFixed(2)}`).join(', '),
+      closest: steps.map(({ step, grid }) => `${step}: ${Math.min(...full.map((frame) => gridDistance(frame, grid))).toFixed(2)}`).join(', '),
     }
     console.log(`[${testInfo.project.name}] film grain export: ${JSON.stringify(report)}`)
 
@@ -761,19 +765,12 @@ test.describe('Film grain (#870)', () => {
     const span = scan.frames[last].time - scan.frames[first].time
     expect(span).toBeGreaterThan(GRAIN.end - GRAIN.start - 1)
     expect(span).toBeLessThan(GRAIN.end - GRAIN.start + 0.3)
-    // Most of the preview's six steps are in the file: some exported frame
-    // matches each to within the encoder's error on the still plus the
-    // allowance above (see WEBM_STEPS for why not every one). For each
-    // matched step a typical grained frame, a different step, is far from
-    // it, so a match is that step's pattern and not any grain at all.
-    expect(matched.length, `steps with a matching exported frame: ${report.steps.join('; ')}`).toBeGreaterThanOrEqual(
-      WEBM_STEPS_MATCHED,
-    )
-    for (const match of matched) {
-      expect(match.median, `step ${match.step}: a typical grained frame vs its closest`).toBeGreaterThan(
-        match.best + GRAIN_VISIBLE / 2,
-      )
-    }
+    // The file's grain is the preview's: from the first frame that shows one
+    // of the preview's steps to the last, every frame shows one, and the steps
+    // go forward. More than one, or it could be a grain that stands still.
+    expect(new Set(shown).size, `the steps in the file; the closest frame to each: ${report.closest}`).toBeGreaterThan(1)
+    expect(stretch.filter(({ shows }) => !shows), `frames of no step among them: ${report.stretch}`).toEqual([])
+    expect(shown, 'the steps in order').toEqual(shown.toSorted((a, b) => a - b))
   })
   test('on the outgoing clip of a crossfade, the grain fades with its clip in the preview and in a saved frame', async ({
     page,
