@@ -432,18 +432,7 @@ for (const [what, timeline] of [
   })
 }
 
-/** The most frames in a row that show what is hidden. */
-function longest(seen: readonly Seen[]): number {
-  let most = 0
-  let run = 0
-  for (const frame of seen) {
-    run = isGreen(frame) ? run + 1 : 0
-    most = Math.max(most, run)
-  }
-  return most
-}
-
-test('a jump of the playhead and a cut leave what a region covers on for no more than the frame or two of #1490 (#1500)', async ({ page, browserName }) => {
+test('a jump of the playhead and a cut leave nothing of what a region covers (#1490, #1500)', async ({ page }) => {
   test.setTimeout(120_000)
   // The second clip has no region, and is the same video from where it is blue.
   await open(page, clips([
@@ -451,9 +440,6 @@ test('a jump of the playhead and a cut leave what a region covers on for no more
     { name: 'bare', kind: 'video', from: 4.2, to: 5.2, look: {} },
   ]))
   await watch(page)
-  // #1490, a known failure: 0 once it is fixed. Chromium showed one frame at
-  // most, and Firefox two, in 2 of 40 runs of this.
-  const known = browserName === 'firefox' ? 4 : 1
   // Paused, from inside the region to before it, and to the other clip.
   for (let round = 0; round < 6; round++) {
     for (const to of [0.2, 2]) {
@@ -463,7 +449,7 @@ test('a jump of the playhead and a cut leave what a region covers on for no more
   }
   const paused = await seenSince(page)
   expect(paused.filter((frame) => isRed(frame) || isBlue(frame)).length).toBeGreaterThan(20)
-  expect(longest(paused), 'paused').toBeLessThanOrEqual(known)
+  expect(found(paused, isGreen), 'paused').toEqual({})
   // Playing: over the cut, and back from inside the region to before it.
   for (let round = 0; round < 3; round++) {
     await seekTo(page, 1)
@@ -475,8 +461,50 @@ test('a jump of the playhead and a cut leave what a region covers on for no more
   const playing = await seenSince(page)
   expect(playing.filter(isRed).length).toBeGreaterThan(20)
   expect(playing.filter(isBlue).length).toBeGreaterThan(20)
-  expect(longest(playing), 'playing').toBeLessThanOrEqual(known)
+  expect(found(playing, isGreen), 'playing').toEqual({})
 })
+
+/**
+ * At a cut and at a jump, both clips play in one element. Until the seek is
+ * over it shows the clip before, whose redactions the next one does not have
+ * (#1565). What is covered here is green, which is on nothing else.
+ */
+for (const { what, look, source } of [
+  { what: 'the same file', look: 'plain', source: VIDEO },
+  { what: 'the same file, with a blurred fill,', look: 'with a blurred fill', source: VIDEO },
+  { what: 'another file', look: 'plain', source: TEN },
+]) {
+  test(`a cut and a jump to a clip of ${what} that is slow to seek show nothing of what the clip before covers (#1565)`, async ({ page }) => {
+    test.setTimeout(120_000)
+    await open(page, clips([
+      { name: 'covered', kind: 'video', from: 2.2, to: 3.4, look: {}, region: solid(2, 4, '#000000') },
+      { name: 'bare', kind: 'video', from: 4.1, to: 4.9, look: CLIP_LOOKS[look], source },
+      { name: 'still', kind: 'still', from: 0, to: 0.5, look: {} },
+      { name: 'bare again', kind: 'video', from: 4.1, to: 4.9, look: CLIP_LOOKS[look], source },
+    ]))
+    await holdSeeks(page, 700)
+    await watch(page)
+    const seen = await played(page)
+    expect(await seeksHeld(page)).toBeGreaterThan(1)
+    expect(found(seen, isGreen)).toEqual({})
+    expect(seen.filter((frame) => isBlue(frame) && frame.time > 1.3 && frame.time < 2).length).toBeGreaterThan(5)
+    // Paused: to the next clip, over another on the way, and over a still.
+    const jumps = [[1.6], [2.9, 1.6], [2.2, 2.9]]
+    for (const jump of jumps) {
+      await seek(page).fill('0.6')
+      await page.waitForTimeout(1100)
+      await seenSince(page)
+      for (const to of jump) {
+        await seek(page).fill(String(to))
+        await page.waitForTimeout(200)
+      }
+      await page.waitForTimeout(1100)
+      const paused = await seenSince(page)
+      expect(found(paused, isGreen), `paused, to ${jump.join(' and ')} s`).toEqual({})
+      expect(paused.slice(-5).filter(isBlue).length, `at ${jump.at(-1)} s`).toBeGreaterThan(0)
+    }
+  })
+}
 
 /**
  * The clip that comes in uses the element that played the clip before the last
