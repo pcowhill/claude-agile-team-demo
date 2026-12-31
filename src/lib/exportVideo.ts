@@ -4494,7 +4494,7 @@ export async function exportTimeline(
           primary.playbackRate = initial.rate
           // In Chromium a clip ends a few milliseconds early more often than
           // it starts late, and the music falls behind (#1562).
-          if (index > startCue.index && soundAhead(startTime) < -BEHIND_AT_CUT) {
+          if ((globalThis as any).__way !== 'main' && index > startCue.index && soundAhead(startTime) < -BEHIND_AT_CUT) {
             const since = performance.now()
             await until(primary, () => soundAhead(startTime) >= 0 || performance.now() - since >= 1000 * CUT_GIVES)
           }
@@ -4775,6 +4775,8 @@ export async function exportTimeline(
           // whole-sequence export that is [0, total], the old fraction.
           reportProgress(exportProgressFraction(sequenceTime, windowStart, windowEnd))
           ahead = soundAhead(sequenceTime)
+          ;(globalThis as any).__ahead?.push(ahead)
+          if ((globalThis as any).__way === 'main') ahead = 0
           if (sequenceTime >= windowEnd) {
             // The window ends here (#385): this frame — drawn and handed to
             // the sink above — is the last one. Checked before `finished` so
