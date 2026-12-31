@@ -61,6 +61,38 @@ export const MIN_AUDIO_ONLY_BITRATE = 6_000
  */
 export const BLUR_BITS_PER_PIXEL = 0.03
 
+/**
+ * How much more than it is asked for Firefox's recorder writes for the
+ * picture, in bits per pixel per frame (#955). Measured in Firefox's CI on
+ * 12 s of scrolling text at 1280×720, 1920×1080 and 640×360, asked for 0.005
+ * to 0.03 bits per pixel: the file came out over by much the same amount
+ * whatever it was asked for, 0.005 to 0.0075 at the most, so a low rate was
+ * doubled and a high one hardly noticed. The margin alone does not cover
+ * that at a low rate, and what covered it was the reserve of a sound that
+ * was silent.
+ */
+export const FIREFOX_OVERSHOOT_BITS_PER_PIXEL = 0.008
+
+/**
+ * The share of the limit that is left for the file around the picture and
+ * the sound, where the overshoot has been allowed for by itself. Measured
+ * with the above at 1.2 % for a 0.7 MB file, and less for larger ones.
+ */
+const CONTAINER_SHARE = 0.02
+
+/**
+ * How many bits per second over what it is asked for this browser's recorder
+ * can write for a picture of these settings (#955). Chromium's VP8 stayed
+ * under what it was asked for in all of 224 exports, so it is 0 there.
+ * `mozCaptureStream` is Firefox's marker, as in `mediaGain.ts`.
+ */
+export function recorderOvershoot(
+  { width, height, frameRate }: { width: number; height: number; frameRate: number },
+  inFirefox = typeof HTMLMediaElement !== 'undefined' && 'mozCaptureStream' in HTMLMediaElement.prototype,
+): number {
+  return inFirefox ? width * height * frameRate * FIREFOX_OVERSHOOT_BITS_PER_PIXEL : 0
+}
+
 /** What the recorder is given for a limit: both rates in bits per second. */
 export interface SizeLimitBitrates {
   /** Absent for an audio-only export, which records no video track. */
@@ -83,6 +115,10 @@ export type SizeLimitResult =
  * - **a video export without sound** gives the video all of it;
  * - **an audio-only export** gives the sound all of it, within Opus's range.
  *
+ * Where the recorder overshoots by more than the margin holds, the picture is
+ * asked for that much less, but for no less than half: below that the file
+ * hardly gets smaller.
+ *
  * A limit too small to leave any video bitrate after the sound's reserve
  * (or, for sound alone, less than Opus's floor) is refused with a message.
  * It is never sent to the recorder as a zero or negative rate.
@@ -92,6 +128,7 @@ export function sizeLimitBitrates({
   durationSeconds,
   audio,
   audioOnly = false,
+  overshoot = 0,
 }: {
   limitBytes: number
   durationSeconds: number
@@ -99,6 +136,8 @@ export function sizeLimitBitrates({
   audio: boolean
   /** Whether it records sound alone (#245). */
   audioOnly?: boolean
+  /** The picture's `recorderOvershoot`, in bits per second. */
+  overshoot?: number
 }): SizeLimitResult {
   if (!(limitBytes > 0) || !Number.isFinite(limitBytes)) {
     return { ok: false, error: 'The size limit must be a number of MB above 0.' }
@@ -127,11 +166,13 @@ export function sizeLimitBitrates({
         : `A ${limit} limit is too small for ${length} of video. Choose a larger limit or a shorter range.`,
     }
   }
+  const room = (limitBytes * 8 * (1 - CONTAINER_SHARE)) / durationSeconds - (audio ? RESERVED_AUDIO_BITRATE : 0)
+  const asked = Math.ceil(Math.min(video, Math.max(video / 2, room - overshoot)))
   return {
     ok: true,
     bitrates: audio
-      ? { videoBitsPerSecond: video, audioBitsPerSecond: RESERVED_AUDIO_BITRATE }
-      : { videoBitsPerSecond: video },
+      ? { videoBitsPerSecond: asked, audioBitsPerSecond: RESERVED_AUDIO_BITRATE }
+      : { videoBitsPerSecond: asked },
   }
 }
 

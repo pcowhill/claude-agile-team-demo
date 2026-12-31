@@ -39,6 +39,7 @@ import {
   formatBitrate,
   formatLimitAgainstSize,
   formatSizeAgainstLimit,
+  recorderOvershoot,
   sizeLimitBitrates,
   smallerBitrates,
   videoBitrateReading,
@@ -535,6 +536,7 @@ export function ExportControl({
           durationSeconds: limitDuration,
           audio: typeof AudioContext !== 'undefined',
           audioOnly,
+          overshoot: settingsValid ? recorderOvershoot(parsedSettings) : 0,
         })
   /** The estimate line's reading of the rate (#726), or null when there is none to give. */
   const limitEstimate = (() => {

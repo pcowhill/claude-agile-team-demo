@@ -79,7 +79,7 @@ import { overlayPictureLookAt, pictureFilterFunctions, pictureLookAt, timelineHa
 import { pixelateBlock, pixelateGrid, textureTile, textureTileKey, vignetteStops } from './pictureEffect'
 import type { PictureFilter, PictureLayer, PictureLook, TextureLayer } from './pictureEffect'
 import type { ZoomState } from './zoom'
-import { rateControlledCandidates, recorderOptions, sizeLimitBitrates } from './sizeLimit'
+import { rateControlledCandidates, recorderOptions, recorderOvershoot, sizeLimitBitrates } from './sizeLimit'
 import type { SizeLimitBitrates } from './sizeLimit'
 import { connectSound } from './cleanUpVoice'
 import { attachBoost, capturedElementsHonourPlaybackRate, intendedCleanUp, intendedGain, playsSound, setMediaGain } from './mediaGain'
@@ -4214,6 +4214,7 @@ export async function exportTimeline(
             durationSeconds: windowEnd - windowStart,
             audio: audioCapture !== null,
             audioOnly,
+            overshoot: recorderOvershoot({ width, height, frameRate }),
           })
           if (!limited.ok) throw new ExportUnsupportedError(limited.error)
           bitrates = limited.bitrates
