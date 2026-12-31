@@ -4790,7 +4790,7 @@ export async function exportTimeline(
           // Progress is measured against the exported window (#385) — for a
           // whole-sequence export that is [0, total], the old fraction.
           reportProgress(exportProgressFraction(sequenceTime, windowStart, windowEnd))
-          ahead = soundAhead(sequenceTime)
+          ahead = 0.2
           if (sequenceTime >= windowEnd) {
             // The window ends here (#385): this frame — drawn and handed to
             // the sink above — is the last one. Checked before `finished` so
