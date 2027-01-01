@@ -502,6 +502,25 @@ for (const { name, end, from = 2.2, where } of [
     }
     // 1 s at 1×, and 2.1 s at 8×: 0.1 s of it is the green picture. Or 1.75 s and 1.35 s, of which 0.006 s is.
     await expect(page.getByTestId('timeline-total')).toHaveText(from === 2.2 ? '0:01' : '0:02')
+    await page.evaluate(() => {
+      const told: string[] = []
+      Object.assign(window, { told })
+      const ids = new WeakMap<object, number>()
+      let count = 0
+      const note = (element: HTMLVideoElement, what: string) => {
+        if (!ids.has(element)) ids.set(element, ++count)
+        told.push(`${ids.get(element)}@${(performance.now() / 1000).toFixed(3)}:${element.currentTime.toFixed(3)}${what}`)
+      }
+      for (const name of ['playbackRate', 'currentTime'] as const) {
+        const own = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, name)!
+        Object.defineProperty(HTMLVideoElement.prototype, name, { ...own, set(this: HTMLVideoElement, to: number) {
+          if (!this.paused) note(this, `${name === 'currentTime' ? 'seek' : 'x'}${to.toFixed(3)}`)
+          own.set!.call(this, to)
+        } })
+      }
+      const pause = HTMLMediaElement.prototype.pause
+      HTMLVideoElement.prototype.pause = function (this: HTMLVideoElement) { if (!this.paused) note(this, 'pause'); pause.call(this) }
+    })
     const downloadPromise = page.waitForEvent('download')
     await page.getByRole('button', { name: 'Export Project…' }).click()
     await page.getByRole('button', { name: 'Export', exact: true }).click()
@@ -509,6 +528,12 @@ for (const { name, end, from = 2.2, where } of [
       clip: { x: 0.1, y: 0.2, width: 0.3, height: 0.6 },
       overlay: { x: 0.6, y: 0.45, width: 0.3, height: 0.1 },
     }, 1 / 60)
+    const told = await page.evaluate(() => (window as unknown as { told: string[] }).told)
+    for (const part of ['clip', 'overlay'] as const) {
+      const letters = scan.frames.map(({ bands: { [part]: { r, g, b } } }) => r > 120 ? 'R' : g > 40 ? 'G' : b > 120 ? 'B' : '-').join('')
+      console.log(`SEQ ${browserName} ${where} | ${part} ${letters.includes('B') ? 'ok  ' : 'NONE'} ${scan.duration.toFixed(3)} ${letters.replace(/^R+/, (all) => `${all.length}R`)}`)
+    }
+    console.log(`TOLD ${told.join(' ')}`)
     expect(scan.duration).toBeGreaterThan(1.1)
     await page.getByRole('slider', { name: 'Seek within sequence' }).fill('0')
     const seen = await seenInPreview(page)
