@@ -734,12 +734,12 @@ test('a redaction covers a picture that Firefox shows before its own time, in th
     expect(await colours(await readFile(await (await savedPromise).path())), `a saved frame at ${time} s`).toEqual([colour, colour])
   }
 
-  /** How many frames of a layer are green, in which none may be blue. */
-  const green = (seen: BandAverage[], where: string) => {
+  /** Of frames in which none may be blue, how many are uncovered. */
+  const noBlue = (seen: BandAverage[], where: string) => {
     const colours = seen.map(colourOf)
     expect(colours.length, `frames of ${where}`).toBeGreaterThan(5)
     expect(colours.filter((colour) => colour === 'blue'), `blue in ${where}`).toEqual([])
-    return colours.filter((colour) => colour === 'green').length
+    return colours.filter((colour) => colour === 'red' || colour === 'green').length
   }
   const exported = async (start?: string) => {
     const downloadPromise = page.waitForEvent('download')
@@ -762,11 +762,12 @@ test('a redaction covers a picture that Firefox shows before its own time, in th
   expect(whole.duration).toBeGreaterThan(1.5)
   for (const layer of ['clip', 'overlay'] as const) {
     const of = (scan: typeof whole) => scan.frames.map((frame) => frame.bands[layer])
-    green(playedFromThere[layer], `the ${layer} in the Preview, from there`)
-    green(of(fromThere), `the ${layer} in the file, from there`)
-    // The region is not simply always on. In Firefox it comes on at 2.1 s of the file already.
-    expect(green(played[layer], `the ${layer} in the Preview`), `green in the ${layer} in the Preview`).toBeGreaterThan(2)
-    expect(green(of(whole), `the ${layer} in the file`), `green in the ${layer} in the file`).toBeGreaterThan(2)
+    noBlue(playedFromThere[layer], `the ${layer} in the Preview, from there`)
+    noBlue(of(fromThere), `the ${layer} in the file, from there`)
+    // The region is not simply always on. Red and green are counted together,
+    // for 0.9 s: of the green alone, from 1.8 to 2.1 s, a slow machine drew two frames.
+    expect(noBlue(played[layer], `the ${layer} in the Preview`), `uncovered: the ${layer} in the Preview`).toBeGreaterThan(5)
+    expect(noBlue(of(whole), `the ${layer} in the file`), `uncovered: the ${layer} in the file`).toBeGreaterThan(5)
   }
 })
 
