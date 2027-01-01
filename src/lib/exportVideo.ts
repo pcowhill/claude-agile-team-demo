@@ -4352,7 +4352,7 @@ export async function exportTimeline(
     const stops = playing
       .map((replay) => ({
         ...replay,
-        at: from + 1000 * Math.min(AUDIO_DRIFT_EPSILON, (replay.end - replay.element.currentTime) / replay.element.playbackRate),
+        at: from + 1000 * Math.min(AUDIO_DRIFT_EPSILON, (replay.end - replay.element.currentTime) / (replay.element.playbackRate || 1)),
       }))
       .sort((a, b) => a.at - b.at)
     const stopDue = () => {

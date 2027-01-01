@@ -36,6 +36,8 @@ const TEN = 'ten-a-second.webm'
  * drawbox=t=fill:color=0x0000ff:enable='gt(t,2.5)'" -c:v libvpx -b:v 200k -r 1 one-a-second.webm`.
  */
 const ONE = 'one-a-second.webm'
+/** The same with a tone (`speed-few-pictures.spec.ts` says how it was made). */
+const ONE_SOUND = 'one-a-second-sound.webm'
 /**
  * A VP8 file in two passes, whose middle is red up to 1.8 s, green from there,
  * and blue from the picture at 2.4 s on. The one before that is from 2.067 s,
@@ -481,35 +483,40 @@ for (const { name, end, at, what } of [
   })
 }
 
-test('a redaction covers the last picture of a clip and of an overlay that play at 8× from its end on (#1508)', async ({ page, browserName }) => {
-  test.setTimeout(120_000)
-  await coverTheGreen(page, 2.2, ONE)
-  const overlay = `overlay ${ONE} at position 1`
-  await setField(page, `Start time of ${overlay} in seconds`, 0)
-  for (const position of [`${ONE} at position 1`, overlay]) {
-    await chooseEffect(page, position, 'Speed segment')
-    await setField(page, `Speed segment 1 end of ${position} in seconds`, 3.1)
-    await setField(page, `Speed segment 1 start of ${position} in seconds`, 1)
-    await setField(page, `Speed segment 1 factor of ${position}`, 8)
-  }
-  // 1 s at 1×, and 2.1 s at 8×: 0.1 s of it is the green picture, past its region.
-  await expect(page.getByTestId('timeline-total')).toHaveText('0:01')
-  const downloadPromise = page.waitForEvent('download')
-  await page.getByRole('button', { name: 'Export Project…' }).click()
-  await page.getByRole('button', { name: 'Export', exact: true }).click()
-  const scan = await scanExportedFrames(page, await readFile(await (await downloadPromise).path()), {
-    clip: { x: 0.1, y: 0.2, width: 0.3, height: 0.6 },
-    overlay: { x: 0.6, y: 0.45, width: 0.3, height: 0.1 },
-  }, 1 / 60)
-  expect(scan.duration).toBeGreaterThan(1.1)
-  for (const part of ['clip', 'overlay'] as const) {
-    const colours = scan.frames.map(({ time, bands }) => ({ time, ...bands[part] }))
-    // In Firefox the green picture stays on to the end of the clip (#1511), so all of that is covered.
-    if (browserName === 'chromium') expectNoGreen(colours, `the ${part}`)
-    expect(colours.filter(({ g }) => g > 40), `green in the ${part}`).toEqual([])
-    expect(colours.filter(({ r }) => r > 120).length, `red in the ${part}`).toBeGreaterThan(20)
-  }
-})
+for (const { name, end, where } of [
+  { name: ONE, end: 2.2, where: 'from its end on (#1508)' },
+  // Firefox left the green picture on past 3 s, where the next one begins (#1511).
+  { name: ONE_SOUND, end: 3, where: 'from 0.8 s before its end on, with sound (#1511)' },
+]) {
+  test(`a redaction covers the last picture of a clip and of an overlay that play at 8× ${where}`, async ({ page }) => {
+    test.setTimeout(120_000)
+    await coverTheGreen(page, end, name)
+    const overlay = `overlay ${name} at position 1`
+    await setField(page, `Start time of ${overlay} in seconds`, 0)
+    for (const position of [`${name} at position 1`, overlay]) {
+      await chooseEffect(page, position, 'Speed segment')
+      await setField(page, `Speed segment 1 end of ${position} in seconds`, 3.1)
+      await setField(page, `Speed segment 1 start of ${position} in seconds`, 1)
+      await setField(page, `Speed segment 1 factor of ${position}`, 8)
+    }
+    // 1 s at 1×, and 2.1 s at 8×: 0.1 s of it is the green picture.
+    await expect(page.getByTestId('timeline-total')).toHaveText('0:01')
+    const downloadPromise = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Export Project…' }).click()
+    await page.getByRole('button', { name: 'Export', exact: true }).click()
+    const scan = await scanExportedFrames(page, await readFile(await (await downloadPromise).path()), {
+      clip: { x: 0.1, y: 0.2, width: 0.3, height: 0.6 },
+      overlay: { x: 0.6, y: 0.45, width: 0.3, height: 0.1 },
+    }, 1 / 60)
+    expect(scan.duration).toBeGreaterThan(1.1)
+    await page.getByRole('slider', { name: 'Seek within sequence' }).fill('0')
+    const seen = await seenInPreview(page)
+    for (const part of ['clip', 'overlay'] as const) {
+      expectNoGreen(scan.frames.map(({ time, bands }) => ({ time, ...bands[part] })), `the ${part}`)
+      expectNoGreen(seen[part], `the ${part} in the Preview`)
+    }
+  })
+}
 
 /** The mean colour of the middle of a PNG, off the Preview's rounded border. */
 async function middle(page: Page, png: Buffer): Promise<BandAverage> {

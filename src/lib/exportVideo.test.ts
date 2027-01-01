@@ -1754,6 +1754,13 @@ describe('syncAudioTwin (#611)', () => {
     expect([element.paused, element.playbackRate]).toEqual([false, 1])
   })
 
+  it("plays on at its own rate while the replay's is 0 for a moment (#1511)", () => {
+    const element = twin({ src: 'blob:clip', paused: false, currentTime: 4 })
+    syncAudioTwin(replay({ playbackRate: 8 }), element)
+    syncAudioTwin(replay({ playbackRate: 0 }), element)
+    expect([element.paused, element.playbackRate, element.currentTime]).toEqual([false, 8, 4])
+  })
+
   it('may be as many seconds of the export out at any rate, so more of the source at a higher one (#1434)', () => {
     const after = (playbackRate: number, ahead: number) => {
       const element = twin({ src: 'blob:clip', paused: false, currentTime: 4 + ahead })

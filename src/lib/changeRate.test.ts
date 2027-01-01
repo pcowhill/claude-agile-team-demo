@@ -1,0 +1,123 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { RateTarget } from './changeRate'
+import { changeRate } from './changeRate'
+
+/** When the next picture of the file begins, or null if the file does not say. */
+let next: number | null = 3
+/** What the file takes to be read. */
+let readTakes = 0
+vi.mock('./pictureTime', () => ({
+  loadPictureTimes: () => readTakes === 0 ? Promise.resolve() : new Promise<void>((done) => setTimeout(done, readTakes)),
+  nextPictureAfter: () => next,
+}))
+
+/** An element that notes each rate it is set to, and each seek. */
+function element({ browser = 'Firefox', hasSound = true, rate = 1, time = 2.2, ...state }: {
+  browser?: 'Firefox' | 'Chromium'; hasSound?: boolean; rate?: number; time?: number; paused?: boolean; seeking?: boolean
+} = {}) {
+  const set: string[] = []
+  const target = {
+    currentSrc: 'blob:a', paused: false, seeking: false, mozHasAudio: hasSound, ...state,
+    ...(browser === 'Firefox' ? { mozCaptureStream: () => {} } : {}),
+    get playbackRate() { return rate },
+    set playbackRate(to: number) { rate = to; set.push(`${to}x`) },
+    get currentTime() { return time },
+    set currentTime(to: number) { time = to; set.push(`to ${to.toFixed(3)}`) },
+  }
+  return { target: target as typeof target & RateTarget, set }
+}
+
+describe('changeRate (#1511)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers()
+    next = 3
+    readTakes = 0
+  })
+  afterEach(() => vi.useRealTimers())
+
+  /** What is set of an element that goes from its rate to `to`, until nothing more is. */
+  const change = async (state: Parameters<typeof element>[0], to = 8) => {
+    const { target, set } = element(state)
+    changeRate(target, to)
+    await vi.runAllTimersAsync()
+    return set
+  }
+
+  it('sets a rate of 0 for a moment in Firefox where a clip with sound speeds up, after the caller is through', async () => {
+    const { target, set } = element()
+    changeRate(target, 8)
+    expect(set).toEqual(['8x'])
+    await vi.advanceTimersByTimeAsync(0)
+    expect(set).toEqual(['8x', '0x'])
+    // The caller's next frames, while it stands.
+    changeRate(target, 8)
+    expect(set).toEqual(['8x', '0x'])
+    await vi.advanceTimersByTimeAsync(20)
+    expect(set).toEqual(['8x', '0x', '8x'])
+    changeRate(target, 8)
+    await vi.runAllTimersAsync()
+    expect(set).toHaveLength(3)
+  })
+
+  it('seeks a clip without sound to where it is', async () => {
+    expect(await change({ hasSound: false })).toEqual(['8x', 'to 2.200'])
+  })
+
+  it('only sets the rate in another browser, where it does not go up, and of one that does not play', async () => {
+    expect(await change({ browser: 'Chromium' })).toEqual(['8x'])
+    expect(await change({ rate: 8 }, 1)).toEqual(['1x'])
+    expect(await change({ paused: true })).toEqual(['8x'])
+    expect(await change({ seeking: true })).toEqual(['8x'])
+    expect(await change({ rate: 8 })).toEqual([])
+  })
+
+  it('only sets the rate where the next picture comes too soon for that to be worth it, or is not known', async () => {
+    // At 1x it would have come in 0.03 s, and at 8x it does in 0.004 s.
+    next = 2.23
+    expect(await change({})).toEqual(['8x'])
+    expect(await change({ hasSound: false })).toEqual(['8x'])
+    // 0.175 s late: a moment at 0 is worth that, and a seek is not.
+    next = 2.4
+    expect(await change({})).toEqual(['8x', '0x', '8x'])
+    expect(await change({ hasSound: false })).toEqual(['8x'])
+    next = null
+    expect(await change({})).toEqual(['8x'])
+    expect(await change({ hasSound: false })).toEqual(['8x'])
+  })
+
+  it('goes on from where a clip without sound should be when its file took a while to read', async () => {
+    readTakes = 50
+    expect(await change({ hasSound: false })).toEqual(['8x', 'to 2.600'])
+    // By then it should show the next picture, and no later one.
+    readTakes = 200
+    expect(await change({ hasSound: false })).toEqual(['8x', 'to 3.000'])
+    // The picture is about to come on in any case.
+    readTakes = 700
+    expect(await change({ hasSound: false })).toEqual(['8x'])
+  })
+
+  it('leaves an element alone that was stopped, or set to something else, before its file was read', async () => {
+    readTakes = 50
+    for (const alter of [
+      (target: RateTarget) => void Object.assign(target, { paused: true }),
+      (target: RateTarget) => void Object.assign(target, { currentSrc: 'blob:b' }),
+      (target: RateTarget) => { target.playbackRate = 2 },
+    ]) {
+      const { target, set } = element()
+      changeRate(target, 8)
+      alter(target)
+      const before = [...set]
+      await vi.runAllTimersAsync()
+      expect(set).toEqual(before)
+    }
+  })
+
+  it('does not undo a rate that was set while the element stood', async () => {
+    const { target, set } = element()
+    changeRate(target, 8)
+    await vi.advanceTimersByTimeAsync(0)
+    target.playbackRate = 1
+    await vi.runAllTimersAsync()
+    expect(set).toEqual(['8x', '0x', '1x'])
+  })
+})
