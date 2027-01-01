@@ -81,14 +81,14 @@ describe('createPictureClock where the rate goes down (#1605)', () => {
     return at
   }
 
-  it('reckons at the rate before up to then, and goes no lower until the clock has caught up', () => {
+  it('reckons at the rate before up to then, and goes no lower until the clock has moved at the new one', () => {
     const at = slowed()
     expect(at(20, { playbackRate: 1 })).toBeCloseTo(3.3, 9)
-    // It stands for a moment (`changeRate`).
-    expect(at(20, { playbackRate: 0 })).toBeCloseTo(3.3, 9)
-    expect(at(20, { playbackRate: 1, currentTime: 3.1 })).toBeCloseTo(3.3, 9)
-    expect(at(200, { currentTime: 3.3 })).toBeCloseTo(3.55, 9)
-    expect(at(10, {})).toBeCloseTo(3.56, 9)
+    // It stands for a moment (`changeRate`), and the clock is told what it was before.
+    expect(at(10, { playbackRate: 0, currentTime: 2.95 })).toBeCloseTo(3.3, 9)
+    expect(at(20, { playbackRate: 1 })).toBeCloseTo(3.3, 9)
+    expect(at(20, { currentTime: 3.1 })).toBeCloseTo(3.17, 9)
+    expect(at(10, {})).toBeCloseTo(3.18, 9)
   })
 
   it('forgets it with a seek', () => {

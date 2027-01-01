@@ -210,6 +210,13 @@ const HELD_UP_MS = 25
 const OLD_BY_MS = 100
 
 /**
+ * For how long (ms) after the rate has gone down a new `currentTime` can still
+ * be one from before. `changeRate` has the element stand for 20 of them, and
+ * the clock then told how far it had got (#1605, CI run 53101939719).
+ */
+const SLOWED_MS = 30
+
+/**
  * Reads the latest source time an element's picture can have, for a browser
  * that does not say which picture it shows (#1457). A playing element's
  * `currentTime` stands still between its steps, and through a busy page,
@@ -225,13 +232,13 @@ const OLD_BY_MS = 100
  * A paused element shows what its clock says, once a seek has landed.
  *
  * Where the rate goes down, the element has played at the one before up to
- * then, and a picture that came on by that stays until it is due. At 1× that
- * is eight times as long after as it was at 8×. So from there on this says no
- * less than it did then, until the clock has caught up (#1605).
+ * then, and a picture that came on by that stays. So this says no less than it
+ * did then, until the clock has moved again at the new rate: it then says how
+ * far the element had really got (#1605).
  */
 export function createPictureClock(): (element: HTMLVideoElement) => number {
   const seen = new WeakMap<HTMLVideoElement, {
-    time: number; read: number; since: number; heldUp?: number; rate: number; atLeast: number
+    time: number; read: number; since: number; heldUp?: number; rate: number; slowed?: { at: number; latest: number }
   }>()
   return (element) => {
     const time = element.currentTime
@@ -250,14 +257,16 @@ export function createPictureClock(): (element: HTMLVideoElement) => number {
           : Math.max(last.read - OLD_BY_MS, Math.min(last.read, steady))
     }
     const heldUp = last !== undefined && now - last.read >= HELD_UP_MS ? now : last?.heldUp
-    const isOn = !element.seeking && !element.paused
     const latest = time + ((now - since) / 1000) * rate + leadAt(rate)
-    const playsOn = last !== undefined && isOn && time >= last.time
-    const atLeast = playsOn ? Math.max(last.atLeast, nowAt < last.rate ? latest : -Infinity) : -Infinity
-    seen.set(element, { time, read: now, since, heldUp, rate: nowAt, atLeast })
+    let slowed = last?.slowed
+    if (last !== undefined && nowAt < last.rate) slowed = { at: now, latest: Math.max(latest, slowed?.latest ?? latest) }
+    // Back is a seek.
+    const isPast = last !== undefined && (time < last.time || (time > last.time && slowed !== undefined && now - slowed.at >= SLOWED_MS))
+    if (isPast || element.seeking || element.paused) slowed = undefined
+    seen.set(element, { time, read: now, since, heldUp, rate: nowAt, slowed })
     if (element.seeking) return Infinity
     if (element.paused) return time
-    return Math.max(latest, atLeast)
+    return Math.max(latest, slowed?.latest ?? latest)
   }
 }
 
