@@ -56,6 +56,7 @@ for (const rate of [1, 2, 4, 8]) for (const fps of [1, 10, 30]) for (const sound
       if (late[index] > 0.001) { since ??= now; longest = Math.max(longest, now - since) } else since = null
     }
     console.log(`N ${info.project.name} ${rate} ${fps}${sound} frames ${seen.length} late ${late.filter((by) => by > 0.001).length} over33 ${late.filter((by) => by > 1 / 30).length} most ${Math.round(1000 * Math.max(...late))} stays ${Math.round(longest)} early ${Math.round(1000 * Math.max(...early))}`)
+    if (late.some((by) => by > 1 / 30)) console.log(`W ${info.project.name} ${rate} ${fps}${sound} ` + late.flatMap((by, index) => (by > 1 / 30 ? [[...[-2, -1, 0, 1, 2].map((near) => seen[index + near]).map((one) => (one === undefined ? '-' : `${Math.round(one.now - seen[0].now)}:${one.at.toFixed(3)}:${one.picture}`))].join(' ') + ` by ${Math.round(1000 * by)}`] : [])).slice(0, 4).join(' | '))
     expect(seen.length).toBeGreaterThan(30)
   })
 }
