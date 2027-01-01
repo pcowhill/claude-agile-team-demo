@@ -244,6 +244,32 @@ does. Do not write ADRs for trivial or easily reversed choices.
   files, the counts, and the tree they ran on. A targeted run is never
   called "the suite" or "all browser tests". Only CI's run is the full
   suite, and the reviewer reads it there.
+- **A change that acts in Firefox only has its specs run in Firefox before
+  the PR opens** (#1622). That is code that only Firefox runs, or runs
+  differently: behind `mozCaptureStream`, its marker in `src/`, or behind a
+  function that asks for it, such as `capturedElementsHonourPlaybackRate`.
+  A session has only Chromium, where such a change cannot fail whatever it
+  does. So the author pushes the branch and dispatches there the specs that
+  the list above names, by the same grep. Where the changed code sets
+  something on a media element, the grep is for that property too:
+
+  ```sh
+  SPECS=$(git grep -l playbackRate -- e2e | tr '\n' ' ')
+  gh api -X POST repos/pcowhill/claude-agile-team-demo/actions/workflows/ci.yml/dispatches \
+    -f ref=<branch> -f 'inputs[browser]=firefox' -f "inputs[playwright]=$SPECS --retries=0"
+  ```
+
+  The dispatch takes every spec that the grep names, not a choice among
+  them: six on `ee9e0f0`, which took 8 to 11 minutes
+  ([run 53140197127](https://github.com/pcowhill/claude-agile-team-demo/actions/runs/53140197127)).
+  The PR body gives the grep, the run's link and the counts. The
+  run in Chromium stays as above, and shows that Chromium is unchanged. Six
+  of the ten PRs before 2027-01-01 were of this kind. #1608 is the worked
+  example. It changed how `playbackRate` is set, in Firefox. Its author
+  dispatched five specs chosen by hand there, and ran fourteen in Chromium.
+  Its CI then failed in Firefox in `e2e/export-clock.spec.ts:23`, in all
+  three attempts, which was one of the two reasons for a round of changes.
+  The grep above names that spec, among five on that PR's head, `4a0b37e`.
 - **A new test that depends on real time is repeated in CI first** (#1391).
   This applies when a PR adds a browser test that waits on a real-time
   export, a recording, playback or a page kept busy, or changes what such
