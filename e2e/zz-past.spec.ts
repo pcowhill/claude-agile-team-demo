@@ -4,9 +4,9 @@ import { expect, test } from '@playwright/test'
 import { holdSeeks } from './holdSeeks'
 
 /** #1546: how long what is trimmed away, 2600 Hz from 2 s on, is heard in an export after the Out point at 2 s. */
-const KINDS = ['track', 'overlay', 'overlayFast', 'overlayFastEnd', 'cut', 'cutTwin', 'cutFast', 'transition', 'end', 'trackPause'] as const
+const KINDS = ['track', 'overlay', 'overlayFast', 'overlayFastEnd', 'cut', 'cutTwin', 'cutFast', 'transition', 'end', 'trackPause', 'plain', 'plainOverlay'] as const
 
-for (const ms of [0, 200]) for (const kind of KINDS) {
+for (const ms of [0, 650]) for (const kind of KINDS) {
   test(`past ${kind} ${ms}`, async ({ page }, info) => {
     test.setTimeout(90_000)
     await page.goto('./')
@@ -31,6 +31,8 @@ for (const ms of [0, 200]) for (const kind of KINDS) {
       const made = {
         track: { entries: clips, audioTracks: [{ id: 'm', clipId: 'm', name: 'm', url: wavUrl, duration: 5, offset: 0.1, inPoint: 0.8, outPoint: 2 }] },
         trackPause: { entries: clips, remaps: [{ id: 'p', entryId: 'b', kind: 'pause', at: 0.2, hold: 0.3 }], audioTracks: [{ id: 'm', clipId: 'm', name: 'm', url: wavUrl, duration: 5, offset: 0.1, inPoint: 0.8, outPoint: 2 }] },
+        plain: { entries: [quiet('a', 0.8, 3)], audioTracks: [{ id: 'm', clipId: 'm', name: 'm', url: wavUrl, duration: 5, offset: 0, inPoint: 1, outPoint: 2 }] },
+        plainOverlay: { entries: [quiet('a', 0.8, 3)], videoOverlays: [{ ...loud('o', 1, 2), ...over, offset: 0 }] },
         overlay: { entries: clips, videoOverlays: [{ ...loud('o', 0.8, 2), ...over }] },
         overlayFast: { entries: clips, videoOverlays: [{ ...loud('o', 0.2, 2), ...over, remaps: [{ id: 'r', kind: 'speed', start: 0, end: 1.2, factor: 2 }] }] },
         overlayFastEnd: { entries: clips, videoOverlays: [{ ...loud('o', 0.2, 2), ...over, remaps: [{ id: 'r', kind: 'speed', start: 0.6, end: 1.8, factor: 2 }] }] },
