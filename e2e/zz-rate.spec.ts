@@ -1,17 +1,18 @@
 import { readFile } from 'node:fs/promises'
 import { test } from '@playwright/test'
 
-const WAYS = ['none', 'zero-task', 'zero-frame', 'pause-frame-play', 'seek'] as const
+const WAYS = ['none', 'zero-task', 'zero-seek', 'seek', 'seek-before', 'pause-seek'] as const
 
-for (const name of ['zz-num.webm', 'zz-num-sound.webm']) {
-  test(`probe ${name}`, async ({ page, browserName }) => {
+for (const [name, muted] of [['zz-num.webm', true], ['zz-num-sound.webm', true]] as const) {
+  test(`probe ${name} ${muted}`, async ({ page, browserName }) => {
     test.setTimeout(240_000)
     const base64 = (await readFile(new URL(`./fixtures/${name}`, import.meta.url))).toString('base64')
     await page.goto('./')
     await page.mouse.click(5, 5)
-    const lines = await page.evaluate(async ({ base64, WAYS }) => {
+    const lines = await page.evaluate(async ({ base64, WAYS, muted }) => {
       const video = document.createElement('video')
       video.src = URL.createObjectURL(new Blob([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], { type: 'video/webm' }))
+      video.muted = muted
       video.style.cssText = 'position:fixed;left:0;top:0;width:320px;z-index:9999'
       document.body.append(video)
       await new Promise((done) => video.addEventListener('loadeddata', done, { once: true }))
@@ -24,7 +25,7 @@ for (const name of ['zz-num.webm', 'zz-num-sound.webm']) {
         await new Promise((done) => video.addEventListener('seeked', done, { once: true }))
       }
       const lines: string[] = []
-      for (const rate of [8, 2, 0.5]) for (const way of WAYS) for (let round = 0; round < 2; round++) {
+      for (const rate of [8, 2]) for (const way of WAYS) for (let round = 0; round < 2; round++) {
         video.pause()
         video.playbackRate = 1
         await seek(0)
@@ -42,12 +43,15 @@ for (const name of ['zz-num.webm', 'zz-num-sound.webm']) {
             video.pause()
             if (wait) await wait()
             video.playbackRate = rate
+            if (way.includes('seek')) video.currentTime = video.currentTime
             void video.play()
           } else if (way.startsWith('zero')) {
             video.playbackRate = 0
             if (wait) await wait()
             video.playbackRate = rate
+            if (way.includes('seek')) video.currentTime = video.currentTime
           } else {
+            if (way === 'seek-before') video.currentTime = video.currentTime
             video.playbackRate = rate
             if (way === 'seek') video.currentTime = video.currentTime
           }
@@ -70,7 +74,7 @@ for (const name of ['zz-num.webm', 'zz-num-sound.webm']) {
         lines.push(`${rate}x ${way}: from ${from.toFixed(3)} ${came.join(' ')} ended ${ended.toFixed(0)} (due ${((9 - from) / rate * 1000).toFixed(0)}), clock stood ${slow.toFixed(0)} ms ${round === 0 ? trace.join(' ') : ''}`)
       }
       return lines
-    }, { base64, WAYS: [...WAYS] })
-    for (const line of lines) console.log(`PROBE ${browserName} ${name} ${line}`)
+    }, { base64, WAYS: [...WAYS], muted })
+    for (const line of lines) console.log(`PROBE ${browserName} ${name}${muted ? ' muted' : ''} ${line}`)
   })
 }
