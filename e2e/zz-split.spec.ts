@@ -7,6 +7,8 @@ import { holdSeeks } from './holdSeeks'
 for (const kind of ['overlays', 'fast', 'slow', 'both'] as const) for (const [ms, join_] of [[0, 'cut'], [150, 'crossfade'], [650, 'cut']] as const) for (const split of kind === 'overlays' ? ['whole', '0.45', '0.6', '0.8', '1.1', 'short'] : ['0.45', '0.8', '1.1']) {
   test(`split ${kind} ${join_} ${ms} ${split}`, async ({ page }, info) => {
     test.setTimeout(90_000)
+    const said: string[] = []
+    page.on('console', (m) => { if (m.text().startsWith('T1642')) said.push(m.text()) })
     await page.goto('./')
     if (ms > 0) await holdSeeks(page, ms)
     const fixture = async (name: string) => (await readFile(join('e2e', 'fixtures', name))).toString('base64')
@@ -57,6 +59,7 @@ for (const kind of ['overlays', 'fast', 'slow', 'both'] as const) for (const [ms
     const holes: string[] = []
     for (let n = first; n < last; n++) if (r[n] < 0.3) { const from = n; while (r[n] < 0.3) n++; holes.push(`${(from / 100).toFixed(2)}+${((n - from) / 100).toFixed(2)}`) }
     console.log(`S ${info.project.name} ${kind} ${join_} ${ms} ${split} heard ${(r.filter((level) => level > 0.5).length / 100).toFixed(2)} holes ${holes.join(' ') || '-'}`)
+    if (holes.length > 0) console.log(`TR ${info.title} ${holes.join(' ')}\n${said.join('\n')}`)
     expect(r.length).toBeGreaterThan(0)
   })
 }

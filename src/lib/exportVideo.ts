@@ -3986,6 +3986,7 @@ export async function exportTimeline(
     const since = element.paused && !element.seeking ? (stoodSince.get(element) ?? now) : now
     const isDue = seconds <= CUE_AHEAD && (now - since) / 1000 + seconds > staysReady
     // To where it is already, which is a seek all the same.
+    if (isDue) console.log(`T1642 ready again in=${seconds.toFixed(3)} stood=${((now - since) / 1000).toFixed(3)}`)
     if (isDue) element.currentTime = element.currentTime + 0
     stoodSince.set(element, isDue ? now : since)
   }
@@ -4444,6 +4445,7 @@ export async function exportTimeline(
       ({ overlay: other, element }) =>
         goesOnIn(overlay, end, other, element, sequenceTime) && isHeard(other) && !videoOverlayPlaybackAt(other, other.offset).holding,
     )
+    console.log(`T1642 end at=${sequenceTime.toFixed(3)} of=${end.toFixed(3)} found=${index} ${overlayReplays.map(({ overlay: o, element: e }) => `${o.offset.toFixed(2)}:${e.paused ? 'p' : 'P'}${e.seeking ? 'S' : ''}${e.currentTime.toFixed(3)} rs${e.readyState} stood=${((performance.now() - (stoodSince.get(e) ?? 0)) / 1000).toFixed(2)}`).join(' ')}`)
     if (index < 0) return null
     const next = { ...overlayReplays[index], twin: recordedOverlayTwins[index] ?? null }
     wentOn.add(next.element)
