@@ -115,7 +115,7 @@ async function watch(page: Page) {
     Object.assign(window, { lines })
   })
 }
-for (const name of ['one-a-second-sound.webm', 'zz-10-silent.webm', 'zz-30.webm', 'zz-30-silent.webm']) {
+for (const name of ['one-a-second-sound.webm', 'one-a-second.webm', 'zz-10.webm', 'zz-10-silent.webm', 'zz-30.webm']) {
   const at = name.startsWith('one') ? 2.2 : name.startsWith('zz-10') ? 2.93 : 2.97
   test(`trace ${name}.`, async ({ page, browserName }) => {
     test.setTimeout(90_000)
