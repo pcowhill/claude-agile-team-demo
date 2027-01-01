@@ -4440,6 +4440,7 @@ export async function exportTimeline(
    */
   const goOnOverlay = (overlay: VideoOverlay, played: HTMLMediaElement, sequenceTime: number) => {
     const isHeard = ({ muted, volume }: VideoOverlay) => muted !== true && volume !== 0
+    console.log(`T1642 out at=${sequenceTime.toFixed(3)} sound=${hasSound(played)} moz=${(played as { mozHasAudio?: boolean }).mozHasAudio} rs=${played.readyState} t=${performance.now().toFixed(0)}`)
     if (audioCapture === null || !isHeard(overlay) || !hasSound(played)) return null
     const end = overlay.offset + overlayOutputDuration(overlay)
     const canLead = (other: VideoOverlay) => {
@@ -5104,6 +5105,7 @@ export async function exportTimeline(
           // audio tracks below, so pause holds and remaps never move them.
           overlayReplays.forEach(({ overlay, element }, i) => {
             const due = overlayDue(overlay, element, sequenceTime)
+            if (sequenceTime > 0.5) console.log(`T1642 tick ${i} t=${performance.now().toFixed(0)} at=${sequenceTime.toFixed(3)} el=${element.currentTime.toFixed(3)} clock=${clock(element).toFixed(3)} due=${due.sourceTime.toFixed(3)} ${due.shouldPlay ? 'due' : ''} ${element.paused ? 'p' : 'P'}${element.seeking ? 'S' : ''} rs${element.readyState} rate=${element.playbackRate} out=${playedOut.has(element)} by=${stoodBy.get(element)} twin=${recordedOverlayTwins[i] ? `${recordedOverlayTwins[i]!.currentTime.toFixed(3)}${recordedOverlayTwins[i]!.paused ? 'p' : 'P'}${recordedOverlayTwins[i]!.seeking ? 'S' : ''}` : '-'}`)
             const twin = recordedOverlayTwins[i] ?? null
             const hadPlayedOut = playedOut.has(element)
             if (hasPlayedOut(element, overlay.outPoint, due)) {
