@@ -352,8 +352,9 @@ describe('createPictureSpans (#1460)', () => {
       }
       expect(span(2.06)).toEqual({ from: 2, to: 2.09 })
       expect(span(2.12)).toEqual({ from: 2, to: 2.4 })
-      expect(span(2.3)).toEqual({ from: 2.1, to: 2.4 })
-      expect(span(2.42)).toEqual({ from: 2.1, to: 2.45 })
+      // A seek brings the next one on there, and played on to, the one before it can still be on.
+      expect(span(2.3)).toEqual({ from: 2, to: 2.4 })
+      expect(span(2.42)).toEqual({ from: 2, to: 2.45 })
       expect(span(2.5)).toEqual({ from: 2.4, to: 2.53 })
       // One at the same time as the next picture changes nothing.
       expect(span(2.8)).toEqual({ from: 2.7, to: 2.83 })

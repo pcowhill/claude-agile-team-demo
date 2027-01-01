@@ -48,6 +48,12 @@ const ONE = 'one-a-second.webm'
  * and B `x=iw/4:y=ih/4:w=iw/2:h=ih/2:t=fill`.
  */
 const HIDDEN = 'hidden-picture.webm'
+/**
+ * The same pictures, with a tone: Firefox's clock then goes on while a picture
+ * stands, and not from one picture to the next. Made from that file with
+ * `-f lavfi -i sine=f=300:r=48000:d=6 -c:v copy -c:a libopus -b:a 16k -shortest`.
+ */
+const HIDDEN_SOUND = 'hidden-picture-sound.webm'
 const SLATE = 'Color slate at position 1'
 const OVERLAY = `overlay ${NAME} at position 1`
 
@@ -762,6 +768,27 @@ test('a redaction covers a picture that Firefox shows before its own time, in th
     expect(green(played[layer], `the ${layer} in the Preview`), `green in the ${layer} in the Preview`).toBeGreaterThan(2)
     expect(green(of(whole), `the ${layer} in the file`), `green in the ${layer} in the file`).toBeGreaterThan(2)
   }
+})
+
+test('a redaction that ends before a picture that is never shown covers the one before it for as long as it is on (#1509)', async ({
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await importClip(page, HIDDEN_SOUND)
+  await page.getByRole('button', { name: `Add ${HIDDEN_SOUND} to timeline` }).click()
+  const clip = `${HIDDEN_SOUND} at position 1`
+  await setField(page, `Trim out point of ${clip} in seconds`, 3)
+  await setField(page, `Trim in point of ${clip} in seconds`, 1.2)
+  // All that is green. The last picture of it is from 2.067 s, and is on up to 2.4 s when the video plays on to there.
+  await cover(page, clip, [1.8, 2.09], '#000000')
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Export Project…' }).click()
+  await page.getByRole('button', { name: 'Export', exact: true }).click()
+  const scan = await scanExportedFrames(page, await readFile(await (await downloadPromise).path()),
+    { clip: { x: 0.3, y: 0.3, width: 0.4, height: 0.4 } }, 1 / 60)
+  expectNoGreen(scan.frames.map(({ time, bands }) => ({ time, ...bands.clip })), 'the file')
+  const { clip: seen } = await seenInPreview(page)
+  expectNoGreen(seen, 'the Preview')
 })
 
 test('a redaction covers an overlay in a Pause at its end and at the end of the video, in the Preview and a saved frame (#1458)', async ({

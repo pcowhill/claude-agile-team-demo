@@ -87,6 +87,8 @@ export async function loadPictureTimes(urls: Iterable<string>, always = false): 
  * it takes for one that stands long (#1506). While the file is being read,
  * and where it cannot be, the picture can have stood for any time, so it can
  * be any one from before: a redaction that has begun then stays on (#1514).
+ * A picture that is never shown does not end the one before it: that can stay
+ * on until the next one that is (#1509).
  */
 function earliestPicture(element: HTMLVideoElement, time: number): number {
   const due = time - PICTURE_LEAD
@@ -95,8 +97,7 @@ function earliestPicture(element: HTMLVideoElement, time: number): number {
   if (!beingRead.has(src)) void loadPictureTimes([src])
   const readings = pictureTimes.get(src) ?? null
   if (readings === null) return -Infinity
-  return Math.min(due, ...readings.map(({ shown, hidden }) =>
-    Math.max(lastAt(shown, due) ?? due, lastAt(hidden, due) ?? -Infinity)))
+  return Math.min(due, ...readings.map(({ shown }) => lastAt(shown, due) ?? due))
 }
 
 /**
