@@ -353,20 +353,6 @@ function standAtEnd(video: HTMLVideoElement, entry: TimelineEntry) {
 }
 
 /**
- * Keeps a paused overlay cued to its frame (its In point while the position is
- * before its window) so resuming starts aligned, and so a paused scrub through
- * the window shows the right frame. On its Out point or past it, however
- * little, the element shows a picture that was trimmed away (#1458).
- */
-function standOverlay(overlay: VideoOverlay, element: HTMLVideoElement, sourceTime: number, drift: number) {
-  leaveStep(element)
-  if (!element.paused) element.pause()
-  if (Math.abs(element.currentTime - sourceTime) > drift || element.currentTime >= overlay.outPoint) {
-    element.currentTime = sourceTime
-  }
-}
-
-/**
  * How long a snapped release ignores the slider's own value events when no
  * `click` ends the gesture (#598). Firefox's trailing `input` / `change`
  * arrive within a few milliseconds of `pointerup` (1–3 ms in CI); this is
@@ -2703,7 +2689,16 @@ export function PreviewPlayer({
             keepInStep(element, sourceTime, drift, rate)
           }
         } else {
-          standOverlay(overlay, element, sourceTime, drift)
+          leaveStep(element)
+          if (!element.paused) element.pause()
+          // Keep the paused element cued to the position (its in-point while
+          // the position is before the window) so resuming starts aligned —
+          // and so a paused scrub through the window shows the right frame.
+          // On its Out point or past it, however little, the element shows a
+          // picture that was trimmed away (#1458).
+          if (Math.abs(element.currentTime - sourceTime) > drift || element.currentTime >= overlay.outPoint) {
+            element.currentTime = sourceTime
+          }
         }
         // After all of the above, which it follows.
         const twin = previewTwinOf(element)
@@ -2714,26 +2709,6 @@ export function PreviewPlayer({
       }
     },
     [videoOverlays, mixing, playedRate],
-  )
-
-  /**
-   * Has every overlay show its frame at a sequence position, paused, as the
-   * sync above does for a seek. Its sound is left to that: nothing is heard
-   * before the next play. The same function until the next edit, as the effect
-   * that calls it needs: without an overlay, `videoOverlays` is new each time.
-   */
-  const cueVideoOverlays = useCallback(
-    (sequenceTime: number) => {
-      for (const overlay of videoOverlaysOf(timeline)) {
-        const element = overlayRefs.current.get(overlay.id)
-        if (isImageOverlay(overlay) || !element) continue
-        const { sourceTime } = videoOverlayPlaybackAt(overlay, sequenceTime)
-        standOverlay(overlay, element, insideEnd(sourceTime, overlay), HOLD_SEEK_EPSILON)
-        const twin = previewTwinOf(element)
-        if (twin !== undefined) syncAudioTwin(element, twin)
-      }
-    },
-    [timeline],
   )
 
   const pauseVideoOverlays = useCallback(() => {
@@ -3665,8 +3640,8 @@ export function PreviewPlayer({
   }, [seekPreviewRef])
   // Mounted at a playhead past the start (#1268), the Preview cues there as
   // a seek to it would: the frame, the second video under a transition, the
-  // audio tracks and the video overlays. The idle cue below leaves the
-  // tracks. At the start there is nothing to move, which keeps a first
+  // audio tracks and the video overlays. The idle cue below would show only
+  // the frame. At the start there is nothing to move, which keeps a first
   // mount as it was. A library clip shown instead (#403) cues nothing here;
   // Back to sequence returns to this time.
   const startSeekRef = useRef(startTime > 0 && !sourceMode)
@@ -3871,11 +3846,7 @@ export function PreviewPlayer({
     }
     pauseAudioTracks()
     pauseVideoOverlays()
-    // A clip that is on in a transition, and has its place there after the edit
-    // too, stays on: the idle cue below only moves it (#1640).
-    const location = locateInSequence(timeline, Math.min(sequenceTimeRef.current, totalDuration(timeline)))
-    const incoming = location?.index === engagedForRef.current ? location.transition : undefined
-    if (incoming === undefined || arrivedRef.current !== incoming.entry.id) setEngaged(null)
+    setEngaged(null)
     // A cue names an entry the edit may have changed or removed (#585).
     loopCueRef.current = null
     // The played index (#318) is position state like the rest: after an edit
@@ -3940,19 +3911,13 @@ export function PreviewPlayer({
   // the rAF loop owns the elements — and on pause the re-cue lands on the
   // published position the pause itself just left, within the drift
   // tolerances, so it never fights the #318/#61 handover discipline.
-  //
-  // So are the other pictures that a seek would place (#1640): the overlays,
-  // whose moment an edit can change and whose element is new after an undo,
-  // and the clip coming in through a transition.
   useEffect(() => {
     if (playing) return
     const time = Math.min(sequenceTimeRef.current, totalDuration(timeline))
     const location = locateInSequence(timeline, time)
     if (location === null) return
     cuePrimary(location, time - entryStartTime(timeline, location.index), false)
-    if (location.transition || engagedForRef.current !== null) syncSecondary(location, false, time)
-    cueVideoOverlays(time)
-  }, [playing, timeline, cuePrimary, syncSecondary, cueVideoOverlays])
+  }, [playing, timeline, cuePrimary])
 
   // What is drawn is the last moment inside an end, never the end itself
   // (#1458): the export's frames there, and Save frame's. At the end of the
