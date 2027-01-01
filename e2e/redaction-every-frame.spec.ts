@@ -194,9 +194,10 @@ test('a redaction covers an overlay in every frame, as it appears and leaves and
  * blue, at 4 s: green is what it hides. Two clips have it, and an overlay
  * over the right half, from 0.3 s on. The picture a <video> shows runs ahead of
  * its clock on a busy page, and behind it now and then, so a frame or two of
- * green stood uncovered at one end or the other (#1460).
+ * green stood uncovered at one end or the other (#1460). With a `start` of its
+ * own the region hides what comes after the green.
  */
-async function coverTheGreen(page: Page, end = 4, name = NAME) {
+async function coverTheGreen(page: Page, end = 4, name = NAME, start = 2) {
   await importClip(page, name)
   await page.getByRole('button', { name: `Add ${name} to timeline` }).click()
   await chooseClipAction(page, name, 'Add as overlay')
@@ -205,7 +206,7 @@ async function coverTheGreen(page: Page, end = 4, name = NAME) {
     await setField(page, `Trim out point of ${position} in seconds`, 4.3)
     // 0.8 s of red first: in Firefox the region comes on about 0.1 s early.
     await setField(page, `Trim in point of ${position} in seconds`, 1.2)
-    await cover(page, position, [2, end], '#000000')
+    await cover(page, position, [start, end], '#000000')
   }
   await setField(page, `Start time of ${overlay} in seconds`, 0.3)
   for (const [field, percent] of Object.entries({ 'Left edge': 50, 'Top edge': 0, Width: 50, Height: 100 })) {
@@ -524,6 +525,47 @@ for (const { name, end, from = 2.2, where } of [
       expect(seen[part].filter(({ g }) => g > 40), `green in the ${part} in the Preview`).toEqual([])
     }
   })
+}
+
+// Firefox let the blue picture from 3 s flash up when it would have come at the speed before, so up to 0.8 s early.
+for (const { name, sound } of [{ name: ONE, sound: 'without sound' }, { name: ONE_SOUND, sound: 'with sound' }]) {
+  for (const { factor, start, end, lasts, slows } of [
+    { factor: 0.5, start: 1, end: 1.9, lasts: '0:03', slows: 'from 1× to 0.5×' },
+    { factor: 8, start: 0, end: 1, lasts: '0:01', slows: 'from 8× to 1×' },
+  ]) {
+    test(`a redaction covers the next picture of a clip and of an overlay that slow down before it, ${slows}, ${sound} (#1605)`, async ({ page }) => {
+      test.setTimeout(120_000)
+      await coverTheGreen(page, 4.3, name, 3)
+      const overlay = `overlay ${name} at position 1`
+      await setField(page, `Start time of ${overlay} in seconds`, 0)
+      for (const position of [`${name} at position 1`, overlay]) {
+        await setField(page, `Trim out point of ${position} in seconds`, 3.5)
+        await chooseEffect(page, position, 'Speed segment')
+        await setField(page, `Speed segment 1 end of ${position} in seconds`, end)
+        await setField(page, `Speed segment 1 start of ${position} in seconds`, start)
+        await setField(page, `Speed segment 1 factor of ${position}`, factor)
+      }
+      await expect(page.getByTestId('timeline-total')).toHaveText(lasts)
+      const downloadPromise = page.waitForEvent('download')
+      await page.getByRole('button', { name: 'Export Project…' }).click()
+      await page.getByRole('button', { name: 'Export', exact: true }).click()
+      const scan = await scanExportedFrames(page, await readFile(await (await downloadPromise).path()), {
+        clip: { x: 0.1, y: 0.2, width: 0.3, height: 0.6 },
+        overlay: { x: 0.6, y: 0.45, width: 0.3, height: 0.1 },
+      }, 1 / 60)
+      await page.getByRole('slider', { name: 'Seek within sequence' }).fill('0')
+      const seen = await seenInPreview(page)
+      for (const part of ['clip', 'overlay'] as const) {
+        for (const [colours, where] of [
+          [scan.frames.map(({ time, bands }) => ({ time, ...bands[part] })), `the ${part}`],
+          [seen[part], `the ${part} in the Preview`],
+        ] as const) {
+          expect(colours.filter(({ b }) => b > 40), `blue in ${where}`).toEqual([])
+          expect(colours.filter(({ g }) => g > 120).length, `green in ${where}`).toBeGreaterThan(2)
+        }
+      }
+    })
+  }
 }
 
 /** The mean colour of the middle of a PNG, off the Preview's rounded border. */
