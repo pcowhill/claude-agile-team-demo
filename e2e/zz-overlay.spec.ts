@@ -48,9 +48,7 @@ async function seenInPreview(page: Page): Promise<Record<'clip' | 'overlay', { r
 }
 
 const ONE = 'one-a-second-sound.webm'
-const MUTE = 'one-a-second.webm'
 const TEN = 'zz-ten-sound.webm'
-const THIRTY = 'zz-thirty-sound.webm'
 /** Where the clip speeds up, in seconds of the source: near the end of the green picture, which is at 3 s. */
 const CASES = ([
   [ONE, 2.9, 8], [ONE, 2.95, 8], [TEN, 2.9, 8], [TEN, 2.92, 8], [TEN, 2.94, 8],
