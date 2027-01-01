@@ -764,6 +764,27 @@ test('a redaction covers a picture that Firefox shows before its own time, in th
   }
 })
 
+test('a redaction that ends before a picture that is never shown covers the one before it for as long as it is on (#1509)', async ({
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await importClip(page, HIDDEN)
+  await page.getByRole('button', { name: `Add ${HIDDEN} to timeline` }).click()
+  const clip = `${HIDDEN} at position 1`
+  await setField(page, `Trim out point of ${clip} in seconds`, 3)
+  await setField(page, `Trim in point of ${clip} in seconds`, 1.2)
+  // All that is green. The last picture of it is from 2.067 s, and is on up to 2.4 s when the video plays on to there.
+  await cover(page, clip, [1.8, 2.09], '#000000')
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Export Project…' }).click()
+  await page.getByRole('button', { name: 'Export', exact: true }).click()
+  const scan = await scanExportedFrames(page, await readFile(await (await downloadPromise).path()),
+    { clip: { x: 0.3, y: 0.3, width: 0.4, height: 0.4 } }, 1 / 60)
+  expectNoGreen(scan.frames.map(({ time, bands }) => ({ time, ...bands.clip })), 'the file')
+  const { clip: seen } = await seenInPreview(page)
+  expectNoGreen(seen, 'the Preview')
+})
+
 test('a redaction covers an overlay in a Pause at its end and at the end of the video, in the Preview and a saved frame (#1458)', async ({
   page,
 }) => {
