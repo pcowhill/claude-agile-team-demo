@@ -2726,7 +2726,7 @@ export function PreviewPlayer({
     (sequenceTime: number) => {
       for (const overlay of videoOverlaysOf(timeline)) {
         const element = overlayRefs.current.get(overlay.id)
-        if (isImageOverlay(overlay) || !element) continue
+        if (isImageOverlay(overlay) || !element || element.readyState === HTMLMediaElement.HAVE_NOTHING) continue
         const { sourceTime } = videoOverlayPlaybackAt(overlay, sequenceTime)
         standOverlay(overlay, element, insideEnd(sourceTime, overlay), HOLD_SEEK_EPSILON)
         const twin = previewTwinOf(element)
@@ -4751,6 +4751,9 @@ export function PreviewPlayer({
                           src={overlay.url}
                           preload="auto"
                           playsInline
+                          onLoadedMetadata={() => {
+                            if (!playing) cueVideoOverlays(Math.min(sequenceTimeRef.current, total))
+                          }}
                           className="preview-media"
                           data-testid={`preview-overlay-${index}`}
                           style={mediaStyle}
