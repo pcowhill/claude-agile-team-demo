@@ -21,14 +21,15 @@ for (const name of ['zz-many.webm', 'zz-many-sound.webm']) {
       document.body.append(video)
       await new Promise((done) => video.addEventListener('loadeddata', done, { once: true }))
       const canvas = document.createElement('canvas')
-      canvas.width = 3
-      canvas.height = 1
+      canvas.width = 162
+      canvas.height = 60
       const context = canvas.getContext('2d', { willReadFrequently: true })!
       const sample = () => {
         const now = performance.now()
         const { currentTime: time, seeking, paused } = video
-        for (let k = 0; k < 3; k++) context.drawImage(video, 80 + 54 * k + 14, 60, 24, 60, k, 0, 1, 1)
-        const data = context.getImageData(0, 0, 3, 1).data
+        context.drawImage(video, 80, 60, 162, 60, 0, 0, 162, 60)
+        const row = context.getImageData(0, 30, 162, 1).data
+        const data = [0, 1, 2].flatMap((k) => [...row.slice(4 * (54 * k + 27), 4 * (54 * k + 27) + 4)])
         let code = 0
         for (let k = 2; k >= 0; k--) code = code * 5 + Math.min(4, Math.max(0, Math.round((data[4 * k] - 16) / 52.4)))
         return { now, time, seeking, paused, code }
@@ -38,14 +39,14 @@ for (const name of ['zz-many.webm', 'zz-many-sound.webm']) {
         await new Promise((done) => video.addEventListener('seeked', done, { once: true }))
       }
       const paused = []
-      for (let to = 0.02; to < 11.6; to += 0.04) {
+      for (let to = 0.02; to < 11.6; to += 0.5) {
         await seek(0)
         await seek(to)
         await new Promise((done) => setTimeout(done, 60))
         paused.push(sample())
       }
       const playing = []
-      for (const [from, rate] of [[0, 1], [2.3, 1], [5.5, 2], [0, 0.5], [0, 2]]) {
+      for (const [from, rate] of [[5.5, 2], [0, 2], [3, 1], [5.5, 2], [0, 2], [5.5, 2], [0, 2]]) {
         await seek(0)
         await seek(from)
         video.playbackRate = rate
@@ -77,6 +78,8 @@ for (const name of ['zz-many.webm', 'zz-many-sound.webm']) {
         const spansOf = createPictureSpans()
         let early = 0, late = 0, wrong = 0, earlyHidden = 0
         const notes: string[] = []
+        const trail: string[] = []
+        let show = 0
         for (const { now, time, seeking, paused, code } of samples as Sample[]) {
           performance.now = () => now
           // Paused samples are each of their own element: every one comes long after its seek.
@@ -88,10 +91,13 @@ for (const name of ['zz-many.webm', 'zz-many-sound.webm']) {
           const picture = pictures.sort((a, b) => Math.abs(a - time) - Math.abs(b - time))[0]
           if (picture === undefined) { wrong++; continue }
           const due = last(shown, time)
+          trail.push(`${now.toFixed(0)}ms ${time.toFixed(3)}${paused ? 'p' : ''}${seeking ? 's' : ''}:${picture.toFixed(3)}`)
+          if (show > 0 && --show === 0) console.log(`TRAIL ${name} ${run} ${rate}x ${trail.slice(-9).join(' | ')}`)
           if (picture > due) { early++; if (last(hidden, time) > due) earlyHidden++ }
           if (picture < due) late++
           if (!spans.some(({ from, to }) => to >= picture - 0.0006 && from <= picture + 0.0006)) {
             bad++
+            if (run > 0 && show === 0) show = 4
             notes.push(`${time.toFixed(3)}: ${picture.toFixed(3)} not in ${spans.map(({ from, to }) => `${from.toFixed(3)}-${to.toFixed(3)}`).join(',')}`)
           }
         }
