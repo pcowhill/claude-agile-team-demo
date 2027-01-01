@@ -200,11 +200,50 @@ export const previewBoostRoute: BoostRoute = (element) => {
  * The same route for an element that plays one file for its whole life
  * (#1428): an audio track's or a video overlay's. In Firefox too such an
  * element keeps its rate when it is routed, as long as the file has sound,
- * and one without has nothing to raise or filter.
+ * and one without has nothing to raise or filter. That ends with the sound,
+ * so an overlay that changes rate takes `previewTwinRoute`.
  */
 export const previewOwnFileRoute: BoostRoute = (element) => {
   if (typeof HTMLMediaElement === 'undefined' || !(element instanceof HTMLMediaElement)) return null
   return capturedElementsHonourPlaybackRate() || playsSound(element) ? routeIntoPreview(element) : null
+}
+
+const twins = new WeakMap<object, HTMLAudioElement>()
+
+/** The element that carries a preview overlay's sound in its place, if it has one (`previewTwinRoute`). */
+export const previewTwinOf = (element: HTMLMediaElement): HTMLAudioElement | undefined => twins.get(element)
+
+/**
+ * The route for a video overlay that changes rate, in a browser whose routed
+ * elements can ignore it (Firefox). One there keeps its rate only while its
+ * file has sound left to play. Where the sound ends before the picture, it
+ * then played at 1×, and the overlay fell half a second behind and was sought
+ * forward, again and again (#1549). So the overlay stays out of the graph, and
+ * is muted, and an audio element with the same file is routed in its place, as
+ * in an export (#611, #700). The caller keeps that one in step with
+ * `syncAudioTwin`, which hands it the gain and the filters asked of the
+ * overlay too: the boost given for the overlay itself drives nothing.
+ */
+export const previewTwinRoute: BoostRoute = (element) => {
+  if (typeof HTMLVideoElement === 'undefined' || !(element instanceof HTMLVideoElement) || !playsSound(element)) return null
+  const twin = new Audio()
+  twin.preload = 'auto'
+  const boost = routeIntoPreview(twin)
+  if (boost === null) return null
+  attachBoost(twin, boost)
+  twins.set(element, twin)
+  element.muted = true
+  return { gain: { value: 1 } }
+}
+
+/** Stops the twin of an overlay that is gone, and lets go of its file. */
+export function releasePreviewTwin(element: HTMLMediaElement): void {
+  const twin = twins.get(element)
+  if (twin === undefined) return
+  twins.delete(element)
+  twin.pause()
+  twin.removeAttribute('src')
+  twin.load()
 }
 
 /**

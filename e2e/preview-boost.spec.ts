@@ -1,3 +1,5 @@
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { chooseClipAction } from './clipMenu'
@@ -133,7 +135,8 @@ test('a raised track keeps a 2× Review speed, and a raised overlay that and its
   const overlayAtHalf = await ownRate(overlay)
   await pause(page)
 
-  // Routed throughout, or the rates say nothing.
+  // Raised through Web Audio throughout, or the rates say nothing. With its
+  // segment the overlay's sound goes there through another element in Firefox (#1549).
   await expect(track).toHaveAttribute('data-boost', '2')
   await expect(overlay).toHaveAttribute('data-boost', '2')
   const read = [trackAtTwo, overlayAtTwo, overlayAtHalf].map((rate) => rate.toFixed(2)).join(', ')
@@ -142,6 +145,75 @@ test('a raised track keeps a 2× Review speed, and a raised overlay that and its
   expectRate(overlayAtTwo, 2, 'the overlay at a 2× Review speed')
   expectRate(overlayAtHalf, 0.5, 'the overlay in its 0.5× segment')
 })
+
+// In Firefox a routed element plays at 1× once its file's sound is over, here
+// after 1 s, so another one carries the sound there. One that is in the graph
+// already as it gets its segment is replaced.
+for (const before of ['raised', 'raised and played'] as const) {
+  test(`an overlay that was ${before} before it got a 2× segment keeps in step once its sound is over (#1549)`, async ({
+    page,
+    browserName,
+  }) => {
+    test.setTimeout(60_000)
+    await slateOf(page, 4)
+    const buffer = await readFile(join('e2e', 'fixtures', 'sound-ends-first.webm'))
+    await page.getByTestId('clip-file-input').setInputFiles([{ name: 'tone.webm', mimeType: 'video/webm', buffer }])
+    await chooseClipAction(page, 'tone.webm', 'Add as overlay')
+    const [, , testId, row] = KINDS[1]
+    const element = page.getByTestId(testId)
+    await setField(page, `Volume of ${row} (0 to 4)`, '2')
+    // The page's audio engine starts with the first raised play, which can take a
+    // second in CI's Firefox: longer than the tone.
+    const startTheEngine = async () => {
+      await play(page)
+      const clock = () => page.evaluate(() => (window as { heardPreview?: AnalyserNode }).heardPreview?.context.currentTime)
+      await expect.poll(clock).toBeGreaterThan(0)
+      await pause(page)
+      await expect(element).toHaveAttribute('data-boost', '2')
+    }
+    if (before === 'raised and played') await startTheEngine()
+    await chooseEffect(page, row, 'Speed segment')
+    await setField(page, `Speed segment 1 factor of ${row}`, '2')
+    await setField(page, `Speed segment 1 end of ${row} in seconds`, '3.4')
+    await setField(page, `Speed segment 1 start of ${row} in seconds`, '1.2')
+    if (before === 'raised') await startTheEngine()
+    await seek(page, '0')
+
+    await play(page)
+    const { furthest, loudest, after } = await page.evaluate(async (testId) => {
+      const overlay = document.querySelector<HTMLVideoElement>(`[data-testid="${testId}"]`)!
+      const sequence = document.querySelector<HTMLInputElement>('input[aria-label="Seek within sequence"]')!
+      const samples = new Float32Array(32768)
+      let furthest = 0
+      let loudest = 0
+      let after = 0
+      for (let at = 0; at < 2.2; ) {
+        await new Promise(requestAnimationFrame)
+        at = Number(sequence.value)
+        // The segment begins at 1.2 s, and plays 2.2 s of the file in 1.1 s.
+        if (at > 0.3) furthest = Math.max(furthest, Math.abs(overlay.currentTime - (at < 1.2 ? at : 1.2 + (at - 1.2) * 2)))
+        const { heardPreview } = window as { heardPreview?: AnalyserNode }
+        // The last of them are the newest.
+        heardPreview?.getFloatTimeDomainData(samples)
+        const level = Math.max(...samples.subarray(-1024))
+        if (at > 0.3 && at < 0.9) loudest = Math.max(loudest, level)
+        if (at > 1.3) after = Math.max(after, level)
+      }
+      return { furthest, loudest, after }
+    }, testId)
+    await expect(element).toHaveAttribute('data-boost', '2')
+    console.log(`[${browserName}] ${before}: ${furthest.toFixed(2)} s off at most, as loud as ${loudest.toFixed(2)}, then ${after.toFixed(3)}`)
+    // Exactly 0, but for the clocks' steps, which are 0.04 s each in Firefox and
+    // 0.08 at 2x. An element at 1x is 0.25 s behind before it is sought, and 0.5 at 2x.
+    expect(furthest, 'seconds from where it is due').toBeLessThan(0.3)
+    // 0.25: the file's tone is at 0.125.
+    expect(loudest, 'the tone at Volume 2').toBeGreaterThan(0.2)
+    expect(loudest, 'the tone at Volume 2').toBeLessThan(0.3)
+    // The element that carries the sound is sought on and on by then.
+    expect(after, 'what is heard once the tone is over').toBeLessThan(0.01)
+    await pause(page)
+  })
+}
 
 test('a silent clip after a raised one plays its 0.5× segment and a 2× Review speed at that rate (#1428)', async ({
   page,

@@ -83,9 +83,11 @@ import {
   fitRect,
   intersectRects,
   overlayPictureRect,
+  overlayChangesRate,
   overlayPixelateArea,
   pixelateAreaGrid,
   pixelatedCard,
+  syncAudioTwin,
   withFilterFunctions,
   withLayerOrientation,
   zoomRect,
@@ -163,7 +165,17 @@ import { TransportIcon } from './TransportIcon'
 import type { MainsHz } from '../lib/cleanUpVoice'
 import { changeRate } from '../lib/changeRate'
 import { cueInStep, keepInStep, leaveStep } from '../lib/keepInStep'
-import { boostOf, previewBoostRoute, previewOwnFileRoute, setMediaGain, wakePreviewAudio } from '../lib/mediaGain'
+import {
+  boostOf,
+  capturedElementsHonourPlaybackRate,
+  previewBoostRoute,
+  previewOwnFileRoute,
+  previewTwinOf,
+  previewTwinRoute,
+  releasePreviewTwin,
+  setMediaGain,
+  wakePreviewAudio,
+} from '../lib/mediaGain'
 import './PreviewPlayer.css'
 
 interface PreviewPlayerProps {
@@ -310,6 +322,7 @@ const noop = () => {}
  * gain. Every gain this player sets goes through here, with the `cleanUpHz`
  * of what the element plays. A track's and an overlay's element, which play
  * one file for life, pass `previewOwnFileRoute`: Firefox can route those (#1428).
+ * An overlay that changes rate passes `previewTwinRoute` there (#1549).
  */
 const playGain = (
   element: HTMLMediaElement,
@@ -320,6 +333,9 @@ const playGain = (
   setMediaGain(element, gain, cleanUp, route)
   if (boostOf(element) !== undefined) wakePreviewAudio()
 }
+
+/** Whether an overlay's sound goes into Web Audio through an element of its own, should it have to go there (#1549). */
+const takesTwin = (overlay: VideoOverlay) => !capturedElementsHonourPlaybackRate() && overlayChangesRate(overlay)
 
 /**
  * Tolerance (seconds) when comparing a <video>'s clock against an entry's
@@ -2516,6 +2532,10 @@ export function PreviewPlayer({
   // One <video> element per overlay layer (#145), keyed by overlay id —
   // rendered inside the stage at its rectangle, synced like an audio track.
   const overlayRefs = useRef(new Map<string, HTMLVideoElement | null>())
+  /** The overlays' elements whose sound another one carries (`previewTwinRoute`). */
+  const twinnedRef = useRef(new Set<HTMLVideoElement>())
+  /** How often an overlay was given a new element, by its id. */
+  const [overlayRemounts, setOverlayRemounts] = useState<ReadonlyMap<string, number>>(new Map())
   /**
    * A stable ref object per overlay for its *media* element of either kind
    * (#492) — `overlayRefs` above holds video elements only, because it
@@ -2645,7 +2665,7 @@ export function PreviewPlayer({
           element,
           videoOverlayGainAt(overlay, sequenceTime) * mixFactorAt(mixing, sequenceTime),
           overlay.cleanUpHz,
-          previewOwnFileRoute,
+          takesTwin(overlay) ? previewTwinRoute : previewOwnFileRoute,
         )
         // The review rate and its rate-relative tolerance, for the same
         // reason as the audio tracks above (#522) — this function is their
@@ -2680,6 +2700,12 @@ export function PreviewPlayer({
             element.currentTime = sourceTime
           }
         }
+        // After all of the above, which it follows.
+        const twin = previewTwinOf(element)
+        if (twin !== undefined) {
+          twinnedRef.current.add(element)
+          syncAudioTwin(element, twin)
+        }
       }
     },
     [videoOverlays, mixing, playedRate],
@@ -2687,7 +2713,50 @@ export function PreviewPlayer({
 
   const pauseVideoOverlays = useCallback(() => {
     for (const element of overlayRefs.current.values()) {
-      if (element && !element.paused) element.pause()
+      if (!element) continue
+      if (!element.paused) element.pause()
+      previewTwinOf(element)?.pause()
+    }
+  }, [])
+
+  /**
+   * An overlay that was raised or cleaned up before it got its speed segment
+   * is in the audio graph already, and a media element never leaves one. So it
+   * gets a new element, which takes a twin (#1549). Its layers go with it,
+   * since they hold on to the element that they draw from.
+   */
+  useEffect(() => {
+    const routed = videoOverlays.filter((overlay) => {
+      const element = overlayRefs.current.get(overlay.id)
+      return takesTwin(overlay) && element != null && boostOf(element) !== undefined && previewTwinOf(element) === undefined
+    })
+    if (routed.length === 0) return
+    setOverlayRemounts((counts) => {
+      const next = new Map(counts)
+      for (const { id } of routed) next.set(id, (counts.get(id) ?? 0) + 1)
+      return next
+    })
+  }, [videoOverlays])
+  // A new element starts at the file's first picture, so it is cued.
+  useEffect(() => {
+    if (overlayRemounts.size > 0) syncVideoOverlays(sequenceTimeRef.current, false)
+    // Only as elements are new: an edit cues nothing else.
+    // oxlint-disable-next-line react-hooks/exhaustive-deps
+  }, [overlayRemounts])
+  // The twin of an overlay that is gone would play on.
+  useEffect(() => {
+    const twinned = twinnedRef.current
+    for (const element of twinned) {
+      if (element.isConnected) continue
+      releasePreviewTwin(element)
+      twinned.delete(element)
+    }
+  }, [videoOverlays, overlayRemounts])
+  useEffect(() => {
+    const twinned = twinnedRef.current
+    return () => {
+      for (const element of twinned) releasePreviewTwin(element)
+      twinned.clear()
     }
   }, [])
 
@@ -4591,7 +4660,7 @@ export function PreviewPlayer({
                 const border = overlay.border
                 const shadow = overlay.shadow
                 return (
-                  <Fragment key={overlay.id}>
+                  <Fragment key={`${overlay.id} ${overlayRemounts.get(overlay.id) ?? 0}`}>
                   {active && shadow !== undefined && (
                     <OverlayShadowLayer
                       overlay={{ ...overlay, ...outline, shadow }}
