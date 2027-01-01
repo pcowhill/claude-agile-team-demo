@@ -162,23 +162,28 @@ for (const before of ['raised', 'raised and played'] as const) {
     const [, , testId, row] = KINDS[1]
     const element = page.getByTestId(testId)
     await setField(page, `Volume of ${row} (0 to 4)`, '2')
-    if (before === 'raised and played') {
+    // The page's audio engine starts with the first raised play, which can take a
+    // second in CI's Firefox: longer than the tone.
+    const startTheEngine = async () => {
       await play(page)
-      await expect.poll(() => element.evaluate((media: HTMLMediaElement) => media.currentTime)).toBeGreaterThan(0.2)
+      const clock = () => page.evaluate(() => (window as { heardPreview?: AnalyserNode }).heardPreview?.context.currentTime)
+      await expect.poll(clock).toBeGreaterThan(0)
       await pause(page)
       await expect(element).toHaveAttribute('data-boost', '2')
     }
+    if (before === 'raised and played') await startTheEngine()
     await chooseEffect(page, row, 'Speed segment')
     await setField(page, `Speed segment 1 factor of ${row}`, '2')
     await setField(page, `Speed segment 1 end of ${row} in seconds`, '3.4')
     await setField(page, `Speed segment 1 start of ${row} in seconds`, '1.2')
-    if (before === 'raised and played') await seek(page, '0')
+    if (before === 'raised') await startTheEngine()
+    await seek(page, '0')
 
     await play(page)
     const { furthest, loudest } = await page.evaluate(async (testId) => {
       const overlay = document.querySelector<HTMLVideoElement>(`[data-testid="${testId}"]`)!
       const sequence = document.querySelector<HTMLInputElement>('input[aria-label="Seek within sequence"]')!
-      const samples = new Float32Array(1024)
+      const samples = new Float32Array(32768)
       let furthest = 0
       let loudest = 0
       for (let at = 0; at < 2.2; ) {
@@ -187,8 +192,9 @@ for (const before of ['raised', 'raised and played'] as const) {
         // The segment begins at 1.2 s, and plays 2.2 s of the file in 1.1 s.
         if (at > 0.3) furthest = Math.max(furthest, Math.abs(overlay.currentTime - (at < 1.2 ? at : 1.2 + (at - 1.2) * 2)))
         const { heardPreview } = window as { heardPreview?: AnalyserNode }
+        // The last of them are the newest.
         heardPreview?.getFloatTimeDomainData(samples)
-        if (at > 0.3 && at < 0.9) loudest = Math.max(loudest, ...samples)
+        if (at > 0.3 && at < 0.9) loudest = Math.max(loudest, ...samples.subarray(-1024))
       }
       return { furthest, loudest }
     }, testId)
