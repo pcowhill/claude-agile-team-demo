@@ -50,10 +50,10 @@ const clock = createSteadyClock()
  *
  * Firefox has planned when the next picture comes on, and does not plan anew
  * when the rate changes. Where that goes up, the picture on show stays for as
- * long as it would have at the rate before (#1511). Measured with a picture a second, going
- * from 1x to 8x (CI runs 53071178674 and 53071732152): the next one came on
- * after 0.8 s, not 0.1. Two things have it plan anew, and the next picture
- * then comes on time:
+ * long as it would have at the rate before (#1511). Measured with a picture a
+ * second, going from 1x to 8x (CI runs 53071178674 and 53071732152): the next
+ * one came on after 0.8 s, not 0.1. Two things have it plan anew, and the next
+ * picture then comes on time:
  *
  * - **With sound**: a rate of 0 for a moment. A seek would too, but halted an
  *   element that is heard for up to 1.9 s.
@@ -76,7 +76,7 @@ export function changeRate(element: RateTarget, rate: number): void {
   const before = element.playbackRate ?? 1
   if (before === rate) return
   const isPlanned = 'mozCaptureStream' in element && !element.paused && !element.seeking
-  // `planAnew` has it at 0, and sets it itself.
+  // `standFor` has it at 0, and sets it itself.
   if (isPlanned && before === 0) return
   element.playbackRate = rate
   if (isPlanned) void (rate > before ? planSooner : planLater)(element, before, rate, at)
