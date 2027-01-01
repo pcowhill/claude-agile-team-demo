@@ -68,12 +68,40 @@ describe('changeRate (#1511)', () => {
     expect(await change({ hasSound: false })).toEqual(['8x', 'to 2.200'])
   })
 
-  it('only sets the rate in another browser, where it does not go up, and of one that does not play', async () => {
+  it('only sets the rate in another browser, where it stays, and of one that does not play', async () => {
     expect(await change({ browser: 'Chromium' })).toEqual(['8x'])
-    expect(await change({ rate: 8 }, 1)).toEqual(['1x'])
+    expect(await change({ browser: 'Chromium' }, 0.5)).toEqual(['0.5x'])
     expect(await change({ paused: true })).toEqual(['8x'])
     expect(await change({ seeking: true })).toEqual(['8x'])
+    expect(await change({ paused: true }, 0.5)).toEqual(['0.5x'])
     expect(await change({ rate: 8 })).toEqual([])
+  })
+
+  it('sets a rate of 0 for a moment where a clip slows down, with or without sound (#1605)', async () => {
+    for (const hasSound of [true, false]) {
+      expect(await change({ hasSound }, 0.5)).toEqual(['0.5x', '0x', '0.5x'])
+      expect(await change({ hasSound, rate: 8 }, 1)).toEqual(['1x', '0x', '1x'])
+    }
+    // The clock would be 0.4 s of the file short of that picture, and here 0.018 s, which a redaction covers, and 0.027.
+    next = 2.236
+    expect(await change({}, 0.5)).toEqual(['0.5x'])
+    next = 2.23
+    expect(await change({}, 0.1)).toEqual(['0.1x', '0x', '0.1x'])
+    // It may be on already, and the one after it is then the one that would come early.
+    nextAfter = tenASecond
+    expect(await change({ time: 2.89 }, 0.5)).toEqual(['0.5x', '0x', '0.5x'])
+  })
+
+  it('does not wait for the file where a clip slows down, and has it stand where the file does not say (#1605)', async () => {
+    readTakes = 700
+    next = null
+    const { target, set } = element()
+    changeRate(target, 0.5)
+    expect(set).toEqual(['0.5x'])
+    await vi.advanceTimersByTimeAsync(0)
+    expect(set).toEqual(['0.5x', '0x'])
+    await vi.advanceTimersByTimeAsync(20)
+    expect(set).toEqual(['0.5x', '0x', '0.5x'])
   })
 
   it('only sets the rate where the next picture comes too soon for that to be worth it, or is not known', async () => {
