@@ -84,11 +84,24 @@ async function sampleWhilePlaying(page: Page, ms: number): Promise<{ samples: Sa
     const out: { t: number; position: number; visibleSeeking: boolean }[] = []
     const ended: number[] = []
     const start = performance.now()
+    // Measure, not to be merged (#1601): who seeks which element, and when.
+    const log: string[] = []
+    Object.assign(window, { log1601: log })
+    const say = (what: string) => log.push(`${Math.round(performance.now() - start)} ${what}`)
+    const who = (video: HTMLMediaElement) => `${videos.indexOf(video as HTMLVideoElement)}${video.closest('.preview-video-idle') === null ? 'ON' : 'idle'}`
+    const time = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime')!
+    Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', { ...time, set(this: HTMLMediaElement, value: number) {
+      const stack = (new Error().stack ?? '').split('\n').slice(1, 6).map((l) => l.replace(/@.*?([\w.]+\.tsx?).*?:(\d+):\d+$/, '@$1:$2')).join('<')
+      say(`set ${who(this)} ${time.get!.call(this).toFixed(3)}->${value.toFixed(3)} paused=${this.paused} ${stack}`)
+      time.set!.call(this, value)
+    } })
+    for (const video of videos) for (const name of ['seeking', 'seeked', 'play', 'playing', 'pause', 'waiting', 'stalled']) video.addEventListener(name, () => say(`${name} ${who(video)} ${time.get!.call(video).toFixed(3)}`))
     const onEnded = () => ended.push(Math.round(performance.now() - start))
     for (const video of videos) video.addEventListener('ended', onEnded)
     await new Promise<void>((resolve) => {
       const step = () => {
         const t = performance.now() - start
+        say(`frame slider=${slider.value} ${videos.map((v) => `${who(v)}:${time.get!.call(v).toFixed(3)}${v.seeking ? 'S' : ''}`).join(' ')}`)
         out.push({
           t,
           position: Number(slider.value),
@@ -248,6 +261,10 @@ for (const { name, clips, recordMs, marks, insideClip } of cases) {
       // The structural property: across the wrap (the frame before it,
       // through the frozen stretch after it), nothing on screen seeks.
       for (let i = at - 1; i <= end; i++) {
+        if (samples[i].visibleSeeking) {
+          const log = await page.evaluate(() => (window as unknown as { log1601: string[] }).log1601)
+          for (const line of log.filter((line) => Math.abs(Number(line.split(' ')[0]) - samples[i].t) < 450)) console.log(`L1601 ${testInfo.repeatEachIndex} ${line}`)
+        }
         expect(samples[i].visibleSeeking, `the element on screen was seeking ${Math.round(samples[i].t)} ms into sampling, at a wrap`).toBe(false)
       }
     }
