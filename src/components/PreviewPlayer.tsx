@@ -3325,8 +3325,9 @@ export function PreviewPlayer({
       // and nothing past it plays. The wrap swaps to the element pre-cued
       // on the mark-in (#585), or, when that is not ready, seeks there
       // while playing. This frame's remaining work (gain, the overlap)
-      // belongs to a position that is no longer current.
-      if (loopRef.current) {
+      // belongs to a position that is no longer current. Not while the clip
+      // still has to catch up with that position (`handedOverRef`).
+      if (loopRef.current && handedOverRef.current === null) {
         const wrap = loopWrapTarget(time, loopSpanRef.current, total)
         if (wrap !== null) {
           if (!wrapToLoopCue(wrap)) seekRef.current(wrap)
