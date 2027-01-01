@@ -4362,49 +4362,6 @@ export async function exportTimeline(
   /** The tracks, the overlays and their twins that have played to their Out points, before the video came there. */
   const playedOut = new Set<HTMLMediaElement>()
 
-  /** The tracks that have started before the video is at their start, since the one before them had played out (`goOn`). */
-  const wentOn = new Set<HTMLMediaElement>()
-
-  /**
-   * Where a track is due, with the video at `sequenceTime`. One that has gone
-   * on from the track before it plays already, and is due as far before its In
-   * point as the video is before its start. So it counts as ahead by as much as
-   * that one was, in all that asks how far ahead a track is.
-   */
-  const trackDue = (track: AudioTrack, element: HTMLMediaElement, sequenceTime: number) =>
-    sequenceTime < track.offset && wentOn.has(element)
-      ? { shouldPlay: true, sourceTime: track.inPoint + sequenceTime - track.offset }
-      : audioTrackPlaybackAt(track, sequenceTime)
-
-  /**
-   * Starts the track in which the music of `track` goes on, as after a split or
-   * with Repeat, now that `track` has played out with the video at
-   * `sequenceTime`, and returns it. It was ahead of the video by up to
-   * `AUDIO_DRIFT_EPSILON`, and until the video was there too the music was
-   * silent (#1636). That is for another part of the same file. Another sound
-   * starts with the picture, a voice for instance that begins at the cut where
-   * the music ends.
-   */
-  const goOn = (track: AudioTrack, sequenceTime: number) => {
-    const end = track.offset + effectiveDuration(track)
-    const next = recordedTracks.find(
-      ({ track: other, element }) =>
-        other.url === track.url &&
-        Math.abs(other.offset - end) < 1 / frameRate &&
-        other.offset > sequenceTime &&
-        // Nothing of it is in the file otherwise.
-        other.offset < windowEnd &&
-        element.paused &&
-        !element.seeking &&
-        !wentOn.has(element),
-    )
-    if (next === undefined) return null
-    wentOn.add(next.element)
-    next.element.play().catch(() => {})
-    setTrackGain(next.track, next.element, sequenceTime)
-    return next
-  }
-
   /** Stops an element where it stands. */
   const stop = (element: HTMLMediaElement) => {
     leaveStep(element)
@@ -4453,17 +4410,17 @@ export async function exportTimeline(
   /**
    * The moment of the sequence that the sound of a track or an overlay is
    * from, with the video at `sequenceTime`. Its gain goes by this: it can be
-   * up to `AUDIO_DRIFT_EPSILON` ahead, and by as much again in a wait, and as
-   * it stops at its own Out point, its fade-out, or the video's, would
-   * otherwise break off at up to half of the volume and more (#1546). One that
-   * is behind goes by the video, which ends it.
+   * up to `AUDIO_DRIFT_EPSILON` ahead, and as it stops at its own Out point,
+   * its fade-out, or the video's, would otherwise break off at up to half of
+   * the volume and more (#1546). One that is behind goes by the video, which
+   * ends it.
    */
   const heardAt = (element: HTMLMediaElement, due: Parameters<typeof aheadBy>[1], sequenceTime: number) =>
-    sequenceTime + Math.max(aheadBy(element, due) ?? 0, 0)
+    sequenceTime + Math.min(Math.max(aheadBy(element, due) ?? 0, 0), AUDIO_DRIFT_EPSILON)
 
   /** Sets a track's gain where no `syncTrackReplay` does: in a wait, and as it goes on after one. */
   const setTrackGain = (track: AudioTrack, element: HTMLMediaElement, sequenceTime: number) => {
-    const heard = heardAt(element, trackDue(track, element, sequenceTime), sequenceTime)
+    const heard = heardAt(element, audioTrackPlaybackAt(track, sequenceTime), sequenceTime)
     setMediaGain(element, audioTrackGainAt(track, heard) * trackMixFactorAt(track, mixing, sequenceTime, heard), track.cleanUpHz)
   }
 
@@ -4484,57 +4441,43 @@ export async function exportTimeline(
    * on with it: the video stands at `sequenceTime`.
    */
   const standBy = (sequenceTime: number) => {
-    const from = performance.now()
-    const until = from + 1000 * AUDIO_DRIFT_EPSILON
-    const ofTrack = (track: AudioTrack, element: HTMLMediaElement) => ({
-      element,
-      end: track.outPoint,
-      twin: null as HTMLMediaElement | null,
-      setGain: () => setTrackGain(track, element, sequenceTime),
-      goOn: () => goOn(track, sequenceTime),
-    })
-    /** When it stops: at its Out point, or `until`. */
-    const withStop = (replay: ReturnType<typeof ofTrack>, now: number) => {
-      const { element, end } = replay
-      const left = end >= element.duration ? Infinity : (end - clock(element, now)) / (element.playbackRate || 1)
-      const ends = now + 1000 * left
-      return { ...replay, endsHere: ends <= until, at: Math.min(ends, until) }
-    }
-    const stops = [
-      ...recordedTracks.map(({ track, element }) => ofTrack(track, element)),
+    const playing = [
+      ...recordedTracks.map(({ track, element }) => ({
+        element,
+        end: track.outPoint,
+        twin: null,
+        setGain: () => setTrackGain(track, element, sequenceTime),
+      })),
       ...overlayReplays.map(({ overlay, element }, i) => ({
         element,
         end: overlay.outPoint,
         twin: recordedOverlayTwins[i] ?? null,
         setGain: () => setOverlayGain(overlay, element, recordedOverlayTwins[i] ?? null, sequenceTime),
-        goOn: () => null,
       })),
-    ]
-      .filter(({ element }) => !element.paused)
-      .map((replay) => withStop(replay, from))
+    ].filter(({ element }) => !element.paused)
+    const from = performance.now()
+    const stops = playing
+      .map((replay) => {
+        const { element, end } = replay
+        const left = end >= element.duration ? Infinity : (end - clock(element, from)) / (element.playbackRate || 1)
+        return { ...replay, endsHere: left <= AUDIO_DRIFT_EPSILON, at: from + 1000 * Math.min(left, AUDIO_DRIFT_EPSILON) }
+      })
+      .sort((a, b) => a.at - b.at)
     const stopDue = () => {
-      const isOver = ({ element, at }: (typeof stops)[number]) => at <= performance.now() || element.ended
-      for (let i = stops.findIndex(isOver); i >= 0; i = stops.findIndex(isOver)) {
-        const [{ element, twin, endsHere, goOn }] = stops.splice(i, 1)
+      while (stops.length > 0 && stops[0].at <= performance.now()) {
+        const { element, twin, endsHere } = stops.shift()!
         // With its Out point reached, it has no rest to give when the video goes on.
-        const isDone = endsHere || element.ended
-        if (isDone) playedOut.add(element)
+        if (endsHere) playedOut.add(element)
         else stoodBy.set(element, element.currentTime)
         stop(element)
         if (twin !== null) syncAudioTwin(element, twin)
-        // The track after it plays for what is left of the time, however little:
-        // the wait may be over any moment, and the music then plays on.
-        const now = performance.now()
-        const next = isDone && now < until ? goOn() : null
-        if (next !== null) stops.push(withStop(ofTrack(next.track, next.element), now))
       }
       for (const { twin, setGain, element } of stops) {
         setGain()
         if (twin !== null) setMediaGain(twin, intendedGain(element), intendedCleanUp(element))
       }
       // The clock may have gone on since: the timer takes a negative delay as none.
-      const first = Math.min(...stops.map(({ at }) => at))
-      if (stops.length > 0) standByTimer?.arm(Math.min(1000 / frameRate, Math.max(0, first - performance.now())), stopDue)
+      if (stops.length > 0) standByTimer?.arm(Math.min(1000 / frameRate, Math.max(0, stops[0].at - performance.now())), stopDue)
     }
     stopDue()
   }
@@ -4567,7 +4510,7 @@ export async function exportTimeline(
    */
   const soundAhead = (sequenceTime: number): number => {
     for (const { track, element } of recordedTracks) {
-      const by = aheadBy(element, trackDue(track, element, sequenceTime))
+      const by = aheadBy(element, audioTrackPlaybackAt(track, sequenceTime))
       if (by !== null) return by
     }
     for (const { overlay, element } of overlayReplays) {
@@ -5052,22 +4995,12 @@ export async function exportTimeline(
           // nothing before its first tick: the tracks start here (#908).
           beginWindow()
           for (const recorded of recordedTracks) {
-            const due = trackDue(recorded.track, recorded.element, sequenceTime)
-            const hadPlayedOut = playedOut.has(recorded.element)
-            if (hasPlayedOut(recorded.element, recorded.track.outPoint, due)) {
-              // Only as it ends: after a wait in which it did, the next starts with the video.
-              if (!hadPlayedOut) goOn(recorded.track, sequenceTime)
-              continue
-            }
+            const due = audioTrackPlaybackAt(recorded.track, sequenceTime)
+            if (hasPlayedOut(recorded.element, recorded.track.outPoint, due)) continue
             if (standsBy(recorded.element, due)) {
               // Not while it stands: it is heard for a moment more in Firefox
               // once it is paused, and where the video is, a fade is louder.
               if (!recorded.element.paused) setTrackGain(recorded.track, recorded.element, sequenceTime)
-              continue
-            }
-            if (sequenceTime < recorded.track.offset && due.shouldPlay) {
-              // It has gone on from the track before it, and is in step with that.
-              setTrackGain(recorded.track, recorded.element, sequenceTime)
               continue
             }
             const heard = heardAt(recorded.element, due, sequenceTime)
