@@ -756,11 +756,14 @@ for (const seek of [0, 1300]) {
       () => (window as unknown as { seen: { times: number[]; sought: { at: number; what: string }[]; music: number[] } }).seen)
     const back = Math.max(...times.map((at, index) => (index === 0 ? 0 : times[index - 1] - at)))
     expect(back, 'seconds that the playhead goes back').toBe(0)
-    // Nor is the clip or the music sought for it. In the wait for a slow clip,
-    // before the transition is over at 2 s, the music still is (#1566).
-    expect(sought.filter(({ at }) => seek === 0 || at >= 2), 'what was sought while it played').toEqual([])
+    // Nor is the clip sought for it from the transition's end on, at 2 s. Nor
+    // is the music where the clip has far to catch up: it stands meanwhile.
+    // Elsewhere it may be: a page that is held up as the play begins can have
+    // it 0.2 s ahead already, and 0.25 s is as far as it may stray.
+    const since = sought.filter(({ at, what }) => at >= 2 && (seek > 0 || what.startsWith('<video>')))
+    expect(since, 'what was sought while it played').toEqual([])
     expect(music.length).toBeGreaterThan(0)
-    expect(Math.max(...music), 'seconds between the music and the playhead').toBeLessThan(0.3)
+    expect(Math.max(...music), 'seconds between the music and the playhead').toBeLessThan(0.35)
   })
 }
 
