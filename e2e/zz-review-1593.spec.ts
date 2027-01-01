@@ -13,7 +13,7 @@ for (const ms of [0, 200, 1000]) for (const kind of KINDS) {
     await page.goto('./')
     if (ms > 0) await holdSeeks(page, ms)
     const result = await page.evaluate(async ({ video, music, kind }) => {
-      const { exportTimeline } = (await import(/* @vite-ignore */ new URL('src/lib/exportVideo.ts', document.baseURI).href)) as typeof import('../src/lib/exportVideo')
+      const { exportTimeline, AUDIO_WEBM_CONTAINER } = (await import(/* @vite-ignore */ new URL('src/lib/exportVideo.ts', document.baseURI).href)) as typeof import('../src/lib/exportVideo')
       const { totalDuration } = (await import(/* @vite-ignore */ new URL('src/lib/timeline.ts', document.baseURI).href)) as typeof import('../src/lib/timeline')
       const urlOf = (base64: string, type: string) => URL.createObjectURL(new Blob([Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))], { type }))
       const url = urlOf(video, 'video/webm')
@@ -38,7 +38,7 @@ for (const ms of [0, 200, 1000]) for (const kind of KINDS) {
       MediaRecorder.prototype.start = function (...slice) { started = performance.now(); start.apply(this, slice) }
       MediaRecorder.prototype.stop = function () { recorded = (performance.now() - started) / 1000; stop.call(this) }
       const from = performance.now()
-      const file = await exportTimeline(timeline, { range, audioOnly: kind === 'audioOnly' })
+      const file = await exportTimeline(timeline, { range, ...(kind === 'audioOnly' && { audioOnly: true, container: AUDIO_WEBM_CONTAINER }) })
       const took = (performance.now() - from) / 1000
       const audio = new AudioContext()
       const buffer = await audio.decodeAudioData(await file.arrayBuffer())
