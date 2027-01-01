@@ -36,6 +36,24 @@ const TEN = 'ten-a-second.webm'
  * drawbox=t=fill:color=0x0000ff:enable='gt(t,2.5)'" -c:v libvpx -b:v 200k -r 1 one-a-second.webm`.
  */
 const ONE = 'one-a-second.webm'
+/**
+ * A VP8 file in two passes, whose middle is red up to 1.8 s, green from there,
+ * and blue from the picture at 2.4 s on. The one before that is from 2.067 s,
+ * and between them, at 2.1 s, the file has one that is never shown: from there
+ * on Firefox can show the blue one (#1509). Pictures come 0.07 to 0.33 s apart.
+ * Made with `ffmpeg -f lavfi -i "testsrc2=s=160x90:r=30:d=6" -vf "$F" -fps_mode
+ * vfr -c:v libvpx -b:v 60k -auto-alt-ref 1 -lag-in-frames 16 -g 400`, once with
+ * `-pass 1` and once with `-pass 2`, where F is
+ * `drawbox=$B:color=red,drawbox=$B:color=lime:enable='gt(t,1.7)',drawbox=$B:color=blue:enable='gt(t,2.2)',select='(not(mod(n,9))+not(mod(n,31)))*not(eq(n,63))'`
+ * and B `x=iw/4:y=ih/4:w=iw/2:h=ih/2:t=fill`.
+ */
+const HIDDEN = 'hidden-picture.webm'
+/**
+ * The same pictures, with a tone: Firefox's clock then goes on while a picture
+ * stands, and not from one picture to the next. Made from that file with
+ * `-f lavfi -i sine=f=300:r=48000:d=6 -c:v copy -c:a libopus -b:a 16k -shortest`.
+ */
+const HIDDEN_SOUND = 'hidden-picture-sound.webm'
 const SLATE = 'Color slate at position 1'
 const OVERLAY = `overlay ${NAME} at position 1`
 
@@ -235,10 +253,12 @@ test('an export covers what appears and goes in the middle of a clip and of an o
   }
 })
 
-test('the Preview covers it too, while it plays (#1460)', async ({ page }) => {
-  await hideTheGreen(page)
-  // What is on the screen: the visible ones of a layer's video and its
-  // canvases, drawn over each other right after each frame of the page.
+/**
+ * Plays the Preview to its end, and gives the middle of the clip and of the
+ * overlay as they are on the screen: the visible ones of a layer's video and
+ * its canvases, drawn over each other right after each frame of the page.
+ */
+async function seenInPreview(page: Page): Promise<Record<'clip' | 'overlay', BandAverage[]>> {
   await page.evaluate(() => {
     type Colour = { r: number; g: number; b: number }
     const seen: Record<'clip' | 'overlay', Colour[]> = { clip: [], overlay: [] }
@@ -270,7 +290,12 @@ test('the Preview covers it too, while it plays (#1460)', async ({ page }) => {
   await page.getByRole('button', { name: 'Play preview' }).click()
   await expect(page.getByRole('button', { name: 'Pause preview' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Play preview' })).toBeVisible({ timeout: 15_000 })
-  const seen = await page.evaluate(() => (window as unknown as { seen: Record<'clip' | 'overlay', BandAverage[]> }).seen)
+  return await page.evaluate(() => (window as unknown as { seen: Record<'clip' | 'overlay', BandAverage[]> }).seen)
+}
+
+test('the Preview covers it too, while it plays (#1460)', async ({ page }) => {
+  await hideTheGreen(page)
+  const seen = await seenInPreview(page)
   expectNoGreen(seen.clip, 'the clip')
   expectNoGreen(seen.overlay, 'the overlay')
 })
@@ -652,6 +677,122 @@ for (const file of ['still being read', 'one that cannot be read'] as const) {
     expect(colours.filter(({ r }) => r > 120).length, 'red in the export').toBeGreaterThan(10)
   })
 }
+
+test('a redaction covers a picture that Firefox shows before its own time, in the Preview, a saved frame and an export (#1509)', async ({
+  page, browserName,
+}) => {
+  test.setTimeout(180_000)
+  await importClip(page, HIDDEN)
+  await page.getByRole('button', { name: `Add ${HIDDEN} to timeline` }).click()
+  await chooseClipAction(page, HIDDEN, 'Add as overlay')
+  const overlay = `overlay ${HIDDEN} at position 1`
+  for (const position of [`${HIDDEN} at position 1`, overlay]) {
+    await setField(page, `Trim out point of ${position} in seconds`, 3)
+    await setField(page, `Trim in point of ${position} in seconds`, 1.2)
+    await cover(page, position, [2.4, 3], '#000000')
+  }
+  for (const [field, percent] of Object.entries({ 'Left edge': 50, 'Top edge': 0, Width: 50, Height: 100 })) {
+    const of = ['Left edge', 'Width'].includes(field) ? 'width' : 'height'
+    await setField(page, `${field} of ${overlay} (percent of frame ${of})`, percent)
+  }
+  // Inside the coloured middle: of the clip, whose right half is under the overlay, and of that.
+  const bands = {
+    clip: { x: 0.3, y: 0.3, width: 0.15, height: 0.4 },
+    overlay: { x: 0.68, y: 0.42, width: 0.14, height: 0.16 },
+  }
+  const colourOf = ({ r, g, b }: BandAverage) =>
+    (b > 120 ? 'blue' : g > 120 ? 'green' : r > 120 ? 'red' : r + g + b < 60 ? 'covered' : `${r}, ${g}, ${b}`)
+  const colours = async (png: Buffer) => {
+    const read = await page.evaluate(async ({ base64, bands }) => {
+      const image = new Image()
+      image.src = `data:image/png;base64,${base64}`
+      await image.decode()
+      const canvas = document.createElement('canvas')
+      const context = canvas.getContext('2d')!
+      canvas.width = canvas.height = 1
+      const { naturalWidth: w, naturalHeight: h } = image
+      return bands.map(({ x, y, width, height }) => {
+        context.drawImage(image, x * w, y * h, width * w, height * h, 0, 0, 1, 1)
+        const [r, g, b] = context.getImageData(0, 0, 1, 1).data
+        return { r, g, b }
+      })
+    }, { base64: png.toString('base64'), bands: Object.values(bands) })
+    return read.map(colourOf)
+  }
+
+  const early = browserName === 'firefox' ? 'covered' : 'green'
+  for (const [time, colour] of [[1.7, 'red'], [2.03, 'green'], [2.14, early], [2.25, early], [2.35, early], [2.5, 'covered']] as const) {
+    // From far off: a paused overlay does not follow a step under 0.25 s.
+    await page.getByRole('slider', { name: 'Seek within sequence' }).fill('0')
+    await page.getByRole('slider', { name: 'Seek within sequence' }).fill(String(Number((time - 1.2).toFixed(2))))
+    // Longer than a picture takes to come on.
+    await page.waitForTimeout(600)
+    expect(await colours(await page.getByTestId('preview-frame').screenshot()), `the Preview at ${time} s`).toEqual([colour, colour])
+  }
+
+  /** Of frames in which none may be blue, how many are uncovered. */
+  const noBlue = (seen: BandAverage[], where: string) => {
+    const colours = seen.map(colourOf)
+    expect(colours.length, `frames of ${where}`).toBeGreaterThan(5)
+    expect(colours.filter((colour) => colour === 'blue'), `blue in ${where}`).toEqual([])
+    return colours.filter((colour) => colour === 'red' || colour === 'green').length
+  }
+  const exported = async (start?: string) => {
+    const downloadPromise = page.waitForEvent('download')
+    await page.getByRole('button', { name: 'Export Project…' }).click()
+    if (start !== undefined) {
+      await page.getByTestId('export-range-start').fill(start)
+      await page.getByTestId('export-range-end').fill('0:01.8')
+      await expect(page.getByTestId('export-range-error')).toHaveCount(0)
+    }
+    await page.getByRole('button', { name: 'Export', exact: true }).click()
+    return await scanExportedFrames(page, await readFile(await (await downloadPromise).path()), bands, 1 / 60)
+  }
+  // From the start, and from 2.25 s of the file, where Firefox shows the blue picture after the seek.
+  await page.getByRole('slider', { name: 'Seek within sequence' }).fill('0')
+  const played = await seenInPreview(page)
+  await page.getByRole('slider', { name: 'Seek within sequence' }).fill('1.05')
+  const playedFromThere = await seenInPreview(page)
+  const whole = await exported()
+  const fromThere = await exported('0:01.05')
+  expect(whole.duration).toBeGreaterThan(1.5)
+  for (const layer of ['clip', 'overlay'] as const) {
+    const of = (scan: typeof whole) => scan.frames.map((frame) => frame.bands[layer])
+    noBlue(playedFromThere[layer], `the ${layer} in the Preview, from there`)
+    noBlue(of(fromThere), `the ${layer} in the file, from there`)
+    // The region is not simply always on. Red and green are counted together,
+    // for 0.9 s: of the green alone, from 1.8 to 2.1 s, a slow machine drew two frames.
+    expect(noBlue(played[layer], `the ${layer} in the Preview`), `uncovered: the ${layer} in the Preview`).toBeGreaterThan(5)
+    expect(noBlue(of(whole), `the ${layer} in the file`), `uncovered: the ${layer} in the file`).toBeGreaterThan(5)
+  }
+  // Last: after a saved frame, Firefox can stop drawing the page (#1568).
+  await page.getByRole('slider', { name: 'Seek within sequence' }).fill('0')
+  await page.getByRole('slider', { name: 'Seek within sequence' }).fill('1.05')
+  const savedPromise = page.waitForEvent('download')
+  await chooseFromFrameMenu(page, 'preview-save-frame')
+  expect(await colours(await readFile(await (await savedPromise).path())), 'a saved frame at 2.25 s').toEqual([early, early])
+})
+
+test('a redaction that ends before a picture that is never shown covers the one before it for as long as it is on (#1509)', async ({
+  page,
+}) => {
+  test.setTimeout(120_000)
+  await importClip(page, HIDDEN_SOUND)
+  await page.getByRole('button', { name: `Add ${HIDDEN_SOUND} to timeline` }).click()
+  const clip = `${HIDDEN_SOUND} at position 1`
+  await setField(page, `Trim out point of ${clip} in seconds`, 3)
+  await setField(page, `Trim in point of ${clip} in seconds`, 1.2)
+  // All that is green. The last picture of it is from 2.067 s, and is on up to 2.4 s when the video plays on to there.
+  await cover(page, clip, [1.8, 2.09], '#000000')
+  const downloadPromise = page.waitForEvent('download')
+  await page.getByRole('button', { name: 'Export Project…' }).click()
+  await page.getByRole('button', { name: 'Export', exact: true }).click()
+  const scan = await scanExportedFrames(page, await readFile(await (await downloadPromise).path()),
+    { clip: { x: 0.3, y: 0.3, width: 0.4, height: 0.4 } }, 1 / 60)
+  expectNoGreen(scan.frames.map(({ time, bands }) => ({ time, ...bands.clip })), 'the file')
+  const { clip: seen } = await seenInPreview(page)
+  expectNoGreen(seen, 'the Preview')
+})
 
 test('a redaction covers an overlay in a Pause at its end and at the end of the video, in the Preview and a saved frame (#1458)', async ({
   page,
