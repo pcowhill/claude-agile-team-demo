@@ -84,6 +84,7 @@ import type { SizeLimitBitrates } from './sizeLimit'
 import { connectSound } from './cleanUpVoice'
 import { attachBoost, capturedElementsHonourPlaybackRate, intendedCleanUp, intendedGain, playsSound, setMediaGain } from './mediaGain'
 import { cueInStep, keepInStep, leaveStep } from './keepInStep'
+import { changeRate } from './changeRate'
 import { createSteadyClock } from './steadyClock'
 import { createFrameScheduler, createWorkerTimer } from './frameScheduler'
 import { firstPicture, nextPicture, readDuePictures } from './presentedFrame'
@@ -3260,7 +3261,7 @@ export function syncOverlayReplay(
   const sourceTime = holding ? insideEnd(due, overlay) : due
   setMediaGain(element, videoOverlayGainAt(overlay, sequenceTime) * duckFactor, overlay.cleanUpHz)
   const playing = shouldPlay && !holding
-  if (playing && (element.playbackRate ?? 1) !== rate) element.playbackRate = rate
+  if (playing) changeRate(element, rate)
   if (holding) holdAt(element, sourceTime)
   const drift = holding ? HOLD_SEEK_EPSILON : AUDIO_DRIFT_EPSILON * (playing ? rate : 1)
   alignReplayClock(element, playing, sourceTime, drift, playing ? rate : 1)
@@ -3477,7 +3478,7 @@ export function syncIncomingReplay(
     holdAt(element, expected, VIDEO_DRIFT_EPSILON)
     return
   }
-  if (element.playbackRate !== inState.rate) element.playbackRate = inState.rate
+  changeRate(element, inState.rate)
   if (element.paused) {
     cueInStep(element, expected)
     play().catch(() => {})
@@ -4696,7 +4697,7 @@ export async function exportTimeline(
             switch (frame.action.kind) {
               case 'play':
                 if (primary.playbackRate !== frame.action.rate) {
-                  primary.playbackRate = frame.action.rate
+                  changeRate(primary, frame.action.rate, clock(primary))
                 }
                 // A handover can land exactly on a plateau's end, leaving the
                 // element frozen there — playing is always right outside a hold.
