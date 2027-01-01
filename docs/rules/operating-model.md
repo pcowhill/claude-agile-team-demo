@@ -54,7 +54,13 @@ Priority signals, in order of authority: the customer's explicit statements >
 GitHub Project `Priority` field (P0 critical → P3 nice-to-have) > labels
 (`process` before `bug`, which generally comes before `feature`; `blocked`
 is not actionable) > the length of the dependency chain an issue heads
-(longest first; "Longest chain first" below) > issue age.
+(longest first; "Longest chain first" below) > issue age. Where the field
+is empty, **a bug's priority is the one that its text or its newest comment
+on that suggests**, and orders it among the bugs, ahead of chain length and
+age (#1623). On 2027-01-01 all 29 open bugs beside the flake watches were
+P3, so age alone ordered them. #1593, which every export meets whose first
+clip is trimmed at its start, was behind 14 others, and the first of those
+was a frame that comes late at 8× in a video of one picture a second (#1528).
 
 **How the customer's ordering was read** (#1181). The customer asked for
 process improvements to rank "highest amongst the ready tickets … above
