@@ -44,7 +44,7 @@ const isFirefoxs = (element: HTMLMediaElement) => 'mozCaptureStream' in element
  * Where a page draws on every frame, as the Preview does over a redaction,
  * and videos were let go that had been asked, Firefox now and then ran no
  * animation frame any more: the page stood until it was loaded again, after
- * 8 to 76 saved frames. A page with nothing of this app does it too. And
+ * 3 to 76 saved frames. A page with nothing of this app does it too. And
  * there is nothing to wait for there (`saysItsPicture`, below).
  *
  * With `soughtTime` (#465), a callback for the frame *at* that time settles

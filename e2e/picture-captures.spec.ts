@@ -11,7 +11,7 @@ import { openPicture } from './pictureDisclosure'
  */
 const COLOURS = 'trim-colours.webm'
 
-// Firefox ran no animation frame any more, until the page was loaded again, after 8 to 76 frames saved like this.
+// Firefox ran no animation frame any more, until the page was loaded again, after 3 to 76 frames saved like this.
 test('the page goes on drawing, however many frames are saved (#1568)', async ({ page, browserName }) => {
   test.skip(browserName !== 'firefox', 'Chromium never stopped')
   test.setTimeout(180_000)
