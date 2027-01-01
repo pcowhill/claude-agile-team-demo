@@ -85,6 +85,7 @@ for (const { name, join: kind, later = 0, tracks = [], overlays = [], range, see
         while (!loud[n]) n++
         holes.push(`${((n - from) / 100).toFixed(2)}@${(from / 100).toFixed(2)}`)
       }
+    console.log(`FAR ${test.info().repeatEachIndex} ${kind}: ${name} | ${(await page.evaluate(() => (window as never as { far?: string[] }).far ?? [])).join(' ')}`)
     const last = levels.findLastIndex((l) => l > 0.02)
     console.log(
       `PROBE ${kind}: ${name} | heard ${(levels.filter((l) => l > 0.5).length / 100).toFixed(2)} of file ${(levels.length / 100).toFixed(2)} | from ${(loud.indexOf(true) / 100).toFixed(2)} | holes ${holes.join(' ') || '-'} | last ${levels.slice(last - 5, last + 1).map((l) => l.toFixed(2)).join(' ')}`,

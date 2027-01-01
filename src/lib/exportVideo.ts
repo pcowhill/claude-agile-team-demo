@@ -4458,8 +4458,11 @@ export async function exportTimeline(
    * otherwise break off at up to half of the volume and more (#1546). One that
    * is behind goes by the video, which ends it.
    */
-  const heardAt = (element: HTMLMediaElement, due: Parameters<typeof aheadBy>[1], sequenceTime: number) =>
-    sequenceTime + Math.max(aheadBy(element, due) ?? 0, 0)
+  const heardAt = (element: HTMLMediaElement, due: Parameters<typeof aheadBy>[1], sequenceTime: number) => {
+    const by = Math.max(aheadBy(element, due) ?? 0, 0)
+    if (by > AUDIO_DRIFT_EPSILON) ((window as never as { far?: string[] }).far ??= []).push(`${sequenceTime.toFixed(2)}+${by.toFixed(2)}x${due.rate}`)
+    return sequenceTime + by
+  }
 
   /** Sets a track's gain where no `syncTrackReplay` does: in a wait, and as it goes on after one. */
   const setTrackGain = (track: AudioTrack, element: HTMLMediaElement, sequenceTime: number) => {
