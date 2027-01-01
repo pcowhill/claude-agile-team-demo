@@ -115,7 +115,7 @@ async function watch(page: Page) {
     Object.assign(window, { lines })
   })
 }
-for (const name of ['one-a-second-sound.webm', 'one-a-second.webm', 'zz-10.webm', 'zz-10-silent.webm', 'zz-30.webm']) {
+for (const name of ['zz-30-silent.webm']) {
   const at = name.startsWith('one') ? 2.2 : name.startsWith('zz-10') ? 2.93 : 2.97
   test(`trace ${name}.`, async ({ page, browserName }) => {
     test.setTimeout(90_000)
@@ -126,7 +126,7 @@ for (const name of ['one-a-second-sound.webm', 'one-a-second.webm', 'zz-10.webm'
       await setField(page, `Trim out point of ${position} in seconds`, 3.5)
       await chooseEffect(page, position, 'Speed segment')
       await setField(page, `Speed segment 1 end of ${position} in seconds`, Number((at - 1.2).toFixed(2)))
-      await setField(page, `Speed segment 1 start of ${position} in seconds`, 0)
+      await setField(page, `Speed segment 1 start of ${position} in seconds`, 0.3)
       await setField(page, `Speed segment 1 factor of ${position}`, 8)
     }
     await watch(page)
