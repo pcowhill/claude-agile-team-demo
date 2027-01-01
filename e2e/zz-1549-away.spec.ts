@@ -27,11 +27,12 @@ for (const volume of ['1', '2']) test(`away v${volume}`, async ({ page }) => {
     const find = () => document.querySelector<HTMLVideoElement>('[data-testid="preview-overlay-0"]')
     const first = find()
     const at = first!.currentTime
+    Object.assign(window, { at })
     let from = -1, changed = false
     const look = () => {
       const media = find()
       if (media !== first) changed = true
-      const there = media !== null && media.readyState >= 2 && !media.seeking && Math.abs(media.currentTime - at) < 0.1
+      const there = media !== null && media.readyState >= 2 && !media.seeking && media.currentTime > 0.5
       if (!there && from < 0) from = performance.now()
       if (there && from >= 0) { Object.assign(window, { away: (performance.now() - from).toFixed(0) }); return }
       Object.assign(window, { away: from < 0 ? `none${changed ? ' new' : ''}` : 'still' })
@@ -41,5 +42,16 @@ for (const volume of ['1', '2']) test(`away v${volume}`, async ({ page }) => {
   })
   await chooseEffect(page, row, 'Speed segment')
   await page.waitForTimeout(1500)
-  console.log(`A ${test.info().project.name} v${volume} away ${await page.evaluate(() => (window as { away?: string }).away)}`)
+  const state = () => page.evaluate(() => {
+    const media = document.querySelector<HTMLVideoElement>('[data-testid="preview-overlay-0"]')!
+    return `at ${media.currentTime.toFixed(2)} was ${(window as { at?: number }).at!.toFixed(2)} ready ${media.readyState} seeking ${media.seeking} sequence ${document.querySelector<HTMLInputElement>('input[aria-label="Seek within sequence"]')!.value} error ${media.error?.code}`
+  })
+  const paused = await state()
+  const slider = page.getByRole('slider', { name: 'Seek within sequence' })
+  const now = await slider.inputValue()
+  await slider.fill('0.2')
+  await slider.fill(now)
+  await page.waitForTimeout(700)
+  const sought = await state()
+  console.log(`A ${test.info().project.name} v${volume} away ${await page.evaluate(() => (window as { away?: string }).away)} | ${paused} | sought again: ${sought}`)
 })
