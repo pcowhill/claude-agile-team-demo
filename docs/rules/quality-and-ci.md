@@ -223,10 +223,22 @@ worse than no test, because it manufactures false confidence.
   the fix** (#779). Some session containers have no Playwright Firefox, and
   the harness may forbid installing one. A fix written blind and judged by
   its PR's CI is the guess #598's criteria rule out. Instead:
-  1. Dispatch `ci.yml` with the tests to run as its `playwright` input
-     (#1391; the command is in `development.md`, "Pull Requests"). It takes
-     any arguments of `npx playwright test`, `-g` and `--workers` included,
-     and its jobs are named `Chosen tests (Firefox 1/5)` and so on. When
+  1. Dispatch `ci.yml` with the tests to run as its `playwright` input and
+     `firefox` as its `browser` (#1391, #1621):
+
+     ```sh
+     gh api -X POST repos/pcowhill/claude-agile-team-demo/actions/workflows/ci.yml/dispatches \
+       -f ref=<branch> -f 'inputs[browser]=firefox' \
+       -f 'inputs[playwright]=e2e/export-gif.spec.ts --retries=0 --repeat-each=10'
+     ```
+
+     `playwright` takes any arguments of `npx playwright test`, `-g` and
+     `--workers` included, and the jobs are named
+     `Chosen tests (Firefox 1/5)` and so on. Without `browser`, Chromium's
+     four jobs run too. Leave it out only when Chromium's answer is wanted
+     as well: GitHub runs about twenty of our jobs at a time, and the
+     others, a PR's own CI included, wait. No dispatched run of chosen
+     tests builds, lints or runs the unit tests. When
      the measurement needs code of its own, such as a spec that logs the
      geometry or timing in question, push that to the session's own branch
      and dispatch there. Otherwise dispatch on `main`, with no branch; a
@@ -242,7 +254,7 @@ worse than no test, because it manufactures false confidence.
 
   ```sh
   gh api -X POST repos/pcowhill/claude-agile-team-demo/actions/workflows/ci.yml/dispatches \
-    -f ref=<branch> -f 'inputs[playwright]=--shard=1/5'
+    -f ref=<branch> -f 'inputs[browser]=firefox' -f 'inputs[playwright]=--shard=1/5'
   ```
 
   The shard is the one in the failed job's name, here `(Firefox 1/5)`.
@@ -257,7 +269,8 @@ worse than no test, because it manufactures false confidence.
   ```
 
   Each of the 5 Firefox jobs then runs that part of the suite, so one
-  run is five tries; a Chromium shard, such as `2/4`, gets four. It takes
+  run is five tries; a Chromium shard, such as `2/4`, dispatched with
+  `chromium` as the `browser`, gets four. It takes
   as long as the suite, about 11 minutes, and a test that passes on retry
   leaves its job green, so read the logs. Leave `--project` out, in
   this and any dispatch: each job adds its own, and one in the arguments
