@@ -96,8 +96,8 @@ export async function captureTrimFrames(url: string, times: number[]): Promise<(
         // then gets the previous seek's frame, so a frame repeats its left
         // neighbour (#1131, #1015's shape): 41 of 4560 frames under load,
         // measured in local Chromium. Armed before the seek, as #276
-        // requires; it is bounded, and immediate in Firefox, which needs
-        // none (#1568).
+        // requires; it is bounded, and immediate without
+        // requestVideoFrameCallback.
         const presented = armPresentedFrame(video, time)
         const seeked = settle(video, 'seeked', SEEK_TIMEOUT_MS)
         video.currentTime = time

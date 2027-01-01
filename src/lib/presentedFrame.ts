@@ -20,9 +20,6 @@ const SOUGHT_FRAME_TOLERANCE = 0.1
 /** Rounding slack ahead of the sought time — well under a frame at 60 fps. */
 const SOUGHT_FRAME_LEAD = 0.005
 
-/** Whether the element is Firefox's. `mozCaptureStream` is its marker, as in `mediaGain.ts`. */
-const isFirefoxs = (element: HTMLMediaElement) => 'mozCaptureStream' in element
-
 /**
  * Arms a wait for the element's next PRESENTED frame (#276). `seeked` and
  * `loadeddata` fire when the seek/load completes, which is before the frame
@@ -40,13 +37,6 @@ const isFirefoxs = (element: HTMLMediaElement) => 'mozCaptureStream' in element
  * `requestVideoFrameCallback` the awaiter resolves immediately — exactly
  * the pre-#276 behavior.
  *
- * So it does in Firefox, which is never asked for the callback (#1568).
- * Where a page draws on every frame, as the Preview does over a redaction,
- * and videos were let go that had been asked, Firefox now and then ran no
- * animation frame any more: the page stood until it was loaded again, after
- * 8 to 76 saved frames. A page with nothing of this app does it too. And
- * there is nothing to wait for there (`saysItsPicture`, below).
- *
  * With `soughtTime` (#465), a callback for the frame *at* that time settles
  * the wait even while `seeking` still reads true. Chromium can run the
  * sought frame's callback before the seek algorithm has cleared `seeking`;
@@ -62,7 +52,7 @@ export const armPresentedFrame = (
   element: HTMLVideoElement,
   soughtTime?: number,
 ): (() => Promise<void>) => {
-  if (typeof element.requestVideoFrameCallback !== 'function' || isFirefoxs(element)) {
+  if (typeof element.requestVideoFrameCallback !== 'function') {
     return () => Promise.resolve()
   }
   let presented = false
@@ -99,10 +89,11 @@ export const armPresentedFrame = (
 /**
  * Whether the browser says which picture an element shows. Firefox does not,
  * and need not be waited for: it had the new picture on at every one of 7200
- * seeks and in 4000 exports (#1513, CI run 51690391398).
+ * seeks and in 4000 exports (#1513, CI run 51690391398). `mozCaptureStream`
+ * is its marker, as in `mediaGain.ts`.
  */
 const saysItsPicture = (element: HTMLMediaElement): element is HTMLVideoElement =>
-  element instanceof HTMLVideoElement && typeof VideoFrame !== 'undefined' && !isFirefoxs(element)
+  element instanceof HTMLVideoElement && typeof VideoFrame !== 'undefined' && !('mozCaptureStream' in element)
 
 /** The time (seconds) of the picture the element shows, as the browser says it, or null when it shows none. */
 const pictureTime = (element: HTMLVideoElement): number | null => {
