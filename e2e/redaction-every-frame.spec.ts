@@ -728,10 +728,6 @@ test('a redaction covers a picture that Firefox shows before its own time, in th
     // Longer than a picture takes to come on.
     await page.waitForTimeout(600)
     expect(await colours(await page.getByTestId('preview-frame').screenshot()), `the Preview at ${time} s`).toEqual([colour, colour])
-    if (time !== 2.25) continue
-    const savedPromise = page.waitForEvent('download')
-    await chooseFromFrameMenu(page, 'preview-save-frame')
-    expect(await colours(await readFile(await (await savedPromise).path())), `a saved frame at ${time} s`).toEqual([colour, colour])
   }
 
   /** Of frames in which none may be blue, how many are uncovered. */
@@ -769,6 +765,12 @@ test('a redaction covers a picture that Firefox shows before its own time, in th
     expect(noBlue(played[layer], `the ${layer} in the Preview`), `uncovered: the ${layer} in the Preview`).toBeGreaterThan(5)
     expect(noBlue(of(whole), `the ${layer} in the file`), `uncovered: the ${layer} in the file`).toBeGreaterThan(5)
   }
+  // Last: after a saved frame, Firefox can stop drawing the page (#1568).
+  await page.getByRole('slider', { name: 'Seek within sequence' }).fill('0')
+  await page.getByRole('slider', { name: 'Seek within sequence' }).fill('1.05')
+  const savedPromise = page.waitForEvent('download')
+  await chooseFromFrameMenu(page, 'preview-save-frame')
+  expect(await colours(await readFile(await (await savedPromise).path())), 'a saved frame at 2.25 s').toEqual([early, early])
 })
 
 test('a redaction that ends before a picture that is never shown covers the one before it for as long as it is on (#1509)', async ({
