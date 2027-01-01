@@ -4,11 +4,13 @@ import { changeRate } from './changeRate'
 
 /** When the next picture of the file begins, or null if the file does not say. */
 let next: number | null = 3
+/** The same, where that goes by the time it is asked about. */
+let nextAfter: ((time: number) => number) | null = null
 /** What the file takes to be read. */
 let readTakes = 0
 vi.mock('./pictureTime', () => ({
   loadPictureTimes: () => readTakes === 0 ? Promise.resolve() : new Promise<void>((done) => setTimeout(done, readTakes)),
-  nextPictureAfter: () => next,
+  nextPictureAfter: (_: string, time: number) => nextAfter?.(time) ?? next,
 }))
 
 /** An element that notes each rate it is set to, and each seek. */
@@ -31,6 +33,7 @@ describe('changeRate (#1511)', () => {
   beforeEach(() => {
     vi.useFakeTimers()
     next = 3
+    nextAfter = null
     readTakes = 0
   })
   afterEach(() => vi.useRealTimers())
@@ -76,6 +79,11 @@ describe('changeRate (#1511)', () => {
     next = 2.23
     expect(await change({})).toEqual(['8x'])
     expect(await change({ hasSound: false })).toEqual(['8x'])
+    // 0.029 s late, as at 30 pictures a second, and 0.044.
+    next = 2.233
+    expect(await change({})).toEqual(['8x'])
+    next = 2.25
+    expect(await change({})).toEqual(['8x', '0x', '8x'])
     // 0.175 s late: a moment at 0 is worth that, and a seek is not.
     next = 2.4
     expect(await change({})).toEqual(['8x', '0x', '8x'])
@@ -83,6 +91,24 @@ describe('changeRate (#1511)', () => {
     next = null
     expect(await change({})).toEqual(['8x'])
     expect(await change({ hasSound: false })).toEqual(['8x'])
+  })
+
+  it('goes by where the element is between the steps of Firefox’s clock', async () => {
+    vi.resetModules()
+    vi.stubGlobal('HTMLMediaElement', class { mozCaptureStream() {} })
+    const { changeRate: inFirefox } = await import('./changeRate')
+    // Ten pictures a second. The clock says 2.88 s still, and the element is at 2.91.
+    nextAfter = (time) => Math.floor(time * 10 + 1) / 10
+    const { target, set } = element({ time: 2.88 })
+    for (let frame = 0; frame < 3; frame++) {
+      inFirefox(target, 1)
+      vi.advanceTimersByTime(10)
+    }
+    inFirefox(target, 8)
+    await vi.runAllTimersAsync()
+    vi.unstubAllGlobals()
+    // The picture after that is at 3 s, so 0.079 s late. The one at 2.9 s would not be.
+    expect(set).toEqual(['8x', '0x', '8x'])
   })
 
   it('goes on from where a clip without sound should be when its file took a while to read', async () => {

@@ -38,13 +38,17 @@ for (const { what, clips = 1, pauses = 0, speed = 1 } of [
         ...Array.from({ length: pauses }, (_, index) => ({ id: `${index}`, entryId: '0', kind: 'pause', at: 0.4 * (index + 1), hold: 0.3 })),
         ...(speed === 1 ? [] : [0.3, 1.2, 2.1, 3]).map((start) => ({ id: `${start}`, entryId: '0', kind: 'speed', start, end: start + (speed < 1 ? 0.3 : 0.6), factor: speed })),
       ]
-      // Each change of a playing clip's speed.
+      // Each change of a playing clip's speed. Where it goes up, Firefox's
+      // stands at 0 for a moment and goes on at the same one (`changeRate`).
       const speeds: number[] = []
+      let beforeStanding = 1
       const rate = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'playbackRate')!
       Object.defineProperty(HTMLVideoElement.prototype, 'playbackRate', {
         ...rate,
         set(this: HTMLVideoElement, to: number) {
-          if (!this.paused && to !== this.playbackRate) speeds.push(to)
+          const now = this.playbackRate || beforeStanding
+          if (to === 0) beforeStanding = now
+          else if (!this.paused && to !== now) speeds.push(to)
           rate.set!.call(this, to)
         },
       })

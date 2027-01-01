@@ -483,10 +483,11 @@ for (const { name, end, at, what } of [
   })
 }
 
-for (const { name, end, where } of [
+for (const { name, end, from = 2.2, where } of [
   { name: ONE, end: 2.2, where: 'from its end on (#1508)' },
   // Firefox left the green picture on past 3 s, where the next one begins (#1511).
   { name: ONE_SOUND, end: 3, where: 'from 0.8 s before its end on, with sound (#1511)' },
+  { name: ONE_SOUND, end: 3, from: 2.95, where: 'from 0.05 s before its end on, with sound (#1511)' },
 ]) {
   test(`a redaction covers the last picture of a clip and of an overlay that play at 8× ${where}`, async ({ page, browserName }) => {
     test.setTimeout(120_000)
@@ -496,11 +497,11 @@ for (const { name, end, where } of [
     for (const position of [`${name} at position 1`, overlay]) {
       await chooseEffect(page, position, 'Speed segment')
       await setField(page, `Speed segment 1 end of ${position} in seconds`, 3.1)
-      await setField(page, `Speed segment 1 start of ${position} in seconds`, 1)
+      await setField(page, `Speed segment 1 start of ${position} in seconds`, Number((from - 1.2).toFixed(2)))
       await setField(page, `Speed segment 1 factor of ${position}`, 8)
     }
-    // 1 s at 1×, and 2.1 s at 8×: 0.1 s of it is the green picture.
-    await expect(page.getByTestId('timeline-total')).toHaveText('0:01')
+    // 1 s at 1×, and 2.1 s at 8×: 0.1 s of it is the green picture. Or 1.75 s and 1.35 s, of which 0.006 s is.
+    await expect(page.getByTestId('timeline-total')).toHaveText(from === 2.2 ? '0:01' : '0:02')
     const downloadPromise = page.waitForEvent('download')
     await page.getByRole('button', { name: 'Export Project…' }).click()
     await page.getByRole('button', { name: 'Export', exact: true }).click()

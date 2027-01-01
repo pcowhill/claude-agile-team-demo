@@ -1,5 +1,6 @@
 import { playsSound } from './mediaGain'
 import { loadPictureTimes, nextPictureAfter } from './pictureTime'
+import { createSteadyClock } from './steadyClock'
 
 /** What is changed of a media element, and read of it. */
 export interface RateTarget {
@@ -18,15 +19,27 @@ export interface RateTarget {
  */
 const STANDS_MS = 20
 
-/** How much later (seconds) than it should a picture has to come on for that to be worth it. */
-const WORTH_STANDING = 0.05
+/**
+ * How much later (seconds) than it should a picture has to come on for that to
+ * be worth it. One that came 0.038 or 0.044 s late showed what a redaction
+ * that ended before it hides in 16 of 75 exports, and one that came 0.026 s
+ * late in none of 50 (CI run 53081721561). A clip of 30 pictures a second that
+ * goes up from 1x never gets there, not even at 16x.
+ */
+const WORTH_STANDING = 0.032
 /** The same for a seek: most take less (`e2e/holdSeeks.ts`, #1607). */
 const WORTH_A_SEEK = 0.25
 
 /**
- * Sets the rate of an element that may be playing, which is at `at` in its
- * source as far as the caller knows. For a caller that sees to the rate on
- * every frame: `playbackRate` can be 0 for a moment after this.
+ * Where an element is between the steps of Firefox's clock. By `currentTime`,
+ * up to 0.04 s old, the next picture could be the one that is on already.
+ */
+const clock = createSteadyClock()
+
+/**
+ * Sets the rate of an element that may be playing. To be called on every
+ * frame that it plays, also where the rate stays: that tells where the element
+ * is, and `playbackRate` can be 0 for a moment after this.
  *
  * Firefox has planned when the next picture comes on, and does not plan anew
  * when the rate goes up. So the picture on show stays for as long as it would
@@ -42,12 +55,12 @@ const WORTH_A_SEEK = 0.25
  *   longer by as much.
  *
  * Each halts the element, so it is done only where the picture would come
- * late enough, which the file says. With 30 pictures a second it never does from
- * 1x on, but it can where the clip was slower before.
+ * late enough, which the file says.
  * It is not done where the rate goes down, and the next picture can then flash
  * up too early (#1605).
  */
-export function changeRate(element: RateTarget, rate: number, at = element.currentTime): void {
+export function changeRate(element: RateTarget, rate: number): void {
+  const at = clock(element)
   const before = element.playbackRate ?? 1
   if (before === rate) return
   const isPlanned = 'mozCaptureStream' in element && !element.paused && !element.seeking

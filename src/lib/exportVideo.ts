@@ -4709,9 +4709,7 @@ export async function exportTimeline(
             finished = frame.action.kind === 'finished'
             switch (frame.action.kind) {
               case 'play':
-                if (primary.playbackRate !== frame.action.rate) {
-                  changeRate(primary, frame.action.rate, clock(primary))
-                }
+                changeRate(primary, frame.action.rate)
                 // A handover can land exactly on a plateau's end, leaving the
                 // element frozen there — playing is always right outside a hold.
                 if (primary.paused) playReplay(primary).catch(() => {})
