@@ -103,7 +103,9 @@ async function exportAhead(page: Page, kind: Kind, end: End, over?: 'own fade' |
       files,
       kind,
       duration: FILE_ENDS,
-      outPoint: end === 'trimmed' ? 2 : FILE_ENDS,
+      // With a voice over it, what is trimmed away begins with 500 Hz too, or a
+      // few milliseconds of it would be taken for the voice's end.
+      outPoint: end === 'untrimmed' ? FILE_ENDS : over === 'voice' ? 1.9 : 2,
       plays: over === 'voice' ? PLAYS_UNDER_VOICE : PLAYS,
       over,
     },
@@ -134,8 +136,7 @@ for (const kind of ['a track', 'an overlay'] as const) {
   test(`${kind} that is ahead of the video stays down until the voice that lowers it is over (#1546)`, async ({ page }) => {
     const { tones } = await exportAhead(page, kind, 'trimmed', 'voice')
     const first = tones.high.findIndex((level) => level > 0.5)
-    // Within 0.6 s: a few milliseconds of what is trimmed from the other, of 2600 Hz too, can come later.
-    const last = tones.high.slice(0, first + 300).findLastIndex((level) => level > 0.5)
+    const last = tones.high.findLastIndex((level) => level > 0.5)
     expect((last - first) * 0.002, 'seconds of the voice').toBeGreaterThan(0.35)
     // Exactly 0.25, the duck level, all through the voice. It is read from 0.04 s
     // within each end, as the two can be a frame or two apart in the file, and
