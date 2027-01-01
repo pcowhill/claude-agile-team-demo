@@ -304,6 +304,7 @@ const seenSince = (page: Page) =>
 
 /** Plays from the start to the end, and returns what `watch` read. */
 async function played(page: Page): Promise<Seen[]> {
+  await seekTo(page, 0.05)
   await seekTo(page, 0)
   await seenSince(page)
   await page.getByRole('button', { name: 'Play preview' }).click()
@@ -427,6 +428,7 @@ for (const [what, timeline] of [
     await open(page, timeline)
     await watch(page)
     const seen = await played(page)
+    for (const layer of ['preview-overlay-card-0', 'preview-overlay-card-1', 'preview-overlay-card-3']) console.log(`PROBE ${layer} ${seen.filter((f) => f.layer === layer).slice(0, 9).map((f) => `${f.time}${f.clock.replace(',', '')} ${f.r}/${f.g}/${f.b}`).join(' | ')}`)
     expect(found(seen, isGreen)).toEqual({})
     expect(seen.filter(isRed).length).toBeGreaterThan(20)
     expect(seen.filter(isBlue).length).toBeGreaterThan(10)
