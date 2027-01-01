@@ -36,7 +36,13 @@ for (const { file, what, joins, before, after, ats } of GROUPS) {
       return btoa(binary)
     }, { video, joins, before, after, ats, shown })
     const scan = await scanExportedFrames(page, Buffer.from(base64, 'base64'), { whole: { x: 0.3, y: 0.3, width: 0.4, height: 0.4 } }, 1 / 60)
-    const first = scan.frames.findIndex(({ bands: { whole: { r, g, b } } }, index) => index > 3 && r + g + b < 60)
-    console.log(`MEASURED ${browserName} early ${what}: black for ${(scan.duration - scan.frames[first].time).toFixed(2)}`)
+    const runs: number[][] = []
+    scan.frames.forEach(({ time, bands: { whole: { r, g, b } } }, index) => {
+      if (index < 4 || r + g + b >= 60) return
+      const last = runs.at(-1)
+      if (last !== undefined && time - last[1] < 0.03) last[1] = time
+      else runs.push([time, time])
+    })
+    console.log(`MEASURED ${browserName} early ${what}: black at the end for ${(scan.duration - runs.at(-1)![0]).toFixed(2)}, before for ${runs.slice(0, -1).map(([from, to]) => `${(to - from + 1 / 60).toFixed(2)}@-${(scan.duration - from).toFixed(2)}`).join(' ')}`)
   })
 }
