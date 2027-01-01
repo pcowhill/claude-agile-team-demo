@@ -4522,9 +4522,10 @@ export async function exportTimeline(
         else stoodBy.set(element, element.currentTime)
         stop(element)
         if (twin !== null) syncAudioTwin(element, twin)
-        // The track after it plays for what is left of the time, if that is worth a start.
+        // The track after it plays for what is left of the time, however little:
+        // the wait may be over any moment, and the music then plays on.
         const now = performance.now()
-        const next = isDone && until - now > 2000 / frameRate ? goOn() : null
+        const next = isDone && now < until ? goOn() : null
         if (next !== null) stops.push(withStop(ofTrack(next.track, next.element), now))
       }
       for (const { twin, setGain, element } of stops) {
