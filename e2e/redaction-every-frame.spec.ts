@@ -47,7 +47,7 @@ const ONE = 'one-a-second.webm'
  * `drawbox=$B:color=red,drawbox=$B:color=lime:enable='gt(t,1.7)',drawbox=$B:color=blue:enable='gt(t,2.2)',select='(not(mod(n,9))+not(mod(n,31)))*not(eq(n,63))'`
  * and B `x=iw/4:y=ih/4:w=iw/2:h=ih/2:t=fill`.
  */
-const HIDDEN = 'hidden-picture.webm'
+const HIDDEN = 'hidden-picture-sound.webm'
 /**
  * The same pictures, with a tone: Firefox's clock then goes on while a picture
  * stands, and not from one picture to the next. Made from that file with
@@ -678,7 +678,7 @@ for (const file of ['still being read', 'one that cannot be read'] as const) {
   })
 }
 
-test('a redaction covers a picture that Firefox shows before its own time, in the Preview, a saved frame and an export (#1509)', async ({
+test('a redaction covers a picture that Firefox shows before its own time, in the Preview, a saved frame and an export (#1509) on the file with sound', async ({
   page, browserName,
 }) => {
   test.setTimeout(180_000)
@@ -770,7 +770,7 @@ test('a redaction covers a picture that Firefox shows before its own time, in th
   }
 })
 
-test('a redaction that ends before a picture that is never shown covers the one before it for as long as it is on (#1509)', async ({
+test('a redaction that ends before a picture that is never shown covers the one before it for as long as it is on (#1509) on the file with sound', async ({
   page,
 }) => {
   test.setTimeout(120_000)
