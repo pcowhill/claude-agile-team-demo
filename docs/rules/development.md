@@ -254,14 +254,15 @@ does. Do not write ADRs for trivial or easily reversed choices.
   something on a media element, the grep is for that property too:
 
   ```sh
-  git grep -l playbackRate -- e2e
+  SPECS=$(git grep -l playbackRate -- e2e | tr '\n' ' ')
   gh api -X POST repos/pcowhill/claude-agile-team-demo/actions/workflows/ci.yml/dispatches \
-    -f ref=<branch> -f 'inputs[browser]=firefox' \
-    -f 'inputs[playwright]=e2e/export-clock.spec.ts e2e/preview-remap.spec.ts --retries=0'
+    -f ref=<branch> -f 'inputs[browser]=firefox' -f "inputs[playwright]=$SPECS --retries=0"
   ```
 
   The dispatch takes every spec that the grep names, not a choice among
-  them, and the PR body gives the grep, the run's link and the counts. The
+  them: six on `ee9e0f0`, which took 8 to 11 minutes
+  ([run 53140197127](https://github.com/pcowhill/claude-agile-team-demo/actions/runs/53140197127)).
+  The PR body gives the grep, the run's link and the counts. The
   run in Chromium stays as above, and shows that Chromium is unchanged. Six
   of the ten PRs before 2027-01-01 were of this kind. #1608 is the worked
   example. It changed how `playbackRate` is set, in Firefox. Its author
