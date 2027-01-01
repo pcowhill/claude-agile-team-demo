@@ -26,14 +26,15 @@ const FILES = [
 ] as const
 
 const [TRIM_IN, TRIM_OUT, FASTER_FROM, FACTOR] = [1.2, 4.3, 2.2, 8]
-/** How long the picture from 2 s stays on once the clip speeds up. It was 0.8 s. */
-const STAYS = (3 - FASTER_FROM) / FACTOR
 /**
- * Both browsers can be later with a picture in the Preview than in a file:
- * Chromium by 0.2 s (#1528), and Firefox's clock takes up to 0.2 s to go
- * faster where the clip is heard.
+ * How long (seconds) the picture from 2 s may stay on once the clip speeds up.
+ * It is due to for 0.1, and did for 0.8 and more. Both browsers are later with
+ * the next one in the Preview than in a file: Chromium by 0.2 s (#1528), and
+ * Firefox by up to 0.3 s where the clip is heard, whose clock takes that long
+ * to go faster (CI run 53074992006).
  */
 const AT_MOST = 0.5
+/** How long the file lasts by the numbers, 1.263 s. Firefox's was 1.31 to 1.51 s in that run, and 1.83 s and more before. */
 const LASTS = FASTER_FROM - TRIM_IN + (TRIM_OUT - FASTER_FROM) / FACTOR
 
 async function setField(page: Page, name: string, value: number) {
@@ -82,9 +83,7 @@ function greenStays(seen: readonly Seen[], where: string): number {
 }
 
 for (const { kind, name } of FILES) {
-  test(`a clip and an overlay ${kind} go on to their next picture on time where they speed up, in an export and in the Preview (#1511)`, async ({
-    page, browserName,
-  }) => {
+  test(`a clip and an overlay ${kind} go on to their next picture on time where they speed up, in an export and in the Preview (#1511)`, async ({ page }) => {
     test.setTimeout(90_000)
     await page.goto('./')
     await page.getByTestId('clip-file-input').setInputFiles([
@@ -122,11 +121,9 @@ for (const { kind, name } of FILES) {
       [`${layer} in the file`, inFile(layer)],
       [`${layer} in the Preview`, greenStays(seen[layer], `${layer} in the Preview`)],
     ]))
-    const measured = Object.entries(stays).map(([where, seconds]) => `${where} ${seconds.toFixed(3)}`).join(', ')
-    console.log(`MEASURED ${browserName} ${kind}: ${measured} (due ${STAYS.toFixed(3)}), file ${scan.duration.toFixed(3)} (due ${LASTS.toFixed(3)})`)
     for (const [where, seconds] of Object.entries(stays)) {
       expect(seconds, `how long the green picture of the ${where} stays`).toBeLessThan(AT_MOST)
     }
-    expect(scan.duration, 'how long the file lasts').toBeLessThan(name === 'one-a-second.webm' ? 1.4 : 1.6)
+    expect(scan.duration, 'how long the file lasts').toBeLessThan(LASTS + 0.3)
   })
 }

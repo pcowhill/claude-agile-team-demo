@@ -20,7 +20,7 @@ const STANDS_MS = 20
 
 /** How much later (seconds) than it should a picture has to come on for that to be worth it. */
 const WORTH_STANDING = 0.05
-/** The same for a seek: most take less (`e2e/holdSeeks.ts`). */
+/** The same for a seek: most take less (`e2e/holdSeeks.ts`, #1607). */
 const WORTH_A_SEEK = 0.25
 
 /**
@@ -43,6 +43,8 @@ const WORTH_A_SEEK = 0.25
  *
  * Each halts the element, so it is done only where the picture would come
  * late enough, which the file says. With 30 pictures a second it never does.
+ * It is not done where the rate goes down, and the next picture can then flash
+ * up too early (#1605).
  */
 export function changeRate(element: RateTarget, rate: number, at = element.currentTime): void {
   const before = element.playbackRate ?? 1
