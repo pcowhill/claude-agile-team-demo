@@ -12,10 +12,11 @@ export interface RateTarget {
 
 /**
  * For how long (ms) a rate of 0 has Firefox plan anew. At 0 ms, one task of
- * the page, it did not in 3 of 180 times. At 5, 10, 20 and 40 ms it always
- * did, in 180 each (CI run 53073443211).
+ * the page, it did not in 3 of 180 times, and at 5 to 40 ms it always did, in
+ * 180 each (CI run 53073443211). In an export, with more for it to do, 10 ms
+ * was too short in 1 of 60 (CI run 53074379656).
  */
-const STANDS_MS = 10
+const STANDS_MS = 20
 
 /** How much later (seconds) than it should a picture has to come on for that to be worth it. */
 const WORTH_STANDING = 0.05
