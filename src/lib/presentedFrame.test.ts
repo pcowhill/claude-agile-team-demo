@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { readUrlPictureTimes } from './filePictureTimes'
-import { firstPicture, nextPicture, readDuePictures, whenShown } from './presentedFrame'
+import { armPresentedFrame, firstPicture, nextPicture, readDuePictures, whenShown } from './presentedFrame'
 
 /** When each file's pictures begin, or null where that cannot be read. */
 const readTimes = vi.fn<typeof readUrlPictureTimes>()
@@ -168,6 +168,17 @@ describe('the waits for a picture that a load or a seek brings on (#1461, #1513)
     await lasts(firstPicture(element))
     await lasts(nextPicture(element, 2.4)())
     expect(asked).not.toHaveBeenCalled()
+  })
+
+  it('never asks Firefox for a frame callback, after which it can stop drawing the page (#1568)', async () => {
+    const asked = vi.fn()
+    const firefox = Object.assign(video(), { requestVideoFrameCallback: asked, mozCaptureStream: () => {} })
+    expect(await lasts(armPresentedFrame(firefox, 2.4)())).toBe(0)
+    expect(asked).not.toHaveBeenCalled()
+    // Chromium is asked, and waited for.
+    const chromium = Object.assign(video(), { requestVideoFrameCallback: asked })
+    expect(await lasts(armPresentedFrame(chromium, 2.4)())).toBe(300)
+    expect(asked).toHaveBeenCalledTimes(1)
   })
 
   it('waits for nothing in a hidden tab, in Firefox, or for an audio element', async () => {

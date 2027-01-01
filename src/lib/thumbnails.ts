@@ -132,7 +132,7 @@ export async function captureVideoThumbnail(url: string, atTime: number): Promis
             // (#1015, #276's shape): a capture at 1 s got the 0 s picture in
             // 11 of 960 captures under load, and in 0 of 960 with this wait.
             // Armed before the seek, as #276 requires; it is bounded, and
-            // immediate without requestVideoFrameCallback.
+            // immediate in Firefox, which needs none (#1568).
             const presented = armPresentedFrame(video, atTime)
             video.addEventListener('seeked', () => void presented().then(draw), { once: true })
             video.currentTime = atTime
