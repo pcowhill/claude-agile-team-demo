@@ -570,6 +570,63 @@ for (const { name, sound } of [{ name: ONE, sound: 'without sound' }, { name: ON
   }
 }
 
+// A clip that a transition brings in, and that takes longer to seek than it lasts, is played on to its place at 1× and
+// goes on from there at its own speed. Firefox then let its next picture come when it would have at 1×.
+for (const { goes, parts, outPoint, hides } of [
+  // Blue came 0.7 s of the file early, just before its region: of ten such clips with sound, six showed it.
+  { goes: 'slower', parts: [[0, 0.6, 0.25]], outPoint: 2.5, hides: 'the blue that comes next' },
+  // Green stayed for some 0.4 s after its region had ended.
+  { goes: 'faster', parts: [[0, 0.175, 0.25], [0.175, 2.2, 4]], outPoint: 4.1, hides: 'the green on show' },
+] as const) {
+  for (const { name, sound } of [{ name: ONE, sound: 'without sound' }, { name: ONE_SOUND, sound: 'with sound' }]) {
+    test(`a redaction covers ${hides} where a clip ${sound} lands late in a transition and goes on ${goes} (#1616)`, async ({ page }) => {
+      test.setTimeout(120_000)
+      await page.goto('./')
+      const video = (await readFile(join('e2e', 'fixtures', name))).toString('base64')
+      await holdSeeks(page, 1200)
+      const { base64, rates } = await page.evaluate(async ({ video, parts, outPoint, goes }) => {
+        const { exportTimeline } = (await import(
+          /* @vite-ignore */ new URL('src/lib/exportVideo.ts', document.baseURI).href
+        )) as typeof import('../src/lib/exportVideo')
+        const url = URL.createObjectURL(
+          new Blob([Uint8Array.from(atob(video), (char) => char.charCodeAt(0))], { type: 'video/webm' }))
+        const clip = (id: string, inPoint: number, outPoint: number) =>
+          ({ id, clipId: 'c', name: 'clip', url, kind: 'video', duration: 5, inPoint, outPoint })
+        const [start, end] = goes === 'slower' ? [3, 5] : [2, 3]
+        const redactions = [{ id: 'r', left: 0, top: 0, width: 1, height: 1, start, end, style: 'solid', color: '#000000' }]
+        // Three times over, as it did not go wrong every time.
+        const times = [0, 1, 2]
+        const rates: number[] = []
+        const rate = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'playbackRate')!
+        Object.defineProperty(HTMLVideoElement.prototype, 'playbackRate', {
+          ...rate,
+          set(this: HTMLVideoElement, to: number) {
+            if (!this.paused && to !== 0 && to !== rates.at(-1)) rates.push(to)
+            rate.set!.call(this, to)
+          },
+        })
+        const blob = await exportTimeline({
+          entries: times.flatMap((time) => [clip(`a${time}`, 0.1, 0.95), { ...clip(`b${time}`, 1.9, outPoint), redactions }]),
+          transitions: times.map((time) => ({ id: `t${time}`, beforeId: `a${time}`, afterId: `b${time}`, type: 'crossfade', duration: 0.8 })),
+          remaps: times.flatMap((time) => parts.map(([start, end, factor]) =>
+            ({ id: `${time} ${start}`, entryId: `b${time}`, kind: 'speed', start, end, factor }))),
+        } as unknown as Parameters<typeof exportTimeline>[0])
+        let binary = ''
+        for (const byte of new Uint8Array(await blob.arrayBuffer())) binary += String.fromCharCode(byte)
+        return { base64: btoa(binary), rates }
+      }, { video, parts, outPoint, goes })
+      // It was played on to its place.
+      expect(rates.filter((rate) => rate === 1).length, `the speeds: ${rates.join(' ')}`).toBeGreaterThanOrEqual(3)
+      const { frames } = await scanExportedFrames(page, Buffer.from(base64, 'base64'), { whole: { x: 0.3, y: 0.3, width: 0.4, height: 0.4 } }, 1 / 60)
+      const colours = frames.map(({ time, bands: { whole } }) => ({ time, ...whole }))
+      const [hidden, shown] = goes === 'slower' ? (['b', 'g'] as const) : (['g', 'b'] as const)
+      console.log(`MEASURED ${goes} ${sound}: hidden ${colours.filter((c) => c[hidden] > 40).length} [${colours.filter((c) => c[hidden] > 40).map((c) => c.time.toFixed(2)).join(' ')}] shown ${colours.filter((c) => c[shown] > 120).length} lasts ${frames.at(-1)?.time.toFixed(2)} rates ${rates.join(' ')}`)
+      expect(colours.filter((colour) => colour[hidden] > 40), hides).toEqual([])
+      expect(colours.filter((colour) => colour[shown] > 120).length, 'what is not hidden').toBeGreaterThan(20)
+    })
+  }
+}
+
 /** The mean colour of the middle of a PNG, off the Preview's rounded border. */
 async function middle(page: Page, png: Buffer): Promise<BandAverage> {
   return await page.evaluate(async (base64) => {
