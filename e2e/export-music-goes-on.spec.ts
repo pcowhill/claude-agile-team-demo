@@ -130,9 +130,10 @@ for (const [join_, name, pieces, as = 'tracks'] of [
   test(`${what} ahead after a ${join_} goes on without a hole, ${name} (${as === 'tracks' ? '#1636' : '#1642'})`, async ({ page }) => {
     const { heard, holes } = await exportPieces(page, join_, pieces, as)
     // A wait of over 0.25 s has all sound stand for its rest, split or not
-    // (#1594). The cut's is as long in 1 of 100 exports in Firefox, which is
-    // after 0.65 s of the tone, and not where it goes on in the next piece.
-    const atSplits = holes.filter(({ after }) => pieces.some(({ from }) => Math.abs(after - from) < 0.06))
+    // (#1594). The cut's is as long in 1 or 2 of 100 exports in Firefox, and the
+    // sound then stands after 0.62 to 0.65 s of the tone. A hole at a split
+    // comes 0.03 s after it at most.
+    const atSplits = holes.filter(({ after }) => pieces.some(({ from }) => Math.abs(after - from) < 0.045))
     // Exactly 0. The next track is started at a frame of the video, and the
     // browser takes some milliseconds to start it: 0.04 s at most in 450 exports
     // in CI. Without the fix it is 0.10 s and more.
