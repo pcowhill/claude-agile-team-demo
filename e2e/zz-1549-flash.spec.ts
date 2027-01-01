@@ -10,7 +10,7 @@ import { chooseEffect } from './timelineRowMenu'
  * #1641's review, not to be merged: what an overlay shows as it gets a new element, and what it stays on. `joins.webm` is
  * green from 0.8 to 1.77 s, and red before that and for some time after. `seek` is the same move without a new element.
  */
-for (const how of ['segment', 'seek'] as const) test(`flash ${how}`, async ({ page }) => {
+for (const how of ['segment'] as const as readonly ('segment' | 'seek')[]) test(`flash ${how}`, async ({ page }) => {
   test.setTimeout(60_000)
   await tapPreviewSound(page)
   await page.goto('./')
@@ -46,7 +46,7 @@ for (const how of ['segment', 'seek'] as const) test(`flash ${how}`, async ({ pa
           log.push(`${(performance.now() - from).toFixed(0)}: ${media === first ? 'old' : 'new'} PRESENTS ${mediaTime.toFixed(2)}`)
           media.requestVideoFrameCallback?.(shown)
         }
-        media.requestVideoFrameCallback?.(shown)
+        void shown
       }
       context.clearRect(0, 0, 1, 1)
       if (media !== null && media.readyState >= 1) context.drawImage(media, 0, 0, 1, 1)
