@@ -66,7 +66,7 @@ for (const kind of ['overlays', 'fast', 'slow', 'both'] as const) for (const [ms
     const holes: string[] = []
     for (let n = first; n < last; n++) if (r[n] < 0.3) { const from = n; while (r[n] < 0.3) n++; holes.push(`${(from / 100).toFixed(2)}+${((n - from) / 100).toFixed(2)}`) }
     console.log(`S ${info.project.name} ${kind} ${join_} ${ms} ${split} heard ${(r.filter((level) => level > 0.5).length / 100).toFixed(2)} holes ${holes.join(' ') || '-'}`)
-    if (holes.some((hole) => Number(hole.split('+')[1]) > 0.05)) console.log(`TR ${info.title} ${holes.join(' ')}\n${said.join('\n')}`)
+    if (holes.some((hole) => Number(hole.split('+')[1]) > 0.05) || (split !== 'short' && r.filter((level) => level > 0.5).length < 175)) console.log(`LEVELS ${r.map((level) => (level > 0.5 ? '#' : '.')).join('')}`), console.log(`TR ${info.title} ${holes.join(' ')}\n${said.join('\n')}`)
     expect(r.length).toBeGreaterThan(0)
   })
 }
