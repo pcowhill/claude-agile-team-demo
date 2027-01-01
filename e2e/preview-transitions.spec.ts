@@ -1,5 +1,9 @@
+import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
+import { holdSeeks } from './holdSeeks'
 import { dragDivider, TIMELINE_DIVIDER } from './panelDividers'
+import { tonesWav } from './previewSound'
 import { ADD_SLATE, chooseFromAddMenu } from './timelineMenu'
 
 type Page = import('@playwright/test').Page
@@ -693,6 +697,75 @@ test('the scroll pin resets the box that actually moves the preview, so a scroll
     expect(Math.abs(after[channel] - before[channel]), `${channel} after the pin`).toBeLessThan(2)
   }
 })
+
+/**
+ * At the end of a transition the clip that came in becomes the sequence's
+ * clock (#1553). It stands a little behind its place, and the playhead went
+ * back by as much, and all that is placed on the timeline with it: by 0.05 s in
+ * every play in Chromium, and by 0.7 s where a seek takes 1.3 s.
+ */
+for (const seek of [0, 1300]) {
+  test(`the playhead does not go back at the end of a transition${seek === 0 ? '' : ' to a clip that is slow to seek'} (#1553)`, async ({ page }) => {
+    test.setTimeout(60_000)
+    const name = 'trim-colours.webm'
+    await page.goto('./')
+    await page.getByTestId('clip-file-input').setInputFiles([
+      { name, mimeType: 'video/webm', buffer: await readFile(join('e2e', 'fixtures', name)) },
+      { name: 'music.wav', mimeType: 'audio/wav', buffer: tonesWav([440], 0.2, 3) },
+    ])
+    for (const position of [1, 2]) {
+      await page.getByRole('button', { name: `Add ${name} to timeline` }).click()
+      for (const [field, value] of [['out', '2.2'], ['in', '0.2']]) {
+        const input = page.getByRole('spinbutton', { name: `Trim ${field} point of ${name} at position ${position} in seconds`, exact: true })
+        await input.fill(value)
+        await input.blur()
+      }
+    }
+    await page.getByRole('button', { name: 'Add music.wav to timeline' }).click()
+    await page.getByRole('button', { name: 'Add transition between position 1 and 2' }).click()
+    await expect(page.getByTestId('timeline-total')).toHaveText('0:03')
+    if (seek > 0) await holdSeeks(page, seek)
+
+    await page.evaluate(() => {
+      const slider = document.querySelector<HTMLInputElement>('input[aria-label="Seek within sequence"]')!
+      const music = document.querySelector('audio')!
+      const seen = { times: [] as number[], sought: [] as { at: number; what: string }[], music: [] as number[] }
+      Object.assign(window, { seen })
+      // Each time that an element is sought while it plays, and where the playhead was.
+      const time = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime')!
+      Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', {
+        ...time,
+        set(this: HTMLMediaElement, to: number) {
+          if (!this.paused) seen.sought.push({ at: Number(slider.value), what: `<${this.localName}> from ${this.currentTime.toFixed(2)} to ${to.toFixed(2)}` })
+          time.set!.call(this, to)
+        },
+      })
+      const look = () => {
+        const at = Number(slider.value)
+        seen.times.push(at)
+        // Some way on, where the music is at the playhead again, and not near its end.
+        if (at > 2.2 && at < 2.6) seen.music.push(music.paused ? Infinity : Math.abs(music.currentTime - at))
+        if (at < 2.9) requestAnimationFrame(look)
+      }
+      look()
+    })
+    await page.getByRole('button', { name: 'Play preview' }).click()
+    const position = page.getByRole('slider', { name: 'Seek within sequence' })
+    await expect.poll(async () => Number(await position.inputValue()), { timeout: 20_000 }).toBeGreaterThanOrEqual(2.9)
+    const { times, sought, music } = await page.evaluate(
+      () => (window as unknown as { seen: { times: number[]; sought: { at: number; what: string }[]; music: number[] } }).seen)
+    const back = Math.max(...times.map((at, index) => (index === 0 ? 0 : times[index - 1] - at)))
+    expect(back, 'seconds that the playhead goes back').toBe(0)
+    // Nor is the clip sought for it from the transition's end on, at 2 s. Nor
+    // is the music where the clip has far to catch up: it stands meanwhile.
+    // Elsewhere it may be: a page that is held up as the play begins can have
+    // it 0.2 s ahead already, and 0.25 s is as far as it may stray.
+    const since = sought.filter(({ at, what }) => at >= 2 && (seek > 0 || what.startsWith('<video>')))
+    expect(since, 'what was sought while it played').toEqual([])
+    expect(music.length).toBeGreaterThan(0)
+    expect(Math.max(...music), 'seconds between the music and the playhead').toBeLessThan(0.35)
+  })
+}
 
 test('seeking into each other slide direction renders the mid-effect transform (#62)', async ({
   page,
