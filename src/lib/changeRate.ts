@@ -42,7 +42,8 @@ const WORTH_A_SEEK = 0.25
  *   longer by as much.
  *
  * Each halts the element, so it is done only where the picture would come
- * late enough, which the file says. With 30 pictures a second it never does.
+ * late enough, which the file says. With 30 pictures a second it never does from
+ * 1x on, but it can where the clip was slower before.
  * It is not done where the rate goes down, and the next picture can then flash
  * up too early (#1605).
  */
