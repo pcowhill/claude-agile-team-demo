@@ -74,7 +74,7 @@ async function levelsIn(page: Page, media: Buffer, hum: number, starts: number[]
   )
 }
 
-type StoredElement = { cleanUpHz?: number }
+type StoredElement = { cleanUpHz?: number; remaps?: { id: string; kind: string; start: number; end: number; factor: number }[] }
 type StoredTimeline = { entries: StoredElement[]; audioTracks: StoredElement[]; videoOverlays: StoredElement[] }
 
 /** Saves the project with its media, lets `change` edit the stored timeline, and opens the result. */
@@ -209,6 +209,8 @@ test('a clip is cleaned up only while it plays, across a cut and a transition (#
 for (const [what, add, testId, lane] of [
   ['an audio track', slateOverVoice, 'preview-audio-0', 'audioTracks'],
   ['a video overlay', slateUnderTalk, 'preview-overlay-0', 'videoOverlays'],
+  // Another element carries its sound in Firefox (#1549), from the start on.
+  ['a video overlay with a speed segment', slateUnderTalk, 'preview-overlay-0', 'videoOverlays'],
 ] as const) {
   test(`the preview plays the same filters on ${what} (#1417, #1428)`, async ({ page, browserName }) => {
     test.setTimeout(60_000)
@@ -231,6 +233,9 @@ for (const [what, add, testId, lane] of [
 
     await reopenWith(page, (timeline) => {
       timeline[lane][0].cleanUpHz = 50
+      if (what === 'a video overlay with a speed segment') {
+        timeline[lane][0].remaps = [{ id: 'fast', kind: 'speed', start: 4, end: 5, factor: 2 }]
+      }
     })
     await play.click()
     await expect.poll(playing).toBe(true)

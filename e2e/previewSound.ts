@@ -143,12 +143,14 @@ export async function tapPreviewSound(page: Page): Promise<void> {
     const connect = AudioNode.prototype.connect as (this: AudioNode, target: AudioNode) => AudioNode
     const heard = window as { heardPreview?: AnalyserNode }
     AudioNode.prototype.connect = function (this: AudioNode, target: AudioNode) {
-      if (target instanceof AudioDestinationNode && heard.heardPreview === undefined) {
-        const analyser = this.context.createAnalyser()
-        analyser.fftSize = 32768
-        analyser.smoothingTimeConstant = 0
-        heard.heardPreview = analyser
-        connect.call(this, analyser)
+      if (target instanceof AudioDestinationNode) {
+        if (heard.heardPreview === undefined) {
+          heard.heardPreview = this.context.createAnalyser()
+          heard.heardPreview.fftSize = 32768
+          heard.heardPreview.smoothingTimeConstant = 0
+        }
+        // Each element that is routed has a way of its own to the speakers.
+        if (heard.heardPreview.context === this.context) connect.call(this, heard.heardPreview)
       }
       return connect.call(this, target)
     } as typeof AudioNode.prototype.connect
