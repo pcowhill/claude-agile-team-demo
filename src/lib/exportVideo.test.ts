@@ -4648,7 +4648,7 @@ describe('a tick past the end draws the last moment before it (#1457)', () => {
     // is none until the seek is over. A recording with few key frames seeks
     // this slowly, 0.4 s.
     vi.stubGlobal('VideoFrame', undefined)
-    readTimes.mockResolvedValue([{ shown: Array.from({ length: 180 }, (_, index) => index / 30), hidden: [] }])
+    readTimes.mockResolvedValue([Array.from({ length: 180 }, (_, index) => index / 30)])
     const seeker = (now: () => number) => {
       const element = fakeClip(now, 0.4)
       const { get, set } = Object.getOwnPropertyDescriptor(element, 'currentTime')!
