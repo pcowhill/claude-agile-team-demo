@@ -2717,17 +2717,24 @@ export function PreviewPlayer({
   )
 
   /**
-   * Has every overlay show its frame at a sequence position, paused, as the
-   * sync above does for a seek. Its sound is left to that: nothing is heard
-   * before the next play. The same function until the next edit, as the effect
-   * that calls it needs: without an overlay, `videoOverlays` is new each time.
+   * Has every overlay that is on at a sequence position show its frame there,
+   * paused, as the sync above does for a seek. Its sound is left to that:
+   * nothing is heard before the next play. The same function until the next
+   * edit, as the effect that calls it needs: without an overlay,
+   * `videoOverlays` is new each time.
+   *
+   * One that is not on is left alone. Cued to its start while it is hidden, it
+   * begins to play in Firefox with a picture from later in its file, before a
+   * redaction that starts there is on. With all of them cued here, every play
+   * of a project just opened showed one (#1640).
    */
   const cueVideoOverlays = useCallback(
     (sequenceTime: number) => {
       for (const overlay of videoOverlaysOf(timeline)) {
         const element = overlayRefs.current.get(overlay.id)
         if (isImageOverlay(overlay) || !element) continue
-        const { sourceTime } = videoOverlayPlaybackAt(overlay, sequenceTime)
+        const { shouldPlay, sourceTime } = videoOverlayPlaybackAt(overlay, sequenceTime)
+        if (!shouldPlay) continue
         standOverlay(overlay, element, insideEnd(sourceTime, overlay), HOLD_SEEK_EPSILON)
         const twin = previewTwinOf(element)
         if (twin !== undefined) syncAudioTwin(element, twin)
