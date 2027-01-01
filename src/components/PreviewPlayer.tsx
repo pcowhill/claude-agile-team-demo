@@ -3239,8 +3239,7 @@ export function PreviewPlayer({
           syncVideoOverlays(time, true)
           holdRef.current = null
           lastRelSourceRef.current = incoming.currentTime - next.inPoint
-          const plain = playedRate(1)
-          if (incoming.playbackRate !== plain) incoming.playbackRate = plain
+          changeRate(incoming, playedRate(1))
         } else {
           // A remapped incoming entry (or an overlap shorter than a frame,
           // where engagement raced the out-point): land on the geometric
