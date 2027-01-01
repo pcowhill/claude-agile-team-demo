@@ -27,7 +27,7 @@ import { chooseEffect } from './timelineRowMenu'
  * them to trim away. What is trimmed away is red, with a tone of 2600 Hz.
  * What is kept has green only, a step more in each stretch, and a tone of its
  * own. A stretch's tone begins 0.1 s before its picture and ends 0.15 s after
- * it, as Firefox stops a sound up to 0.11 s late anywhere (#1546).
+ * it, as Firefox could stop a sound up to 0.11 s late (#1546).
  *
  *   green='60*between(N,24,53)+120*between(N,78,113)+180*between(N,138,188)+240*between(N,213,290)'
  *   tone='500*between(t,0.7,1.95)+900*between(t,2.5,3.95)+1300*between(t,4.5,6.45)+1700*between(t,7,9.85)'
@@ -201,7 +201,7 @@ for (const { kind, name, heard } of FILES) {
         expect.soft(furthestBack(green), `green in each frame: ${green.map(Math.round).join(' ')}`).toBeLessThan(6)
         // Exactly 0, but for that codec.
         expect.soft(Math.max(...red), `red in each frame, the parts trimmed away: ${red.map(Math.round).join(' ')}`).toBeLessThan(10)
-        // Exactly 0. In Firefox a clip's sound stops up to 0.11 s late (#1546) and
+        // Exactly 0. In Firefox a clip's sound could stop up to 0.11 s late (#1546) and
         // can be a little ahead of it, which the file's own tones hide 0.15 s of.
         expect.soft(trimmed, 'seconds of the tone that is trimmed away').toBe(0)
         for (const [index, seconds] of clips.entries()) {

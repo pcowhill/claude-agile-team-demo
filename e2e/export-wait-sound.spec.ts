@@ -163,11 +163,11 @@ for (const [where, transition, segment] of [
       expect(longest(heard), name).toBeLessThan(STEP + 0.1)
     }
     const spoken = voice.filter((at) => at === 0).length * 0.01
-    // 1.95 s, and up to 0.04 s for the windows. Firefox stops a track up to
-    // 0.1 s late anywhere, with nothing to wait for too (measured for #1543).
-    // One that stopped only for being ahead would be on to 2.15 s.
+    // 1.95 s, up to 0.04 s for the windows, and up to 0.03 s by which a track
+    // is stopped late (#1546). One that stopped only for being ahead would be
+    // on to 2.15 s.
     expect(spoken).toBeGreaterThan(1.85)
-    expect(spoken).toBeLessThan(2.1)
+    expect(spoken).toBeLessThan(2.05)
   })
 }
 
@@ -209,7 +209,7 @@ test('at ordinary cuts with a speed segment in the video, no muted part is heard
   await setField(page, `Speed segment 1 start of ${row} in seconds`, '0.6')
   const [heard] = await heardIn(page, await exportFile(page), [OVERLAY])
   // The muted part ends with step 8 and begins 0.2 s before step 6, as Firefox
-  // stops a sound up to some 0.1 s late anywhere (#1546). The others are from 10 on.
+  // could stop a clip's sound up to some 0.1 s late (#1546). The others are from 10 on.
   const steps = order(heard)
   expect([...new Set(steps)].slice(0, 5)).toEqual([0, 1, 2, 3, 4])
   expect(heard.filter((step) => step >= 6 && step <= 8)).toEqual([])

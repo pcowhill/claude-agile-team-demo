@@ -4355,6 +4355,39 @@ export async function exportTimeline(
   const standByTimer = recordedTracks.length + overlayReplays.length > 0 ? createWorkerTimer() : null
   /** Where the tracks and overlays that a wait has stopped stand, in source seconds. */
   const stoodBy = new Map<HTMLMediaElement, number>()
+  /** The tracks, the overlays and their twins that have played to their Out points, before the video came there. */
+  const playedOut = new Set<HTMLMediaElement>()
+
+  /** Stops an element where it stands. */
+  const stop = (element: HTMLMediaElement) => {
+    leaveStep(element)
+    // An overlay without sound needs the seek in Firefox (see `holdAt`).
+    if (capturedRateHonoured || playsSound(element)) element.pause()
+    else holdAt(element, element.currentTime)
+  }
+
+  /**
+   * Whether an element has played to `end`, its Out point, and stops it once it
+   * has (#1546). It can be up to `AUDIO_DRIFT_EPSILON` ahead of the video, and
+   * stopped only when that had passed the end, it was heard for as much longer.
+   * So it goes by its own clock, and then has nothing more to play. With
+   * nothing trimmed from its end there is nothing to keep out of the file: it
+   * plays to its last sound, and is not started again for what the video has
+   * left of it. In a Pause it stands anyway, and plays on after.
+   */
+  const hasPlayedOut = (element: HTMLMediaElement, end: number, due: { shouldPlay: boolean; holding?: boolean }) => {
+    if (!due.shouldPlay || due.holding === true) {
+      playedOut.delete(element)
+      return false
+    }
+    if (playedOut.has(element)) return true
+    if (!element.ended) {
+      if (element.paused || element.seeking || end >= element.duration || clock(element) < end) return false
+      stop(element)
+    }
+    playedOut.add(element)
+    return true
+  }
 
   /**
    * Called as the export begins to wait for a clip, with the picture standing
@@ -4372,19 +4405,19 @@ export async function exportTimeline(
     ].filter(({ element }) => !element.paused)
     const from = performance.now()
     const stops = playing
-      .map((replay) => ({
-        ...replay,
-        at: from + 1000 * Math.min(AUDIO_DRIFT_EPSILON, (replay.end - replay.element.currentTime) / (replay.element.playbackRate || 1)),
-      }))
+      .map((replay) => {
+        const { element, end } = replay
+        const left = end >= element.duration ? Infinity : (end - clock(element, from)) / (element.playbackRate || 1)
+        return { ...replay, endsHere: left <= AUDIO_DRIFT_EPSILON, at: from + 1000 * Math.min(left, AUDIO_DRIFT_EPSILON) }
+      })
       .sort((a, b) => a.at - b.at)
     const stopDue = () => {
       while (stops.length > 0 && stops[0].at <= performance.now()) {
-        const { element, twin } = stops.shift()!
-        leaveStep(element)
-        stoodBy.set(element, element.currentTime)
-        // An overlay without sound needs the seek in Firefox (see `holdAt`).
-        if (capturedRateHonoured || playsSound(element)) element.pause()
-        else holdAt(element, element.currentTime)
+        const { element, twin, endsHere } = stops.shift()!
+        // With its Out point reached, it has no rest to give when the video goes on.
+        if (endsHere) playedOut.add(element)
+        else stoodBy.set(element, element.currentTime)
+        stop(element)
         if (twin !== null) syncAudioTwin(element, twin)
       }
       // The clock may have gone on since: the timer takes a negative delay as none.
@@ -4874,7 +4907,8 @@ export async function exportTimeline(
           // back, and gain applies every frame. Sequence-anchored like the
           // audio tracks below, so pause holds and remaps never move them.
           for (const { overlay, element } of overlayReplays) {
-            if (standsBy(element, videoOverlayPlaybackAt(overlay, sequenceTime))) continue
+            const due = videoOverlayPlaybackAt(overlay, sequenceTime)
+            if (hasPlayedOut(element, overlay.outPoint, due) || standsBy(element, due)) continue
             syncOverlayReplay(overlay, element, sequenceTime, mixFactor)
           }
           // A still's layer time is its clock read above (inPoint + output
@@ -4899,7 +4933,8 @@ export async function exportTimeline(
           // nothing before its first tick: the tracks start here (#908).
           beginWindow()
           for (const recorded of recordedTracks) {
-            if (standsBy(recorded.element, audioTrackPlaybackAt(recorded.track, sequenceTime))) continue
+            const due = audioTrackPlaybackAt(recorded.track, sequenceTime)
+            if (hasPlayedOut(recorded.element, recorded.track.outPoint, due) || standsBy(recorded.element, due)) continue
             syncTrackReplay(
               recorded.track,
               recorded.element,
@@ -4913,7 +4948,10 @@ export async function exportTimeline(
           syncTwins()
           // And the overlays' twins (#700), after their replays' sync above.
           recordedOverlayTwins.forEach((twin, i) => {
-            if (twin !== null) syncAudioTwin(overlayReplays[i].element, twin)
+            if (twin === null) return
+            const { overlay, element } = overlayReplays[i]
+            // It can be ahead of its replay, as that can be of the video.
+            if (!hasPlayedOut(twin, overlay.outPoint, videoOverlayPlaybackAt(overlay, sequenceTime))) syncAudioTwin(element, twin)
           })
           // What stands now and will play: a clip in a Pause, and the overlays
           // and the tracks. Each has a twin where that carries its sound.
