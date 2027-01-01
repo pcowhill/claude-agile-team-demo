@@ -5150,6 +5150,7 @@ export async function exportTimeline(
           beginWindow()
           for (const recorded of recordedTracks) {
             const due = trackDue(recorded.track, recorded.element, sequenceTime)
+            console.log(`T1642 track ${recordedTracks.indexOf(recorded)} t=${performance.now().toFixed(0)} at=${sequenceTime.toFixed(3)} el=${recorded.element.currentTime.toFixed(3)} clock=${clock(recorded.element).toFixed(3)} due=${due.sourceTime.toFixed(3)} ${due.shouldPlay ? 'due' : ''} ${recorded.element.paused ? 'p' : 'P'}${recorded.element.seeking ? 'S' : ''} rs${recorded.element.readyState} out=${playedOut.has(recorded.element)} by=${stoodBy.get(recorded.element)}`)
             const hadPlayedOut = playedOut.has(recorded.element)
             if (hasPlayedOut(recorded.element, recorded.track.outPoint, due)) {
               // Only as it ends: after a wait in which it did, the next starts with the video.
