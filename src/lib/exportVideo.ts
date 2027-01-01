@@ -4043,22 +4043,13 @@ export async function exportTimeline(
   const windowEnd = range?.end ?? total
   const startCue = range === null ? { index: 0, outputInto: 0 } : exportRangeCue(timeline, windowStart)
 
-  /**
-   * Cues the clip of entry `index` to where it stands `outputInto` seconds into
-   * the entry, and its sound too, where a twin carries that.
-   */
+  /** Cues the clip of entry `index` to where it stands `outputInto` seconds into the entry, and returns that. */
   const cueEntry = async (element: HTMLVideoElement, index: number, outputInto: number, patient = false) => {
     const entry = entries[index]
     const { relSource } = initialRemapReplay(effectiveDuration(entry), remapsForEntry(timeline, entry.id), outputInto)
     const due = insideEnd(entry.inPoint + relSource, entry)
     await cueTo(element, entry.url, due, patient)
-    // Not sooner: until the clip has loaded, `syncAudioTwin` gives the twin
-    // the file from before.
-    const twin = recordedTwins[replays.indexOf(element)]
-    if (twin !== undefined) {
-      if (twin.src !== entry.url) twin.src = entry.url
-      twin.currentTime = due
-    }
+    return due
   }
 
   const urlDims = new Map<string, SourceDimensions>()
@@ -4123,7 +4114,14 @@ export async function exportTimeline(
     // ran, the file opened on a still, silent picture for as long as the clip
     // took to seek. Last, so that it has stood for no longer than it must.
     throwIfAborted()
-    if (!isStillEntry(entries[startCue.index])) await cueEntry(replays[0], startCue.index, startCue.outputInto)
+    const opening = entries[startCue.index]
+    if (!isStillEntry(opening)) {
+      const due = await cueEntry(replays[0], startCue.index, startCue.outputInto)
+      // Its sound too, where a twin carries it. That is a help and no more: the
+      // twin is brought in step as it plays.
+      if (recordedTwins.length > 0) await settlesWithin(cueTo(recordedTwins[0], opening.url, due), CURRENT_DATA_TIMEOUT_MS)
+      throwIfAborted()
+    }
   } catch (error) {
     await releaseAll()
     throw error
@@ -4443,7 +4441,17 @@ export async function exportTimeline(
    * where one took 0.1 s the music beside the clips was ahead by a quarter of
    * a second every few cuts.
    */
-  const cueAhead = (element: HTMLVideoElement, index: number) => cueEntry(element, index, 0, true)
+  const cueAhead = async (element: HTMLVideoElement, index: number) => {
+    const { url } = entries[index]
+    const due = await cueEntry(element, index, 0, true)
+    // Its sound stands there too, where a twin carries it. Not sooner: until
+    // the clip has loaded, `syncAudioTwin` gives the twin the file from before.
+    const twin = recordedTwins[replays.indexOf(element)]
+    if (twin !== undefined) {
+      if (twin.src !== url) twin.src = url
+      twin.currentTime = due
+    }
+  }
 
   /** Resolves once `isSo` says so, asked as often as a frame is drawn. Rejects as `waitForEvent` does. */
   const until = async (element: HTMLMediaElement, isSo: () => boolean) => {
