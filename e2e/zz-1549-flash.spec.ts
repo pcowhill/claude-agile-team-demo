@@ -26,10 +26,8 @@ for (const how of ['segment', 'seek'] as const) test(`flash ${how}`, async ({ pa
   const slider = page.getByRole('slider', { name: 'Seek within sequence' })
   await page.getByRole('button', { name: 'Play preview' }).click()
   const overlay = page.getByTestId('preview-overlay-0')
-  await expect.poll(() => overlay.evaluate((media: HTMLMediaElement) => media.currentTime)).toBeGreaterThan(0.3)
+  await expect.poll(() => overlay.evaluate((media: HTMLMediaElement) => media.currentTime)).toBeGreaterThan(1.9)
   await page.getByRole('button', { name: 'Pause preview' }).click()
-  await slider.fill('2.4')
-  await page.waitForTimeout(700)
   await page.evaluate(() => {
     const find = () => document.querySelector<HTMLVideoElement>('[data-testid="preview-overlay-0"]')
     const first = find()
