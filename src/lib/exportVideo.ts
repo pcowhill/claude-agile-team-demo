@@ -4546,6 +4546,7 @@ export async function exportTimeline(
    */
   const standBy = (sequenceTime: number) => {
     const from = performance.now()
+    console.log(`T1642 wait begins at=${sequenceTime.toFixed(3)} t=${from.toFixed(0)}`)
     const until = from + 1000 * AUDIO_DRIFT_EPSILON
     interface Replay {
       element: HTMLMediaElement
@@ -4594,6 +4595,7 @@ export async function exportTimeline(
         const [{ element, twin, endsHere, goOn }] = stops.splice(i, 1)
         // With its Out point reached, it has no rest to give when the video goes on.
         const isDone = endsHere || element.ended
+        console.log(`T1642 stop in wait after=${(performance.now() - from).toFixed(0)} done=${isDone} at=${element.currentTime.toFixed(3)}`)
         if (isDone) playedOut.add(element)
         else stoodBy.set(element, element.currentTime)
         stop(element)
@@ -4628,6 +4630,7 @@ export async function exportTimeline(
     if (plays && due.sourceTime < stands) return true
     stoodBy.delete(element)
     if (!plays || element.ended || due.sourceTime - stands > AUDIO_DRIFT_EPSILON) return false
+    console.log(`T1642 goes on after wait t=${performance.now().toFixed(0)} due=${due.sourceTime.toFixed(3)}`)
     element.play().catch(() => {})
     return true
   }
