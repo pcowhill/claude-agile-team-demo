@@ -11,61 +11,68 @@ export interface RateTarget {
 }
 
 /**
- * How much later (seconds) than it should a picture has to come on for a seek
- * to be worth it: most seeks take less (`e2e/holdSeeks.ts`).
+ * For how long (ms) a rate of 0 has Firefox plan anew. At 0 ms, one task of
+ * the page, it did not in 3 of 180 times. At 5, 10, 20 and 40 ms it always
+ * did, in 180 each (CI run 53073443211).
  */
+const STANDS_MS = 10
+
+/** How much later (seconds) than it should a picture has to come on for that to be worth it. */
+const WORTH_STANDING = 0.05
+/** The same for a seek: most take less (`e2e/holdSeeks.ts`). */
 const WORTH_A_SEEK = 0.25
 
 /**
  * Sets the rate of an element that may be playing, which is at `at` in its
- * source as far as the caller knows.
+ * source as far as the caller knows. For a caller that sees to the rate on
+ * every frame: `playbackRate` can be 0 for a moment after this.
  *
  * Firefox has planned when the next picture comes on, and does not plan anew
  * when the rate goes up. So the picture on show stays for as long as it would
  * have at the rate before (#1511). Measured with a picture a second, going
  * from 1x to 8x (CI runs 53071178674 and 53071732152): the next one came on
- * after 0.8 s, not 0.1. Two things have Firefox plan anew, each in one kind of
- * file only, and both with the next picture on time:
+ * after 0.8 s, not 0.1. Two things have it plan anew, and the next picture
+ * then comes on time:
  *
- * - **With sound**: a rate of 0 for one task of the page. It costs nothing. A
- *   seek would too, but halted the element for up to 1.9 s where it is heard.
- * - **Without**: a seek to where the element is. That takes as long as a seek
- *   does, so it is made only where the picture would come much too late. When
- *   it comes, the file says.
+ * - **With sound**: a rate of 0 for a moment. A seek would too, but halted an
+ *   element that is heard for up to 1.9 s.
+ * - **Without**: only a seek, to where the element is. Until its next picture
+ *   is on, such an element's clock stands as well, so an export came out
+ *   longer by as much.
  *
- * Until its next picture is on, a silent element's clock stands as well, so
- * an export came out longer by as much.
+ * Each halts the element, so it is done only where the picture would come
+ * late enough, which the file says. With 30 pictures a second it never does.
  */
 export function changeRate(element: RateTarget, rate: number, at = element.currentTime): void {
   const before = element.playbackRate ?? 1
   if (before === rate) return
-  element.playbackRate = rate
   const isPlanned = 'mozCaptureStream' in element && !element.paused && !element.seeking
-  // At 0 it is between the two steps of `planAnew`, and this is the second one.
-  if (!isPlanned || rate < before || before === 0) return
-  // Not at once: what else the caller sets by this element's rate in this
-  // frame, as the sound of its twin, goes by the new one.
-  if (playsSound(element as unknown as HTMLMediaElement)) queueMicrotask(() => planAnew(element, rate))
-  else void seekIfLate(element, before, rate, at)
+  // `planAnew` has it at 0, and sets it itself.
+  if (isPlanned && before === 0) return
+  element.playbackRate = rate
+  if (isPlanned && rate > before) void planAnew(element, before, rate, at)
 }
 
-function planAnew(element: RateTarget, rate: number): void {
-  if (element.playbackRate !== rate || element.paused) return
-  element.playbackRate = 0
-  setTimeout(() => {
-    if (element.playbackRate === 0) element.playbackRate = rate
-  }, 0)
-}
-
-async function seekIfLate(element: RateTarget, before: number, rate: number, at: number): Promise<void> {
+/**
+ * This goes on once the caller is through with its frame, so what else it sets
+ * by the element's rate there, as the sound of its twin, goes by the new one.
+ */
+async function planAnew(element: RateTarget, before: number, rate: number, at: number): Promise<void> {
   const src = element.currentSrc ?? ''
   const since = performance.now()
-  // A file with few pictures is small, and read in a few milliseconds.
   await loadPictureTimes([src])
   const next = nextPictureAfter(src, at)
   const isSame = element.currentSrc === src && element.playbackRate === rate && !element.paused && !element.seeking
   if (next === null || !isSame) return
   const gone = (performance.now() - since) / 1000
   const late = (next - at) / before - Math.max((next - at) / rate, gone)
-  if (late > WORTH_A_SEEK) element.currentTime = Math.max(element.currentTime, Math.min(next, at + gone * rate))
+  if (playsSound(element as unknown as HTMLMediaElement)) {
+    if (late <= WORTH_STANDING) return
+    element.playbackRate = 0
+    setTimeout(() => {
+      if (element.playbackRate === 0) element.playbackRate = rate
+    }, STANDS_MS)
+  } else if (late > WORTH_A_SEEK) {
+    element.currentTime = Math.max(element.currentTime, Math.min(next, at + gone * rate))
+  }
 }

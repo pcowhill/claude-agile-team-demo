@@ -3334,6 +3334,15 @@ export function overlayChangesRate(overlay: Pick<VideoOverlay, 'remaps'>): boole
   return (overlay.remaps ?? []).some((remap) => remap.kind === 'speed' && remap.factor !== 1)
 }
 
+/** The videos with a speed segment that plays at other than 1×. */
+function changingRateVideoUrls(timeline: TimelineState): Set<string> {
+  const entries = timeline.entries.filter(
+    (entry) => !isStillEntry(entry) && overlayChangesRate({ remaps: remapsForEntry(timeline, entry.id) }),
+  )
+  const overlays = videoOverlaysOf(timeline).filter((overlay) => !isImageOverlay(overlay) && overlayChangesRate(overlay))
+  return new Set([...entries, ...overlays].map(({ url }) => url))
+}
+
 /** The replay element an audio twin follows (#611): its picture and its clock. */
 export interface AudioTwinSource {
   readonly currentSrc: string
@@ -3376,6 +3385,8 @@ export function syncAudioTwin(replay: AudioTwinSource, twin: AudioTwinElement): 
   // are the filters of a cleaned-up sound (#1417).
   setMediaGain(twin, intendedGain(replay), intendedCleanUp(replay))
   const rate = replay.playbackRate
+  // At 0 it stands for a moment (`changeRate`), and its sound plays on.
+  if (rate === 0) return
   if (twin.playbackRate !== rate) twin.playbackRate = rate
   // A replay that seeks says already that it is where it will land, and stands
   // until it does. A twin that played on meanwhile stayed ahead by as long,
@@ -3737,6 +3748,8 @@ export async function exportTimeline(
       signal,
     )
     await unlessAborted(loadPictureTimes(redactedVideoUrls(timeline)), signal)
+    // Firefox needs them where a clip speeds up too (`changeRate`, #1511).
+    if (!capturedElementsHonourPlaybackRate()) await unlessAborted(loadPictureTimes(changingRateVideoUrls(timeline)), signal)
   }
   const boundaries = boundaryTransitions(timeline)
   // At a cut the export waits for the clip's first picture, and for no longer
