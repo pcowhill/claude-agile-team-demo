@@ -513,7 +513,11 @@ for (const { name, end, from = 2.2, where } of [
     await page.getByRole('slider', { name: 'Seek within sequence' }).fill('0')
     const seen = await seenInPreview(page)
     for (const part of ['clip', 'overlay'] as const) {
-      expectNoGreen(scan.frames.map(({ time, bands }) => ({ time, ...bands[part] })), `the ${part}`)
+      const colours = scan.frames.map(({ time, bands }) => ({ time, ...bands[part] }))
+      // In Firefox the clock can stand for most of the 0.16 s that are left, and the region with it (#1610).
+      if (browserName === 'chromium') expectNoGreen(colours, `the ${part}`)
+      expect(colours.filter(({ g }) => g > 40), `green in the ${part}`).toEqual([])
+      expect(colours.filter(({ r }) => r > 120).length, `red in the ${part}`).toBeGreaterThan(20)
       expect(seen[part].filter(({ r }) => r > 120).length, `red in the ${part} in the Preview`).toBeGreaterThan(2)
       // With sound, Firefox's Preview can leave it uncovered for a frame or two at this rate (#1604).
       if (browserName === 'firefox' && name === ONE_SOUND) continue
