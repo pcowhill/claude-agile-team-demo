@@ -457,6 +457,18 @@ describe('the mix factors: ducking and the end fades\' sound (#1234)', () => {
     expect(trackMixFactorAt(voice, mix, 19)).toBe(0.5)
     expect(trackMixFactorAt(music, mix, 19)).toBe(0.5)
   })
+
+  it('has a sound that is ahead fade by its own moment, and duck by the sequence (#1546)', () => {
+    const mix = mixFactors(withSound)
+    // The voice ends at 17, and music that is there already stays down until then.
+    for (const ahead of [0.1, 0.2, 0.25]) {
+      expect(trackMixFactorAt(music, mix, 16.9, 16.9 + ahead)).toBe(DEFAULT_DUCK_LEVEL)
+      expect(mixFactorAt(mix, 16.9, 16.9 + ahead)).toBe(DEFAULT_DUCK_LEVEL)
+    }
+    expect(trackMixFactorAt(music, mix, 19.75, 20)).toBe(0)
+    expect(trackMixFactorAt(voice, mix, 18.75, 19)).toBe(0.5)
+    expect(mixFactorAt(mix, 18.75, 19)).toBe(0.5)
+  })
 })
 
 describe('audio ducking (#241)', () => {

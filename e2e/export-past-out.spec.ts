@@ -7,7 +7,8 @@ import { holdSeeks, seeksHeld } from './holdSeeks'
 /**
  * How long a track and an overlay are heard in an export (#1546): neither past
  * the Out point, where the sound that was trimmed away begins, nor the last of
- * them twice. And its fade-out ends with it. Each is ahead of the video here as it ends, by some 0.15 s: the
+ * them twice. And its fade-out ends with it, and a voice that lowers it is over
+ * before it comes back up. Each is ahead of the video here by some 0.15 s: the
  * second clip's seek takes 0.65 s, and the first is on for 0.5 s only.
  *
  * `tone-changes.webm` has 500 Hz until 2 s, and 2600 Hz from there on:
@@ -22,6 +23,8 @@ const SEEK_MS = 650
 const FILE_ENDS = 5.008
 /** How long each of them plays, in seconds of the video. */
 const PLAYS = 0.7
+/** How long it plays with a voice over it, which comes after the cut. */
+const PLAYS_UNDER_VOICE = 1.7
 
 // The speed segment has the overlay's sound come through a twin in Firefox (#700).
 const KINDS = ['a track', 'an overlay', 'an overlay with a speed segment'] as const
@@ -31,15 +34,16 @@ type End = 'trimmed' | 'untrimmed'
 /**
  * Exports a video in which `kind` is ahead as it ends, and reads for how many
  * seconds each tone is heard, and the level every 10 ms, 1 being the file's.
- * `fade` is 0.5 s long and its own, or the video's, which then ends with it.
+ * `over` is a fade of 0.5 s at its end, its own or the video's, which then ends
+ * with it, or a voice of 2600 Hz that lowers it, 0.9 to 1.4 s into it.
  */
-async function exportAhead(page: Page, kind: Kind, end: End, fade?: 'own' | 'video') {
+async function exportAhead(page: Page, kind: Kind, end: End, over?: 'own fade' | 'video fade' | 'voice') {
   await page.goto('./')
   await holdSeeks(page, SEEK_MS)
   const fixture = async (name: string) => (await readFile(join('e2e', 'fixtures', name))).toString('base64')
   const files = { tones: await fixture('tone-changes.webm'), silent: await fixture('joins-silent.webm') }
   const heard = await page.evaluate(
-    async ({ files, kind, duration, outPoint, plays, fade }) => {
+    async ({ files, kind, duration, outPoint, plays, over }) => {
       const { exportTimeline } = (await import(
         /* @vite-ignore */ new URL('src/lib/exportVideo.ts', document.baseURI).href
       )) as typeof import('../src/lib/exportVideo')
@@ -48,18 +52,22 @@ async function exportAhead(page: Page, kind: Kind, end: End, fade?: 'own' | 'vid
           new Blob([Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))], { type: 'video/webm' }),
         )
       const silent = { clipId: 's', name: 's', url: urlOf(files.silent), kind: 'video', duration: 9.7 }
-      const fadeOut = fade === 'own' ? 0.5 : undefined
+      const fadeOut = over === 'own fade' ? 0.5 : undefined
       const tones = { id: 't', clipId: 't', name: 't', url: urlOf(files.tones), duration, offset: 0.1, outPoint, fadeOut }
+      const voice = { ...tones, id: 'v', offset: 1, inPoint: 2.5, outPoint: 3, duck: true }
       const overlay = { ...tones, kind: 'video', x: 0.5, y: 0.5, width: 0.4, height: 0.4 }
       // Not from its start on: an overlay that starts fast is now and then sought there (#1633).
       const fast = { id: 'f', kind: 'speed', start: 0.2, end: 2 * plays - 0.2, factor: 2 }
       const timeline = {
         entries: [
           { ...silent, id: 'a', inPoint: 0.8, outPoint: 1.3 },
-          { ...silent, id: 'b', inPoint: 5, outPoint: fade === 'video' ? 4.6 + plays : 7 },
+          { ...silent, id: 'b', inPoint: 5, outPoint: over === 'video fade' ? 4.6 + plays : 7 },
         ],
-        ...(fade === 'video' ? { fadeToBlack: { duration: 0.5, withSound: true } } : {}),
-        audioTracks: kind === 'a track' ? [{ ...tones, inPoint: outPoint - plays }] : [],
+        ...(over === 'video fade' ? { fadeToBlack: { duration: 0.5, withSound: true } } : {}),
+        audioTracks: [
+          ...(kind === 'a track' ? [{ ...tones, inPoint: outPoint - plays }] : []),
+          ...(over === 'voice' ? [voice] : []),
+        ],
         videoOverlays: {
           'a track': [],
           'an overlay': [{ ...overlay, inPoint: outPoint - plays }],
@@ -70,27 +78,35 @@ async function exportAhead(page: Page, kind: Kind, end: End, fade?: 'own' | 'vid
       const audio = new AudioContext({ sampleRate: 48000 })
       const samples = (await audio.decodeAudioData(await file.arrayBuffer())).getChannelData(0)
       await audio.close()
-      // For how many seconds `hz` is on: read over 10 ms, every 2 ms.
-      const secondsOf = (hz: number) => {
+      // How loud `hz` is, 1 being the file's: read over 10 ms, every 2 ms.
+      const levelsOf = (hz: number) => {
         const size = 480
         const turn = 2 * Math.cos((2 * Math.PI * hz) / 48000)
-        let on = 0
+        const tone: number[] = []
         for (let at = 0; at + size <= samples.length; at += 96) {
           let one = 0
           let two = 0
           for (let n = at; n < at + size; n++) [one, two] = [samples[n] + turn * one - two, one]
-          const level = (2 * Math.sqrt(Math.max(0, one * one + two * two - turn * one * two))) / size
-          if (level > 0.15) on++
+          tone.push((2 * Math.sqrt(Math.max(0, one * one + two * two - turn * one * two))) / size / 0.3)
         }
-        return on * 0.002
+        return tone
       }
+      const secondsOf = (tone: number[]) => tone.filter((level) => level > 0.5).length * 0.002
+      const [low, high] = [levelsOf(500), levelsOf(2600)]
       const levels = Array.from({ length: Math.floor(samples.length / 480) }, (_, index) => {
         const part = samples.subarray(index * 480, (index + 1) * 480)
         return Math.sqrt((2 * part.reduce((sum, sample) => sum + sample * sample, 0)) / part.length) / 0.3
       })
-      return { low: secondsOf(500), high: secondsOf(2600), levels }
+      return { low: secondsOf(low), high: secondsOf(high), levels, tones: { low, high } }
     },
-    { files, kind, duration: FILE_ENDS, outPoint: end === 'trimmed' ? 2 : FILE_ENDS, plays: PLAYS, fade },
+    {
+      files,
+      kind,
+      duration: FILE_ENDS,
+      outPoint: end === 'trimmed' ? 2 : FILE_ENDS,
+      plays: over === 'voice' ? PLAYS_UNDER_VOICE : PLAYS,
+      over,
+    },
   )
   expect(await seeksHeld(page)).toBeGreaterThan(0)
   return heard
@@ -112,14 +128,33 @@ for (const end of ['trimmed', 'untrimmed'] as const) {
   }
 }
 
+// The voice starts after the wait, in step with the video, so what is ahead must
+// not come back up by its own clock: that is before the voice is over.
+for (const kind of ['a track', 'an overlay'] as const) {
+  test(`${kind} that is ahead of the video stays down until the voice that lowers it is over (#1546)`, async ({ page }) => {
+    const { tones } = await exportAhead(page, kind, 'trimmed', 'voice')
+    const first = tones.high.findIndex((level) => level > 0.5)
+    // Within 0.6 s: a few milliseconds of what is trimmed from the other, of 2600 Hz too, can come later.
+    const last = tones.high.slice(0, first + 300).findLastIndex((level) => level > 0.5)
+    expect((last - first) * 0.002, 'seconds of the voice').toBeGreaterThan(0.35)
+    // Exactly 0.25, the duck level, all through the voice. It is read from 0.04 s
+    // within each end, as the two can be a frame or two apart in the file, and
+    // the level changes by 0.12 in 0.04 s just outside of them. What was ahead
+    // by 0.15 s was at 0.5 to 0.6 there.
+    const during = tones.low.slice(first + 20, last - 20)
+    expect(Math.max(...during), during.filter((_, n) => n % 5 === 0).map((level) => level.toFixed(2)).join(' ')).toBeLessThan(0.4)
+    expect(Math.max(...tones.low), 'how loud it is without the voice').toBeGreaterThan(0.9)
+  })
+}
+
 // Its gain went by the video, so the fade still had 0.15 s to go as the sound
 // ended, and broke off at a third of the volume.
 for (const [kind, end, fade] of [
-  ...KINDS.flatMap((kind) => (['trimmed', 'untrimmed'] as const).map((end) => [kind, end, 'own'] as const)),
-  ['a track', 'trimmed', 'video'],
-  ['an overlay', 'trimmed', 'video'],
+  ...KINDS.flatMap((kind) => (['trimmed', 'untrimmed'] as const).map((end) => [kind, end, 'own fade'] as const)),
+  ['a track', 'trimmed', 'video fade'],
+  ['an overlay', 'trimmed', 'video fade'],
 ] as const) {
-  test(`${fade === 'own' ? 'the fade-out' : 'the fade to black with sound'} over ${kind} that is ahead of the video, its end ${end}, ends in silence (#1546)`, async ({ page }) => {
+  test(`${fade === 'own fade' ? 'the fade-out' : 'the fade to black with sound'} over ${kind} that is ahead of the video, its end ${end}, ends in silence (#1546)`, async ({ page }) => {
     const { levels } = await exportAhead(page, kind, end, fade)
     expect(Math.max(...levels)).toBeGreaterThan(0.9)
     // How loud it is 0.04 to 0.02 s before it is heard for the last time. It is
