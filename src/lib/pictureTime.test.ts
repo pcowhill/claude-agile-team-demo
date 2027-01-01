@@ -11,6 +11,7 @@ let createPictureSpans: (typeof import('./pictureTime'))['createPictureSpans']
 let loadPictureTimes: (typeof import('./pictureTime'))['loadPictureTimes']
 let shownTime: (typeof import('./pictureTime'))['shownTime']
 let isPictureDue: (typeof import('./pictureTime'))['isPictureDue']
+let nextPictureAfter: (typeof import('./pictureTime'))['nextPictureAfter']
 
 /** A <video>'s clock as these read it, set by hand, and the wall clock. */
 let now = 0
@@ -36,7 +37,7 @@ beforeEach(async () => {
   readTimes.mockReset().mockResolvedValue(shown(Array.from({ length: 1000 }, (_, index) => index / 100)))
   // A module of its own for each test: it keeps what it learns of the browser and of files.
   vi.resetModules()
-  ;({ createPictureClock, createPictureSpans, isPictureDue, loadPictureTimes, shownTime } = await import('./pictureTime'))
+  ;({ createPictureClock, createPictureSpans, isPictureDue, loadPictureTimes, nextPictureAfter, shownTime } = await import('./pictureTime'))
 })
 
 afterEach(() => {
@@ -146,6 +147,21 @@ describe('isPictureDue (#1515, #1517)', () => {
     expect(isPictureDue('blob:a', 2, 2.005)).toBeNull()
     await loadPictureTimes(['blob:a'], true)
     expect(isPictureDue('blob:a', 2, 2.005)).toBe(true)
+  })
+})
+
+describe('nextPictureAfter (#1511)', () => {
+  it('says when the next picture that is shown begins, once the file is read', async () => {
+    readTimes.mockResolvedValue([{ shown: [0, 1, 4], hidden: [2] }])
+    expect(nextPictureAfter('blob:a', 0.5)).toBeNull()
+    await loadPictureTimes(['blob:a'])
+    expect([0.5, 1, 3.9, 4].map((time) => nextPictureAfter('blob:a', time))).toEqual([1, 4, 4, null])
+  })
+
+  it('takes the first one of the readings of an MP4', async () => {
+    readTimes.mockResolvedValue(shown([0, 1.1], [0, 1, 2]))
+    await loadPictureTimes(['blob:a'])
+    expect([0.5, 1.5].map((time) => nextPictureAfter('blob:a', time))).toEqual([1, 2])
   })
 })
 
