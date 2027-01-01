@@ -743,8 +743,8 @@ for (const seek of [0, 1300]) {
       const look = () => {
         const at = Number(slider.value)
         seen.times.push(at)
-        // Some way on, where the music is at the playhead again.
-        if (at > 2.2 && at < 2.8) seen.music.push(music.paused ? Infinity : Math.abs(music.currentTime - at))
+        // Some way on, where the music is at the playhead again, and not near its end.
+        if (at > 2.2 && at < 2.6) seen.music.push(music.paused ? Infinity : Math.abs(music.currentTime - at))
         if (at < 2.9) requestAnimationFrame(look)
       }
       look()
