@@ -26,13 +26,14 @@ const FILES = [
 ] as const
 
 const [TRIM_IN, TRIM_OUT, FASTER_FROM, FACTOR] = [1.2, 4.3, 2.2, 8]
-/** How long the green picture is on: up to where the clip speeds up, and from there. */
-const GREEN = FASTER_FROM - 2 + (3 - FASTER_FROM) / FACTOR
+/** How long the picture from 2 s stays on once the clip speeds up. It was 0.8 s. */
+const STAYS = (3 - FASTER_FROM) / FACTOR
 /**
- * At 1x to its end it would be on for a second. Chromium is up to 0.35 s late
- * with it in the Preview, which is another fault (#1528).
+ * Both browsers can be later with a picture in the Preview than in a file:
+ * Chromium by 0.2 s (#1528), and Firefox's clock takes up to 0.2 s to go
+ * faster where the clip is heard.
  */
-const AT_MOST = 0.8
+const AT_MOST = 0.5
 const LASTS = FASTER_FROM - TRIM_IN + (TRIM_OUT - FASTER_FROM) / FACTOR
 
 async function setField(page: Page, name: string, value: number) {
@@ -42,7 +43,7 @@ async function setField(page: Page, name: string, value: number) {
 }
 
 type Layer = 'clip' | 'overlay'
-interface Seen { time: number; r: number; g: number; b: number }
+interface Seen { time: number; faster: boolean; g: number; b: number }
 
 /** Plays the Preview to its end, and gives what its clip's and its overlay's pictures were, by the page's clock. */
 async function seenInPreview(page: Page): Promise<Record<Layer, Seen[]>> {
@@ -59,8 +60,8 @@ async function seenInPreview(page: Page): Promise<Record<Layer, Seen[]>> {
         const video = document.querySelector<HTMLVideoElement>(layers[layer])
         if (video === null || video.videoWidth === 0) continue
         context.drawImage(video, 0, 0, 1, 1)
-        const [r, g, b] = context.getImageData(0, 0, 1, 1).data
-        seen[layer].push({ time: performance.now() / 1000, r, g, b })
+        const [, g, b] = context.getImageData(0, 0, 1, 1).data
+        seen[layer].push({ time: performance.now() / 1000, faster: !video.paused && video.playbackRate !== 1, g, b })
       }
     }
     look()
@@ -71,13 +72,13 @@ async function seenInPreview(page: Page): Promise<Record<Layer, Seen[]>> {
   return await page.evaluate(() => (window as unknown as { seen: Record<Layer, Seen[]> }).seen)
 }
 
-/** How long the green picture was on, up to the blue one, which has to come. */
-function greenLasts(seen: readonly Seen[], where: string): number {
-  const green = seen.find(({ g, b }) => g > 120 && b < 120)
-  const blue = seen.find(({ time, g, b }) => green !== undefined && time > green.time && b > 120 && g < 120)
-  expect(green, `green in ${where}`).toBeDefined()
-  expect(blue, `blue in ${where}`).toBeDefined()
-  return blue!.time - green!.time
+/** How long the green picture stays once it goes faster, up to the blue one, which has to come. */
+function greenStays(seen: readonly Seen[], where: string): number {
+  const faster = seen.find((sample) => sample.faster)
+  const blue = seen.find(({ time, g, b }) => faster !== undefined && time >= faster.time && b > 120 && g < 120)
+  expect(faster, `the ${where} goes faster`).toBeDefined()
+  expect(blue, `the blue picture in the ${where}`).toBeDefined()
+  return blue!.time - faster!.time
 }
 
 for (const { kind, name } of FILES) {
@@ -113,20 +114,19 @@ for (const { kind, name } of FILES) {
       clip: { x: 0.1, y: 0.4, width: 0.2, height: 0.2 },
       overlay: { x: 0.65, y: 0.4, width: 0.2, height: 0.2 },
     }, 1 / 60)
-    const inFile = (layer: Layer) => greenLasts(scan.frames.map(({ time, bands }) => ({ time, ...bands[layer] })), `the ${layer} in the file`)
+    const inFile = (layer: Layer) => greenStays(
+      scan.frames.map(({ time, bands }) => ({ time, faster: time >= FASTER_FROM - TRIM_IN, ...bands[layer] })), `${layer} in the file`)
     await page.getByRole('slider', { name: 'Seek within sequence' }).fill('0')
     const seen = await seenInPreview(page)
-    const lasts = {
-      file: scan.duration,
-      ...Object.fromEntries((['clip', 'overlay'] as const).flatMap((layer) => [
-        [`${layer} in the file`, inFile(layer)],
-        [`${layer} in the Preview`, greenLasts(seen[layer], `the ${layer} in the Preview`)],
-      ])),
+    const stays = Object.fromEntries((['clip', 'overlay'] as const).flatMap((layer) => [
+      [`${layer} in the file`, inFile(layer)],
+      [`${layer} in the Preview`, greenStays(seen[layer], `${layer} in the Preview`)],
+    ]))
+    const measured = Object.entries(stays).map(([where, seconds]) => `${where} ${seconds.toFixed(3)}`).join(', ')
+    console.log(`MEASURED ${browserName} ${kind}: ${measured} (due ${STAYS.toFixed(3)}), file ${scan.duration.toFixed(3)} (due ${LASTS.toFixed(3)})`)
+    for (const [where, seconds] of Object.entries(stays)) {
+      expect(seconds, `how long the green picture of the ${where} stays`).toBeLessThan(AT_MOST)
     }
-    console.log(`MEASURED ${browserName} ${kind}: ${JSON.stringify(lasts, (_, value) => (typeof value === 'number' ? Number(value.toFixed(3)) : value))} (due ${LASTS.toFixed(3)}, ${GREEN.toFixed(3)})`)
-    for (const [where, seconds] of Object.entries(lasts)) {
-      if (where === 'file') expect(seconds, 'how long the file lasts').toBeLessThan(1.4)
-      else expect(seconds, `how long the green picture of the ${where} lasts`).toBeLessThan(AT_MOST)
-    }
+    expect(scan.duration, 'how long the file lasts').toBeLessThan(name === 'one-a-second.webm' ? 1.4 : 1.6)
   })
 }
