@@ -84,6 +84,7 @@ import type { SizeLimitBitrates } from './sizeLimit'
 import { connectSound } from './cleanUpVoice'
 import { attachBoost, capturedElementsHonourPlaybackRate, intendedCleanUp, intendedGain, playsSound, setMediaGain } from './mediaGain'
 import { cueInStep, keepInStep, leaveStep } from './keepInStep'
+import { changeRate } from './changeRate'
 import { createSteadyClock } from './steadyClock'
 import { createFrameScheduler, createWorkerTimer } from './frameScheduler'
 import { firstPicture, nextPicture, readDuePictures } from './presentedFrame'
@@ -3260,7 +3261,7 @@ export function syncOverlayReplay(
   const sourceTime = holding ? insideEnd(due, overlay) : due
   setMediaGain(element, videoOverlayGainAt(overlay, sequenceTime) * duckFactor, overlay.cleanUpHz)
   const playing = shouldPlay && !holding
-  if (playing && (element.playbackRate ?? 1) !== rate) element.playbackRate = rate
+  if (playing) changeRate(element, rate)
   if (holding) holdAt(element, sourceTime)
   const drift = holding ? HOLD_SEEK_EPSILON : AUDIO_DRIFT_EPSILON * (playing ? rate : 1)
   alignReplayClock(element, playing, sourceTime, drift, playing ? rate : 1)
@@ -3333,6 +3334,15 @@ export function overlayChangesRate(overlay: Pick<VideoOverlay, 'remaps'>): boole
   return (overlay.remaps ?? []).some((remap) => remap.kind === 'speed' && remap.factor !== 1)
 }
 
+/** The videos with a speed segment that plays at other than 1×. */
+function changingRateVideoUrls(timeline: TimelineState): Set<string> {
+  const entries = timeline.entries.filter(
+    (entry) => !isStillEntry(entry) && overlayChangesRate({ remaps: remapsForEntry(timeline, entry.id) }),
+  )
+  const overlays = videoOverlaysOf(timeline).filter((overlay) => !isImageOverlay(overlay) && overlayChangesRate(overlay))
+  return new Set([...entries, ...overlays].map(({ url }) => url))
+}
+
 /** The replay element an audio twin follows (#611): its picture and its clock. */
 export interface AudioTwinSource {
   readonly currentSrc: string
@@ -3375,6 +3385,8 @@ export function syncAudioTwin(replay: AudioTwinSource, twin: AudioTwinElement): 
   // are the filters of a cleaned-up sound (#1417).
   setMediaGain(twin, intendedGain(replay), intendedCleanUp(replay))
   const rate = replay.playbackRate
+  // At 0 it stands for a moment (`changeRate`), and its sound plays on.
+  if (rate === 0) return
   if (twin.playbackRate !== rate) twin.playbackRate = rate
   // A replay that seeks says already that it is where it will land, and stands
   // until it does. A twin that played on meanwhile stayed ahead by as long,
@@ -3477,7 +3489,7 @@ export function syncIncomingReplay(
     holdAt(element, expected, VIDEO_DRIFT_EPSILON)
     return
   }
-  if (element.playbackRate !== inState.rate) element.playbackRate = inState.rate
+  changeRate(element, inState.rate)
   if (element.paused) {
     cueInStep(element, expected)
     play().catch(() => {})
@@ -3736,6 +3748,8 @@ export async function exportTimeline(
       signal,
     )
     await unlessAborted(loadPictureTimes(redactedVideoUrls(timeline)), signal)
+    // Firefox needs them where a clip speeds up too (`changeRate`, #1511).
+    if (!capturedElementsHonourPlaybackRate()) await unlessAborted(loadPictureTimes(changingRateVideoUrls(timeline)), signal)
   }
   const boundaries = boundaryTransitions(timeline)
   // At a cut the export waits for the clip's first picture, and for no longer
@@ -4338,7 +4352,7 @@ export async function exportTimeline(
     const stops = playing
       .map((replay) => ({
         ...replay,
-        at: from + 1000 * Math.min(AUDIO_DRIFT_EPSILON, (replay.end - replay.element.currentTime) / replay.element.playbackRate),
+        at: from + 1000 * Math.min(AUDIO_DRIFT_EPSILON, (replay.end - replay.element.currentTime) / (replay.element.playbackRate || 1)),
       }))
       .sort((a, b) => a.at - b.at)
     const stopDue = () => {
@@ -4695,9 +4709,7 @@ export async function exportTimeline(
             finished = frame.action.kind === 'finished'
             switch (frame.action.kind) {
               case 'play':
-                if (primary.playbackRate !== frame.action.rate) {
-                  primary.playbackRate = frame.action.rate
-                }
+                changeRate(primary, frame.action.rate)
                 // A handover can land exactly on a plateau's end, leaving the
                 // element frozen there — playing is always right outside a hold.
                 if (primary.paused) playReplay(primary).catch(() => {})

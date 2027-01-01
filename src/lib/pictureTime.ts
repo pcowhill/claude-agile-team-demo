@@ -28,7 +28,7 @@ export interface PictureSpan {
  * it is on, at 0.5×, 1× and 2× alike (CI run 51554328267). So it does not
  * grow with the rate, and this leaves some room.
  */
-const PICTURE_LEAD = 0.05
+export const PICTURE_LEAD = 0.05
 
 /**
  * How long (seconds) a picture stands for after its own time, which is its
@@ -153,6 +153,13 @@ export function isPictureDue(src: string, shown: number, time: number): boolean 
   }
   return null
 }
+
+/** When the first picture after `time` begins that is shown, in a source that `loadPictureTimes` has read, or null. */
+export function nextPictureAfter(src: string, time: number): number | null {
+  const next = (pictureTimes.get(src) ?? []).flatMap(({ shown }) => shown[countUpTo(shown, time)] ?? [])
+  return next.length === 0 ? null : Math.min(...next)
+}
+
 /** Two times (seconds) this close are one picture's: no video has 2000 a second. */
 const SAME_TIME = 0.0005
 

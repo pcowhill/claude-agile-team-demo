@@ -161,6 +161,7 @@ import { ConfirmDialog } from './ConfirmDialog'
 import { SourcePreview } from './SourcePreview'
 import { TransportIcon } from './TransportIcon'
 import type { MainsHz } from '../lib/cleanUpVoice'
+import { changeRate } from '../lib/changeRate'
 import { cueInStep, keepInStep, leaveStep } from '../lib/keepInStep'
 import { boostOf, previewBoostRoute, previewOwnFileRoute, setMediaGain, wakePreviewAudio } from '../lib/mediaGain'
 import './PreviewPlayer.css'
@@ -2642,7 +2643,7 @@ export function PreviewPlayer({
         // segment (#700) multiplies in, as `rateAtSourceTime` does for a
         // remapped entry.
         const rate = playedRate(shouldPlay ? playback.rate : 1)
-        if (element.playbackRate !== rate) element.playbackRate = rate
+        changeRate(element, rate)
         // A pause shows one frame, so the element is cued to it exactly: the
         // overlay's own Pause, and the paused Preview, where the overlay
         // follows the playhead by any step, as the clip under it does (#1491).
@@ -3173,7 +3174,7 @@ export function PreviewPlayer({
       } else {
         lastRelSourceRef.current = relSource
         const rate = playedRate(rateAtSourceTime(effects, relSource))
-        if (video.playbackRate !== rate) video.playbackRate = rate
+        changeRate(video, rate)
         outputInto = position.outputInto
         reachedOut = sourceDone
       }
@@ -3371,7 +3372,7 @@ export function PreviewPlayer({
                 }
               } else {
                 const inRate = playedRate(inState.rate)
-                if (secondary.playbackRate !== inRate) secondary.playbackRate = inRate
+                changeRate(secondary, inRate)
                 if (secondary.paused) {
                   cueInStep(secondary, expected)
                   secondary.play().catch(() => {})
