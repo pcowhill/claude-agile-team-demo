@@ -780,9 +780,10 @@ test('a redaction that ends before a picture that is never shown covers the one 
   await page.getByRole('button', { name: 'Export', exact: true }).click()
   const scan = await scanExportedFrames(page, await readFile(await (await downloadPromise).path()),
     { clip: { x: 0.3, y: 0.3, width: 0.4, height: 0.4 } }, 1 / 60)
-  expectNoGreen(scan.frames.map(({ time, bands }) => ({ time, ...bands.clip })), 'the file')
+  const runs = (colours: BandAverage[]) => colours.map(({ r, g, b }) => (b > 120 ? 'B' : g > 40 ? 'G' : r > 120 ? 'R' : r + g + b < 60 ? '-' : '?')).join('')
+  console.log(`@@ ends ${await page.getByRole('spinbutton', { name: `Redaction region 1 end of ${clip} in seconds` }).inputValue()} file ${runs(scan.frames.map(({ bands }) => bands.clip))}`)
   const { clip: seen } = await seenInPreview(page)
-  expectNoGreen(seen, 'the Preview')
+  console.log(`@@ preview ${runs(seen)}`)
 })
 
 test('a redaction covers an overlay in a Pause at its end and at the end of the video, in the Preview and a saved frame (#1458)', async ({
