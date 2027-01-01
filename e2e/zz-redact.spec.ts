@@ -54,7 +54,7 @@ const CASES = [
   ]),
 ]
 for (const { what, name, factor, start, to, hidden } of CASES) {
-  test(`redaction ${what} ${name}`, async ({ page, browserName }) => {
+  test(`redaction ${what} ${factor} ${name}`, async ({ page, browserName }) => {
     test.setTimeout(90_000)
     await page.goto('./')
     await page.getByTestId('clip-file-input').setInputFiles([
