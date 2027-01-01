@@ -180,12 +180,13 @@ for (const before of ['raised', 'raised and played'] as const) {
     await seek(page, '0')
 
     await play(page)
-    const { furthest, loudest } = await page.evaluate(async (testId) => {
+    const { furthest, loudest, after } = await page.evaluate(async (testId) => {
       const overlay = document.querySelector<HTMLVideoElement>(`[data-testid="${testId}"]`)!
       const sequence = document.querySelector<HTMLInputElement>('input[aria-label="Seek within sequence"]')!
       const samples = new Float32Array(32768)
       let furthest = 0
       let loudest = 0
+      let after = 0
       for (let at = 0; at < 2.2; ) {
         await new Promise(requestAnimationFrame)
         at = Number(sequence.value)
@@ -194,18 +195,22 @@ for (const before of ['raised', 'raised and played'] as const) {
         const { heardPreview } = window as { heardPreview?: AnalyserNode }
         // The last of them are the newest.
         heardPreview?.getFloatTimeDomainData(samples)
-        if (at > 0.3 && at < 0.9) loudest = Math.max(loudest, ...samples.subarray(-1024))
+        const level = Math.max(...samples.subarray(-1024))
+        if (at > 0.3 && at < 0.9) loudest = Math.max(loudest, level)
+        if (at > 1.3) after = Math.max(after, level)
       }
-      return { furthest, loudest }
+      return { furthest, loudest, after }
     }, testId)
     await expect(element).toHaveAttribute('data-boost', '2')
-    console.log(`[${browserName}] ${before}: ${furthest.toFixed(2)} s off at most, as loud as ${loudest.toFixed(2)}`)
+    console.log(`[${browserName}] ${before}: ${furthest.toFixed(2)} s off at most, as loud as ${loudest.toFixed(2)}, then ${after.toFixed(3)}`)
     // Exactly 0, but for the clocks' steps, which are 0.04 s each in Firefox and
     // 0.08 at 2x. An element at 1x is 0.25 s behind before it is sought, and 0.5 at 2x.
     expect(furthest, 'seconds from where it is due').toBeLessThan(0.3)
     // 0.25: the file's tone is at 0.125.
     expect(loudest, 'the tone at Volume 2').toBeGreaterThan(0.2)
     expect(loudest, 'the tone at Volume 2').toBeLessThan(0.3)
+    // The element that carries the sound is sought on and on by then.
+    expect(after, 'what is heard once the tone is over').toBeLessThan(0.01)
     await pause(page)
   })
 }
