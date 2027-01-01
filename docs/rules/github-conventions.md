@@ -46,7 +46,20 @@ remove its fields or automations.
 - **Status lifecycle:** Inbox → Backlog → Ready → In Progress → In Review →
   Blocked → Done.
 - **Priority:** P0 critical/blocking, P1 high, P2 normal, P3 low /
-  nice-to-have.
+  nice-to-have. An issue ends with the one that its author suggests
+  (`Priority: P2.` and why), since sessions cannot always write the field.
+  **For a bug it goes by who meets it** (#1623):
+  - **P0**: measured to let an exported file or a saved frame show what a
+    redaction hides, whatever it takes, as #1605 and #1616 were; or anything
+    else that loses or gives away a user's work.
+  - **P2**: ordinary use meets it, in most tries: a file that this app
+    records or a camera makes, played at 1× or near it, in one supported
+    browser or more. P1 where it also stops the user's work.
+  - **P3**: it takes a rare file, speed, machine or chance, or it is in the
+    tests only, or it is not measured yet.
+
+  A measurement that changes who meets it changes the priority, in a comment
+  that starts with the new one.
 
 Meanings: **Inbox** untriaged; **Backlog** triaged, not yet fully ready;
 **Ready** scoped with acceptance criteria, implementable; **In Progress**
