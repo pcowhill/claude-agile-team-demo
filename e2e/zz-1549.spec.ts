@@ -27,11 +27,14 @@ for (const way of ['segment', 'segment after play'] as const) for (const volume 
   await chooseClipAction(page, 'over.webm', 'Add as overlay')
   const row = 'overlay over.webm at position 1'
   await set(`Volume of ${row} (0 to 4)`, volume)
-  if (way === 'segment after play') {
+  // The engine takes 0.7 s and more to start in CI's Firefox.
+  const warm = async () => {
     await page.getByRole('button', { name: 'Play preview' }).click()
-    await expect.poll(() => page.getByTestId('preview-overlay-0').evaluate((media: HTMLMediaElement) => media.currentTime)).toBeGreaterThan(0.3)
-    await page.getByRole('button', { name: 'Pause preview' }).click()
+    await expect.poll(() => page.evaluate(() => (window as { heardPreview?: AnalyserNode }).heardPreview?.context.currentTime ?? 0)).toBeGreaterThan(0.8)
+    const pause = page.getByRole('button', { name: 'Pause preview' })
+    if (await pause.isVisible()) await pause.click({ timeout: 2000 }).catch(() => {})
   }
+  if (way === 'segment after play') await warm()
   if (way === 'review') await page.getByRole('combobox', { name: 'Review speed' }).selectOption('2')
   else {
     await chooseEffect(page, row, 'Speed segment')
@@ -39,7 +42,9 @@ for (const way of ['segment', 'segment after play'] as const) for (const volume 
     await set(`Speed segment 1 end of ${row} in seconds`, '3.4')
     await set(`Speed segment 1 start of ${row} in seconds`, '1.2')
   }
+  if (way === 'segment') await warm()
   await page.getByRole('slider', { name: 'Seek within sequence' }).fill('0')
+  await page.waitForTimeout(500)
   await page.getByRole('button', { name: 'Play preview' }).click()
   const line = await page.evaluate(async (review) => {
     const base = document.querySelector<HTMLVideoElement>('[data-testid="preview-video"]')!

@@ -322,8 +322,8 @@ const noop = () => {}
  * (`mediaGain.ts`). So is one whose sound is cleaned up (#1417), at any
  * gain. Every gain this player sets goes through here, with the `cleanUpHz`
  * of what the element plays. A track's and an overlay's element, which play
- * one file for life, pass `previewOwnFileRoute`: Firefox can route those
- * (#1428), or an element beside an overlay that changes rate (`takesTwin`).
+ * one file for life, pass `previewOwnFileRoute`: Firefox can route those (#1428).
+ * An overlay that changes rate passes `previewTwinRoute` there (#1549).
  */
 const playGain = (
   element: HTMLMediaElement,
