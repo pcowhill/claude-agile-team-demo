@@ -1,9 +1,9 @@
 import { readFile } from 'node:fs/promises'
 import { test } from '@playwright/test'
 
-const WAYS = ['none', 'pause-play', 'pause-task-play', 'pause-frame-play', 'zero', 'zero-task', 'zero-frame', 'seek'] as const
+const WAYS = ['none', 'zero-task', 'zero-frame', 'pause-frame-play', 'seek'] as const
 
-for (const name of ['one-a-second.webm', 'zz-one-sound.webm']) {
+for (const name of ['zz-num.webm', 'zz-num-sound.webm']) {
   test(`probe ${name}`, async ({ page, browserName }) => {
     test.setTimeout(240_000)
     const base64 = (await readFile(new URL(`./fixtures/${name}`, import.meta.url))).toString('base64')
@@ -15,13 +15,6 @@ for (const name of ['one-a-second.webm', 'zz-one-sound.webm']) {
       video.style.cssText = 'position:fixed;left:0;top:0;width:320px;z-index:9999'
       document.body.append(video)
       await new Promise((done) => video.addEventListener('loadeddata', done, { once: true }))
-      const audio = new AudioContext()
-      await audio.resume()
-      const analyser = audio.createAnalyser()
-      analyser.fftSize = 512
-      audio.createMediaElementSource(video).connect(analyser)
-      analyser.connect(audio.destination)
-      const wave = new Float32Array(256)
       const canvas = document.createElement('canvas')
       canvas.width = canvas.height = 1
       const context = canvas.getContext('2d', { willReadFrequently: true })!
@@ -31,7 +24,7 @@ for (const name of ['one-a-second.webm', 'zz-one-sound.webm']) {
         await new Promise((done) => video.addEventListener('seeked', done, { once: true }))
       }
       const lines: string[] = []
-      for (const rate of [8, 2]) for (const way of WAYS) for (let round = 0; round < 3; round++) {
+      for (const rate of [8, 2, 0.5]) for (const way of WAYS) for (let round = 0; round < 2; round++) {
         video.pause()
         video.playbackRate = 1
         await seek(0)
@@ -41,7 +34,8 @@ for (const name of ['one-a-second.webm', 'zz-one-sound.webm']) {
         const began = performance.now()
         const from = video.currentTime
         const trace: string[] = []
-        let blue = -1, quiet = 0, ended = -1, before = began, stuck = 0, lastTime = from
+        const came: string[] = []
+        let shown = 2, ended = -1, slow = 0, before = 0, last = began
         const change = async () => {
           const wait = way.includes('task') ? () => new Promise((done) => setTimeout(done, 0)) : way.includes('frame') ? frame : null
           if (way.startsWith('pause')) {
@@ -59,22 +53,21 @@ for (const name of ['one-a-second.webm', 'zz-one-sound.webm']) {
           }
         }
         void change()
-        while (performance.now() - began < 3500 && ended < 0) {
+        while (performance.now() - began < 4500 && ended < 0) {
           const now = performance.now()
+          const clock = video.currentTime
           context.drawImage(video, 0, 0, 1, 1)
-          const [r, g, b] = context.getImageData(0, 0, 1, 1).data
-          const colour = b > 120 ? 'B' : g > 120 ? 'G' : r > 120 ? 'R' : '?'
-          if (colour === 'B' && blue < 0) blue = now - began
-          analyser.getFloatTimeDomainData(wave)
-          if (wave.every((v) => Math.abs(v) < 0.005)) quiet += now - before
-          if (video.currentTime === lastTime) stuck = Math.max(stuck, now - before)
-          lastTime = video.currentTime
-          before = now
-          if (trace.length < 14) trace.push(`${(now - began).toFixed(0)}:${video.currentTime.toFixed(2)}${colour}`)
+          const gray = context.getImageData(0, 0, 1, 1).data[0]
+          const picture = Math.round(((gray * 219) / 255 + 16 - 20) / 25)
+          if (picture !== shown) came.push(`${picture}@${(now - began).toFixed(0)}(due ${(((picture - from) / rate) * 1000).toFixed(0)}, clock ${clock.toFixed(2)})`)
+          shown = picture
+          if (clock !== before) { slow = Math.max(slow, now - last); last = now }
+          before = clock
+          if (trace.length < 10) trace.push(`${(now - began).toFixed(0)}:${clock.toFixed(2)}`)
           if (video.ended) ended = now - began
           await frame()
         }
-        lines.push(`${rate}x ${way}: from ${from.toFixed(3)} blue after ${blue.toFixed(0)} ms (due ${((3 - from) / rate * 1000).toFixed(0)}), quiet ${quiet.toFixed(0)}, ended ${ended.toFixed(0)} (due ${((5 - from) / rate * 1000).toFixed(0)}) ${round === 0 ? trace.join(' ') : ''}`)
+        lines.push(`${rate}x ${way}: from ${from.toFixed(3)} ${came.join(' ')} ended ${ended.toFixed(0)} (due ${((9 - from) / rate * 1000).toFixed(0)}), clock stood ${slow.toFixed(0)} ms ${round === 0 ? trace.join(' ') : ''}`)
       }
       return lines
     }, { base64, WAYS: [...WAYS] })
