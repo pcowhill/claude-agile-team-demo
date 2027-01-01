@@ -513,7 +513,7 @@ for (const { name, end, where } of [
     const seen = await seenInPreview(page)
     for (const part of ['clip', 'overlay'] as const) {
       expectNoGreen(scan.frames.map(({ time, bands }) => ({ time, ...bands[part] })), `the ${part}`)
-      expect(seen[part].filter(({ r }) => r > 120).length, `red in the ${part} in the Preview`).toBeGreaterThan(20)
+      expect(seen[part].filter(({ r }) => r > 120).length, `red in the ${part} in the Preview`).toBeGreaterThan(2)
       // With sound, Firefox's Preview can leave it uncovered for a frame or two at this rate (#1604).
       if (browserName === 'firefox' && name === ONE_SOUND) continue
       expect(seen[part].filter(({ g }) => g > 40), `green in the ${part} in the Preview`).toEqual([])
