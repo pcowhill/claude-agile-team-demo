@@ -561,7 +561,9 @@ for (const { name, sound } of [{ name: ONE, sound: 'without sound' }, { name: ON
           [seen[part], `the ${part} in the Preview`],
         ] as const) {
           expect(colours.filter(({ b }) => b > 40), `blue in ${where}`).toEqual([])
-          expect(colours.filter(({ g }) => g > 120).length, `green in ${where}`).toBeGreaterThan(2)
+          // At 8× Firefox can be past the 0.8 s of green by the time it is told to slow down.
+          const isBare = ({ r, g }: { r: number; g: number }) => g > 120 || (factor === 8 && r > 120)
+          expect(colours.filter(isBare).length, `uncovered in ${where}`).toBeGreaterThan(2)
         }
       }
     })
