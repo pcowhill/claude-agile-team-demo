@@ -4989,7 +4989,7 @@ export async function exportTimeline(
             await cueTo(primary, next.url, due, true)
           }
           if (landing.state.hold === null) {
-            changeRate(primary, landing.rate)
+            primary.playbackRate = landing.rate
             await playReplay(primary)
           } else if (!primary.paused) {
             // The handover lands inside a pause plateau: stay frozen; the
