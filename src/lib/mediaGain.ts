@@ -236,6 +236,19 @@ export const previewTwinRoute: BoostRoute = (element) => {
   return { gain: { value: 1 } }
 }
 
+/**
+ * Gives an overlay its twin before its first gain asks for one, so that the
+ * twin has loaded its file by the time it plays. Null as `previewTwinRoute` is,
+ * and for an element that is in the graph itself already.
+ */
+export function preparePreviewTwin(element: HTMLMediaElement): HTMLAudioElement | null {
+  if (!boosts.has(element)) {
+    const boost = previewTwinRoute(element)
+    if (boost !== null) attachBoost(element, boost)
+  }
+  return twins.get(element) ?? null
+}
+
 /** Stops the twin of an overlay that is gone, and lets go of its file. */
 export function releasePreviewTwin(element: HTMLMediaElement): void {
   const twin = twins.get(element)

@@ -170,6 +170,7 @@ import {
   capturedElementsHonourPlaybackRate,
   previewBoostRoute,
   previewOwnFileRoute,
+  preparePreviewTwin,
   previewTwinOf,
   previewTwinRoute,
   releasePreviewTwin,
@@ -336,6 +337,10 @@ const playGain = (
 
 /** Whether an overlay's sound goes into Web Audio through an element of its own, should it have to go there (#1549). */
 const takesTwin = (overlay: VideoOverlay) => !capturedElementsHonourPlaybackRate() && overlayChangesRate(overlay)
+
+/** Whether an overlay's sound has to go into Web Audio at some moment: it is cleaned up, or louder than the file. */
+const isRaised = ({ cleanUpHz, volume = 1, volumeChanges = [] }: VideoOverlay) =>
+  cleanUpHz !== undefined || volume > 1 || volumeChanges.some(({ level }) => volume * level > 1)
 
 /**
  * Tolerance (seconds) when comparing a <video>'s clock against an entry's
@@ -2743,6 +2748,23 @@ export function PreviewPlayer({
     // Only as elements are new: an edit cues nothing else.
     // oxlint-disable-next-line react-hooks/exhaustive-deps
   }, [overlayRemounts])
+  /**
+   * Has the twin of each overlay that needs one load its file and stand where
+   * the overlay does. Made only as the overlay played, it was silent at first.
+   * Asked at each edit, and as an overlay's file is read, which is when it is
+   * known to have sound.
+   */
+  const prepareTwins = useCallback(() => {
+    for (const overlay of videoOverlays) {
+      const element = overlayRefs.current.get(overlay.id)
+      if (element == null || !element.paused || !takesTwin(overlay) || !isRaised(overlay)) continue
+      const twin = preparePreviewTwin(element)
+      if (twin === null) continue
+      twinnedRef.current.add(element)
+      syncAudioTwin(element, twin)
+    }
+  }, [videoOverlays])
+  useEffect(prepareTwins, [prepareTwins, overlayRemounts])
   // The twin of an overlay that is gone would play on.
   useEffect(() => {
     const twinned = twinnedRef.current
@@ -4716,6 +4738,7 @@ export function PreviewPlayer({
                           src={overlay.url}
                           preload="auto"
                           playsInline
+                          onLoadedMetadata={prepareTwins}
                           className="preview-media"
                           data-testid={`preview-overlay-${index}`}
                           style={mediaStyle}
