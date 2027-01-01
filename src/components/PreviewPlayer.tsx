@@ -2695,7 +2695,7 @@ export function PreviewPlayer({
         const drift = playback.holding || !running ? HOLD_SEEK_EPSILON : AUDIO_DRIFT_EPSILON * rate
         if (shouldPlay && running) {
           if (element.paused) {
-            cueInStep(element, sourceTime)
+            if (Math.abs(element.currentTime - sourceTime) > 0.05) cueInStep(element, sourceTime)
             // play() rejects (AbortError) when interrupted by pause — an
             // expected outcome, matching the other media elements.
             element.play().catch(() => {})

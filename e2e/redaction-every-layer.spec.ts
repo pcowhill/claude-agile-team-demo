@@ -422,10 +422,11 @@ for (const [what, timeline] of [
   ['a clip, over transitions', clips(timed(TIMED_CLIPS), 0.7)],
   ['an overlay', overlays(timed(TIMED))],
 ] as const) {
-  test(`no frame of the Preview shows what a region covers for a part of ${what} and in a Pause at its end (#1500)`, async ({ page }) => {
+  for (const [when, seeks] of [['as the project opened', []], ['after seeks', [0.05]]] as const) test(`no frame of the Preview shows what a region covers for a part of ${what} and in a Pause at its end, played ${when} (#1500)`, async ({ page }) => {
     test.setTimeout(120_000)
     await open(page, timeline)
     await watch(page)
+    for (const to of seeks) await seekTo(page, to)
     const seen = await played(page)
     expect(found(seen, isGreen)).toEqual({})
     expect(seen.filter(isRed).length).toBeGreaterThan(20)
