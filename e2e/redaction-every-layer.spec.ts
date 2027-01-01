@@ -303,8 +303,8 @@ const seenSince = (page: Page) =>
   page.evaluate(() => (window as unknown as { seen: Seen[] }).seen.splice(0))
 
 /** Plays from the start to the end, and returns what `watch` read. */
-async function played(page: Page): Promise<Seen[]> {
-  await seekTo(page, 0)
+async function played(page: Page, from = 0): Promise<Seen[]> {
+  await seekTo(page, from)
   await seenSince(page)
   await page.getByRole('button', { name: 'Play preview' }).click()
   await expect(page.getByRole('button', { name: 'Pause preview' })).toBeVisible()
@@ -422,11 +422,12 @@ for (const [what, timeline] of [
   ['a clip, over transitions', clips(timed(TIMED_CLIPS), 0.7)],
   ['an overlay', overlays(timed(TIMED))],
 ] as const) {
-  test(`no frame of the Preview shows what a region covers for a part of ${what} and in a Pause at its end (#1500)`, async ({ page }) => {
+  for (const [when, seeks, from] of [['as opened', [], 0], ['after seeks', [0.05], 0], ['from inside it', [0.05], 0.3]] as const) test(`no frame of the Preview shows what a region covers for a part of ${what} and in a Pause at its end, ${when} (#1500)`, async ({ page }) => {
     test.setTimeout(120_000)
     await open(page, timeline)
     await watch(page)
-    const seen = await played(page)
+    for (const to of seeks) await seekTo(page, to)
+    const seen = await played(page, from)
     expect(found(seen, isGreen)).toEqual({})
     expect(seen.filter(isRed).length).toBeGreaterThan(20)
     expect(seen.filter(isBlue).length).toBeGreaterThan(10)
