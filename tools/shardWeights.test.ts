@@ -6,10 +6,14 @@ describe('the tests of a CI shard (#1587)', () => {
   it('has a weight for each of the shards that CI splits a browser into', () => {
     // With another number of them the shards would be equal again, silently.
     const workflow = readFileSync('.github/workflows/ci.yml', 'utf8')
-    const shards = [...workflow.matchAll(/- project: (\w+)\n\s+name: \w+\n\s+shards: (\d+)/g)]
-    expect(Object.fromEntries(shards.map(([, project, count]) => [project, Number(count)]))).toEqual(
-      Object.fromEntries(Object.entries(SHARD_WEIGHTS).map(([project, weights]) => [project, weights.length])),
-    )
+    const { firefox, chromium } = SHARD_WEIGHTS
+    const shards = [...workflow.matchAll(/matrix\.shard \}\}\/\$\{\{ (.*?) \}\}/g)].map(([, count]) => count)
+    // In the job's name and in the step that runs them.
+    expect(shards).toEqual(Array(2).fill(`matrix.project == 'firefox' && ${firefox.length} || ${chromium.length}`))
+    const numbers = Array.from({ length: firefox.length }, (_, index) => index + 1)
+    expect(workflow).toContain(`shard: [${numbers.join(', ')}]`)
+    const without = [...workflow.matchAll(/- project: chromium\n\s+shard: (\d+)/g)].map(([, shard]) => Number(shard))
+    expect(without).toEqual(numbers.slice(chromium.length))
   })
 
   it('goes by the browser and the number of shards on the command line', () => {

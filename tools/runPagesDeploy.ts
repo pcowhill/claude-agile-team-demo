@@ -84,9 +84,9 @@ interface WorkflowRuns {
   workflow_runs: { head_sha: string }[]
 }
 
-/** Whether CI passed on this commit, in any run of `ci.yml`. */
+/** Whether a PR's CI passed on this commit. A dispatched run of a few tests does not say so, and builds nothing (#1621). */
 async function ciPassed(sha: string): Promise<boolean> {
-  const runs = await github<WorkflowRuns>(`/actions/workflows/ci.yml/runs?head_sha=${sha}&status=success&per_page=1`)
+  const runs = await github<WorkflowRuns>(`/actions/workflows/ci.yml/runs?head_sha=${sha}&event=pull_request&status=success&per_page=1`)
   return runs.total_count > 0
 }
 

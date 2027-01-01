@@ -2,7 +2,7 @@ name: CI
 
 # A run dispatched for chosen tests (`playwright` below) says so in the run
 # list. An empty run-name leaves GitHub's own.
-run-name: "${{ inputs.playwright && format('Chosen tests: {0}', inputs.playwright) || '' }}"
+run-name: "${{ inputs.playwright && format('Chosen tests ({1}): {0}', inputs.playwright, inputs.browser) || '' }}"
 
 on:
   pull_request:
@@ -20,10 +20,20 @@ on:
         description: 'Run only these tests: arguments for `npx playwright test`, such as "e2e/export-gif.spec.ts --retries=0 --repeat-each=10". Empty: the whole suite.'
         type: string
         default: ''
+      # A measurement of one browser starts no job for the other (#1621):
+      # jobs wait for one another, a PR's too.
+      browser:
+        description: 'The browser to run them in.'
+        type: choice
+        options: [both, firefox, chromium]
+        default: both
 
 jobs:
   checks:
     name: Build, lint, typecheck, test
+    # Not for chosen tests or one browser, which are measurements (#1621).
+    # Neither input is there in a PR's run or a push's.
+    if: ${{ !inputs.playwright && (inputs.browser || 'both') == 'both' }}
     runs-on: ubuntu-latest
     # Normal duration is well under a minute; without a timeout a hung step
     # can hold a required check for GitHub's 6-hour default (#68).
@@ -78,7 +88,7 @@ jobs:
     # With chosen tests (#1391) the jobs have a name of their own, because
     # their checks land on the same commit as a PR's, and a few repeated
     # tests must not read as the suite.
-    name: ${{ inputs.playwright && 'Chosen tests' || 'Browser tests' }} (${{ matrix.name }} ${{ matrix.shard }}/${{ matrix.shards }})
+    name: ${{ inputs.playwright && 'Chosen tests' || 'Browser tests' }} (${{ matrix.project == 'firefox' && 'Firefox' || 'Chromium' }} ${{ matrix.shard }}/${{ matrix.project == 'firefox' && 5 || 4 }})
     runs-on: ubuntu-latest
     strategy:
       # A failure in one leg cancels no other, so one run still reports
@@ -86,22 +96,18 @@ jobs:
       # did when the browsers shared a job.
       fail-fast: false
       matrix:
-        project: [chromium, firefox]
-        # A browser's shard count is its `shards` below, which the job's name
-        # and the Browser tests step read. `shard` lists the most any browser
-        # has, and `exclude` drops the ones another does not have: change the
-        # three together, or a shard's tests run twice or not at all.
+        # Both, unless a dispatched run is for one (#1621).
+        project: ${{ fromJSON((inputs.browser || 'both') == 'both' && '["chromium", "firefox"]' || format('["{0}"]', inputs.browser)) }}
+        # How many shards a browser has is in the job's name and in the
+        # Browser tests step. `shard` lists the most any browser has, and
+        # `exclude` drops the ones another does not have: change them all
+        # together, or a shard's tests run twice or not at all. Not with an
+        # `include` for each browser: that would start a job of its own for
+        # the one that is left out.
         shard: [1, 2, 3, 4, 5]
         exclude:
           - project: chromium
             shard: 5
-        include:
-          - project: chromium
-            name: Chromium
-            shards: 4
-          - project: firefox
-            name: Firefox
-            shards: 5
     # The browser install has hung silently for over an hour before (#68),
     # hence a bound at all. The bound must cover the worst case the step
     # caps below allow, or a slow mirror that the retry does get through
@@ -333,7 +339,7 @@ jobs:
       # already one browser's (#1047), and with shards one shard's.
       - name: Browser tests
         if: ${{ !inputs.playwright }}
-        run: npm run test:e2e -- --project=${{ matrix.project }} --shard=${{ matrix.shard }}/${{ matrix.shards }}
+        run: npm run test:e2e -- --project=${{ matrix.project }} --shard=${{ matrix.shard }}/${{ matrix.project == 'firefox' && 5 || 4 }}
 
       # A dispatched run's chosen tests (#1391), whole in every leg and not
       # sharded: a repeat is worth more on several machines than on one.
