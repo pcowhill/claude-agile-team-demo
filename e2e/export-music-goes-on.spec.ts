@@ -30,7 +30,7 @@ interface Piece {
   factor?: number
 }
 
-/** Exports the tone in `pieces`, as tracks or as overlays, and reads for how long it is heard, and its holes, each as where it is and how long. */
+/** Exports the tone in `pieces`, as tracks or as overlays, and reads for how long it is heard, and its holes: how long each is, and after how much of the tone. */
 async function exportPieces(page: Page, join_: Join, pieces: Piece[], as: 'tracks' | 'overlays' = 'tracks') {
   await page.goto('./')
   const { seekMs, firstEnds } = JOINS[join_]
@@ -90,16 +90,16 @@ async function exportPieces(page: Page, join_: Join, pieces: Piece[], as: 'track
   )
   expect(await seeksHeld(page)).toBeGreaterThan(0)
   const loud = levels.map((level) => level > 0.3)
-  const holes: number[] = []
+  const holes: { after: number; seconds: number }[] = []
   for (let n = loud.indexOf(true); n < loud.lastIndexOf(true); n++) {
     if (!loud[n]) {
       const from = n
       while (!loud[n]) n++
-      holes.push((n - from) / 100)
+      holes.push({ after: loud.slice(0, from).filter(Boolean).length / 100, seconds: (n - from) / 100 })
     }
   }
   const heard = levels.filter((level) => level > 0.5).length / 100
-  console.log(`${test.info().title}: heard for ${heard.toFixed(2)} s, holes of ${holes.join(', ') || 'none'}`)
+  console.log(`${test.info().title}: heard for ${heard.toFixed(2)} s, holes of ${holes.map(({ after, seconds }) => `${seconds} after ${after}`).join(', ') || 'none'}`)
   return { heard, holes }
 }
 
@@ -129,10 +129,14 @@ for (const [join_, name, pieces, as = 'tracks'] of [
   const what = as === 'tracks' ? 'music that is' : 'the sound of an overlay that is'
   test(`${what} ahead after a ${join_} goes on without a hole, ${name} (${as === 'tracks' ? '#1636' : '#1642'})`, async ({ page }) => {
     const { heard, holes } = await exportPieces(page, join_, pieces, as)
+    // A wait of over 0.25 s has all sound stand for its rest, split or not
+    // (#1594). The cut's is as long in 1 of 100 exports in Firefox, which is
+    // after 0.65 s of the tone, and not where it goes on in the next piece.
+    const atSplits = holes.filter(({ after }) => pieces.some(({ from }) => Math.abs(after - from) < 0.06))
     // Exactly 0. The next track is started at a frame of the video, and the
     // browser takes some milliseconds to start it: 0.04 s at most in 450 exports
     // in CI. Without the fix it is 0.10 s and more.
-    expect(Math.max(0, ...holes), 'the longest hole').toBeLessThan(0.08)
+    expect(Math.max(0, ...atSplits.map(({ seconds }) => seconds)), 'the longest hole at a split').toBeLessThan(0.08)
     // Exactly MUSIC: nothing is heard twice either. Each start puts the rest off
     // by the milliseconds that it takes, under 0.02 s in Firefox, where the track
     // before it is heard for as long once it is stopped. Firefox reads up to
@@ -150,8 +154,8 @@ for (const [name, second, exactly] of [
   test(`music that is ahead is followed by ${name} no sooner than the video is there (#1636)`, async ({ page }) => {
     const { holes } = await exportPieces(page, 'crossfade', [{ from: 0, to: 1.1 }, second])
     expect(holes).toHaveLength(1)
-    expect(holes[0], 'the hole').toBeGreaterThan(exactly - 0.1)
-    expect(holes[0], 'the hole').toBeLessThan(exactly + 0.1)
+    expect(holes[0].seconds, 'the hole').toBeGreaterThan(exactly - 0.1)
+    expect(holes[0].seconds, 'the hole').toBeLessThan(exactly + 0.1)
   })
 }
 
