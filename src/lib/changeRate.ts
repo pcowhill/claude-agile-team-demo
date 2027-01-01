@@ -1,5 +1,5 @@
 import { playsSound } from './mediaGain'
-import { loadPictureTimes, nextPictureAfter } from './pictureTime'
+import { loadPictureTimes, nextPictureAfter, PICTURE_LEAD } from './pictureTime'
 import { createSteadyClock } from './steadyClock'
 
 /** What is changed of a media element, and read of it. */
@@ -31,8 +31,8 @@ const WORTH_STANDING = 0.032
 const WORTH_A_SEEK = 0.25
 
 /**
- * Where an element is between the steps of Firefox's clock. By `currentTime`,
- * up to 0.04 s old, the next picture could be the one that is on already.
+ * Where an element is between the steps of Firefox's clock: `currentTime` can
+ * be 0.04 s old, and the picture after that be on already.
  */
 const clock = createSteadyClock()
 
@@ -78,11 +78,19 @@ async function planAnew(element: RateTarget, before: number, rate: number, at: n
   const src = element.currentSrc ?? ''
   const since = performance.now()
   await loadPictureTimes([src])
-  const next = nextPictureAfter(src, at)
-  const isSame = element.currentSrc === src && element.playbackRate === rate && !element.paused && !element.seeking
-  if (next === null || !isSame) return
   const gone = (performance.now() - since) / 1000
-  const late = (next - at) / before - Math.max((next - at) / rate, gone)
+  /** The picture after `from`, and how much too late it would come if it is the one that Firefox waits for. */
+  const nextAfter = (from: number) => {
+    const next = nextPictureAfter(src, from)
+    return next === null ? null : { from, next, late: (next - from) / before - Math.max((next - from) / rate, gone) }
+  }
+  const due = nextAfter(at)
+  // The picture can be ahead of the clock, so that one can be on already, and
+  // Firefox waits for the one after it.
+  const then = due !== null && due.next - at <= PICTURE_LEAD ? nextAfter(due.next) : null
+  const isSame = element.currentSrc === src && element.playbackRate === rate && !element.paused && !element.seeking
+  if (due === null || !isSame) return
+  const { from, next, late } = then !== null && then.late > due.late ? then : due
   if (playsSound(element as unknown as HTMLMediaElement)) {
     if (late <= WORTH_STANDING) return
     element.playbackRate = 0
@@ -90,6 +98,6 @@ async function planAnew(element: RateTarget, before: number, rate: number, at: n
       if (element.playbackRate === 0) element.playbackRate = rate
     }, STANDS_MS)
   } else if (late > WORTH_A_SEEK) {
-    element.currentTime = Math.max(element.currentTime, Math.min(next, at + gone * rate))
+    element.currentTime = Math.max(element.currentTime, Math.min(next, from + gone * rate))
   }
 }

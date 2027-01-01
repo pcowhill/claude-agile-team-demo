@@ -28,7 +28,7 @@ export interface PictureSpan {
  * it is on, at 0.5×, 1× and 2× alike (CI run 51554328267). So it does not
  * grow with the rate, and this leaves some room.
  */
-const PICTURE_LEAD = 0.05
+export const PICTURE_LEAD = 0.05
 
 /**
  * How long (seconds) a picture stands for after its own time, which is its
