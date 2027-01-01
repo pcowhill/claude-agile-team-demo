@@ -26,9 +26,16 @@ export interface PictureSpan {
  * not say. In Firefox it was up to 26 ms past the clock and the wall time
  * since it moved, and up to 34 ms behind `currentTime`, which is the frame
  * it is on, at 0.5×, 1× and 2× alike (CI run 51554328267). So it does not
- * grow with the rate, and this leaves some room.
+ * grow with the rate up to there, and this leaves some room.
  */
 export const PICTURE_LEAD = 0.05
+
+/**
+ * How far a picture can be past the clock at a rate. At 8× one was 0.109 s
+ * past it in the same task (#1605, CI run 53101939719), 14 ms of the wall
+ * clock. This is twice that.
+ */
+const leadAt = (rate: number) => Math.max(PICTURE_LEAD, 0.03 * rate)
 
 /**
  * How long (seconds) a picture stands for after its own time, which is its
@@ -203,6 +210,13 @@ const HELD_UP_MS = 25
 const OLD_BY_MS = 100
 
 /**
+ * For how long (ms) after the rate has gone down a new `currentTime` can still
+ * be one from before. `changeRate` has the element stand for 20 of them, and
+ * the clock then told how far it had got (#1605, CI run 53101939719).
+ */
+const SLOWED_MS = 30
+
+/**
  * Reads the latest source time an element's picture can have, for a browser
  * that does not say which picture it shows (#1457). A playing element's
  * `currentTime` stands still between its steps, and through a busy page,
@@ -216,14 +230,23 @@ const OLD_BY_MS = 100
  * where the value before puts it, if that is earlier.
  *
  * A paused element shows what its clock says, once a seek has landed.
+ *
+ * Where the rate goes down, the element has played at the one before up to
+ * then, and a picture that came on by that stays. So this says no less than it
+ * did then, until the clock has moved again at the new rate: it then says how
+ * far the element had really got (#1605).
  */
 export function createPictureClock(): (element: HTMLVideoElement) => number {
-  const seen = new WeakMap<HTMLVideoElement, { time: number; read: number; since: number; heldUp?: number }>()
+  const seen = new WeakMap<HTMLVideoElement, {
+    time: number; read: number; since: number; heldUp?: number; rate: number; slowed?: { at: number; latest: number }
+  }>()
   return (element) => {
     const time = element.currentTime
     const now = performance.now()
-    const rate = element.playbackRate || 1
     const last = seen.get(element)
+    // It is 0 for a moment after `changeRate`, and then says nothing of how fast it was.
+    const nowAt = element.playbackRate || (last?.rate ?? 1)
+    const rate = Math.max(nowAt, last?.rate ?? nowAt)
     let since = now
     if (last !== undefined && !element.paused) {
       const wasHeldUp = last.heldUp !== undefined && last.read - last.heldUp <= OLD_BY_MS
@@ -234,10 +257,16 @@ export function createPictureClock(): (element: HTMLVideoElement) => number {
           : Math.max(last.read - OLD_BY_MS, Math.min(last.read, steady))
     }
     const heldUp = last !== undefined && now - last.read >= HELD_UP_MS ? now : last?.heldUp
-    seen.set(element, { time, read: now, since, heldUp })
+    const latest = time + ((now - since) / 1000) * rate + leadAt(rate)
+    let slowed = last?.slowed
+    if (last !== undefined && nowAt < last.rate) slowed = { at: now, latest: Math.max(latest, slowed?.latest ?? latest) }
+    // Back is a seek.
+    const isPast = last !== undefined && (time < last.time || (time > last.time && slowed !== undefined && now - slowed.at >= SLOWED_MS))
+    if (isPast || element.seeking || element.paused) slowed = undefined
+    seen.set(element, { time, read: now, since, heldUp, rate: nowAt, slowed })
     if (element.seeking) return Infinity
     if (element.paused) return time
-    return time + ((now - since) / 1000) * rate + PICTURE_LEAD
+    return Math.max(latest, slowed?.latest ?? latest)
   }
 }
 
@@ -272,6 +301,7 @@ export function createPictureSpans({ onPage = false } = {}): PictureSpanReader {
     src: string
     at: number
     time: number
+    rate: number
     spans: PictureSpan[]
     /** During a seek: how far it had played on before it, and the pictures of this seek and of those it replaced. */
     played?: number
@@ -292,8 +322,9 @@ export function createPictureSpans({ onPage = false } = {}): PictureSpanReader {
     const near = before !== null && after !== null && isNear(element, before) && isNear(element, after)
     if (last !== undefined && element.seeking && !near) {
       const since = ((now - last.at) / 1000) * (element.playbackRate || 1)
-      // It went on playing from the last read until, at the latest, now.
-      last.played ??= since
+      // It went on playing from the last read until, at the latest, now. Its
+      // rate can have been set since, just before the seek (#1605).
+      last.played ??= ((now - last.at) / 1000) * Math.max(last.rate, element.playbackRate || 1)
       const { played } = last
       // The seek can be over, and the element playing on, before the page is
       // told: 0.3 s before, on one that was held up for as long. And another
@@ -312,7 +343,7 @@ export function createPictureSpans({ onPage = false } = {}): PictureSpanReader {
     if (last !== undefined && !near && !element.seeking) pastSeeks?.note(element, last, time, now)
     const latest = element.seeking ? time + PICTURE_LEAD : element.paused ? time + PICTURE_STANDS : clock
     const spans = near ? said : [...said, { from: earliestPicture(element, time), to: latestPicture(element, latest) }]
-    seen.set(element, { src: element.currentSrc, at: now, time, spans })
+    seen.set(element, { src: element.currentSrc, at: now, time, rate: element.playbackRate || (last?.rate ?? 1), spans })
     return near || pastSeeks === null ? spans : [...spans, ...pastSeeks.read(element)]
   }
 }
@@ -341,11 +372,11 @@ function createPastSeeks() {
     /** Told of each read of an element that stands at `time`, with what was read `last`: was there a seek in between? */
     note(
       element: HTMLVideoElement,
-      last: { at: number; time: number; spans: PictureSpan[]; played?: number; sought?: Map<number, PictureSpan> },
+      last: { at: number; time: number; rate: number; spans: PictureSpan[]; played?: number; sought?: Map<number, PictureSpan> },
       time: number,
       now: number,
     ) {
-      const since = ((now - last.at) / 1000) * (element.playbackRate || 1)
+      const since = ((now - last.at) / 1000) * Math.max(last.rate, element.playbackRate || 1)
       const jumped = last.played !== undefined || time < last.time || time > last.time + since + PLAYS_ON
       if (!jumped) return
       const spans = [

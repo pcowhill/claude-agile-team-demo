@@ -59,11 +59,43 @@ describe('createPictureClock (#1457, #1460)', () => {
     now += 10
     expect(read(video)).toBeCloseTo(2.32, 9)
     element.playbackRate = 2
-    expect(read(video)).toBeCloseTo(2.43, 9)
+    expect(read(video)).toBeCloseTo(2.44, 9)
     element.paused = true
     expect(read(video)).toBe(2.16)
     element.seeking = true
     expect(read(video)).toBe(Infinity)
+  })
+})
+
+describe('createPictureClock where the rate goes down (#1605)', () => {
+  /** An element that has played at 8× to 2.9 s, and is set to 1× by the next read, 0.02 s later. */
+  const slowed = () => {
+    const { element, video } = fake({ currentTime: 2.9, playbackRate: 8 })
+    const read = createPictureClock()
+    const at = (ms: number, state: Partial<HTMLVideoElement>) => {
+      now += ms
+      Object.assign(element, state)
+      return read(video)
+    }
+    expect(at(0, {})).toBeCloseTo(3.14, 9)
+    return at
+  }
+
+  it('reckons at the rate before up to then, and goes no lower until the clock has moved at the new one', () => {
+    const at = slowed()
+    expect(at(20, { playbackRate: 1 })).toBeCloseTo(3.3, 9)
+    // It stands for a moment (`changeRate`), and the clock is told what it was before.
+    expect(at(10, { playbackRate: 0, currentTime: 2.95 })).toBeCloseTo(3.3, 9)
+    expect(at(20, { playbackRate: 1 })).toBeCloseTo(3.3, 9)
+    expect(at(20, { currentTime: 3.1 })).toBeCloseTo(3.17, 9)
+    expect(at(10, {})).toBeCloseTo(3.18, 9)
+  })
+
+  it('forgets it with a seek', () => {
+    const at = slowed()
+    at(20, { playbackRate: 1 })
+    expect(at(20, { seeking: true })).toBe(Infinity)
+    expect(at(20, { seeking: false, currentTime: 2.95 })).toBeCloseTo(3.02, 9)
   })
 })
 
@@ -215,6 +247,16 @@ describe('createPictureSpans (#1460)', () => {
     // Another source has none of the first one's pictures.
     Object.assign(element, { currentTime: 1, seeking: true, currentSrc: 'blob:b' })
     expect(read(video, Infinity)).toEqual([{ from: 0.95, to: 1.05 }])
+  })
+
+  it('lets that picture have played on at the rate from before, where both are set at once (Firefox, #1605)', () => {
+    showing(FIREFOX)
+    const { element, video } = fake({ currentTime: 2.8, playbackRate: 8 })
+    const read = createPictureSpans()
+    read(video, 3.04)
+    now += 20
+    Object.assign(element, { playbackRate: 1, currentTime: 2.3, seeking: true })
+    expect(Math.max(...read(video, Infinity).map(({ to }) => to))).toBeCloseTo(3.2, 9)
   })
 
   it('counts the picture from before a seek for three more frames of a page that shows the element itself (Firefox, #1490)', async () => {

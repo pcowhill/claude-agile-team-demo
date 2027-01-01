@@ -4483,7 +4483,7 @@ export async function exportTimeline(
     let isThere = false
     await until(element, () => {
       const left = sourceTime - element.currentTime
-      if (left < 0.25 && element.playbackRate !== 1) element.playbackRate = 1
+      if (left < 0.25) changeRate(element, 1)
       if (element.currentTime !== at) {
         at = element.currentTime
         since = performance.now()
