@@ -4966,7 +4966,10 @@ export async function exportTimeline(
             const due = videoOverlayPlaybackAt(overlay, sequenceTime)
             const twin = recordedOverlayTwins[i] ?? null
             if (hasPlayedOut(element, overlay.outPoint, due)) return
-            if (standsBy(element, due)) return setOverlayGain(overlay, element, twin, sequenceTime)
+            if (standsBy(element, due)) {
+              if (!element.paused) setOverlayGain(overlay, element, twin, sequenceTime)
+              return
+            }
             const heard = heardAt(twin ?? element, due, sequenceTime)
             syncOverlayReplay(overlay, element, sequenceTime, mixFactorAt(mixing, heard), heard)
           })
@@ -4995,7 +4998,9 @@ export async function exportTimeline(
             const due = audioTrackPlaybackAt(recorded.track, sequenceTime)
             if (hasPlayedOut(recorded.element, recorded.track.outPoint, due)) continue
             if (standsBy(recorded.element, due)) {
-              setTrackGain(recorded.track, recorded.element, sequenceTime)
+              // Not while it stands: it is heard for a moment more in Firefox
+              // once it is paused, and where the video is, a fade is louder.
+              if (!recorded.element.paused) setTrackGain(recorded.track, recorded.element, sequenceTime)
               continue
             }
             const heard = heardAt(recorded.element, due, sequenceTime)

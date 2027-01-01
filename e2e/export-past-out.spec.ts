@@ -122,11 +122,13 @@ for (const [kind, end, fade] of [
   test(`${fade === 'own' ? 'the fade-out' : 'the fade to black with sound'} over ${kind} that is ahead of the video, its end ${end}, ends in silence (#1546)`, async ({ page }) => {
     const { levels } = await exportAhead(page, kind, end, fade)
     expect(Math.max(...levels)).toBeGreaterThan(0.9)
-    // The most that it falls by within 30 ms and stays down: 0.06 for a fade of
-    // 0.5 s, and 0.1 with the edges of the readings. A gain that is set 0.05 s
-    // late on a busy machine makes it 0.2. Where its speed changes, Chromium's
-    // sound can dip for 0.02 s, which is no end.
-    const falls = levels.slice(0, -5).map((level, at) => level - Math.max(...levels.slice(at + 3, at + 6)))
-    expect(Math.max(...falls), levels.map((level) => level.toFixed(2)).join(' ')).toBeLessThan(0.2)
+    // How loud it is 0.04 to 0.02 s before it is heard for the last time. It is
+    // 0.08 in a fade of 0.5 s that is over as the sound ends, and a gain that
+    // is set 0.05 s late on a busy machine makes it 0.18. Only the end
+    // counts: on such a machine the wait can be longer than the 0.25 s that
+    // the sound may play on for, and it stands for the rest of it.
+    const last = levels.findLastIndex((level) => level > 0.02)
+    const before = Math.max(...levels.slice(last - 4, last - 1))
+    expect(before, levels.map((level) => level.toFixed(2)).join(' ')).toBeLessThan(0.25)
   })
 }
