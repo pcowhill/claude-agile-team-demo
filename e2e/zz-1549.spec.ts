@@ -51,7 +51,7 @@ for (const way of ['segment', 'segment after play'] as const) for (const volume 
     const over = document.querySelector<HTMLVideoElement>('[data-testid="preview-overlay-0"]')!
     let analyser = (window as { heardPreview?: AnalyserNode }).heardPreview
     const had = analyser?.context.state ?? 'none'
-    const wave = new Float32Array(1024)
+    const wave = new Float32Array(32768)
     const twin = () => (window as { twin?: HTMLMediaElement }).twin
     const out: string[] = []
     let seeks = 0, worst = 0, twinSeeks = 0, hooked = false, loud = 0
@@ -73,7 +73,7 @@ for (const way of ['segment', 'segment after play'] as const) for (const volume 
       }
       if (analyser !== undefined && b < 1.1) {
         analyser.getFloatTimeDomainData(wave as Float32Array<ArrayBuffer>)
-        const now = Math.max(...wave)
+        const now = Math.max(...wave.subarray(-1024))
         if (b > 0.3 && b < 0.9) loud = Math.max(loud, now)
         if (now > 0.1 && first < 0) { first = b; clockAt = analyser.context.currentTime - clock0 }
       }
