@@ -5,12 +5,14 @@ import { changeRate } from './changeRate'
 /** When the next picture of the file begins, or null if the file does not say. */
 let next: number | null = 3
 /** The same, where that goes by the time it is asked about. */
-let nextAfter: ((time: number) => number) | null = null
+let nextAfter: ((time: number) => number | null) | null = null
+const tenASecond = (time: number) => Math.floor(time * 10 + 1.001) / 10
 /** What the file takes to be read. */
 let readTakes = 0
 vi.mock('./pictureTime', () => ({
   loadPictureTimes: () => readTakes === 0 ? Promise.resolve() : new Promise<void>((done) => setTimeout(done, readTakes)),
-  nextPictureAfter: (_: string, time: number) => nextAfter?.(time) ?? next,
+  nextPictureAfter: (_: string, time: number) => nextAfter !== null ? nextAfter(time) : next !== null && next > time ? next : null,
+  PICTURE_LEAD: 0.05,
 }))
 
 /** An element that notes each rate it is set to, and each seek. */
@@ -97,9 +99,9 @@ describe('changeRate (#1511)', () => {
     vi.resetModules()
     vi.stubGlobal('HTMLMediaElement', class { mozCaptureStream() {} })
     const { changeRate: inFirefox } = await import('./changeRate')
-    // Ten pictures a second. The clock says 2.88 s still, and the element is at 2.91.
-    nextAfter = (time) => Math.floor(time * 10 + 1) / 10
-    const { target, set } = element({ time: 2.88 })
+    // The clock says 2.25 s still, and the element is at 2.28.
+    next = 2.3
+    const { target, set } = element({ time: 2.25 })
     for (let frame = 0; frame < 3; frame++) {
       inFirefox(target, 1)
       vi.advanceTimersByTime(10)
@@ -107,8 +109,24 @@ describe('changeRate (#1511)', () => {
     inFirefox(target, 8)
     await vi.runAllTimersAsync()
     vi.unstubAllGlobals()
-    // The picture after that is at 3 s, so 0.079 s late. The one at 2.9 s would not be.
-    expect(set).toEqual(['8x', '0x', '8x'])
+    // So the next picture is 0.018 s late, and not 0.044, which would be worth it.
+    expect(set).toEqual(['8x'])
+    expect(await change({ time: 2.25 })).toEqual(['8x', '0x', '8x'])
+  })
+
+  it('reckons with a picture that is on a little before its time', async () => {
+    nextAfter = tenASecond
+    // The one from 2.9 s would be 0.009 s late. If it is on already, the one from 3 s would be 0.088 s late.
+    expect(await change({ time: 2.89 })).toEqual(['8x', '0x', '8x'])
+    // 30 a second: 0.029 s at most, whichever it is.
+    nextAfter = (time) => Math.floor(time * 30 + 1.001) / 30
+    for (const time of [2, 2.01, 2.02, 2.03]) expect(await change({ time })).toEqual(['8x'])
+    // The last picture of a file is not late.
+    nextAfter = (time) => time < 2.9 ? 2.9 : null
+    expect(await change({ time: 2.89 })).toEqual(['8x'])
+    // A clip without sound goes on from that picture, and not back to the one before.
+    nextAfter = (time) => Math.floor(time + 1)
+    expect(await change({ time: 2.98, hasSound: false })).toEqual(['8x', 'to 3.000'])
   })
 
   it('goes on from where a clip without sound should be when its file took a while to read', async () => {
