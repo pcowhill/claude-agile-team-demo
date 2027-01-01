@@ -4041,6 +4041,17 @@ export async function exportTimeline(
   const range = resolveExportRange(total, options.range)
   const windowStart = range?.start ?? 0
   const windowEnd = range?.end ?? total
+  const startCue = range === null ? { index: 0, outputInto: 0 } : exportRangeCue(timeline, windowStart)
+
+  /** Cues the clip of entry `index` to where it stands `outputInto` seconds into the entry, and returns that. */
+  const cueEntry = async (element: HTMLVideoElement, index: number, outputInto: number, patient = false) => {
+    const entry = entries[index]
+    const { relSource } = initialRemapReplay(effectiveDuration(entry), remapsForEntry(timeline, entry.id), outputInto)
+    const due = insideEnd(entry.inPoint + relSource, entry)
+    await cueTo(element, entry.url, due, patient)
+    return due
+  }
+
   const urlDims = new Map<string, SourceDimensions>()
   try {
     for (const url of new Set(
@@ -4098,6 +4109,18 @@ export async function exportTimeline(
       throwIfAborted()
       const { sourceTime, holding } = videoOverlayPlaybackAt(overlay, windowStart)
       await cueTo(element, overlay.url, holding ? insideEnd(sourceTime, overlay) : sourceTime)
+    }
+    // And the clip that the export opens on (#1593). Cued once the recorder
+    // ran, the file opened on a still, silent picture for as long as the clip
+    // took to seek. Last, so that it has stood for no longer than it must.
+    throwIfAborted()
+    const opening = entries[startCue.index]
+    if (!isStillEntry(opening)) {
+      const due = await cueEntry(replays[0], startCue.index, startCue.outputInto)
+      // Its sound too, where a twin carries it. That is a help and no more: the
+      // twin is brought in step as it plays.
+      if (recordedTwins.length > 0) await settlesWithin(cueTo(recordedTwins[0], opening.url, due), CURRENT_DATA_TIMEOUT_MS)
+      throwIfAborted()
     }
   } catch (error) {
     await releaseAll()
@@ -4254,7 +4277,6 @@ export async function exportTimeline(
     }
   }
 
-  const startCue = range === null ? { index: 0, outputInto: 0 } : exportRangeCue(timeline, windowStart)
   // Every overlay is cued by now to the frame due at the window's start:
   // keep a copy before the first tick's sync can start a seek (#898, #901).
   holdOverlayFrames(windowStart)
@@ -4420,15 +4442,13 @@ export async function exportTimeline(
    * a second every few cuts.
    */
   const cueAhead = async (element: HTMLVideoElement, index: number) => {
-    const entry = entries[index]
-    const { relSource } = initialRemapReplay(effectiveDuration(entry), remapsForEntry(timeline, entry.id), 0)
-    const due = insideEnd(entry.inPoint + relSource, entry)
-    await cueTo(element, entry.url, due, true)
+    const { url } = entries[index]
+    const due = await cueEntry(element, index, 0, true)
     // Its sound stands there too, where a twin carries it. Not sooner: until
     // the clip has loaded, `syncAudioTwin` gives the twin the file from before.
     const twin = recordedTwins[replays.indexOf(element)]
     if (twin !== undefined) {
-      if (twin.src !== entry.url) twin.src = entry.url
+      if (twin.src !== url) twin.src = url
       twin.currentTime = due
     }
   }
@@ -4569,7 +4589,9 @@ export async function exportTimeline(
         // transition handover uses, so remaps map exactly as playback does.
         const initial = initialRemapReplay(trimmed, effects, startInto)
         replayState = initial.state
-        standBy()
+        // The first one was cued before the recorder started.
+        const isFirst = index === startCue.index
+        if (!isFirst) standBy()
         if (cued !== null && secondary !== null) {
           const incoming = secondary
           secondary = primary
@@ -4581,7 +4603,7 @@ export async function exportTimeline(
           // Read while it stands, or its clock would go on from the clip that
           // it played before (`createSteadyClock`).
           clock(primary)
-        } else {
+        } else if (!isFirst) {
           await cueTo(primary, entry.url, insideEnd(entry.inPoint + initial.relSource, entry))
         }
         throwIfAborted()
