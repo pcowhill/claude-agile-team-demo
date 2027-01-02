@@ -215,7 +215,9 @@ test('the playhead keeps up with the picture at 2×, and so does an audio track 
 
   // The audio track carries the rate rather than being dragged along by
   // re-seeks: its own clock advances at about twice wall time.
-  expect(await track.evaluate((el: HTMLAudioElement) => el.playbackRate)).toBe(2)
+  // Up to a tenth more or less while it gets into step (#1645).
+  const rate = await track.evaluate((el: HTMLAudioElement) => el.playbackRate)
+  expect(Math.abs(rate - 2)).toBeLessThan(0.21)
   // Its clock is sampled in the page every 20 ms for 600 ms, beside its
   // `seeking` events, so the rate comes from the page's own timestamps and
   // a step that holds a seek can be left out (#1121): the drift correction

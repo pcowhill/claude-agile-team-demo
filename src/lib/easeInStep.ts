@@ -22,9 +22,15 @@ export interface EaseTarget {
 /** By how much of its rate a track is faster or slower meanwhile. What is 0.15 s off takes 1.5 s. */
 export const EASE = 0.1
 
-/** How far off (seconds of the sequence) a track may be before it is eased, and how far once it is. */
-const STARTS_AT = 0.03
-const STOPS_AT = 0.01
+/**
+ * How far off (seconds of the sequence) a track may be before it is eased, and
+ * how far once it is. Under a clip with sound Firefox leaves many at 0.04 s,
+ * and easing those gained nothing: once its rate has been changed, a track is
+ * heard some 0.03 s further on than its clock says there (CI run 53225283822).
+ * So one that was late is not brought nearer than that.
+ */
+const STARTS_AT = 0.045
+const STOPS_AT = 0.03
 
 /**
  * For how long (ms) a track is watched before anything is done. Firefox moves
