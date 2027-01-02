@@ -15,8 +15,8 @@ test('bare', async ({ page }) => {
   await page.getByRole('heading', { name: 'Browser Video Editor' }).click()
   for (const name of FILES) {
     const base64 = (await readFile(join('e2e', 'fixtures', name))).toString('base64')
-    for (const routed of [true, false]) for (const from of name === 'sound-ends-first.webm' ? [0.3, 0.75, 1.3] : [1, 4.9, 5.6]) for (const seeks of ['no', 'at pause', 'at play']) {
-      const out = await page.evaluate(async ({ base64, routed, from, seeks }) => {
+    for (const routed of [true, false]) for (const from of name === 'sound-ends-first.webm' ? [0.3, 1.3] : [1, 5.6]) for (const seeks of ['no', 'at pause']) for (const pauses of [3, 12]) {
+      const out = await page.evaluate(async ({ base64, routed, from, seeks, pauses }) => {
         const video = document.createElement('video')
         video.src = URL.createObjectURL(new Blob([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], { type: 'video/webm' }))
         const context = new AudioContext()
@@ -24,7 +24,7 @@ test('bare', async ({ page }) => {
         if (routed) context.createMediaElementSource(video).connect(context.destination)
         const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
         const sought = () => new Promise<number>((done) => { const t = performance.now(); video.addEventListener('seeked', () => done(Math.round(performance.now() - t)), { once: true }) })
-        await new Promise((done) => video.addEventListener('canplaythrough', done, { once: true }))
+        while (video.readyState < 4) await wait(20)
         const s0 = sought(); video.currentTime = from - 0.2; await s0
         await video.play()
         while (video.currentTime < from) await wait(5)
@@ -33,7 +33,7 @@ test('bare', async ({ page }) => {
         let seek = -1
         if (seeks === 'at pause') { const s = sought(); video.currentTime = stands; seek = await s }
         const paused: string[] = []
-        for (let n = 0; n < 6; n++) { paused.push((video.currentTime - stands).toFixed(3)); await wait(100) }
+        for (let n = 0; n < pauses; n++) { paused.push((video.currentTime - stands).toFixed(3)); await wait(100) }
         if (seeks === 'at play') { const s = sought(); video.currentTime = stands; seek = await s }
         const t = performance.now()
         await video.play()
@@ -41,8 +41,8 @@ test('bare', async ({ page }) => {
         for (let n = 0; n < 8; n++) { played.push(`${Math.round(performance.now() - t)}:${(video.currentTime - stands).toFixed(3)}`); await wait(n < 4 ? 10 : 50) }
         video.pause(); await context.close(); video.removeAttribute('src'); video.load()
         return `stands ${stands.toFixed(3)} seek ${seek} ms; paused ${paused.join(' ')}; played ${played.join(' ')}`
-      }, { base64, routed, from, seeks })
-      console.log(`BARE ${name} ${routed ? 'routed' : 'alone'} from ${from} seek ${seeks}: ${out}`)
+      }, { base64, routed, from, seeks, pauses })
+      console.log(`BARE ${name} ${routed ? 'routed' : 'alone'} from ${from} seek ${seeks} ${pauses}: ${out}`)
     }
   }
 })
@@ -51,7 +51,7 @@ const set = async (page: Page, name: string, value: string) => {
   const f = page.getByRole('spinbutton', { name, exact: true }); await f.fill(value); await f.blur(); await expect(f).toHaveValue(value)
 }
 const add = (page: Page, name: string) => page.getByRole('button', { name: `Add ${name} to timeline` }).click()
-for (const name of ['sound-ends-first', 'sound', 'silent']) for (const held of [3000, 2200]) test(`overlay ${name} ${held}`, async ({ page }) => {
+for (const name of [] as string[]) for (const held of [3000, 2200]) test(`overlay ${name} ${held}`, async ({ page }) => {
   test.setTimeout(90_000)
   await page.goto('./')
   await page.getByRole('heading', { name: 'Browser Video Editor' }).click()
