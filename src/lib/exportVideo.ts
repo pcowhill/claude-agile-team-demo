@@ -4470,7 +4470,7 @@ export async function exportTimeline(
    * (`createPictureClock`), from its first one in the file on.
    */
   const readUnseen = ({ redactions = [] }: VideoOverlay, element: HTMLVideoElement) => {
-    if (redactions.length > 0) heldVideoFrame(element, Infinity, true)
+    void [redactions, element, heldVideoFrame]
   }
 
   /** Stops an element where it stands. */
