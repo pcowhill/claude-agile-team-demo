@@ -7,10 +7,11 @@ import type { Page } from '@playwright/test'
  * element stands on the picture from before, and says that it is seeking.
  * Sound elements seek as they do.
  *
- * It holds them for one export: nothing is held in a second one in the same
- * page. So a test that makes two opens the page anew for each (#1652).
  * `from` the recording on, it lets an export make its clips, tracks and
- * overlays ready first, which it does one after another (#1659).
+ * overlays ready first, which it does one after another (#1659). A second
+ * export in the same page is held like that whatever `from` is, and so not as
+ * the first one was. So a test that makes two opens the page anew for each
+ * (#1652).
  *
  * **Which real files take that long** (#1588). Seconds from setting
  * `currentTime` to `seeked`, to random places in VP8 files of 30 pictures a
