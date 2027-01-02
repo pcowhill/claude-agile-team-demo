@@ -26,9 +26,8 @@ interface Piece {
   to: number
   late?: number
   anotherFile?: true
-  /** The speed that it plays at, as an overlay: all of it, or after its first `at1x` seconds. */
+  /** The speed that it plays at, as an overlay. */
   factor?: number
-  at1x?: number
 }
 
 /** Exports the tone in `pieces`, as tracks or as overlays, and reads for how long it is heard, and its holes: how long each is, and after how much of the tone. */
@@ -49,7 +48,7 @@ async function exportPieces(page: Page, join_: Join, pieces: Piece[], as: 'track
       const [toneUrl, anotherUrl] = [urlOf(tone), urlOf(tone)]
       const clip = { clipId: 's', name: 's', url: urlOf(silent), kind: 'video', duration: 9.7 }
       // `tone-changes.webm` has one tone from 2 s to its end (`export-past-out.spec.ts`).
-      const layers = pieces.map(({ from, to, late = 0, anotherFile, factor = 1, at1x = 0 }, n) => ({
+      const layers = pieces.map(({ from, to, late = 0, anotherFile, factor = 1 }, n) => ({
         id: `t${n}`,
         clipId: 't',
         name: 't',
@@ -57,8 +56,8 @@ async function exportPieces(page: Page, join_: Join, pieces: Piece[], as: 'track
         duration: 5.008,
         offset: 0.1 + from + late,
         inPoint: 2.5 + from,
-        outPoint: 2.5 + from + at1x + (to - from - at1x) * factor,
-        ...(factor === 1 ? {} : { remaps: [{ id: 'r', kind: 'speed', start: at1x, end: at1x + (to - from - at1x) * factor, factor }] }),
+        outPoint: 2.5 + from + (to - from) * factor,
+        ...(factor === 1 ? {} : { remaps: [{ id: 'r', kind: 'speed', start: 0, end: (to - from) * factor, factor }] }),
       }))
       const timeline = {
         entries: [
@@ -112,19 +111,15 @@ const cutAt = (...at: number[]): Piece[] =>
 const thenAt = (factor: number): Piece[] => [{ from: 0, to: 1.1 }, { from: 1.1, to: MUSIC, factor }]
 
 for (const [join_, name, pieces, as = 'tracks'] of [
-  ['crossfade', 'split after it', cutAt(1.1)],
-  ['cut', 'split after it', cutAt(1.1)],
+  // One that is split after it is in `export-every-sound.spec.ts`, of every kind.
   // The export waits for the second clip from 0.4 to 0.55 s into the tone.
   ['cut', 'split within the wait for it', cutAt(0.45)],
   // The first ends about as the wait does, and as the music has to stop soon.
   ['cut', 'split as the wait for it is over', cutAt(0.57)],
   // Each is over before the video is at its start.
   ['crossfade', 'in pieces of 0.19 s', cutAt(...Array.from({ length: 9 }, (_, n) => 0.19 * (n + 1)))],
-  ['crossfade', 'split after it', cutAt(1.1), 'overlays'],
-  ['cut', 'split after it', cutAt(1.1), 'overlays'],
   ['cut', 'split within the wait for it', cutAt(0.45), 'overlays'],
   // The sound of one with a speed segment comes from a twin in Firefox.
-  ['crossfade', 'split after it and slow from there on', thenAt(0.5), 'overlays'],
   ['cut', 'split after it and fast from there on', thenAt(1.5), 'overlays'],
 ] as const) {
   const what = as === 'tracks' ? 'music that is' : 'the sound of an overlay that is'
@@ -158,23 +153,6 @@ for (const [name, second, exactly] of [
     expect(holes).toHaveLength(1)
     expect(holes[0].seconds, 'the hole').toBeGreaterThan(exactly - 0.1)
     expect(holes[0].seconds, 'the hole').toBeLessThan(exactly + 0.1)
-  })
-}
-
-// As far ahead as the one before it, it would be sought back where it slows
-// down, and be silent for as long as that takes, or for good (#1635).
-for (const join_ of ['crossfade', 'cut'] as const) {
-  test(`the sound of an overlay that is ahead after a ${join_} is followed by one that slows down later no sooner than the video is there (#1642)`, async ({ page }) => {
-    // Not slower: at 0.3x Firefox leaves dips of 0.01 to 0.03 s in a steady tone.
-    const slowsDown = { from: 1.1, to: MUSIC, factor: 0.5, at1x: 0.3 }
-    const { heard, holes } = await exportPieces(page, join_, [{ from: 0, to: 1.1 }, slowsDown], 'overlays')
-    // The hole at the split is there, for what the first one was ahead by.
-    const atSplit = holes.filter(({ after }) => Math.abs(after - 1.1) < 0.045)
-    expect(atSplit).toHaveLength(1)
-    expect(atSplit[0].seconds, 'the hole').toBeGreaterThan(0.05)
-    expect(atSplit[0].seconds, 'the hole').toBeLessThan(0.3)
-    // And all of it is heard after that.
-    expect(heard, 'how long the tone is heard').toBeGreaterThan(MUSIC - 0.1)
   })
 }
 

@@ -9,6 +9,8 @@ import type { Page } from '@playwright/test'
  *
  * It holds them for one export: nothing is held in a second one in the same
  * page. So a test that makes two opens the page anew for each (#1652).
+ * `from` the recording on, it lets an export make its clips, tracks and
+ * overlays ready first, which it does one after another (#1659).
  *
  * **Which real files take that long** (#1588). Seconds from setting
  * `currentTime` to `seeked`, to random places in VP8 files of 30 pictures a
@@ -33,17 +35,21 @@ import type { Page } from '@playwright/test'
  * `claude/issue-1588-measure-vp9`, in CI's run 53024730765, and the others on
  * `claude/issue-1588-measure`, in 53011846374.
  */
-export async function holdSeeks(page: Page, ms = 1300) {
-  await page.evaluate((ms) => {
+export async function holdSeeks(page: Page, ms = 1300, from: 'now' | 'the recording' = 'now') {
+  await page.evaluate(({ ms, from }) => {
     const proto = HTMLMediaElement.prototype
     const property = (name: string) => Object.getOwnPropertyDescriptor(proto, name)!
     const [time, ready, seeking, paused] = ['currentTime', 'readyState', 'seeking', 'paused'].map(property)
     const { play, pause } = proto
     const held = new WeakMap<HTMLMediaElement, { to: number; plays: boolean; timer: number }>()
-    const holding = { seeks: 0, over: false }
+    const holding = { seeks: 0, over: from === 'the recording' }
     Object.assign(window, { holding })
     // Not the seeks that read the file back.
-    const { stop } = MediaRecorder.prototype
+    const { start, stop } = MediaRecorder.prototype
+    MediaRecorder.prototype.start = function (...slice) {
+      holding.over = false
+      start.apply(this, slice)
+    }
     MediaRecorder.prototype.stop = function () {
       holding.over = true
       stop.call(this)
@@ -80,7 +86,7 @@ export async function holdSeeks(page: Page, ms = 1300) {
       if (seek === undefined) pause.call(this)
       else seek.plays = false
     }
-  }, ms)
+  }, { ms, from })
 }
 
 /** How many seeks `holdSeeks` has held back. */
