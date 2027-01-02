@@ -454,6 +454,49 @@ for (const [what, timeline] of [
   }
 }
 
+// Review probe for #1666, not to be merged.
+const PROBE: Record<string, Look> = {
+  'in a circle, zoomed': { has: { shapeMask: { kind: 'ellipse' } }, zoomed: true },
+  'small, in the corner': { has: { x: 0.95, y: 0.95, width: 0.05, height: 0.05 } as never },
+  'turned': { has: { orientation: { rotation: 90 } } },
+  'with a move': { has: { x: 0, y: 0, width: 0.3, height: 0.3, moves: [{ id: 'm', start: 0.2, glide: 0.5, x: 0.6, y: 0.6, width: 0.3, height: 0.3 }] } as never },
+}
+for (const flow of ['after a seek', 'after a jump while it plays', 'a second time', 'with another overlay over all of it, after a seek'] as const) {
+  test(`review probe: no green of an overlay, played ${flow}`, async ({ page }) => {
+    test.setTimeout(150_000)
+    const timeline = overlays(timed(PROBE))
+    if (flow.startsWith('with another')) {
+      timeline.videoOverlays = [...timeline.videoOverlays!, {
+        id: 'top', offset: 0, x: 0, y: 0, width: 1, height: 1,
+        ...placed({ name: 'top', kind: 'still', from: 0, to: 15, look: {} }),
+      } as VideoOverlay]
+    }
+    await open(page, timeline)
+    await watch(page)
+    await seekTo(page, 0.05)
+    let seen: Seen[]
+    if (flow === 'after a jump while it plays') {
+      await seekTo(page, 0)
+      await seenSince(page)
+      await page.getByRole('button', { name: 'Play preview' }).click()
+      await page.waitForTimeout(700)
+      await seek(page).fill('3.3')
+      await expect(page.getByRole('button', { name: 'Play preview' })).toBeVisible({ timeout: 90_000 })
+      seen = await seenSince(page)
+    } else {
+      seen = await played(page)
+      if (flow === 'a second time') {
+        expect(found(seen, isGreen), 'the first time').toEqual({})
+        seen = await played(page)
+      }
+    }
+    const green = found(seen, isGreen)
+    console.log(`PROBE ${flow}: ${JSON.stringify(green)}, ${seen.length} readings, ${seen.filter(isRed).length} red, ${seen.filter(isBlue).length} blue`)
+    expect(green).toEqual({})
+    expect(seen.filter(isBlue).length).toBeGreaterThan(10)
+  })
+}
+
 test('a jump of the playhead and a cut leave nothing of what a region covers (#1490, #1500)', async ({ page }) => {
   test.setTimeout(120_000)
   // The second clip has no region, and is the same video from where it is blue.
