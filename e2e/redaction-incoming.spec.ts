@@ -215,7 +215,10 @@ for (const kind of ['a still', 'a video'] as const) {
       next()
     }, off)
     await page.getByRole('button', { name: 'Play preview' }).click()
-    await expect.poll(async () => Number(await slider.inputValue())).toBeGreaterThan(total / 2 + 0.8)
+    // In CI, Firefox's audio output takes up to 2.3 s to start the first time, and
+    // the playhead stands until then. With the usual 5 s, and looks that come 1 s
+    // apart, the last one was 4 s after Play, and now and then too early (#1524).
+    await expect.poll(async () => Number(await slider.inputValue()), { timeout: 15_000 }).toBeGreaterThan(total / 2 + 0.8)
     const read = await page.evaluate(() => (window as unknown as { read: { frames: number; bare: number } }).read)
     expect(read.frames).toBeGreaterThan(20)
     expect(read.bare).toBe(0)
