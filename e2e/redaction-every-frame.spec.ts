@@ -284,6 +284,10 @@ async function seenInPreview(page: Page): Promise<Record<'clip' | 'overlay', Ban
             if (width > 0 && height > 0) context.drawImage(drawn, width * 0.45, height * 0.45, width * 0.1, height * 0.1, 0, 0, 1, 1)
           }
           const [r, g, b, a] = context.getImageData(0, 0, 1, 1).data
+          // Measurement for #1585, not to be merged.
+          const video = card.querySelector('video')!
+          const slider = document.querySelector<HTMLInputElement>('input[aria-label="Seek within sequence"]')!
+          ;((window as unknown as { log: string[] }).log ??= []).push(`${layer[0]} ${Math.round(performance.now())} head ${Number(slider.value).toFixed(2)} clock ${video.currentTime.toFixed(3)}${video.paused ? 'p' : ''}${video.seeking ? 's' : ''} ${a < 255 ? 'none' : r > 120 ? 'red' : b > 120 ? 'blue' : g > 40 ? 'GREEN' : 'covered'}`)
           if (a === 255) seen[layer].push({ r, g, b })
         }
       })
@@ -299,6 +303,11 @@ async function seenInPreview(page: Page): Promise<Record<'clip' | 'overlay', Ban
 test('the Preview covers it too, while it plays (#1460)', async ({ page }) => {
   await hideTheGreen(page)
   const seen = await seenInPreview(page)
+  const log = await page.evaluate(() => (window as unknown as { log: string[] }).log)
+  for (const layer of ['c', 'o']) {
+    const own = log.filter((line) => line.startsWith(layer))
+    console.log(`MEASURE ${layer}: ${own.filter((line) => line.endsWith('blue')).length} blue, ${own.length} in all: ${own.slice(-12).map((line) => line.slice(2)).join(' | ')}`)
+  }
   expectNoGreen(seen.clip, 'the clip')
   expectNoGreen(seen.overlay, 'the overlay')
 })
