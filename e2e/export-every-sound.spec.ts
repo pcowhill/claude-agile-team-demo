@@ -232,14 +232,10 @@ async function exportSounds(page: Page, join_: Join, slow: boolean, sounds: Soun
       }
       const length = totalDuration(timeline)
       const ahead = made.map((): { time: number; by: number }[] => [])
-      const frames: { time: number; at: number }[] = []
-      const trace = made.map((): string[] => [])
       const file = await exportTimeline(timeline, {
         onProgress: (fraction) => {
           const time = fraction * length
-          frames.push({ time, at: performance.now() / 1000 })
           for (const [n, pieces] of made.entries()) {
-            trace[n].push(`${time.toFixed(2)}:${[...elements[n]].map((e) => `${e.paused ? 'P' : ''}${e.seeking ? 'S' : ''}${e.ended ? 'E' : ''}${e.readyState}@${e.currentTime.toFixed(2)}`).join('/')}`)
             for (const piece of pieces) {
               const due = videoOverlayPlaybackAt(piece as unknown as Parameters<typeof videoOverlayPlaybackAt>[0], time)
               const playing = [...elements[n]].filter((element) => !element.paused && !element.seeking && !element.ended)
@@ -337,7 +333,6 @@ for (const join_ of Object.keys(JOINS) as Join[]) {
           // That each of them was ahead. A page that is held up for a moment can
           // end that: the sound then stands, or is sought back (#1652). So there
           // are up to three exports.
-          for (const [n, sound] of read.sounds.entries()) if (leadOf(join_, sound) === null || n < 2) console.log(`TRACE ${join_} ${Object.values(sounds[n]).join(', ')}: ${(sound as unknown as { trace: string[] }).trace.filter((_, k) => k % 3 === 0).slice(0, 30).join(' ')}`)
           const areAhead = () => read.sounds.every((sound) => (leadOf(join_, sound) ?? 0) > 0.05)
           for (let tries = 1; tries < 3 && !areAhead(); tries++) {
             console.log(`not all ahead: ${read.sounds.map((sound) => leadOf(join_, sound)?.toFixed(2)).join(' ')}`)
@@ -352,6 +347,8 @@ for (const join_ of Object.keys(JOINS) as Join[]) {
           const { carrier, end, volume } = sound
           const { levels, trimmed } = read.sounds[n]
           const last = soundsAt(levels, 0.05).lastIndexOf(true)
+          const hs = holesIn(levels)
+          console.log(`PROBE ${slow ? 'SLOW' : 'fast'} ${join_} | ${carrier}, ${end}, ${volume} | lead ${leadOf(join_, read.sounds[n])?.toFixed(2)} | heard ${secondsOf(levels).toFixed(2)} | hole ${Math.max(0, ...hs.map(({ seconds }) => seconds))} | nholes ${hs.filter(({ seconds }) => seconds > 0.05).length} | half ${(secondsOf(levels) - secondsOf(levels, 0.5)).toFixed(2)} | end ${Math.max(...levels.slice(last - 4, last - 1)).toFixed(2)} | under ${volume === 'lowered by a voice' ? Math.max(...levels.slice(voiceFrom + 4, voiceTo - 3)).toFixed(2) : 0} | up ${Math.max(...levels.slice(last - 15, last)).toFixed(2)} | trimmed ${trimmed.filter((level) => level > 0.5).length / 100}`)
           const read_ = levels.map((level) => level.toFixed(1)).join(' ')
           const expectIt = (value: number, what: string) => expect.soft(value, `${carrier}, ${end}, ${volume}: ${what}\n${read_}`)
 
