@@ -4447,7 +4447,7 @@ export async function exportTimeline(
       const segments = (other.remaps ?? []).filter((remap) => remap.kind === 'speed')
       // What no segment covers plays at 1x.
       const rest = segments.reduce((left, { start, end }) => left - (end - start), other.outPoint - other.inPoint)
-      return !holding && rate <= Math.min(rest > 0.001 ? 1 : Infinity, ...segments.map(({ factor }) => factor))
+      return rate > 0 || !holding && rate <= Math.min(rest > 0.001 ? 1 : Infinity, ...segments.map(({ factor }) => factor))
     }
     const index = overlayReplays.findIndex(
       ({ overlay: other, element }) =>
