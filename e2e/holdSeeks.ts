@@ -1,3 +1,4 @@
+import { test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 
 /**
@@ -41,6 +42,7 @@ import type { Page } from '@playwright/test'
  * `claude/issue-1588-measure`, in 53011846374.
  */
 export async function holdSeeks(page: Page, ms = 1300, from: 'now' | 'the recording' = 'now') {
+  test.info().annotations.push({ type: 'held' })
   await page.evaluate(({ ms, from }) => {
     const proto = HTMLMediaElement.prototype
     const property = (name: string) => Object.getOwnPropertyDescriptor(proto, name)!
@@ -79,7 +81,7 @@ export async function holdSeeks(page: Page, ms = 1300, from: 'now' | 'the record
             if (due !== undefined) holding.waits.push((performance.now() - due) / 1000)
             time.set!.call(this, value)
             if (goesOn) play.call(this).catch(() => {})
-          }, ms) })
+          }, 0) })
         },
       },
       readyState: { ...ready, get() { return held.has(this) ? Math.min(ready.get!.call(this), HTMLMediaElement.HAVE_METADATA) : ready.get!.call(this) } },
