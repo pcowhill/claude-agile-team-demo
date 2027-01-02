@@ -314,7 +314,7 @@ const looksWhileSeeking = (page: Page) =>
   })
 
 /** Plays from the start to the end, and returns what `watch` read. */
-async function played(page: Page): Promise<Seen[]> {
+async function played(page: Page, play = ''): Promise<Seen[]> {
   const old = test.info().repeatEachIndex % 2 === 0
   if (old) await page.addStyleTag({ content: '.preview-overlay-hidden { visibility: hidden !important }' })
   await seekTo(page, 0)
@@ -332,7 +332,7 @@ async function played(page: Page): Promise<Seen[]> {
   const { fps, slow } = await page.evaluate(() => { const { rate } = window as unknown as { rate: { frames: number; from: number; slow: number } }; return { fps: (1000 * rate.frames) / (performance.now() - rate.from), slow: rate.slow } })
   const seen = await seenSince(page)
   const where = found(seen, isGreen)
-  console.log(`PLAYED ${test.info().project.name} | ${old ? 'hidden' : 'transparent'} | ${test.info().title} | ${fps.toFixed(1)} frames/s, ${slow} over 50 ms | green ${JSON.stringify(where)}`)
+  console.log(`PLAYED ${test.info().project.name} | ${old ? 'hidden' : 'transparent'} | ${test.info().title} | ${fps.toFixed(1)} frames/s, ${slow} over 50 ms | ${play} | green ${JSON.stringify(where)}`)
   return seen
 }
 
@@ -448,18 +448,20 @@ for (const [what, timeline] of [
 ] as const) {
   test(`no frame of the Preview shows what a region covers for a part of ${what} and in a Pause at its end (#1500)`, async ({ page }) => {
     test.setTimeout(120_000)
-    await open(page, timeline)
-    await watch(page)
-    // As the project opened, and once more after a seek, which cues each overlay
-    // to its start while it is not on (#1647).
+    // As the project opened, and after a seek, which cues each overlay to its
+    // start while it is not on (#1647). Each in a page of its own: what has
+    // played before begins at once, and then it was not seen to go wrong.
     for (const play of ['as it opened', 'after a seek']) {
+      await open(page, timeline)
+      await watch(page)
+      if (test.info().repeatEachIndex % 2 === 0) await page.addStyleTag({ content: '.preview-overlay-hidden { visibility: hidden !important }' })
       if (play === 'after a seek') {
-        await seekTo(page, 0)
+        await seekTo(page, 0.05)
         const cued = await page.locator('.preview-overlay-hidden video').evaluateAll((videos) =>
           videos.map((video) => (video as HTMLVideoElement).currentTime))
         expect(cued, 'where the overlays stand').toEqual(what === 'an overlay' ? Object.keys(TIMED).map(() => 1.4) : [])
       }
-      const seen = await played(page)
+      const seen = await played(page, play)
       expect.soft(found(seen, isGreen), play).toEqual({})
       expect(seen.filter(isRed).length, play).toBeGreaterThan(20)
       expect(seen.filter(isBlue).length, play).toBeGreaterThan(10)
