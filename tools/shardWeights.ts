@@ -8,11 +8,11 @@
  * runs of the whole suite. Old weights cost time only: every test still runs
  * in exactly one shard. Chromium's are from five runs,
  * 53010832733 and 53015229770 the first and the last, and Firefox's from
- * three: 53234743650, 53234745640 and 53234747481.
+ * three: 53327411159, 53327413720 and 53327416186.
  */
 export const SHARD_WEIGHTS: Record<string, readonly number[]> = {
   chromium: [198, 290, 255, 321],
-  firefox: [200, 245, 176, 264, 231],
+  firefox: [233, 254, 178, 229, 270],
 }
 
 /**
