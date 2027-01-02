@@ -208,6 +208,24 @@ does. Do not write ADRs for trivial or easily reversed choices.
   were tested with and wrong for another kind. One of them was merged, and
   for 4 h 41 min a Firefox export into a clip without sound could hang
   (#1544).
+- **A PR that changes the sound beside the clips in an export runs the test
+  of every sound** (#1655). That is any change to when a track or an overlay
+  starts, stops, goes on in the next one or is sought, or to what its volume
+  goes by. Its author dispatches it on the branch before opening the PR:
+
+  ```sh
+  gh api -X POST repos/pcowhill/claude-agile-team-demo/actions/workflows/ci.yml/dispatches \
+    -f ref=<branch> -f 'inputs[playwright]=e2e/export-every-sound.spec.ts --retries=0'
+  ```
+
+  It has every kind of track and overlay end, go on, fade and be lowered by a
+  voice, in step with the video and ahead of it, and checks that each is
+  heard once and to its end. **A fault found with a kind that it does not have
+  adds that kind to it.** Where the product still fails it, `stillWrong` names
+  the issue, and the PR that fixes that issue takes the line out. On
+  2027-01-01, three PRs in a row that changed this were right for the kinds
+  they were tested with, and wrong or not enough for another (#1634, #1643,
+  #1650).
 - Never state that tests passed unless they were actually run (locally or in
   CI). Report failures honestly.
 - **The author runs the browser specs the change touches; CI runs the
