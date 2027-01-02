@@ -230,10 +230,14 @@ async function exportSounds(page: Page, join_: Join, slow: boolean, sounds: Soun
       }
       const length = totalDuration(timeline)
       const ahead = made.map((): { time: number; by: number }[] => [])
+      const frames: { time: number; at: number }[] = []
+      const trace = made.map((): string[] => [])
       const file = await exportTimeline(timeline, {
         onProgress: (fraction) => {
           const time = fraction * length
+          frames.push({ time, at: performance.now() / 1000 })
           for (const [n, pieces] of made.entries()) {
+            trace[n].push(`${time.toFixed(2)}:${[...elements[n]].map((e) => `${e.paused ? 'P' : ''}${e.seeking ? 'S' : ''}${e.ended ? 'E' : ''}${e.readyState}@${e.currentTime.toFixed(2)}`).join('/')}`)
             for (const piece of pieces) {
               const due = videoOverlayPlaybackAt(piece as unknown as Parameters<typeof videoOverlayPlaybackAt>[0], time)
               const playing = [...elements[n]].filter((element) => !element.paused && !element.seeking && !element.ended)
@@ -264,9 +268,10 @@ async function exportSounds(page: Page, join_: Join, slow: boolean, sounds: Soun
         return levels
       }
       return {
-        sounds: layers.map(({ hz }, n) => ({ levels: levelsOf(hz), ahead: ahead[n] })),
+        sounds: layers.map(({ hz }, n) => ({ levels: levelsOf(hz), ahead: ahead[n], trace: trace[n] })),
         voice: voice === null ? [] : levelsOf(voiceTone),
         trimmed: levelsOf(trimmedTone),
+        frames,
       }
     },
     {
@@ -275,16 +280,29 @@ async function exportSounds(page: Page, join_: Join, slow: boolean, sounds: Soun
     },
   )
   if (slow) expect(await seeksHeld(page)).toBeGreaterThan(0)
-  return read as { sounds: Heard[]; voice: number[]; trimmed: number[] }
+  return read as { sounds: Heard[]; voice: number[]; trimmed: number[]; frames: { time: number; at: number }[] }
 }
 
 /** Over this it is heard, also under a voice, which leaves a quarter of it. */
 const HEARD = 0.12
-const secondsOf = (levels: number[], over = HEARD) => levels.filter((level) => level > over).length / 100
+
+/** Where a tone is louder than `over`, less what is shorter than 0.03 s: another tone that stops at once clicks for a moment at every pitch. */
+function soundsAt(levels: number[], over = HEARD): boolean[] {
+  const loud = levels.map((level) => level > over)
+  for (let n = 0; n < loud.length; n++) {
+    if (!loud[n]) continue
+    const from = n
+    while (loud[n]) n++
+    if (n - from < 3) loud.fill(false, from, n)
+  }
+  return loud
+}
+
+const secondsOf = (levels: number[], over = HEARD) => soundsAt(levels, over).filter(Boolean).length / 100
 
 /** The holes in a sound: how long each is, and after how much of it. */
 function holesIn(levels: number[]) {
-  const loud = levels.map((level) => level > HEARD)
+  const loud = soundsAt(levels)
   const holes: { after: number; seconds: number }[] = []
   for (let n = loud.indexOf(true); n < loud.lastIndexOf(true); n++) {
     if (loud[n]) continue
@@ -303,8 +321,8 @@ const leadOf = (join_: Join, { ahead }: Heard) => {
 
 /** The open issue about a sound that is not right yet where it is ahead. */
 function stillWrong({ carrier, end }: Sound, browser: string): string | undefined {
-  if (carrier === 'an overlay that is fast at first' || carrier === 'an overlay that gets slower') return '#1635'
-  if (carrier === 'an overlay with a Pause') return '#NEW'
+  if (end !== 'split and going on' && (carrier === 'an overlay that is fast at first' || carrier === 'an overlay that gets slower')) return '#1635'
+  if (carrier === 'an overlay with a Pause') return '#1658'
   if (end === 'repeated' && browser === 'chromium') return '#1644'
   return undefined
 }
@@ -319,6 +337,7 @@ for (const join_ of Object.keys(JOINS) as Join[]) {
           // That each of them was ahead. A page that is held up for a moment can
           // end that: the sound then stands, or is sought back (#1652). So there
           // are up to three exports.
+          for (const [n, sound] of read.sounds.entries()) if (leadOf(join_, sound) === null || n < 2) console.log(`TRACE ${join_} ${Object.values(sounds[n]).join(', ')}: ${(sound as unknown as { trace: string[] }).trace.filter((_, k) => k % 3 === 0).slice(0, 30).join(' ')}`)
           const areAhead = () => read.sounds.every((sound) => (leadOf(join_, sound) ?? 0) > 0.05)
           for (let tries = 1; tries < 3 && !areAhead(); tries++) {
             console.log(`not all ahead: ${read.sounds.map((sound) => leadOf(join_, sound)?.toFixed(2)).join(' ')}`)
@@ -326,21 +345,57 @@ for (const join_ of Object.keys(JOINS) as Join[]) {
           }
           expect(areAhead(), `whether each was ahead, in one of three exports: ${read.sounds.map((sound) => leadOf(join_, sound)?.toFixed(2)).join(' ')}`).toBe(true)
         }
+        {
+          const on = read.trimmed.flatMap((level, n) => (level > 0.5 ? [n] : []))
+          const loudEnd = Math.max(...read.sounds.map(({ levels }) => levels.findLastIndex((level) => level > 0.5)))
+          const gaps = read.frames.slice(1).map(({ time, at }, n) => ({ time, gap: at - read.frames[n].at }))
+          const near = gaps.filter(({ time }) => Math.abs(time - ENDS) < 0.15)
+          console.log(`TRIM ${browserName} ${slow} ${join_} part ${part}: ${on.join(',')} of ${read.trimmed.length}, loud to ${loudEnd}; frames ${near.map(({ time, gap }) => `${time.toFixed(3)}+${(gap * 1000).toFixed(0)}`).join(' ')}; mean ${(gaps.reduce((sum, { gap }) => sum + gap, 0) / gaps.length * 1000).toFixed(0)} max ${Math.max(...gaps.map(({ gap }) => gap * 1000)).toFixed(0)}`)
+        }
         // Exactly 0. A sound is stopped at a frame of the video.
-        expect.soft(secondsOf(read.trimmed, 0.5), 'seconds of what is trimmed away').toBeLessThan(0.05)
+        expect.soft(read.trimmed.filter((level) => level > 0.5).length / 100, 'seconds of what is trimmed away').toBeLessThan(0.05)
         const voiceFrom = read.voice.findIndex((level) => level > 0.5)
         const voiceTo = read.voice.findLastIndex((level) => level > 0.5)
 
         for (const [n, sound] of sounds.entries()) {
           const { carrier, end, volume } = sound
           const { levels } = read.sounds[n]
-          const name = `${carrier}, ${end}, ${volume}`
-          const holes = holesIn(levels)
-          const last = levels.findLastIndex((level) => level > 0.05)
-          const atItsEnd = Math.max(...levels.slice(last - 4, last - 1))
-          const under = Math.max(...levels.slice(voiceFrom + 4, voiceTo - 3))
-          const upAgain = Math.max(...levels.slice(last - 15, last))
-          console.log(`PROBE ${slow ? 'SLOW' : 'fast'} ${join_} | ${name} | lead ${leadOf(join_, read.sounds[n])?.toFixed(2)} | heard ${secondsOf(levels).toFixed(2)} | hole ${Math.max(0, ...holes.map(({ seconds }) => seconds))} | nholes ${holes.filter(({ seconds }) => seconds > 0.05).length} | half ${(secondsOf(levels) - secondsOf(levels, 0.5)).toFixed(2)} | end ${atItsEnd.toFixed(2)} | under ${volume === 'lowered by a voice' ? under.toFixed(2) : 0} | up ${upAgain.toFixed(2)} | trimmed ${secondsOf(read.trimmed, 0.5)}`)
+          const last = soundsAt(levels, 0.05).lastIndexOf(true)
+          const read_ = levels.map((level) => level.toFixed(1)).join(' ')
+          const expectIt = (value: number, what: string) => expect.soft(value, `${carrier}, ${end}, ${volume}: ${what}\n${read_}`)
+
+          if (volume === 'lowered by a voice') {
+            // Exactly 0.25 all through the voice. It is read from 0.04 s within
+            // each end, as the two can be a frame or two apart in the file.
+            expectIt(Math.max(...levels.slice(voiceFrom + 4, voiceTo - 3)), 'how loud it is under the voice').toBeLessThan(0.4)
+          }
+          if (slow && stillWrong(sound, browserName) !== undefined) continue
+
+          const hasPause = carrier === 'an overlay with a Pause'
+          // For the same reason as #1635, these start with the video where they go on from another.
+          const waits = slow && (carrier === 'an overlay that is fast at first' || carrier === 'an overlay that gets slower')
+          // A fade is over a moment before it is at 0.
+          const lasts = ENDS - STARTS - (hasPause ? PAUSE : 0) - (volume === 'with a fade-out' ? FADE * HEARD : 0)
+          // It changes its speed as the video gets there (#1635), and goes on
+          // slowly until then. So it lasts up to half as long more as it is ahead.
+          const longer = slow && (carrier === 'an overlay that gets faster' || carrier === 'an overlay that is slow at first') ? 0.125 : 0
+          expectIt(secondsOf(levels), `for how many seconds it is heard, and not ${lasts.toFixed(2)}`).toBeGreaterThan(lasts - 0.1)
+          expectIt(secondsOf(levels), `for how many seconds it is heard, and not ${lasts.toFixed(2)}`).toBeLessThan(lasts + 0.06 + longer)
+          // None, but for a Pause.
+          const holes = holesIn(levels).filter(({ seconds, after }) =>
+            seconds > (waits && Math.abs(after - (CHANGES - STARTS)) < 0.06 ? 0.3 : 0.05))
+          expectIt(holes.length, `its holes, ${JSON.stringify(holes)}`).toBe(hasPause ? 1 : 0)
+          if (hasPause) expectIt(Math.abs(holes[0]?.seconds - PAUSE), 'by how much its Pause is off').toBeLessThan(0.08)
+          // No step down in it, but for the two halves of a second in which it fades, or a voice lowers it.
+          if (volume === 'steady') expectIt(secondsOf(levels) - secondsOf(levels, 0.5), 'for how many seconds it is lower').toBeLessThan(0.1)
+          if (volume === 'lowered by a voice') expectIt(Math.max(...levels.slice(last - 15, last)), 'how loud it is after the voice').toBeGreaterThan(0.7)
+          if (volume === 'with a fade-out') {
+            // Some 0.13, as it is read 0.02 to 0.04 s before it is heard for the
+            // last time. Chromium leaves out the last 0.05 s of a file that it
+            // plays at half the speed, whether it is ahead or not: 0.25 to 0.33.
+            const isCut = carrier === 'an overlay that gets slower' && end !== 'trimmed'
+            expectIt(Math.max(...levels.slice(last - 4, last - 1)), 'how loud it is as its fade-out ends').toBeLessThan(isCut ? 0.45 : 0.25)
+          }
         }
       })
     }
