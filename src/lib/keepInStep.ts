@@ -78,4 +78,53 @@ export function keepInStep(
 /** Forgets an element's last seek when it stops playing, so that the time it stands still is not taken for a slow seek. */
 export function leaveStep(element: StepTarget): void {
   lastSeeks.delete(element)
+  waiting.delete(element)
+}
+
+/** What `waitsInStep` needs of a media element. */
+export interface WaitTarget extends StepTarget {
+  readonly paused: boolean
+  readonly ended: boolean
+  pause(): void
+  play(): Promise<void>
+}
+
+/** The elements that stand until the sequence has caught up with them. */
+const waiting = new WeakSet<StepTarget>()
+
+/**
+ * Whether an element beside the clips, which is on at `sourceTime`, needs
+ * nothing else on this frame, as the sequence has to catch up with it.
+ *
+ * The preview's sequence stands while the clip on it is being sought, and an
+ * audio track or an overlay plays on. Sought back each time that it was
+ * `tolerance` ahead, the same quarter of a second of it was heard again and
+ * again, for as long as the wait lasted (#1566). So it stands instead where it
+ * is by then, and plays on from there without a seek once the sequence has got
+ * there. One that is at the end of its file by then only waits: played on, it
+ * would begin again.
+ *
+ * In a wait it gets a frame's time past the tolerance. One that is further
+ * ahead than twice that is somewhere else, as after an edit, and is sought. So
+ * is each one where the sequence `hasJumped`: by a seek, Loop's wrap or Play.
+ */
+export function waitsInStep(element: WaitTarget, sourceTime: number, tolerance: number, hasJumped: boolean): boolean {
+  const ahead = element.currentTime - sourceTime
+  if (hasJumped || element.seeking || ahead < -tolerance || ahead > 2 * tolerance) {
+    waiting.delete(element)
+    return false
+  }
+  if (element.ended && ahead >= 0) return true
+  if (waiting.has(element)) {
+    if (ahead > 0) return true
+    waiting.delete(element)
+    // play() rejects (AbortError) when interrupted by pause, as expected.
+    element.play().catch(() => {})
+    return true
+  }
+  if (element.paused || ahead <= tolerance) return false
+  leaveStep(element)
+  element.pause()
+  waiting.add(element)
+  return true
 }

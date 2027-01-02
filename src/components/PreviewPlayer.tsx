@@ -165,7 +165,7 @@ import { TransportIcon } from './TransportIcon'
 import type { MainsHz } from '../lib/cleanUpVoice'
 import { changeRate } from '../lib/changeRate'
 import { easedRate } from '../lib/easeInStep'
-import { cueInStep, keepInStep, leaveStep } from '../lib/keepInStep'
+import { cueInStep, keepInStep, leaveStep, waitsInStep } from '../lib/keepInStep'
 import {
   boostOf,
   capturedElementsHonourPlaybackRate,
@@ -2298,11 +2298,9 @@ export function PreviewPlayer({
    * `VIDEO_DRIFT_EPSILON` behind, and further where its file is slow to seek,
    * and is the sequence's clock from there on. Read as it is, the playhead and
    * everything placed on the timeline went back by as much. So they stand, as
-   * in an export (#1525), and the clip plays on. `quiet` is for a clip further
-   * behind than the sound beside it may stray: that stands too, or it would be
-   * sought back and heard twice.
+   * in an export (#1525), and the clip plays on.
    */
-  const handedOverRef = useRef<{ into: number; quiet: boolean } | null>(null)
+  const handedOverRef = useRef<number | null>(null)
   // Which element is primary: a ref for the rAF loop, mirrored into state so
   // the render can assign roles (testids, stacking, transition styles).
   const primaryIsARef = useRef(true)
@@ -2595,9 +2593,11 @@ export function PreviewPlayer({
    * keep their own clock unless it drifts audibly. Each element keeps a
    * single source for the track's lifetime (src set in the render), so
    * cueing is only ever a seek — never the video elements' src-switch dance.
+   * One that is too far ahead stands until the sequence is there
+   * (`waitsInStep`), unless that `hasJumped`: then it is sought.
    */
   const syncAudioTracks = useCallback(
-    (sequenceTime: number, running: boolean) => {
+    (sequenceTime: number, running: boolean, hasJumped = false) => {
       for (const track of audioTracks) {
         const element = audioRefs.current.get(track.id)
         if (!element) continue
@@ -2623,6 +2623,7 @@ export function PreviewPlayer({
         // twice as many seconds of source at 2×.
         const drift = AUDIO_DRIFT_EPSILON * rate
         if (shouldPlay && running) {
+          if (waitsInStep(element, sourceTime, drift, hasJumped)) continue
           if (element.paused) {
             cueInStep(element, sourceTime)
             // play() rejects (AbortError) when interrupted by pause — an
@@ -2666,7 +2667,7 @@ export function PreviewPlayer({
    * cueing is only ever a seek.
    */
   const syncVideoOverlays = useCallback(
-    (sequenceTime: number, running: boolean) => {
+    (sequenceTime: number, running: boolean, hasJumped = false) => {
       for (const overlay of videoOverlays) {
         // A still overlay (#294) has no media element to drive: it is
         // soundless and renders declaratively from the published time.
@@ -2697,7 +2698,9 @@ export function PreviewPlayer({
         // follows the playhead by any step, as the clip under it does (#1491).
         const drift = playback.holding || !running ? HOLD_SEEK_EPSILON : AUDIO_DRIFT_EPSILON * rate
         if (shouldPlay && running) {
-          if (element.paused) {
+          if (waitsInStep(element, sourceTime, drift, hasJumped)) {
+            // It stands, or has just gone on.
+          } else if (element.paused) {
             cueInStep(element, sourceTime)
             // play() rejects (AbortError) when interrupted by pause — an
             // expected outcome, matching the other media elements.
@@ -3160,8 +3163,8 @@ export function PreviewPlayer({
       )
       incoming.play().catch(() => {})
       setSequenceTime(target)
-      syncAudioTracks(target, true)
-      syncVideoOverlays(target, true)
+      syncAudioTracks(target, true, true)
+      syncVideoOverlays(target, true, true)
       return true
     },
     [timeline, mixing, playedRate, setIndex, syncAudioTracks, syncVideoOverlays],
@@ -3294,7 +3297,7 @@ export function PreviewPlayer({
         changeRate(video, rate)
         outputInto = position.outputInto
         if (handedOverRef.current !== null) {
-          if (outputInto < handedOverRef.current.into) outputInto = handedOverRef.current.into
+          if (outputInto < handedOverRef.current) outputInto = handedOverRef.current
           else handedOverRef.current = null
         }
         reachedOut = sourceDone
@@ -3309,6 +3312,8 @@ export function PreviewPlayer({
         if (!still) video.pause()
         setEngaged(null)
         setIndex(index + 1)
+        // A clip that had still to catch up is off now (#1632).
+        handedOverRef.current = null
         stillClockRef.current = {
           sourceTime: next.inPoint + overlap.duration,
           lastNow: performance.now(),
@@ -3355,15 +3360,14 @@ export function PreviewPlayer({
         const nextEffects = remapsForEntry(timeline, next.id)
         if (wasEngaged && nextEffects.length === 0) {
           const behind = overlap.duration - (incoming.currentTime - next.inPoint)
-          const quiet = behind > AUDIO_DRIFT_EPSILON * playedRate(1)
-          handedOverRef.current = behind > 0 ? { into: overlap.duration, quiet } : null
+          handedOverRef.current = behind > 0 ? overlap.duration : null
           const time = Math.max(
             entryStartTime(timeline, index + 1) + overlap.duration,
             sequenceTimeAt(timeline, index + 1, incoming.currentTime),
           )
           setSequenceTime(time)
-          syncAudioTracks(time, !quiet)
-          syncVideoOverlays(time, !quiet)
+          syncAudioTracks(time, true)
+          syncVideoOverlays(time, true)
           holdRef.current = null
           lastRelSourceRef.current = incoming.currentTime - next.inPoint
           changeRate(incoming, playedRate(1))
@@ -3442,9 +3446,8 @@ export function PreviewPlayer({
       setSequenceTime(time)
       // Tracks start and stop mid-play as the position crosses their
       // windows, and drifting clocks are snapped back (#103).
-      const plays = handedOverRef.current?.quiet !== true
-      syncAudioTracks(time, plays)
-      syncVideoOverlays(time, plays)
+      syncAudioTracks(time, true)
+      syncVideoOverlays(time, true)
       const outDuration = entryOutputDuration(entry, remapsOf(timeline))
       // The entry's own gain every frame (#220), ducked with the rest of the
       // mix (#241): its fade envelope ramps continuously, exactly as the
@@ -3552,8 +3555,8 @@ export function PreviewPlayer({
     setSequenceTime(from)
     cuePrimary(location, from - entryStartTime(timeline, location.index), true)
     syncSecondary(location, true, from)
-    syncAudioTracks(from, true)
-    syncVideoOverlays(from, true)
+    syncAudioTracks(from, true, true)
+    syncVideoOverlays(from, true, true)
     stopLoop()
     frameRef.current = requestAnimationFrame(tick)
   }, [sequenceTime, total, timeline, loop, markedSpan, cuePrimary, syncSecondary, syncAudioTracks, syncVideoOverlays, stopLoop, tick])
@@ -3658,8 +3661,8 @@ export function PreviewPlayer({
       syncSecondary(location, playing, time)
       // Scrubbing re-cues every track: active ones re-seek (and keep playing
       // if we are playing), the rest pause where they would next start.
-      syncAudioTracks(time, playing)
-      syncVideoOverlays(time, playing)
+      syncAudioTracks(time, playing, true)
+      syncVideoOverlays(time, playing, true)
     },
     [timeline, cuePrimary, syncSecondary, syncAudioTracks, syncVideoOverlays, playing],
   )
