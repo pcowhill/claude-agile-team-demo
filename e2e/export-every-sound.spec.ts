@@ -16,10 +16,10 @@ import { holdSeeks, seeksHeld } from './holdSeeks'
  * each of them at 1.3 s, when it is ahead.
  *
  * The overlays are `fixtures/every-sound/<hz>.webm`, which have that tone from
- * 0.4 to 4.2 s and from 4.7 s to their end, and one of 6000 Hz elsewhere:
+ * 0.4 to 4.2 s and from 4.7 s to their end, and a higher one elsewhere:
  *
  *   ffmpeg -f lavfi -i "color=c=gray:size=64x36:rate=30:duration=8.5" \
- *     -f lavfi -i "aevalsrc='0.06*sin(2*PI*t*if(between(t,0.4,4.2)+gt(t,4.7),$hz,6000))':s=48000:d=8.5" \
+ *     -f lavfi -i "aevalsrc='0.06*sin(2*PI*t*if(between(t,0.4,4.2)+gt(t,4.7),$hz,5800+2*$hz/3))':s=48000:d=8.5" \
  *     -c:v libvpx -crf 60 -b:v 2k -g 30 -auto-alt-ref 0 -c:a libopus -vbr off -b:a 24k $hz.webm
  */
 
@@ -29,8 +29,8 @@ const OVERLAY_TONES = Array.from({ length: 12 }, (_, n) => 600 + 300 * n)
 const REPEATED_TONE = 4200
 const TRACK_TONES = [4500, 4800, 5100]
 const VOICE_TONE = 5500
-/** What every file has where it is trimmed. */
-const TRIMMED_TONE = 6000
+/** What the file of a tone has where it is trimmed: a tone of its own too. */
+const trimmedOf = (hz: number) => 5800 + (2 * hz) / 3
 /** How loud each tone is in its file. */
 const LOUD = 0.06
 /** Where the tone that is trimmed at its end stops in a file, and the length of the file as a browser reads it. */
@@ -147,7 +147,7 @@ function wavOf(hz: number, seconds: number, whole = false): Buffer {
   for (let n = 0; n < count; n++) {
     const at = n / 48000
     const isKept = whole || (at >= 0.4 && at <= TONE_ENDS) || at > TONE_ENDS + 0.5
-    wav.writeInt16LE(Math.round(LOUD * 0x7fff * Math.sin(2 * Math.PI * at * (isKept ? hz : TRIMMED_TONE))), 44 + n * 2)
+    wav.writeInt16LE(Math.round(LOUD * 0x7fff * Math.sin(2 * Math.PI * at * (isKept ? hz : trimmedOf(hz)))), 44 + n * 2)
   }
   return wav
 }
@@ -163,6 +163,8 @@ type Join = keyof typeof JOINS
 interface Heard {
   /** How loud it is every 10 ms of the file, 1 being as in its own. */
   levels: number[]
+  /** The same of what its file has where it is trimmed. */
+  trimmed: number[]
   /** By how many seconds it is ahead of the video, as the video is at `time`. Not while it stands. */
   ahead: { time: number; by: number }[]
 }
@@ -181,14 +183,14 @@ async function exportSounds(page: Page, join_: Join, slow: boolean, sounds: Soun
       const hz = isRepeated ? REPEATED_TONE : isTrack ? TRACK_TONES[tracks++] : OVERLAY_TONES[overlays++]
       const isWav = isTrack && !isRepeated
       const file = isWav ? wavOf(hz, FILE_ENDS).toString('base64') : await fixture('every-sound', `${hz}.webm`)
-      return { hz, isTrack, isWav, file, pieces: piecesOf(sound) }
+      return { hz, trimmedHz: trimmedOf(hz), isTrack, isWav, file, pieces: piecesOf(sound) }
     }),
   )
   const voice = withVoice ? wavOf(VOICE_TONE, 1, true).toString('base64') : null
   await page.goto('./')
-  if (slow) await holdSeeks(page, JOINS[join_].slow)
+  if (slow) await holdSeeks(page, JOINS[join_].slow, 'the recording')
   const read = await page.evaluate(
-    async ({ layers, duration, voice, voiceAt, silent, firstEnds, crossfade, voiceTone, trimmedTone, loud }) => {
+    async ({ layers, duration, voice, voiceAt, silent, firstEnds, crossfade, voiceTone, loud }) => {
       const load = async <T>(path: string) => (await import(/* @vite-ignore */ new URL(path, document.baseURI).href)) as T
       const { exportTimeline } = await load<typeof import('../src/lib/exportVideo')>('src/lib/exportVideo.ts')
       const { totalDuration } = await load<typeof import('../src/lib/timeline')>('src/lib/timeline.ts')
@@ -264,27 +266,39 @@ async function exportSounds(page: Page, join_: Join, slow: boolean, sounds: Soun
         return levels
       }
       return {
-        sounds: layers.map(({ hz }, n) => ({ levels: levelsOf(hz), ahead: ahead[n] })),
+        sounds: layers.map(({ hz, trimmedHz }, n) => ({ levels: levelsOf(hz), trimmed: levelsOf(trimmedHz), ahead: ahead[n] })),
         voice: voice === null ? [] : levelsOf(voiceTone),
-        trimmed: levelsOf(trimmedTone),
       }
     },
     {
       layers, duration: FILE_ENDS, voice, voiceAt: VOICE, silent: await fixture('joins-silent.webm'), firstEnds,
-      crossfade: join_ === 'a crossfade', voiceTone: VOICE_TONE, trimmedTone: TRIMMED_TONE, loud: LOUD,
+      crossfade: join_ === 'a crossfade', voiceTone: VOICE_TONE, loud: LOUD,
     },
   )
   if (slow) expect(await seeksHeld(page)).toBeGreaterThan(0)
-  return read as { sounds: Heard[]; voice: number[]; trimmed: number[] }
+  return read as { sounds: Heard[]; voice: number[] }
 }
 
 /** Over this it is heard, also under a voice, which leaves a quarter of it. */
 const HEARD = 0.12
-const secondsOf = (levels: number[], over = HEARD) => levels.filter((level) => level > over).length / 100
+
+/** Where a tone is louder than `over`, less what is shorter than 0.03 s: another tone that stops at once clicks for a moment at every pitch. */
+function soundsAt(levels: number[], over = HEARD): boolean[] {
+  const loud = levels.map((level) => level > over)
+  for (let n = 0; n < loud.length; n++) {
+    if (!loud[n]) continue
+    const from = n
+    while (loud[n]) n++
+    if (n - from < 3) loud.fill(false, from, n)
+  }
+  return loud
+}
+
+const secondsOf = (levels: number[], over = HEARD) => soundsAt(levels, over).filter(Boolean).length / 100
 
 /** The holes in a sound: how long each is, and after how much of it. */
 function holesIn(levels: number[]) {
-  const loud = levels.map((level) => level > HEARD)
+  const loud = soundsAt(levels)
   const holes: { after: number; seconds: number }[] = []
   for (let n = loud.indexOf(true); n < loud.lastIndexOf(true); n++) {
     if (loud[n]) continue
@@ -303,8 +317,8 @@ const leadOf = (join_: Join, { ahead }: Heard) => {
 
 /** The open issue about a sound that is not right yet where it is ahead. */
 function stillWrong({ carrier, end }: Sound, browser: string): string | undefined {
-  if (carrier === 'an overlay that is fast at first' || carrier === 'an overlay that gets slower') return '#1635'
-  if (carrier === 'an overlay with a Pause') return '#NEW'
+  if (end !== 'split and going on' && (carrier === 'an overlay that is fast at first' || carrier === 'an overlay that gets slower')) return '#1635'
+  if (carrier === 'an overlay with a Pause') return '#1658'
   if (end === 'repeated' && browser === 'chromium') return '#1644'
   return undefined
 }
@@ -326,21 +340,50 @@ for (const join_ of Object.keys(JOINS) as Join[]) {
           }
           expect(areAhead(), `whether each was ahead, in one of three exports: ${read.sounds.map((sound) => leadOf(join_, sound)?.toFixed(2)).join(' ')}`).toBe(true)
         }
-        // Exactly 0. A sound is stopped at a frame of the video.
-        expect.soft(secondsOf(read.trimmed, 0.5), 'seconds of what is trimmed away').toBeLessThan(0.05)
         const voiceFrom = read.voice.findIndex((level) => level > 0.5)
         const voiceTo = read.voice.findLastIndex((level) => level > 0.5)
 
         for (const [n, sound] of sounds.entries()) {
           const { carrier, end, volume } = sound
-          const { levels } = read.sounds[n]
-          const name = `${carrier}, ${end}, ${volume}`
-          const holes = holesIn(levels)
-          const last = levels.findLastIndex((level) => level > 0.05)
-          const atItsEnd = Math.max(...levels.slice(last - 4, last - 1))
-          const under = Math.max(...levels.slice(voiceFrom + 4, voiceTo - 3))
-          const upAgain = Math.max(...levels.slice(last - 15, last))
-          console.log(`PROBE ${slow ? 'SLOW' : 'fast'} ${join_} | ${name} | lead ${leadOf(join_, read.sounds[n])?.toFixed(2)} | heard ${secondsOf(levels).toFixed(2)} | hole ${Math.max(0, ...holes.map(({ seconds }) => seconds))} | nholes ${holes.filter(({ seconds }) => seconds > 0.05).length} | half ${(secondsOf(levels) - secondsOf(levels, 0.5)).toFixed(2)} | end ${atItsEnd.toFixed(2)} | under ${volume === 'lowered by a voice' ? under.toFixed(2) : 0} | up ${upAgain.toFixed(2)} | trimmed ${secondsOf(read.trimmed, 0.5)}`)
+          const { levels, trimmed } = read.sounds[n]
+          const last = soundsAt(levels, 0.05).lastIndexOf(true)
+          const read_ = levels.map((level) => level.toFixed(1)).join(' ')
+          const expectIt = (value: number, what: string) => expect.soft(value, `${carrier}, ${end}, ${volume}: ${what}\n${read_}`)
+
+          // Exactly 0. It is stopped at a frame of the video, each of 0.017 s.
+          expectIt(trimmed.filter((level) => level > 0.5).length / 100, 'seconds of what is trimmed away').toBeLessThan(0.05)
+          if (volume === 'lowered by a voice') {
+            // Exactly 0.25 all through the voice. It is read from 0.04 s within
+            // each end, as the two can be a frame or two apart in the file.
+            expectIt(Math.max(...levels.slice(voiceFrom + 4, voiceTo - 3)), 'how loud it is under the voice').toBeLessThan(0.4)
+          }
+          if (slow && stillWrong(sound, browserName) !== undefined) continue
+
+          const hasPause = carrier === 'an overlay with a Pause'
+          // For the same reason as #1635, these start with the video where they go on from another.
+          const waits = slow && (carrier === 'an overlay that is fast at first' || carrier === 'an overlay that gets slower')
+          // A fade is over a moment before it is at 0.
+          const lasts = ENDS - STARTS - (hasPause ? PAUSE : 0) - (volume === 'with a fade-out' ? FADE * HEARD : 0)
+          // It changes its speed as the video gets there (#1635), and goes on
+          // slowly until then. So it lasts up to half as long more as it is ahead.
+          const longer = slow && (carrier === 'an overlay that gets faster' || carrier === 'an overlay that is slow at first') ? 0.125 : 0
+          expectIt(secondsOf(levels), `for how many seconds it is heard, and not ${lasts.toFixed(2)}`).toBeGreaterThan(lasts - 0.1)
+          expectIt(secondsOf(levels), `for how many seconds it is heard, and not ${lasts.toFixed(2)}`).toBeLessThan(lasts + 0.06 + longer)
+          // None, but for a Pause.
+          const holes = holesIn(levels).filter(({ seconds, after }) =>
+            seconds > (waits && Math.abs(after - (CHANGES - STARTS)) < 0.06 ? 0.3 : 0.05))
+          expectIt(holes.length, `its holes, ${JSON.stringify(holes)}`).toBe(hasPause ? 1 : 0)
+          if (hasPause) expectIt(Math.abs(holes[0]?.seconds - PAUSE), 'by how much its Pause is off').toBeLessThan(0.08)
+          // No step down in it, but for the two halves of a second in which it fades, or a voice lowers it.
+          if (volume === 'steady') expectIt(secondsOf(levels) - secondsOf(levels, 0.5), 'for how many seconds it is lower').toBeLessThan(0.1)
+          if (volume === 'lowered by a voice') expectIt(Math.max(...levels.slice(last - 15, last)), 'how loud it is after the voice').toBeGreaterThan(0.7)
+          if (volume === 'with a fade-out') {
+            // Some 0.13, as it is read 0.02 to 0.04 s before it is heard for the
+            // last time. Chromium leaves out the last 0.05 s of a file that it
+            // plays at half the speed, whether it is ahead or not: 0.25 to 0.33.
+            const isCut = carrier === 'an overlay that gets slower' && end !== 'trimmed'
+            expectIt(Math.max(...levels.slice(last - 4, last - 1)), 'how loud it is as its fade-out ends').toBeLessThan(isCut ? 0.45 : 0.25)
+          }
         }
       })
     }
