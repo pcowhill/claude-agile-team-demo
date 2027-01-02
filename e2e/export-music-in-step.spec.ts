@@ -24,6 +24,9 @@ const KINDS = [
   // The page stands for 0.4 s as it draws, three times, as it did every 5 s on
   // one of CI's machines with a 1920×1080 file (#1563).
   { kind: 'a clip that is slow to draw', length: 4.4, seek: 0 },
+  // The same once in each transition, where the clip that comes in is drawn
+  // first: on a later tick of the first one, and as it arrives in the others.
+  { kind: 'transitions to clips that are slow to draw', length: 4.9, seek: 0 },
 ] as const
 
 for (const { kind, length, seek } of KINDS) {
@@ -54,6 +57,10 @@ for (const { kind, length, seek } of KINDS) {
           remaps: Array.from({ length: 20 }, (_, index) => ({ id: `p${index}`, entryId: '0', kind: 'pause', at: 0.2 * (index + 1), hold: 0.3 })),
         },
         'a clip that is slow to draw': { entries: [clip(0, 0.2, 4.4)] },
+        'transitions to clips that are slow to draw': {
+          entries: clips(4, 1.9),
+          transitions: Array.from({ length: 3 }, (_, index) => ({ id: `t${index}`, beforeId: `${index}`, afterId: `${index + 1}`, type: 'crossfade', duration: 0.9 })),
+        },
         '10 transitions': {
           entries: clips(11, 1.4),
           transitions: Array.from({ length: 10 }, (_, index) => ({ id: `t${index}`, beforeId: `${index}`, afterId: `${index + 1}`, type: 'crossfade', duration: 0.4 })),
@@ -77,13 +84,28 @@ for (const { kind, length, seek } of KINDS) {
       let started = 0
       let lasted = 0
       const held: number[] = []
-      if (kind === 'a clip that is slow to draw') {
+      if (kind.endsWith('slow to draw')) {
         const { drawImage } = CanvasRenderingContext2D.prototype
+        // The clip that is drawn first in a tick, and in how many ticks it has
+        // been. No transition leads to the first one of all.
+        let first: unknown = null
+        let ticks = Infinity
+        let isNewTick = true
+        const isDue = (now: number) =>
+          kind === 'a clip that is slow to draw' ? now > Math.max(started, ...held) + 700
+            : ticks === (held.length === 0 ? 5 : 1)
         CanvasRenderingContext2D.prototype.drawImage = function (this: CanvasRenderingContext2D, ...drawn: unknown[]) {
           const from = performance.now()
-          if (drawn[0] instanceof HTMLVideoElement && started > 0 && held.length < 3 && from > Math.max(started, ...held) + 700) {
-            while (performance.now() < from + 400);
-            held.push(performance.now())
+          if (drawn[0] instanceof HTMLVideoElement && started > 0 && isNewTick) {
+            isNewTick = false
+            queueMicrotask(() => (isNewTick = true))
+            if (first !== null && drawn[0] !== first) ticks = 0
+            first = drawn[0]
+            ticks++
+            if (held.length < 3 && isDue(from)) {
+              while (performance.now() < from + 400);
+              held.push(performance.now())
+            }
           }
           ;(drawImage as (...drawn: unknown[]) => void).apply(this, drawn)
         } as typeof drawImage
@@ -119,7 +141,7 @@ for (const { kind, length, seek } of KINDS) {
     })
     expect(total).toBeCloseTo(length, 5)
     if (seek > 0) expect(await seeksHeld(page), 'the clips that were sought').toBeGreaterThanOrEqual(20)
-    if (kind === 'a clip that is slow to draw') expect(held, 'the times that the page stood').toBe(3)
+    if (kind.endsWith('slow to draw')) expect(held, 'the times that the page stood').toBe(3)
     expect(sought, 'the times that the music was sought, and by how many seconds').toEqual([])
     // As far as the music is ahead at the end, and the time that the recorder
     // takes.
