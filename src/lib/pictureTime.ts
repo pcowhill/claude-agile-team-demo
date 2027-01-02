@@ -168,19 +168,18 @@ export function nextPictureAfter(src: string, time: number): number | null {
 }
 
 /**
- * How long (seconds) before its sound ends Firefox has passed on all that an
- * element in an audio graph still has of it. Up to 0.18 s before, it had not,
- * and from 0.1 s before on, it had (#1552, CI run 53295770030).
+ * How much (seconds) sooner than the picture a sound may end and still last as
+ * long: one recorded with it seldom ends with it exactly.
  */
-const SOUND_PASSED_ON = 0.2
+const ENDS_TOGETHER = 0.1
 
 /**
- * Whether the sound of a source that `loadPictureTimes` has read is over at
- * `time`, or as good as over (`SOUND_PASSED_ON`). False where it is not known.
+ * Whether a source that `loadPictureTimes` has read has no sound any more, or
+ * never had any, some time before `time`. False where it is not known.
  */
-export function isSoundOver(src: string, time: number): boolean {
+export function soundEndsBefore(src: string, time: number): boolean {
   const readings = pictureTimes.get(src) ?? []
-  return readings.length > 0 && readings.every(({ lastSound = -Infinity }) => time > lastSound - SOUND_PASSED_ON)
+  return readings.length > 0 && readings.every(({ lastSound = -Infinity }) => lastSound < time - ENDS_TOGETHER)
 }
 
 /** Two times (seconds) this close are one picture's: no video has 2000 a second. */

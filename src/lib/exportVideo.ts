@@ -55,7 +55,7 @@ import type { Orientation } from './orientation'
 import { croppedDimensions, cropSourceRect } from './crop'
 import type { RedactablePicture, RedactionRegion } from './redaction'
 import { createSourceRedactor, drawRedactions, hasBlurRedaction } from './redaction'
-import { createPictureClock, createPictureSpans, isSoundOver, loadPictureTimes, shownTime } from './pictureTime'
+import { createPictureClock, createPictureSpans, loadPictureTimes, shownTime, soundEndsBefore } from './pictureTime'
 import type { PictureSpan } from './pictureTime'
 import { drawSpotlights } from './spotlight'
 import type { Crop } from './crop'
@@ -3766,7 +3766,7 @@ export async function exportTimeline(
     )
     await unlessAborted(loadPictureTimes(redactedVideoUrls(timeline)), signal)
     // Firefox needs them where a clip speeds up too (`changeRate`, #1511), and
-    // has to know of an overlay when its sound is over (`stop`, #1552).
+    // has to know of an overlay when its sound ends (`stop`, #1552).
     if (!capturedElementsHonourPlaybackRate()) {
       await unlessAborted(loadPictureTimes([...changingRateVideoUrls(timeline), ...waitingVideoUrls(timeline)]), signal)
     }
@@ -4483,22 +4483,25 @@ export async function exportTimeline(
   }
 
   /** The overlays that are in the audio graph themselves, and not by a twin. */
-  const capturedOverlays = new Set<HTMLMediaElement>(
-    overlayReplays.filter((_, i) => audioCapture !== null && overlayTwins[i] === null).map(({ element }) => element),
+  const capturedOverlays = new Map<HTMLMediaElement, VideoOverlay>(
+    overlayReplays.flatMap(({ overlay, element }, i) => audioCapture !== null && overlayTwins[i] === null ? [[element, overlay]] : []),
   )
 
   /**
-   * Stops an element where it stands. In Firefox an overlay in the audio graph
-   * that has no sound left needs a seek for that (see `holdAt`), be it that its
-   * file has none or that it ends before the picture does (#1552). One that has
-   * must not be sought: it then lost its sound in 1 of 10 exports (#1543). Nor
-   * does one whose sound is over need it if it stops `forGood`.
+   * Stops an element where it stands, `forGood` if it does not go on again. In
+   * Firefox an overlay in the audio graph that plays on without a seek goes on
+   * from there only while it has sound: once it has none left, its clock is
+   * ahead by as long as it had stood (`holdAt`). So where its file has none, or
+   * none for its last part, it is sought (#1552). Others are not: where that
+   * takes long they would be behind (#1543).
    */
   const stop = (element: HTMLMediaElement, forGood: boolean) => {
     leaveStep(element)
-    const hasSoundLeft = playsSound(element) && (forGood || !isSoundOver(element.currentSrc, element.currentTime))
-    if (capturedRateHonoured || hasSoundLeft || !capturedOverlays.has(element)) element.pause()
-    else holdAt(element, element.currentTime)
+    const overlay = capturedRateHonoured ? undefined : capturedOverlays.get(element)
+    const losesSound = overlay !== undefined &&
+      (!playsSound(element) || (!forGood && soundEndsBefore(element.currentSrc, overlay.outPoint)))
+    if (losesSound) holdAt(element, element.currentTime)
+    else element.pause()
   }
 
   /**

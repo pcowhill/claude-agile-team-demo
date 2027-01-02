@@ -12,7 +12,7 @@ let loadPictureTimes: (typeof import('./pictureTime'))['loadPictureTimes']
 let shownTime: (typeof import('./pictureTime'))['shownTime']
 let isPictureDue: (typeof import('./pictureTime'))['isPictureDue']
 let nextPictureAfter: (typeof import('./pictureTime'))['nextPictureAfter']
-let isSoundOver: (typeof import('./pictureTime'))['isSoundOver']
+let soundEndsBefore: (typeof import('./pictureTime'))['soundEndsBefore']
 
 /** A <video>'s clock as these read it, set by hand, and the wall clock. */
 let now = 0
@@ -38,7 +38,7 @@ beforeEach(async () => {
   readTimes.mockReset().mockResolvedValue(shown(Array.from({ length: 1000 }, (_, index) => index / 100)))
   // A module of its own for each test: it keeps what it learns of the browser and of files.
   vi.resetModules()
-  ;({ createPictureClock, createPictureSpans, isPictureDue, isSoundOver, loadPictureTimes, nextPictureAfter, shownTime } = await import('./pictureTime'))
+  ;({ createPictureClock, createPictureSpans, isPictureDue, loadPictureTimes, nextPictureAfter, shownTime, soundEndsBefore } = await import('./pictureTime'))
 })
 
 afterEach(() => {
@@ -198,27 +198,27 @@ describe('nextPictureAfter (#1511)', () => {
   })
 })
 
-describe('isSoundOver (#1552)', () => {
+describe('soundEndsBefore (#1552)', () => {
   const times = { shown: [0, 1, 2], hidden: [] }
 
-  it('says it of a file that is read, from a little before the sound ends on', async () => {
+  it('says it of a file that is read, unless the two end together', async () => {
     readTimes.mockResolvedValue([{ ...times, lastSound: 1 }])
-    expect(isSoundOver('blob:a', 2)).toBe(false)
+    expect(soundEndsBefore('blob:a', 2)).toBe(false)
     await loadPictureTimes(['blob:a'])
-    expect([0.5, 0.79, 0.81, 2].map((time) => isSoundOver('blob:a', time))).toEqual([false, false, true, true])
+    expect([0.5, 1, 1.09, 1.11, 2].map((time) => soundEndsBefore('blob:a', time))).toEqual([false, false, false, true, true])
   })
 
   it('goes by the later end where a file can be read in two ways, and says it of one without sound', async () => {
     readTimes.mockResolvedValueOnce([{ ...times, lastSound: 1 }, { ...times, lastSound: 1.5 }]).mockResolvedValueOnce([times])
     await loadPictureTimes(['blob:a', 'blob:b'])
-    expect([1.2, 1.4].map((time) => isSoundOver('blob:a', time))).toEqual([false, true])
-    expect(isSoundOver('blob:b', 0)).toBe(true)
+    expect([1.5, 1.7].map((time) => soundEndsBefore('blob:a', time))).toEqual([false, true])
+    expect(soundEndsBefore('blob:b', 0)).toBe(true)
   })
 
   it('does not know it of a file that cannot be read', async () => {
     readTimes.mockResolvedValue(null)
     await loadPictureTimes(['blob:a'])
-    expect(isSoundOver('blob:a', 2)).toBe(false)
+    expect(soundEndsBefore('blob:a', 2)).toBe(false)
   })
 })
 
