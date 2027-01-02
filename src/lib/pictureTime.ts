@@ -183,6 +183,12 @@ export function isSoundOver(src: string, time: number): boolean {
   return readings.length > 0 && readings.every(({ lastSound = -Infinity }) => time > lastSound - SOUND_PASSED_ON)
 }
 
+/** Whether a source that `loadPictureTimes` has read has no sound at all. False where it is not known. */
+export function hasNoSound(src: string): boolean {
+  const readings = pictureTimes.get(src) ?? []
+  return readings.length > 0 && readings.every(({ lastSound }) => lastSound === undefined)
+}
+
 /** Two times (seconds) this close are one picture's: no video has 2000 a second. */
 const SAME_TIME = 0.0005
 

@@ -55,7 +55,7 @@ import type { Orientation } from './orientation'
 import { croppedDimensions, cropSourceRect } from './crop'
 import type { RedactablePicture, RedactionRegion } from './redaction'
 import { createSourceRedactor, drawRedactions, hasBlurRedaction } from './redaction'
-import { createPictureClock, createPictureSpans, isSoundOver, loadPictureTimes, shownTime } from './pictureTime'
+import { createPictureClock, createPictureSpans, hasNoSound, isSoundOver, loadPictureTimes, shownTime } from './pictureTime'
 import type { PictureSpan } from './pictureTime'
 import { drawSpotlights } from './spotlight'
 import type { Crop } from './crop'
@@ -3766,7 +3766,8 @@ export async function exportTimeline(
     )
     await unlessAborted(loadPictureTimes(redactedVideoUrls(timeline)), signal)
     // Firefox needs them where a clip speeds up too (`changeRate`, #1511), and
-    // has to know of an overlay when its sound is over (`stop`, #1552).
+    // has to know of an overlay when its sound is over (`stop`, #1552), and
+    // whether it has any (`capturedOverlays`, #1672).
     if (!capturedElementsHonourPlaybackRate()) {
       await unlessAborted(loadPictureTimes([...changingRateVideoUrls(timeline), ...waitingVideoUrls(timeline)]), signal)
     }
@@ -3853,6 +3854,15 @@ export async function exportTimeline(
     twin.preload = 'auto'
     return twin
   })
+  // The overlays that are in the audio graph themselves, and not by a twin. In
+  // Firefox one without sound goes on counting in it while it is stopped
+  // (#1510), and outside it it does not. So one that is known to have none
+  // stays out: nothing of it could be heard (#1672).
+  const capturedOverlays = new Set<HTMLMediaElement>(
+    overlayReplays
+      .filter(({ overlay }, i) => sink === undefined && overlayTwins[i] === null && (capturedRateHonoured || !hasNoSound(overlay.url)))
+      .map(({ element }) => element),
+  )
 
   // A sink-driven export (#198) is soundless (see ExportFrameSink): no audio
   // graph is built, which also leaves the replays muted below — the export
@@ -3866,7 +3876,7 @@ export async function exportTimeline(
         createAudioCapture(
           [
             ...(audioTwins.length > 0 ? audioTwins : replays),
-            ...overlayReplays.map(({ element }, index) => overlayTwins[index] ?? element),
+            ...overlayReplays.flatMap(({ element }, index) => overlayTwins[index] ?? (capturedOverlays.has(element) ? element : [])),
             ...trackReplays.map(({ element }) => element),
           ],
           options.createAudioContext,
@@ -3892,12 +3902,11 @@ export async function exportTimeline(
     replay.muted = audioCapture === null
   }
   // Twinned replays are outside the graph (#611), so unmuted they would play
-  // from the speakers: their sound reaches the file through the twins. The
+  // from the speakers: their sound reaches the file through the twins. An
+  // overlay without sound has none to play, and is muted with them. The
   // twins play only when there is a graph to hold them, for the same reason.
   for (const replay of audioTwins.length > 0 ? replays : []) replay.muted = true
-  overlayReplays.forEach(({ element }, index) => {
-    if (overlayTwins[index] !== null) element.muted = true
-  })
+  for (const { element } of overlayReplays) if (!capturedOverlays.has(element)) element.muted = true
   const recordedTwins = audioCapture === null ? [] : audioTwins
   const recordedOverlayTwins = audioCapture === null ? [] : overlayTwins
   // Without Web Audio there is nothing to record the tracks into — and,
@@ -4482,24 +4491,20 @@ export async function exportTimeline(
     if (redactions.length > 0) heldVideoFrame(element, Infinity, true)
   }
 
-  /** The overlays that are in the audio graph themselves, and not by a twin. */
-  const capturedOverlays = new Set<HTMLMediaElement>(
-    overlayReplays.filter((_, i) => audioCapture !== null && overlayTwins[i] === null).map(({ element }) => element),
-  )
-
   /**
    * Stops an element where it stands, `forGood` if it does not go on again. In
    * Firefox an overlay in the audio graph that has no sound left needs a seek
-   * for that (`holdAt`), be it that its file has none or that it ends before
-   * the picture does (#1552). One that has sound left is not sought: where its
-   * file is slow to seek, it is behind after the wait, and seconds of its sound
-   * are lost. It is ahead once that has ended, and is sought back then, in the
-   * silence (#1674).
+   * for that (`holdAt`), as where its sound ends before the picture does
+   * (#1552). Where its file is slow to seek, it is behind after the wait, and
+   * is sought again. So one without any sound is not in the graph (#1672), and
+   * one that has sound left is not sought: seconds of it would be lost. It is
+   * ahead once that has ended, and is sought back then, in the silence (#1674).
    */
   const stop = (element: HTMLMediaElement, forGood: boolean) => {
     leaveStep(element)
+    const isCaptured = audioCapture !== null && capturedOverlays.has(element)
     const hasSoundLeft = playsSound(element) && (forGood || !isSoundOver(element.currentSrc, element.currentTime))
-    if (capturedRateHonoured || hasSoundLeft || !capturedOverlays.has(element)) element.pause()
+    if (capturedRateHonoured || hasSoundLeft || !isCaptured) element.pause()
     else holdAt(element, element.currentTime)
   }
 
