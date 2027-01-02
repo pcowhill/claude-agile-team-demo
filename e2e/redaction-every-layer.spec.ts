@@ -315,12 +315,25 @@ const looksWhileSeeking = (page: Page) =>
 
 /** Plays from the start to the end, and returns what `watch` read. */
 async function played(page: Page): Promise<Seen[]> {
+  const old = test.info().repeatEachIndex % 2 === 0
+  if (old) await page.addStyleTag({ content: '.preview-overlay-hidden { visibility: hidden !important }' })
   await seekTo(page, 0)
   await seenSince(page)
+  await page.evaluate(() => {
+    const rate = { frames: 0, from: performance.now(), slow: 0 }
+    Object.assign(window, { rate })
+    let last = rate.from
+    const frame = () => { rate.frames++; const now = performance.now(); if (now - last > 50) rate.slow++; last = now; requestAnimationFrame(frame) }
+    requestAnimationFrame(frame)
+  })
   await page.getByRole('button', { name: 'Play preview' }).click()
   await expect(page.getByRole('button', { name: 'Pause preview' })).toBeVisible()
   await expect(page.getByRole('button', { name: 'Play preview' })).toBeVisible({ timeout: 90_000 })
-  return await seenSince(page)
+  const { fps, slow } = await page.evaluate(() => { const { rate } = window as unknown as { rate: { frames: number; from: number; slow: number } }; return { fps: (1000 * rate.frames) / (performance.now() - rate.from), slow: rate.slow } })
+  const seen = await seenSince(page)
+  const where = found(seen, isGreen)
+  console.log(`PLAYED ${test.info().project.name} | ${old ? 'hidden' : 'transparent'} | ${test.info().title} | ${fps.toFixed(1)} frames/s, ${slow} over 50 ms | green ${JSON.stringify(where)}`)
+  return seen
 }
 
 /** Each look, as a still and as a video, one after the other; the first one as two of each. */
@@ -447,7 +460,7 @@ for (const [what, timeline] of [
         expect(cued, 'where the overlays stand').toEqual(what === 'an overlay' ? Object.keys(TIMED).map(() => 1.4) : [])
       }
       const seen = await played(page)
-      expect(found(seen, isGreen), play).toEqual({})
+      expect.soft(found(seen, isGreen), play).toEqual({})
       expect(seen.filter(isRed).length, play).toBeGreaterThan(20)
       expect(seen.filter(isBlue).length, play).toBeGreaterThan(10)
     }
