@@ -454,6 +454,38 @@ for (const [what, timeline] of [
   }
 }
 
+// Measurement (#1647), not to be merged: the Preview behind another tab while the playhead moves.
+for (const [what, timeline] of [
+  ['a clip', clips(timed(TIMED_CLIPS), 0.7)],
+  ['an overlay', overlays(timed(TIMED))],
+] as const) for (const from of [0, 0.3]) test(`behind a tab ${what} ${from}`, async ({ page }) => {
+  test.setTimeout(120_000)
+  await open(page, timeline)
+  await watch(page)
+  await page.evaluate(async (from) => {
+    const host = document.querySelector('.preview-frame')!.closest('.panel-host') as HTMLElement
+    const slider = document.querySelector('input[aria-label="Seek within sequence"]') as HTMLInputElement
+    const sleep = (ms: number) => new Promise((done) => setTimeout(done, ms))
+    const set = (value: string) => {
+      Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value')!.set!.call(slider, value)
+      slider.dispatchEvent(new Event('input', { bubbles: true }))
+    }
+    host.hidden = true
+    await sleep(1000)
+    for (const to of ['5', '0.05', String(from)]) { set(to); await sleep(500) }
+    host.hidden = false
+    await sleep(500)
+  }, from)
+  await expect(seek(page)).toHaveValue(String(from))
+  await seenSince(page)
+  await page.getByRole('button', { name: 'Play preview' }).click()
+  await expect(page.getByRole('button', { name: 'Pause preview' })).toBeVisible()
+  await expect(page.getByRole('button', { name: 'Play preview' })).toBeVisible({ timeout: 90_000 })
+  const seen = await seenSince(page)
+  console.log(`PLAYED ${what} behind a tab | ${from} | any | green ${JSON.stringify(found(seen, isGreen))}`)
+  expect(seen.filter(isBlue).length).toBeGreaterThan(10)
+})
+
 test('a jump of the playhead and a cut leave nothing of what a region covers (#1490, #1500)', async ({ page }) => {
   test.setTimeout(120_000)
   // The second clip has no region, and is the same video from where it is blue.
