@@ -610,16 +610,9 @@
 }
 
 /* Outside its window the element stays mounted (its source stays loaded for
-   an instant re-entry) but shows nothing, and takes no clicks.
-
-   Nearly transparent, as `.preview-video-idle` is, and not hidden (#1647). In
-   Firefox an element that was sought under `visibility: hidden` begins to play
-   with the last picture that it has decoded, nine after the one it stands on,
-   and shows that until its clock is there. So an overlay came on with a
-   picture from up to 0.6 s later, before the redaction that covers it. */
+   an instant re-entry) but shows nothing. */
 .preview-overlay-hidden {
-  opacity: 0.001;
-  pointer-events: none;
+  visibility: hidden;
 }
 
 /* A failed frame snapshot (#237) reports beside the transport it came from,

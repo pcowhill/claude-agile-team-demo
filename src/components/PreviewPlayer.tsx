@@ -2726,10 +2726,10 @@ export function PreviewPlayer({
    * edit, as the effect that calls it needs: without an overlay,
    * `videoOverlays` is new each time.
    *
-   * One that is not on is left alone: nothing of it shows, and a seek or a play
-   * cues it. To cue it here had each play in Firefox begin with a picture from
-   * later in its file (#1640), while `.preview-overlay-hidden` was hidden and
-   * not nearly transparent (#1647).
+   * One that is not on is left alone. Cued to its start while it is hidden, it
+   * begins to play in Firefox with a picture from later in its file, before a
+   * redaction that starts there is on. With all of them cued here, every play
+   * of a project just opened showed one (#1640).
    */
   const cueVideoOverlays = useCallback(
     (sequenceTime: number) => {

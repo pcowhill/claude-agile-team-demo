@@ -4482,6 +4482,13 @@ export async function exportTimeline(
   }
 
   /**
+   * Whether an element has played to the end of its file. Of a file with a
+   * picture, Chromium says `ended` up to 0.25 s later than that, and nothing is
+   * heard until then (#1644). Its clock stands at the end meanwhile.
+   */
+  const isAtEnd = (element: HTMLMediaElement) => element.ended || element.currentTime >= element.duration
+
+  /**
    * Whether an element has played to `end`, its Out point, and stops it once it
    * has (#1546). It can be up to `AUDIO_DRIFT_EPSILON` ahead of the video, and
    * stopped only when that had passed the end, it was heard for as much longer.
@@ -4496,7 +4503,7 @@ export async function exportTimeline(
       return false
     }
     if (playedOut.has(element)) return true
-    if (!element.ended) {
+    if (!isAtEnd(element)) {
       if (element.paused || element.seeking || end >= element.duration || clock(element) < end) return false
       stop(element)
     }
@@ -4514,7 +4521,7 @@ export async function exportTimeline(
     due: { shouldPlay: boolean; sourceTime: number; rate?: number; holding?: boolean },
   ): number | null => {
     const plays = due.shouldPlay && due.holding !== true
-    if (!plays || element.paused || element.seeking || element.ended) return null
+    if (!plays || element.paused || element.seeking || isAtEnd(element)) return null
     return (clock(element) - due.sourceTime) / (due.rate ?? 1)
   }
 
@@ -4582,12 +4589,17 @@ export async function exportTimeline(
         return next && ofOverlay(next.overlay, next.element, next.twin)
       },
     })
-    /** When it stops: at its Out point, or `until`. */
+    /**
+     * When it stops: at its Out point, or `until`. One that plays to the end of
+     * its file says itself that it is there (`isAtEnd`), and is asked that
+     * every few milliseconds from the moment `asked` on.
+     */
     const withStop = (replay: Replay, now: number) => {
       const { element, end } = replay
-      const left = end >= element.duration ? Infinity : (end - clock(element, now)) / (element.playbackRate || 1)
-      const ends = now + 1000 * left
-      return { ...replay, endsHere: ends <= until, at: Math.min(ends, until) }
+      const ends = now + (1000 * (end - clock(element, now))) / (element.playbackRate || 1)
+      return end >= element.duration
+        ? { ...replay, endsHere: false, at: until, asked: ends }
+        : { ...replay, endsHere: ends <= until, at: Math.min(ends, until), asked: Infinity }
     }
     const stops = [
       ...recordedTracks.map(({ track, element }) => ofTrack(track, element)),
@@ -4596,11 +4608,11 @@ export async function exportTimeline(
       .filter(({ element }) => !element.paused)
       .map((replay) => withStop(replay, from))
     const stopDue = () => {
-      const isOver = ({ element, at }: (typeof stops)[number]) => at <= performance.now() || element.ended
+      const isOver = ({ element, at }: (typeof stops)[number]) => at <= performance.now() || isAtEnd(element)
       for (let i = stops.findIndex(isOver); i >= 0; i = stops.findIndex(isOver)) {
         const [{ element, twin, endsHere, goOn }] = stops.splice(i, 1)
         // With its Out point reached, it has no rest to give when the video goes on.
-        const isDone = endsHere || element.ended
+        const isDone = endsHere || isAtEnd(element)
         if (isDone) playedOut.add(element)
         else stoodBy.set(element, element.currentTime)
         stop(element)
@@ -4616,8 +4628,9 @@ export async function exportTimeline(
         if (twin !== null) setMediaGain(twin, intendedGain(element), intendedCleanUp(element))
       }
       // The clock may have gone on since: the timer takes a negative delay as none.
-      const first = Math.min(...stops.map(({ at }) => at))
-      if (stops.length > 0) standByTimer?.arm(Math.min(1000 / frameRate, Math.max(0, first - performance.now())), stopDue)
+      const now = performance.now()
+      const first = Math.min(...stops.map(({ at, asked }) => Math.min(at, Math.max(asked, now + 4))))
+      if (stops.length > 0) standByTimer?.arm(Math.min(1000 / frameRate, Math.max(0, first - now)), stopDue)
     }
     stopDue()
   }
@@ -4634,7 +4647,7 @@ export async function exportTimeline(
     const plays = due.shouldPlay && due.holding !== true
     if (plays && due.sourceTime < stands) return true
     stoodBy.delete(element)
-    if (!plays || element.ended || due.sourceTime - stands > AUDIO_DRIFT_EPSILON) return false
+    if (!plays || isAtEnd(element) || due.sourceTime - stands > AUDIO_DRIFT_EPSILON) return false
     element.play().catch(() => {})
     return true
   }
