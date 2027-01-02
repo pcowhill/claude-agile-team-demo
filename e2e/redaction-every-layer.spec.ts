@@ -313,9 +313,9 @@ const looksWhileSeeking = (page: Page) =>
     return looks
   })
 
-/** Plays from the start to the end, and returns what `watch` read. */
-async function played(page: Page): Promise<Seen[]> {
-  await seekTo(page, 0)
+/** Plays from there to the end, and returns what `watch` read. */
+async function played(page: Page, from = 0): Promise<Seen[]> {
+  await seekTo(page, from)
   await seenSince(page)
   await page.getByRole('button', { name: 'Play preview' }).click()
   await expect(page.getByRole('button', { name: 'Pause preview' })).toBeVisible()
@@ -433,15 +433,25 @@ for (const [what, timeline] of [
   ['a clip, over transitions', clips(timed(TIMED_CLIPS), 0.7)],
   ['an overlay', overlays(timed(TIMED))],
 ] as const) {
-  test(`no frame of the Preview shows what a region covers for a part of ${what} and in a Pause at its end (#1500)`, async ({ page }) => {
-    test.setTimeout(120_000)
-    await open(page, timeline)
-    await watch(page)
-    const seen = await played(page)
-    expect(found(seen, isGreen)).toEqual({})
-    expect(seen.filter(isRed).length).toBeGreaterThan(20)
-    expect(seen.filter(isBlue).length).toBeGreaterThan(10)
-  })
+  // A seek cues each overlay to its start while it is not on. In Firefox one
+  // that was hidden meanwhile then began with a picture from later in its file,
+  // in 92 of 180 plays (#1647). The first clip or overlay is on at 0.3 s.
+  for (const { when, seeks, from } of [
+    { when: 'as it opened', seeks: [], from: 0 },
+    { when: 'after a seek', seeks: [0.05], from: 0 },
+    { when: 'from inside it, after a seek', seeks: [0.05], from: 0.3 },
+  ]) {
+    test(`no frame of the Preview shows what a region covers for a part of ${what} and in a Pause at its end, played ${when} (#1500)`, async ({ page }) => {
+      test.setTimeout(120_000)
+      await open(page, timeline)
+      await watch(page)
+      for (const time of seeks) await seekTo(page, time)
+      const seen = await played(page, from)
+      expect(found(seen, isGreen)).toEqual({})
+      expect(seen.filter(isRed).length).toBeGreaterThan(20)
+      expect(seen.filter(isBlue).length).toBeGreaterThan(10)
+    })
+  }
 }
 
 test('a jump of the playhead and a cut leave nothing of what a region covers (#1490, #1500)', async ({ page }) => {

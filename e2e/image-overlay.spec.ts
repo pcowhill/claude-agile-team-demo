@@ -116,5 +116,5 @@ test('a still overlay renders above the base at its rectangle, with its alpha in
   await duration.fill('2')
   await duration.blur()
   await page.getByRole('slider', { name: 'Seek within sequence' }).fill('3')
-  await expect(page.getByTestId('preview-overlay-0')).not.toBeVisible()
+  await expect(page.getByTestId('preview-overlay-card-0')).toHaveCSS('opacity', '0.001')
 })
