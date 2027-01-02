@@ -55,7 +55,7 @@ import type { Orientation } from './orientation'
 import { croppedDimensions, cropSourceRect } from './crop'
 import type { RedactablePicture, RedactionRegion } from './redaction'
 import { createSourceRedactor, drawRedactions, hasBlurRedaction } from './redaction'
-import { createPictureClock, createPictureSpans, loadPictureTimes, shownTime } from './pictureTime'
+import { createPictureClock, createPictureSpans, isSoundOver, loadPictureTimes, shownTime } from './pictureTime'
 import type { PictureSpan } from './pictureTime'
 import { drawSpotlights } from './spotlight'
 import type { Crop } from './crop'
@@ -3345,6 +3345,12 @@ export function overlayChangesRate(overlay: Pick<VideoOverlay, 'remaps'>): boole
   return (overlay.remaps ?? []).some((remap) => remap.kind === 'speed' && remap.factor !== 1)
 }
 
+/** The videos of the overlays that can have to stand while the next clip is waited for. */
+function waitingVideoUrls(timeline: TimelineState): string[] {
+  return timeline.entries.length < 2 ? []
+    : videoOverlaysOf(timeline).filter((overlay) => !isImageOverlay(overlay)).map(({ url }) => url)
+}
+
 /** The videos with a speed segment that plays at other than 1×. */
 function changingRateVideoUrls(timeline: TimelineState): Set<string> {
   const entries = timeline.entries.filter(
@@ -3759,8 +3765,11 @@ export async function exportTimeline(
       signal,
     )
     await unlessAborted(loadPictureTimes(redactedVideoUrls(timeline)), signal)
-    // Firefox needs them where a clip speeds up too (`changeRate`, #1511).
-    if (!capturedElementsHonourPlaybackRate()) await unlessAborted(loadPictureTimes(changingRateVideoUrls(timeline)), signal)
+    // Firefox needs them where a clip speeds up too (`changeRate`, #1511), and
+    // has to know of an overlay when its sound is over (`stop`, #1552).
+    if (!capturedElementsHonourPlaybackRate()) {
+      await unlessAborted(loadPictureTimes([...changingRateVideoUrls(timeline), ...waitingVideoUrls(timeline)]), signal)
+    }
   }
   const boundaries = boundaryTransitions(timeline)
   // At a cut the export waits for the clip's first picture, and for no longer
@@ -4473,11 +4482,21 @@ export async function exportTimeline(
     if (redactions.length > 0) heldVideoFrame(element, Infinity, true)
   }
 
-  /** Stops an element where it stands. */
+  /** The overlays that are in the audio graph themselves, and not by a twin. */
+  const capturedOverlays = new Set<HTMLMediaElement>(
+    overlayReplays.filter((_, i) => audioCapture !== null && overlayTwins[i] === null).map(({ element }) => element),
+  )
+
+  /**
+   * Stops an element where it stands. In Firefox an overlay in the audio graph
+   * that has no sound left needs a seek for that (see `holdAt`), be it that its
+   * file has none or that it ends before the picture does (#1552). One that has
+   * must not be sought: it then lost its sound in 1 of 10 exports (#1543).
+   */
   const stop = (element: HTMLMediaElement) => {
     leaveStep(element)
-    // An overlay without sound needs the seek in Firefox (see `holdAt`).
-    if (capturedRateHonoured || playsSound(element)) element.pause()
+    const hasSoundLeft = playsSound(element) && !isSoundOver(element.currentSrc, element.currentTime)
+    if (capturedRateHonoured || hasSoundLeft || !capturedOverlays.has(element)) element.pause()
     else holdAt(element, element.currentTime)
   }
 

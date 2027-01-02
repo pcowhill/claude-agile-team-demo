@@ -53,6 +53,13 @@ describe('readPictureTimes of a WebM (#1496)', () => {
     expect(await read(...file(block(2, 700), block(2, 800), block(1, 750)))).toEqual([[0, 0.1]])
   })
 
+  it('tells when the last piece of sound begins (#1552)', async () => {
+    const lastSound = async (...blocks: number[][]) => (await readPictureTimes(bytesSource(Uint8Array.from(
+      [ebml, el(0x18538067, info(), tracks, el(0x1f43b675, ...cluster(1500, ...blocks)))].flat()))))!.map((times) => times.lastSound?.toFixed(3))
+    expect(await lastSound(block(1, 100), block(2, 100), block(1, 900), block(1, 880), block(2, 2000))).toEqual(['0.800'])
+    expect(await lastSound(block(2, 100), block(2, 200))).toEqual([undefined])
+  })
+
   it('reads a file that is longer than what it reads at a time', async () => {
     const long = (time: number) => el(0xa3, [0x82, ...signed(time, 2), 0x80], Array.from({ length: 700_000 }, () => 0x17))
     const file = [ebml, el(0x18538067, info(), tracks, el(0x1f43b675, ...cluster(0, ...Array.from({ length: 9 }, (_, k) => long(k * 100)))))]
@@ -153,6 +160,15 @@ describe('readPictureTimes of an MP4 (#1496)', () => {
     const video = trak(1, 'vide', 10_000, { stts: [[3, 1000]], elst: [[500, -1], [300, 0]] })
     // 500 is in the movie's scale, of 1000 a second. Firefox takes it to be in the track's.
     expect(await read(ftyp, box('moov', mvhd, video, sound([[4000, 1024]])))).toEqual([[0.5, 0.6, 0.7], [0.05, 0.15, 0.25]])
+  })
+
+  it('tells when the last piece of sound begins, in both readings (#1552)', async () => {
+    const lastSound = async (...bytes: number[][]) =>
+      (await readPictureTimes(bytesSource(Uint8Array.from(bytes.flat()))))!.map((times) => times.lastSound?.toFixed(3))
+    const video = trak(1, 'vide', 1000, { stts: [[60, 100]], elst: [[5750, 250]] })
+    // 200 pieces of 1024, of which the first is skipped. Firefox shows the 0.25 s of pictures that are to be skipped too.
+    expect(await lastSound(ftyp, box('moov', mvhd, video, sound([[4000, 1024]])))).toEqual(['4.224', '4.474'])
+    expect(await lastSound(ftyp, box('moov', mvhd, video))).toEqual([undefined, undefined])
   })
 
   it('reads fragments, by what each of them says of its samples', async () => {
