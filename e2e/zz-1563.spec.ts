@@ -47,6 +47,22 @@ for (const { name, size, gop, rate } of FILES) test(`clocks ${name}`, async ({ p
     const samples: { t: number; v: number; m: number; c: number; f: number }[] = []
     let over = false
     const began = performance.now()
+    // Each call on a canvas that took long, and whether the music was first read after it in the same task.
+    const slow: string[] = []
+    for (const [proto, names] of [
+      [CanvasRenderingContext2D.prototype, ['drawImage', 'getImageData', 'putImageData', 'fillRect', 'fillText', 'clearRect', 'save', 'restore']],
+      [HTMLMediaElement.prototype, ['play', 'pause']],
+    ] as const) for (const name of names) {
+      // eslint-disable-next-line
+      const own = (proto as any)[name]
+      // eslint-disable-next-line
+      ;(proto as any)[name] = function (...args: unknown[]) {
+        const t = performance.now()
+        const result = own.apply(this, args)
+        if (performance.now() - t > 120) slow.push(`${((t - began) / 1000).toFixed(1)}:${name} ${Math.round(performance.now() - t)}`)
+        return result
+      }
+    }
     const look = () => {
       const playing = videos.find((v) => !v.paused && !v.seeking)
       samples.push({ t: performance.now(), v: playing ? d.get!.call(playing) : NaN, m: track ? d.get!.call(track) : NaN, c: context?.currentTime ?? NaN, f: playing?.getVideoPlaybackQuality().totalVideoFrames ?? 0 })
@@ -68,8 +84,9 @@ for (const { name, size, gop, rate } of FILES) test(`clocks ${name}`, async ({ p
       }
       i = j
     }
+    rows.push(`slow calls ${slow.length}: ${slow.slice(0, 30).join(' ')}; long frames ${samples.slice(1).filter((s, i) => s.t - samples[i].t > 120).map((s) => `${((s.t - began) / 1000).toFixed(1)}`).slice(0, 40).join(' ')}`)
     rows.push(`stands ${stands.length}: ${stands.slice(0, 12).join(' | ')}`)
-    for (const { at, by } of jumps.slice(0, 4)) {
+    for (const { at, by } of jumps.slice(0, 2)) {
       const near = samples.filter((s) => s.t > at - 900 && s.t < at + 700).filter((_, i) => i % 3 === 0)
       const o = near[0]
       rows.push(`by ${by}: t/video/music/audio/frames ${near.map((s) => [Math.round(s.t - at), Math.round(1000 * (s.v - o.v)), Math.round(1000 * (s.m - o.m)), Math.round(1000 * (s.c - o.c)), s.f - o.f].join('/')).join(' ')}`)
