@@ -3146,6 +3146,13 @@ export async function createAudioCapture(
 export const AUDIO_DRIFT_EPSILON = 0.25
 
 /**
+ * Whether the file that an element has played something of has sound. Gecko
+ * says so (`playsSound`), and the others how much sound they have read.
+ */
+const hasSound = (element: HTMLMediaElement) =>
+  playsSound(element) || ((element as { webkitAudioDecodedByteCount?: number }).webkitAudioDecodedByteCount ?? 0) > 0
+
+/**
  * How far a paused track element may sit from where it should start before
  * starting it takes a seek, in seconds (#908). The tick that starts a track
  * comes a frame or so after the track's start, so the clock is always a
@@ -4362,7 +4369,7 @@ export async function exportTimeline(
   /** The tracks, the overlays and their twins that have played to their Out points, before the video came there. */
   const playedOut = new Set<HTMLMediaElement>()
 
-  /** The tracks that have started before the video is at their start, since the one before them had played out (`goOn`). */
+  /** The tracks and overlays that have started before the video is at their start, since the one before them had played out (`goOn`). */
   const wentOn = new Set<HTMLMediaElement>()
 
   /**
@@ -4376,6 +4383,33 @@ export async function exportTimeline(
       ? { shouldPlay: true, sourceTime: track.inPoint + sequenceTime - track.offset }
       : audioTrackPlaybackAt(track, sequenceTime)
 
+  /** The same for an overlay, which can start with a speed segment. */
+  const overlayDue = (overlay: VideoOverlay, element: HTMLMediaElement, sequenceTime: number) => {
+    if (sequenceTime >= overlay.offset || !wentOn.has(element)) return videoOverlayPlaybackAt(overlay, sequenceTime)
+    const start = videoOverlayPlaybackAt(overlay, overlay.offset)
+    return { ...start, sourceTime: start.sourceTime + (sequenceTime - overlay.offset) * start.rate }
+  }
+
+  /**
+   * Whether the sound of `layer`, which has played out at `end` with the video
+   * at `sequenceTime`, goes on in `next`, which stands ready.
+   */
+  const goesOnIn = (
+    layer: { url: string },
+    end: number,
+    { url, offset }: { url: string; offset: number },
+    next: HTMLMediaElement,
+    sequenceTime: number,
+  ) =>
+    url === layer.url &&
+    Math.abs(offset - end) < 1 / frameRate &&
+    offset > sequenceTime &&
+    // Nothing of it is in the file otherwise.
+    offset < windowEnd &&
+    next.paused &&
+    !next.seeking &&
+    !wentOn.has(next)
+
   /**
    * Starts the track in which the music of `track` goes on, as after a split or
    * with Repeat, now that `track` has played out with the video at
@@ -4387,22 +4421,56 @@ export async function exportTimeline(
    */
   const goOn = (track: AudioTrack, sequenceTime: number) => {
     const end = track.offset + effectiveDuration(track)
-    const next = recordedTracks.find(
-      ({ track: other, element }) =>
-        other.url === track.url &&
-        Math.abs(other.offset - end) < 1 / frameRate &&
-        other.offset > sequenceTime &&
-        // Nothing of it is in the file otherwise.
-        other.offset < windowEnd &&
-        element.paused &&
-        !element.seeking &&
-        !wentOn.has(element),
-    )
+    const next = recordedTracks.find(({ track: other, element }) => goesOnIn(track, end, other, element, sequenceTime))
     if (next === undefined) return null
     wentOn.add(next.element)
     next.element.play().catch(() => {})
     setTrackGain(next.track, next.element, sequenceTime)
     return next
+  }
+
+  /**
+   * The same for an overlay, whose sound can come from a twin (#1642). Only its
+   * sound starts early: the picture comes on with the video, at its own start.
+   * It is then as far ahead as its sound, as an overlay's is anyway, and so it
+   * skips as much. So that is not for two of which one is not heard, and not
+   * for one that opens on a Pause, which is silent. Nor for one that is slower
+   * later on than it starts: what it is ahead by in its file stays the same, and
+   * there it would be too much, so it would be sought back (#1635).
+   */
+  const goOnOverlay = (overlay: VideoOverlay, played: HTMLMediaElement, sequenceTime: number) => {
+    const isHeard = ({ muted, volume }: VideoOverlay) => muted !== true && volume !== 0
+    if (audioCapture === null || !isHeard(overlay) || !hasSound(played)) return null
+    const end = overlay.offset + overlayOutputDuration(overlay)
+    const canLead = (other: VideoOverlay) => {
+      const { holding, rate } = videoOverlayPlaybackAt(other, other.offset)
+      const segments = (other.remaps ?? []).filter((remap) => remap.kind === 'speed')
+      // What no segment covers plays at 1x.
+      const rest = segments.reduce((left, { start, end }) => left - (end - start), other.outPoint - other.inPoint)
+      return !holding && rate <= Math.min(rest > 0.001 ? 1 : Infinity, ...segments.map(({ factor }) => factor))
+    }
+    const index = overlayReplays.findIndex(
+      ({ overlay: other, element }) =>
+        goesOnIn(overlay, end, other, element, sequenceTime) && isHeard(other) && canLead(other),
+    )
+    if (index < 0) return null
+    const next = { ...overlayReplays[index], twin: recordedOverlayTwins[index] ?? null }
+    wentOn.add(next.element)
+    readUnseen(next.overlay, next.element)
+    next.element.playbackRate = videoOverlayPlaybackAt(next.overlay, next.overlay.offset).rate
+    next.element.play().catch(() => {})
+    setOverlayGain(next.overlay, next.element, next.twin, sequenceTime)
+    if (next.twin !== null) syncAudioTwin(next.element, next.twin)
+    return next
+  }
+
+  /**
+   * Reads the picture of an overlay that plays and is not on yet. Which of its
+   * redactions cover a picture is told by how its clock has moved
+   * (`createPictureClock`), from its first one in the file on.
+   */
+  const readUnseen = ({ redactions = [] }: VideoOverlay, element: HTMLVideoElement) => {
+    if (redactions.length > 0) heldVideoFrame(element, Infinity, true)
   }
 
   /** Stops an element where it stands. */
@@ -4469,7 +4537,7 @@ export async function exportTimeline(
 
   /** The same for an overlay, whose sound can come from its `twin`. */
   const setOverlayGain = (overlay: VideoOverlay, element: HTMLMediaElement, twin: HTMLMediaElement | null, sequenceTime: number) => {
-    const heard = heardAt(twin ?? element, videoOverlayPlaybackAt(overlay, sequenceTime), sequenceTime)
+    const heard = heardAt(twin ?? element, overlayDue(overlay, element, sequenceTime), sequenceTime)
     setMediaGain(element, videoOverlayGainAt(overlay, heard) * mixFactorAt(mixing, sequenceTime, heard), overlay.cleanUpHz)
   }
 
@@ -4486,15 +4554,36 @@ export async function exportTimeline(
   const standBy = (sequenceTime: number) => {
     const from = performance.now()
     const until = from + 1000 * AUDIO_DRIFT_EPSILON
-    const ofTrack = (track: AudioTrack, element: HTMLMediaElement) => ({
+    interface Replay {
+      element: HTMLMediaElement
+      end: number
+      twin: HTMLAudioElement | null
+      setGain: () => void
+      /** Starts the one that its sound goes on in, if there is one. */
+      goOn: () => Replay | null
+    }
+    const ofTrack = (track: AudioTrack, element: HTMLMediaElement): Replay => ({
       element,
       end: track.outPoint,
-      twin: null as HTMLMediaElement | null,
+      twin: null,
       setGain: () => setTrackGain(track, element, sequenceTime),
-      goOn: () => goOn(track, sequenceTime),
+      goOn: () => {
+        const next = goOn(track, sequenceTime)
+        return next && ofTrack(next.track, next.element)
+      },
+    })
+    const ofOverlay = (overlay: VideoOverlay, element: HTMLMediaElement, twin: HTMLAudioElement | null): Replay => ({
+      element,
+      end: overlay.outPoint,
+      twin,
+      setGain: () => setOverlayGain(overlay, element, twin, sequenceTime),
+      goOn: () => {
+        const next = goOnOverlay(overlay, element, sequenceTime)
+        return next && ofOverlay(next.overlay, next.element, next.twin)
+      },
     })
     /** When it stops: at its Out point, or `until`. */
-    const withStop = (replay: ReturnType<typeof ofTrack>, now: number) => {
+    const withStop = (replay: Replay, now: number) => {
       const { element, end } = replay
       const left = end >= element.duration ? Infinity : (end - clock(element, now)) / (element.playbackRate || 1)
       const ends = now + 1000 * left
@@ -4502,13 +4591,7 @@ export async function exportTimeline(
     }
     const stops = [
       ...recordedTracks.map(({ track, element }) => ofTrack(track, element)),
-      ...overlayReplays.map(({ overlay, element }, i) => ({
-        element,
-        end: overlay.outPoint,
-        twin: recordedOverlayTwins[i] ?? null,
-        setGain: () => setOverlayGain(overlay, element, recordedOverlayTwins[i] ?? null, sequenceTime),
-        goOn: () => null,
-      })),
+      ...overlayReplays.map(({ overlay, element }, i) => ofOverlay(overlay, element, recordedOverlayTwins[i] ?? null)),
     ]
       .filter(({ element }) => !element.paused)
       .map((replay) => withStop(replay, from))
@@ -4522,11 +4605,11 @@ export async function exportTimeline(
         else stoodBy.set(element, element.currentTime)
         stop(element)
         if (twin !== null) syncAudioTwin(element, twin)
-        // The track after it plays for what is left of the time, however little:
+        // The one after it plays for what is left of the time, however little:
         // the wait may be over any moment, and the music then plays on.
         const now = performance.now()
         const next = isDone && now < until ? goOn() : null
-        if (next !== null) stops.push(withStop(ofTrack(next.track, next.element), now))
+        if (next !== null) stops.push(withStop(next, now))
       }
       for (const { twin, setGain, element } of stops) {
         setGain()
@@ -4571,7 +4654,7 @@ export async function exportTimeline(
       if (by !== null) return by
     }
     for (const { overlay, element } of overlayReplays) {
-      const by = aheadBy(element, videoOverlayPlaybackAt(overlay, sequenceTime))
+      const by = aheadBy(element, overlayDue(overlay, element, sequenceTime))
       if (by !== null) return by
     }
     return 0
@@ -5020,11 +5103,23 @@ export async function exportTimeline(
           // back, and gain applies every frame. Sequence-anchored like the
           // audio tracks below, so pause holds and remaps never move them.
           overlayReplays.forEach(({ overlay, element }, i) => {
-            const due = videoOverlayPlaybackAt(overlay, sequenceTime)
+            const due = overlayDue(overlay, element, sequenceTime)
             const twin = recordedOverlayTwins[i] ?? null
-            if (hasPlayedOut(element, overlay.outPoint, due)) return
+            const hadPlayedOut = playedOut.has(element)
+            if (hasPlayedOut(element, overlay.outPoint, due)) {
+              // As for the tracks below.
+              if (!hadPlayedOut) goOnOverlay(overlay, element, sequenceTime)
+              return
+            }
             if (standsBy(element, due)) {
               if (!element.paused) setOverlayGain(overlay, element, twin, sequenceTime)
+              return
+            }
+            if (sequenceTime < overlay.offset && due.shouldPlay) {
+              // It has gone on from the one before it, and is in step with that.
+              changeRate(element, due.rate)
+              setOverlayGain(overlay, element, twin, sequenceTime)
+              readUnseen(overlay, element)
               return
             }
             const heard = heardAt(twin ?? element, due, sequenceTime)
@@ -5088,7 +5183,7 @@ export async function exportTimeline(
             if (twin === null) return
             const { overlay, element } = overlayReplays[i]
             // It can be ahead of its replay, as that can be of the video.
-            if (!hasPlayedOut(twin, overlay.outPoint, videoOverlayPlaybackAt(overlay, sequenceTime))) syncAudioTwin(element, twin)
+            if (!hasPlayedOut(twin, overlay.outPoint, overlayDue(overlay, element, sequenceTime))) syncAudioTwin(element, twin)
           })
           // What stands now and will play: a clip in a Pause, and the overlays
           // and the tracks. Each has a twin where that carries its sound.
