@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { MAX_SEEK_LEAD, cueInStep, keepInStep, leaveStep } from './keepInStep'
+import { MAX_SEEK_LEAD, cueInStep, keepInStep, leaveStep, waitsInStep } from './keepInStep'
 
 const TOLERANCE = 0.25
 
@@ -132,5 +132,114 @@ describe('keepInStep (#1439)', () => {
     slow.frame(9, true)
     keepInStep(slow, 9, TOLERANCE, 1, Infinity, 9000)
     expect(slow.seeks.at(-1)?.to).toBe(9 + MAX_SEEK_LEAD)
+  })
+})
+
+describe('waitsInStep (#1566)', () => {
+  /** A `Player` that can be stopped, and whose file ends at `duration`. */
+  class Stoppable extends Player {
+    paused = false
+    duration = Infinity
+    get ended() {
+      return this.currentTime >= this.duration
+    }
+    pause() {
+      this.paused = true
+    }
+    async play() {
+      this.paused = false
+    }
+    /** A frame of the sequence, which is at `sourceTime` after it, and what the preview does on it. */
+    on(sourceTime: number, hasJumped = false, seconds = 1 / 60): boolean {
+      this.frame(seconds, this.paused || this.ended)
+      // As a browser does.
+      if (this.ended) this.paused = true
+      const waits = waitsInStep(this, sourceTime, TOLERANCE, 1, hasJumped, this.now * 1000)
+      if (!waits) {
+        if (this.paused) {
+          cueInStep(this, sourceTime, this.now * 1000)
+          void this.play()
+        } else corrected(this, sourceTime)
+      }
+      return waits
+    }
+  }
+  /** One that has played to 1 s with the sequence, which then stands there for `seconds`. */
+  function afterAWait(seconds: number, duration = Infinity): Stoppable {
+    const player = new Stoppable(0)
+    player.duration = duration
+    for (let frame = 1; frame <= 60; frame++) player.on(frame / 60)
+    for (let frame = 0; frame < seconds * 60; frame++) player.on(1)
+    return player
+  }
+
+  it('has an element stand where it is once it is ahead by the tolerance, and go on from there without a seek', () => {
+    const player = afterAWait(1.3)
+    expect(player.paused).toBe(true)
+    const stands = player.currentTime
+    expect(stands).toBeGreaterThan(1 + TOLERANCE)
+    expect(stands).toBeLessThan(1 + TOLERANCE + 0.03)
+    let sequence = 1
+    for (; sequence < stands - 0.001; sequence += 1 / 60) {
+      player.on(sequence)
+      expect(player.currentTime).toBe(stands)
+    }
+    for (let frame = 0; frame < 60; frame++) player.on((sequence += 1 / 60))
+    expect(player.paused).toBe(false)
+    expect(Math.abs(player.currentTime - sequence)).toBeLessThan(0.05)
+    expect(player.seeks).toEqual([])
+  })
+
+  it('leaves one alone that is ahead by less, as at a cut to a clip that is there at once', () => {
+    const player = afterAWait(0.2)
+    expect(player.paused).toBe(false)
+    expect(player.on(1.01)).toBe(false)
+    expect(player.seeks).toEqual([])
+  })
+
+  it('has one that has come to the end of its file wait there, and not begin again', () => {
+    const player = afterAWait(1.3, 1.1)
+    expect(player.currentTime).toBeCloseTo(1.1, 1)
+    expect(player.seeks).toEqual([])
+  })
+
+  it('has one sought where the sequence jumps, be it near by or with the element standing', () => {
+    const player = new Stoppable(0)
+    for (let frame = 1; frame <= 60; frame++) player.on(frame / 60)
+    player.on(0.7, true)
+    expect(player.seeks.map(({ to }) => to)).toEqual([0.7])
+
+    const standing = afterAWait(1.3)
+    standing.on(1, true)
+    expect(standing.paused).toBe(false)
+    expect(standing.seeks.map(({ to }) => to)).toEqual([1])
+  })
+
+  it('has one stand whose clock moves on by more than the frame took, as Firefox has it', () => {
+    const player = afterAWait(0.2)
+    player.currentTime += 0.15
+    player.seeks.length = 0
+    player.on(1)
+    expect(player.paused).toBe(true)
+    expect(player.seeks).toEqual([])
+  })
+
+  it('has one stand however long the frame was in which it got ahead, but for one of minutes, as in a hidden tab', () => {
+    for (const [seconds, sought] of [[0.45, []], [60, [1]]] as const) {
+      const player = afterAWait(0.2)
+      player.on(1, false, seconds)
+      expect(player.paused).toBe(sought.length === 0)
+      expect(player.seeks.map(({ to }) => to)).toEqual(sought)
+    }
+  })
+
+  it('has one sought that is somewhere else, as after an edit, and one that is behind', () => {
+    for (const sourceTime of [0.4, 1.5]) {
+      const player = new Stoppable(0)
+      for (let frame = 1; frame <= 60; frame++) player.on(frame / 60)
+      player.on(sourceTime)
+      expect(player.seeks.map(({ to }) => to)).toEqual([sourceTime])
+      expect(player.paused).toBe(false)
+    }
   })
 })
