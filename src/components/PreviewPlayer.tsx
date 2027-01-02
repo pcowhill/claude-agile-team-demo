@@ -164,6 +164,7 @@ import { SourcePreview } from './SourcePreview'
 import { TransportIcon } from './TransportIcon'
 import type { MainsHz } from '../lib/cleanUpVoice'
 import { changeRate } from '../lib/changeRate'
+import { easedRate } from '../lib/easeInStep'
 import { cueInStep, keepInStep, leaveStep } from '../lib/keepInStep'
 import {
   boostOf,
@@ -2614,7 +2615,9 @@ export function PreviewPlayer({
         // rather than merely drifting. Set even while paused, so resuming
         // starts at the right speed.
         const rate = playedRate()
-        if (element.playbackRate !== rate) element.playbackRate = rate
+        // While it plays, a little off that where it has to get into step (#1645).
+        const eased = shouldPlay && running && !element.paused ? easedRate(element, sourceTime, rate) : rate
+        if (element.playbackRate !== eased) element.playbackRate = eased
         // The tolerance is a wall-clock one, so in source seconds it scales
         // with the rate: the same sampling jitter between two frames is
         // twice as many seconds of source at 2×.
