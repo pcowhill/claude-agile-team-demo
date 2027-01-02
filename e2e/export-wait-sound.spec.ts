@@ -246,6 +246,8 @@ for (const { what, tones, file, lasts = 3.5, sound, slow = false, held = 3000 } 
   { what: 'without sound goes on after the wait for a clip without a seek', tones: [] },
   { what: 'without sound, and which takes 3 s to seek, goes on after the wait for a clip without a seek', tones: [], slow: true },
   { what: 'without sound, and which takes 2.2 s to seek, goes on after the wait for a clip without a seek', tones: [], slow: true, held: 2200 },
+  { what: 'PROBE over 3', file: 'sound-ends-first.webm', slow: true },
+  { what: 'PROBE over 2.2', file: 'sound-ends-first.webm', slow: true, held: 2200 },
   { what: 'whose sound is over goes on after the wait for a clip without a seek', file: 'sound-ends-first.webm', sound: 1 },
   { what: 'whose sound ends later, and which is slow to seek, keeps its sound in the wait for a clip', file: 'joins-sound-ends-first.webm', lasts: 9.7, sound: 5.3, slow: true },
 ] as { what: string; tones?: number[]; file?: string; lasts?: number; sound?: number; slow?: boolean; held?: number }[]) {
@@ -294,6 +296,7 @@ for (const { what, tones, file, lasts = 3.5, sound, slow = false, held = 3000 } 
     const [tone] = await heardIn(page, await exportFile(page), [[440, 500, 900, 1300, 2600]])
     expect((await recordedFor(page)) - total, 'seconds that the next clip was waited for').toBeGreaterThan(held / 1000 - 1.9)
     const { stops, seeks } = await page.evaluate(() => (window as unknown as { overlay: { stops: number[]; seeks: string[] } }).overlay)
+    console.log(`@@ ${what} stops ${stops.map((at) => at.toFixed(2))} seeks ${seeks.join('; ') || '-'}`)
     // It is as far ahead of the cut by then as it may be.
     expect(stops[0]).toBeGreaterThan(2)
     expect(stops[0]).toBeLessThan(2.3)
