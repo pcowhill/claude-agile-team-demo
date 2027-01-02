@@ -3,6 +3,7 @@ import { exportedDuration } from './exportVideo'
 import {
   BLUR_BITS_PER_PIXEL,
   BYTES_PER_MB,
+  CHROMIUM_VP8_OVERSHOOT,
   FIREFOX_OVERSHOOT_BITS_PER_PIXEL,
   MAX_AUDIO_ONLY_BITRATE,
   RESERVED_AUDIO_BITRATE,
@@ -18,6 +19,7 @@ import {
   smallerBitrates,
   videoBitrateReading,
 } from './sizeLimit'
+import type { RecorderOvershoot } from './sizeLimit'
 import type { TimelineEntry, TimelineState } from './timeline'
 
 const entry = (overrides: Partial<TimelineEntry> & { id: string }): TimelineEntry => ({
@@ -136,36 +138,83 @@ describe('sizeLimitBitrates (#726)', () => {
   })
 })
 
-describe('a recorder that writes more than it is asked for (#955)', () => {
-  const video = (limitBytes: number, overshoot: number, audio = true) => {
+describe('a recorder that writes more than it is asked for (#955, #1667)', () => {
+  const firefox = (most: number) => ({ most, fullTo: Infinity, noneFrom: Infinity })
+  const video = (limitBytes: number, overshoot?: RecorderOvershoot, audio = true) => {
     const result = sizeLimitBitrates({ limitBytes, durationSeconds: 100, audio, overshoot })
     return result.ok ? result.bitrates.videoBitsPerSecond : result.error
   }
+  const hd = { width: 1280, height: 720, frameRate: 30 }
+  const vp8 = 'video/webm;codecs=vp8,opus'
 
   it('is Firefox’s, by the pixels it records in a second', () => {
     expect(FIREFOX_OVERSHOOT_BITS_PER_PIXEL).toBe(0.01)
-    expect(recorderOvershoot({ width: 1280, height: 720, frameRate: 30 }, true)).toBeCloseTo(276_480, 6)
+    expect(recorderOvershoot(hd, vp8, true).most).toBeCloseTo(276_480, 6)
     // At 60 frames a second it is no more than at 30.
-    expect(recorderOvershoot({ width: 1280, height: 720, frameRate: 60 }, true)).toBeCloseTo(276_480, 6)
-    expect(recorderOvershoot({ width: 1280, height: 720, frameRate: 30 }, false)).toBe(0)
+    expect(recorderOvershoot({ ...hd, frameRate: 60 }, vp8, true).most).toBeCloseTo(276_480, 6)
+    // And it is the same at a high rate.
+    expect(recorderOvershoot(hd, vp8, true).fullTo).toBe(Infinity)
+  })
+
+  it('is Chromium’s with VP8 alone, by the frames it records in a second and the cube root of their size', () => {
+    expect(CHROMIUM_VP8_OVERSHOOT.most).toBe(0.005)
+    expect(recorderOvershoot(hd, vp8, false).most).toBeCloseTo(138_240, 6)
+    expect(recorderOvershoot({ ...hd, frameRate: 60 }, vp8, false).most).toBeCloseTo(276_480, 6)
+    // An eighth of the pixels is asked for twice as much on each.
+    expect(recorderOvershoot({ width: 640, height: 180, frameRate: 30 }, vp8, false).most).toBeCloseTo(34_560, 6)
+    for (const other of ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', null]) {
+      expect(recorderOvershoot(hd, other, false).most, String(other)).toBe(0)
+    }
   })
 
   it('is asked for that much less than the limit has room for, after the sound and the file around them', () => {
     // 10 MB over 100 s is 800 kbit/s, 784 without the file's 2 %.
     // Less the sound's 128 and the 220 that it writes over: 436.
-    expect(video(10_000_000, 220_000)).toBe(436_000)
-    expect(video(10_000_000, 220_000, false)).toBe(564_000)
+    expect(video(10_000_000, firefox(220_000))).toBe(436_000)
+    expect(video(10_000_000, firefox(220_000), false)).toBe(564_000)
   })
 
   it('is asked for no less than half of the rate without that', () => {
     // 720 less 128 is 592.
-    expect(video(10_000_000, 500_000)).toBe(296_000)
+    expect(video(10_000_000, firefox(500_000))).toBe(296_000)
   })
 
   it('is asked for what it was where the margin has room for it', () => {
     // 100 MB over 100 s: the margin is 800 kbit/s.
-    expect(video(100_000_000, 220_000)).toBe(7_072_000)
-    expect(video(10_000_000, 0)).toBe(592_000)
+    expect(video(100_000_000, firefox(220_000))).toBe(7_072_000)
+    expect(video(10_000_000)).toBe(592_000)
+  })
+
+  it('takes less off as what is written over fades out, and the file still fills the same room', () => {
+    // 200 is written over up to 700, and nothing from 1100 on: at 900, half.
+    const fading = { most: 200_000, fullTo: 700_000, noneFrom: 1_100_000 }
+    const written = (asked: number) =>
+      asked + 200_000 * Math.min(1, Math.max(0, (1_100_000 - asked) / 400_000))
+    for (const limitBytes of [6_000_000, 11_250_000, 12_000_000, 12_500_000]) {
+      // All of the limit but the file's 2 %.
+      const room = (limitBytes * 8 * 0.98) / 100
+      const asked = video(limitBytes, fading, false) as number
+      expect(written(asked) / room, `of ${limitBytes} B`).toBeCloseTo(1, 4)
+    }
+  })
+
+  it('leaves Chromium’s rates at and above the line for sharp text as they were (#1667)', () => {
+    for (const size of [
+      { width: 640, height: 360, frameRate: 30 },
+      hd,
+      { width: 1920, height: 1080, frameRate: 30 },
+      { width: 1920, height: 1080, frameRate: 60 },
+    ]) {
+      const sharp = BLUR_BITS_PER_PIXEL * size.width * size.height * size.frameRate
+      for (const times of [1, 1.1, 1.5, 4]) {
+        const limitBytes = (((sharp * times + RESERVED_AUDIO_BITRATE) / 0.9) * 100) / 8
+        const of = `${size.width}×${size.height} at ${size.frameRate}, ${times}`
+        expect(video(limitBytes, recorderOvershoot(size, vp8, false)), of).toBe(video(limitBytes))
+      }
+      // And a tight one is asked for less.
+      const tight = (((sharp / 3 + RESERVED_AUDIO_BITRATE) / 0.9) * 100) / 8
+      expect(video(tight, recorderOvershoot(size, vp8, false))).toBeLessThan(0.75 * (video(tight) as number))
+    }
   })
 })
 

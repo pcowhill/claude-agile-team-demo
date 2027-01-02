@@ -4337,7 +4337,7 @@ export async function exportTimeline(
             durationSeconds: windowEnd - windowStart,
             audio: audioCapture !== null,
             audioOnly,
-            overshoot: recorderOvershoot({ width, height, frameRate }),
+            overshoot: recorderOvershoot({ width, height, frameRate }, mimeType),
           })
           if (!limited.ok) throw new ExportUnsupportedError(limited.error)
           bitrates = limited.bitrates

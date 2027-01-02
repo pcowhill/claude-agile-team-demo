@@ -20,10 +20,10 @@ export const SIZE_LIMIT_PRESETS_MB = [10, 25, 100] as const
  * The share of the limit the export does **not** aim at. A recorder treats
  * its bitrate as a target, not a ceiling: it encodes at a variable rate, and
  * the container adds its own bytes. The value was set from the overshoot
- * measured in Chromium and Firefox for #726 (the PR states the runs), and
- * Firefox's at a low rate is `FIREFOX_OVERSHOOT_BITS_PER_PIXEL`; see
- * `docs/guide/export.md`, which tells the user the limit is aimed at, not
- * guaranteed.
+ * measured in Chromium and Firefox for #726 (the PR states the runs). What
+ * they write over at a low rate is more than that, and `recorderOvershoot`
+ * has it; see `docs/guide/export.md`, which tells the user the limit is aimed
+ * at, not guaranteed.
  */
 export const SIZE_LIMIT_MARGIN = 0.1
 
@@ -74,23 +74,71 @@ export const BLUR_BITS_PER_PIXEL = 0.03
 export const FIREFOX_OVERSHOOT_BITS_PER_PIXEL = 0.01
 
 /**
+ * The same for Chromium's recorder with VP8, which is what a WebM under a
+ * limit is recorded with (#1667), at 1280×720. Measured in CI on scrolling
+ * text with a sound that takes all of its rate, at 15, 30 and 60 frames a
+ * second, asked for 0.005 to 0.06 bits per pixel. At 1280×720 it wrote over
+ * by up to 0.0046, the file around it included, whatever it was asked for up
+ * to some 0.016. From there it falls, and is gone at 0.025.
+ *
+ * All three go by the size of the frame, as its cube root: 0.0068 and some
+ * 0.04 at 640×360, and 0.0037 and 0.02 at 1920×1080. So the last of these
+ * three is where the margin has room for what is left, and no rate of
+ * `BLUR_BITS_PER_PIXEL` or more is lowered from 640×360 up.
+ *
+ * H.264, which an MP4 is recorded with in Chrome, needs none. It writes less
+ * than it is asked for from 0.016 on, and below that its file gets no smaller
+ * however little it is asked for.
+ */
+export const CHROMIUM_VP8_OVERSHOOT = { most: 0.005, fullTo: 0.016, noneFrom: 0.022 }
+
+/**
  * The share of the limit that is left for the file around the picture and
  * the sound, where the overshoot has been allowed for by itself. Measured
- * with the above at 2.4 % at most, for a 0.3 MB file, and less for larger ones.
+ * in Firefox at 2.4 % at most, for a 0.3 MB file, and less for larger ones.
  */
 const CONTAINER_SHARE = 0.02
 
 /**
- * How many bits per second over what it is asked for this browser's recorder
- * can write for a picture of these settings (#955). At 60 frames a second it
- * was no more than at 30. In Chromium the margin has room for it.
- * `mozCaptureStream` is Firefox's marker, as in `mediaGain.ts`.
+ * How much more than it is asked for a recorder can write for a picture, in
+ * bits per second: `most` up to an asked rate of `fullTo`, falling evenly to
+ * nothing at `noneFrom`.
+ */
+export interface RecorderOvershoot {
+  most: number
+  fullTo: number
+  noneFrom: number
+}
+
+const NO_OVERSHOOT: RecorderOvershoot = { most: 0, fullTo: Infinity, noneFrom: Infinity }
+
+/**
+ * What this browser's recorder can write over what it is asked for, for a
+ * picture of these settings recorded as `mimeType` (#955, #1667). In Firefox
+ * it was no more at 60 frames a second than at 30. In Chromium it goes by
+ * the frame at 60 too. `mozCaptureStream` is Firefox's marker, as in
+ * `mediaGain.ts`.
  */
 export function recorderOvershoot(
   { width, height, frameRate }: { width: number; height: number; frameRate: number },
+  mimeType: string | null,
   inFirefox = typeof HTMLMediaElement !== 'undefined' && 'mozCaptureStream' in HTMLMediaElement.prototype,
-): number {
-  return inFirefox ? width * height * Math.min(frameRate, 30) * FIREFOX_OVERSHOOT_BITS_PER_PIXEL : 0
+): RecorderOvershoot {
+  if (inFirefox) {
+    const most = width * height * Math.min(frameRate, 30) * FIREFOX_OVERSHOOT_BITS_PER_PIXEL
+    return { ...NO_OVERSHOOT, most }
+  }
+  if (mimeType === null || !/codecs=vp8/i.test(mimeType)) return NO_OVERSHOOT
+  const { most, fullTo, noneFrom } = CHROMIUM_VP8_OVERSHOOT
+  const scale = width * height * frameRate * Math.cbrt((1280 * 720) / (width * height))
+  return { most: most * scale, fullTo: fullTo * scale, noneFrom: noneFrom * scale }
+}
+
+/** The rate to ask for so that, with what is written over it, it comes to `room`. */
+function rateToFill(room: number, { most, fullTo, noneFrom }: RecorderOvershoot): number {
+  if (room <= fullTo + most) return room - most
+  if (room >= noneFrom) return room
+  return noneFrom - ((noneFrom - room) * (noneFrom - fullTo)) / (noneFrom - fullTo - most)
 }
 
 /** What the recorder is given for a limit: both rates in bits per second. */
@@ -128,7 +176,7 @@ export function sizeLimitBitrates({
   durationSeconds,
   audio,
   audioOnly = false,
-  overshoot = 0,
+  overshoot = NO_OVERSHOOT,
 }: {
   limitBytes: number
   durationSeconds: number
@@ -136,8 +184,8 @@ export function sizeLimitBitrates({
   audio: boolean
   /** Whether it records sound alone (#245). */
   audioOnly?: boolean
-  /** The picture's `recorderOvershoot`, in bits per second. */
-  overshoot?: number
+  /** The picture's `recorderOvershoot`. */
+  overshoot?: RecorderOvershoot
 }): SizeLimitResult {
   if (!(limitBytes > 0) || !Number.isFinite(limitBytes)) {
     return { ok: false, error: 'The size limit must be a number of MB above 0.' }
@@ -167,7 +215,7 @@ export function sizeLimitBitrates({
     }
   }
   const room = (limitBytes * 8 * (1 - CONTAINER_SHARE)) / durationSeconds - (audio ? RESERVED_AUDIO_BITRATE : 0)
-  const asked = Math.ceil(Math.min(video, Math.max(video / 2, room - overshoot)))
+  const asked = Math.ceil(Math.min(video, Math.max(video / 2, rateToFill(room, overshoot))))
   return {
     ok: true,
     bitrates: audio

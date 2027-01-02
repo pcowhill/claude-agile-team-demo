@@ -1,6 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
+import { RESERVED_AUDIO_BITRATE, SIZE_LIMIT_MARGIN } from '../src/lib/sizeLimit'
 import { expectNoWrap, expectWithin } from './layout'
 import { sizeResultProblems } from './sizeResult'
 import { sineWav } from './sineWav'
@@ -162,8 +163,9 @@ test('a Custom limit at half an unlimited export’s size brings the file under 
   // The unlimited file exceeded the limit (it is twice it), so the limit is
   // what brought the second one under.
   expect(unlimited.length).toBeGreaterThan(limitBytes)
-  // Under the limit, as aimed, in both browsers. Firefox's recorder writes
-  // more than it is asked for, which `recorderOvershoot` allows for (#955).
+  // Under the limit, as aimed, in both browsers. Their recorders write more
+  // than they are asked for at a low rate, which `recorderOvershoot` allows
+  // for (#955, #1667).
   expect(limited.length, `limited ${limited.length} B against a ${limitBytes} B limit`).toBeLessThanOrEqual(limitBytes)
   // A limited export stays open to state what the file came to (#905).
   const result = dialog.getByTestId('export-size-result')
@@ -173,6 +175,34 @@ test('a Custom limit at half an unlimited export’s size brings the file under 
   await expectWithin(dialog.getByTestId('export-size-result'), dialog, { axis: 'x', what: 'the size result' })
   await expectNoWrap(dialog.getByTestId('export-size-result').locator('.export-size-figure'), 'a stated size')
   await dialog.getByTestId('export-size-result').screenshot({ path: testInfo.outputPath('size-result.png') })
+})
+
+/**
+ * A tight limit (#1667): 300 kbit/s is left for the picture, about 0.011 bits
+ * per pixel, and Chromium's recorder writes up to 0.0046 more than that. Asked
+ * for all 300, its file came out at 108 to 112 % of the limit.
+ */
+test('a limit that leaves the picture 300 kbit/s at 1280×720 brings the file under it (#1667)', async ({
+  page,
+  browserName,
+}) => {
+  test.setTimeout(150_000)
+  await page.goto('./')
+  await placeClip(page, await recordScreenLikeWebm(page, { seconds: 12, width: 1280, height: 720 }), 1)
+  await page
+    .getByTestId('clip-file-input')
+    .setInputFiles([{ name: 'noise.wav', mimeType: 'audio/wav', buffer: noiseWav(12) }])
+  await page.getByRole('button', { name: 'Add noise.wav to timeline', exact: true }).click()
+  const seconds = Number(await page.getByRole('slider', { name: 'Seek within sequence' }).getAttribute('max'))
+  const limitBytes = Math.round((((300_000 + RESERVED_AUDIO_BITRATE) / (1 - SIZE_LIMIT_MARGIN)) * seconds) / 8)
+  await openExport(page, limitBytes / 1_000_000)
+  const limited = await exportBytes(page)
+  console.log(
+    `[${browserName}] tight size limit: limit ${limitBytes} B; limited ${limited.length} B (${((limited.length / limitBytes) * 100).toFixed(1)} %)`,
+  )
+  // The sound takes what is kept for it, so the picture is what is measured.
+  expect(limited.length * 8, 'the sound and some picture').toBeGreaterThan(seconds * 1.5 * RESERVED_AUDIO_BITRATE)
+  expect(limited.length, `limited ${limited.length} B against a ${limitBytes} B limit`).toBeLessThanOrEqual(limitBytes)
 })
 
 test('the size result check reads both sides of the limit (#905)', () => {

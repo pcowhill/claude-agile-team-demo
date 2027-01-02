@@ -1,7 +1,12 @@
 import { useEffect, useId, useRef, useState, useSyncExternalStore } from 'react'
 import { markersOf, totalDuration } from '../lib/timeline'
 import type { TimelineState } from '../lib/timeline'
-import { EXPORT_FRAME_RATE, ExportCanceledError, exportedDuration } from '../lib/exportVideo'
+import {
+  EXPORT_FRAME_RATE,
+  ExportCanceledError,
+  exportedDuration,
+  pickExportMimeType,
+} from '../lib/exportVideo'
 import type { ExportRange } from '../lib/exportVideo'
 import { INTRO_CHAPTER_NAME, formatChapterList } from '../lib/chapterList'
 import { chapterSpans } from '../lib/chapterExport'
@@ -39,6 +44,7 @@ import {
   formatBitrate,
   formatLimitAgainstSize,
   formatSizeAgainstLimit,
+  rateControlledCandidates,
   recorderOvershoot,
   sizeLimitBitrates,
   smallerBitrates,
@@ -526,17 +532,25 @@ export function ExportControl({
    * What the limit asks the recorder for, by the same function the export
    * calls. A video export carries sound wherever the browser has Web Audio
    * (the pipeline captures the mix whenever it can), so that is when the
-   * estimate reserves the sound's share.
+   * estimate reserves the sound's share. What the recorder writes over its
+   * rate goes by the type that the export will record (#1667).
    */
+  const limitWithSound = typeof AudioContext !== 'undefined'
+  const limitMimeType = pickExportMimeType(
+    isTypeSupported,
+    rateControlledCandidates(
+      (limitWithSound ? selectedSpec?.candidatesWithAudio : selectedSpec?.candidates) ?? [],
+    ),
+  )
   const limitResult =
     limitBytes === null || limitDuration === null || limitDuration <= 0
       ? null
       : sizeLimitBitrates({
           limitBytes,
           durationSeconds: limitDuration,
-          audio: typeof AudioContext !== 'undefined',
+          audio: limitWithSound,
           audioOnly,
-          overshoot: settingsValid ? recorderOvershoot(parsedSettings) : 0,
+          ...(settingsValid ? { overshoot: recorderOvershoot(parsedSettings, limitMimeType) } : {}),
         })
   /** The estimate line's reading of the rate (#726), or null when there is none to give. */
   const limitEstimate = (() => {

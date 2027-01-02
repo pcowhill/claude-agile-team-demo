@@ -1382,6 +1382,22 @@ describe('Size limit (#726)', () => {
     expect(screen.getByRole('spinbutton', { name: 'Export width in pixels' })).toHaveValue(1280)
   })
 
+  it('asks for less where the recorder writes over a tight rate: Chromium’s VP8, not an MP4’s (#1667)', async () => {
+    // 7 MB over 100 s is 504 kbit/s less the margin, so 376 beside the
+    // sound. The limit has room for 421 with the file's 2 %, and VP8 writes
+    // up to 138 over at 1280×720: 283.
+    withWebAudio()
+    const user = userEvent.setup()
+    render(<ExportControl timeline={long} isTypeSupported={recordsEverything} />)
+    await user.click(openButton())
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Export size preset' }), 'HD 1280×720')
+    await user.selectOptions(limitSelect(), 'Custom…')
+    await user.type(screen.getByRole('spinbutton', { name: 'Custom size limit in MB' }), '7')
+    expect(screen.getByTestId('export-limit-estimate')).toHaveTextContent('Aims at about 283 kbit/s')
+    await user.click(screen.getByRole('radio', { name: 'MP4' }))
+    expect(screen.getByTestId('export-limit-estimate')).toHaveTextContent('Aims at about 376 kbit/s')
+  })
+
   it('is sized by the range being exported, not the whole project', async () => {
     const { calls, doExport } = captureOptions()
     const user = userEvent.setup()
