@@ -77,6 +77,7 @@ test('an overlay renders at its rectangle within the frame, only during its wind
   // Inside its window (default: whole clip from sequence start) the element
   // sits at the default rectangle — 35% of the frame, inset bottom-right.
   const overlay = page.getByTestId('preview-overlay-0')
+  const card = page.getByTestId('preview-overlay-card-0')
   await expect(overlay).toBeVisible()
   const frame = await page.getByTestId('preview-frame').boundingBox()
   const box = await overlay.boundingBox()
@@ -92,9 +93,12 @@ test('an overlay renders at its rectangle within the frame, only during its wind
   // own layout-determined shape. Overlay clip dimensions play no part.
   expect(frame!.width / frame!.height).toBeCloseTo(16 / 9, 1)
 
-  // Past its window (the ~1.5s clip on the 5s slate) the element hides.
+  // Past its window (the ~1.5s clip on the 5s slate) it is not seen, and takes
+  // no clicks. It is nearly transparent and not hidden, for Firefox (#1647).
+  await expect(card).toHaveCSS('opacity', '1')
   await page.getByRole('slider', { name: 'Seek within sequence' }).fill('4')
-  await expect(overlay).toBeHidden()
+  await expect(card).toHaveCSS('opacity', '0.001')
+  await expect(card).toHaveCSS('pointer-events', 'none')
 })
 
 test('a paused overlay follows every step of the playhead, as the clip under it does (#1491)', async ({ page }) => {

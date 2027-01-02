@@ -437,10 +437,20 @@ for (const [what, timeline] of [
     test.setTimeout(120_000)
     await open(page, timeline)
     await watch(page)
-    const seen = await played(page)
-    expect(found(seen, isGreen)).toEqual({})
-    expect(seen.filter(isRed).length).toBeGreaterThan(20)
-    expect(seen.filter(isBlue).length).toBeGreaterThan(10)
+    // As the project opened, and once more after a seek, which cues each overlay
+    // to its start while it is not on (#1647).
+    for (const play of ['as it opened', 'after a seek']) {
+      if (play === 'after a seek') {
+        await seekTo(page, 0)
+        const cued = await page.locator('.preview-overlay-hidden video').evaluateAll((videos) =>
+          videos.map((video) => (video as HTMLVideoElement).currentTime))
+        expect(cued, 'where the overlays stand').toEqual(what === 'an overlay' ? Object.keys(TIMED).map(() => 1.4) : [])
+      }
+      const seen = await played(page)
+      expect(found(seen, isGreen), play).toEqual({})
+      expect(seen.filter(isRed).length, play).toBeGreaterThan(20)
+      expect(seen.filter(isBlue).length, play).toBeGreaterThan(10)
+    }
   })
 }
 
