@@ -4532,13 +4532,13 @@ export async function exportTimeline(
   /** Sets a track's gain where no `syncTrackReplay` does: in a wait, and as it goes on after one. */
   const setTrackGain = (track: AudioTrack, element: HTMLMediaElement, sequenceTime: number) => {
     const heard = heardAt(element, trackDue(track, element, sequenceTime), sequenceTime)
-    setMediaGain(element, audioTrackGainAt(track, heard) * trackMixFactorAt(track, mixing, sequenceTime, heard), track.cleanUpHz)
+    setMediaGain(element, audioTrackGainAt(track, heard) * trackMixFactorAt(track, mixing, heard, heard), track.cleanUpHz)
   }
 
   /** The same for an overlay, whose sound can come from its `twin`. */
   const setOverlayGain = (overlay: VideoOverlay, element: HTMLMediaElement, twin: HTMLMediaElement | null, sequenceTime: number) => {
     const heard = heardAt(twin ?? element, overlayDue(overlay, element, sequenceTime), sequenceTime)
-    setMediaGain(element, videoOverlayGainAt(overlay, heard) * mixFactorAt(mixing, sequenceTime, heard), overlay.cleanUpHz)
+    setMediaGain(element, videoOverlayGainAt(overlay, heard) * mixFactorAt(mixing, heard, heard), overlay.cleanUpHz)
   }
 
   /**
@@ -5123,7 +5123,7 @@ export async function exportTimeline(
               return
             }
             const heard = heardAt(twin ?? element, due, sequenceTime)
-            syncOverlayReplay(overlay, element, sequenceTime, mixFactorAt(mixing, sequenceTime, heard), heard)
+            syncOverlayReplay(overlay, element, sequenceTime, mixFactorAt(mixing, heard, heard), heard)
           })
           // A still's layer time is its clock read above (inPoint + output
           // elapsed — stills carry no remaps); a video draws its element.
@@ -5170,7 +5170,7 @@ export async function exportTimeline(
               recorded.track,
               recorded.element,
               sequenceTime,
-              trackMixFactorAt(recorded.track, mixing, sequenceTime, heard),
+              trackMixFactorAt(recorded.track, mixing, heard, heard),
               heard,
             )
           }
