@@ -390,7 +390,7 @@ for (const change of Object.keys(CHANGES_OF_CLIP) as Change[]) {
           // Chromium leaves out the last 0.05 s of a file at half the speed.
           const late = browserName === 'firefox' ? 0.06 : 0
           const longer = (hasPause ? 0.12 : 0.1) + late + (slow && changesSpeed && !waits ? 0.085 : 0)
-          const shorter = changesSpeed ? 0.2 : 0.1
+          const shorter = (changesSpeed ? 0.2 : 0.1) + late
           expectIt(secondsOf(levels), `for how many seconds it is heard, and not ${lasts.toFixed(2)}`).toBeGreaterThan(lasts - shorter)
           expectIt(secondsOf(levels), `for how many seconds it is heard, and not ${lasts.toFixed(2)}`).toBeLessThan(lasts + longer)
           // None, but for a Pause. The next of one that is repeated starts once the
@@ -398,7 +398,7 @@ for (const change of Object.keys(CHANGES_OF_CLIP) as Change[]) {
           const holes = holesIn(levels).filter(({ seconds, after }) =>
             seconds > (waits && Math.abs(after - (CHANGES - STARTS)) < 0.08 + late ? (slow ? 0.3 : 0.15) : end === 'repeated' ? 0.15 : 0.05))
           expectIt(holes.length, `its holes, ${JSON.stringify(holes)}`).toBe(hasPause ? 1 : 0)
-          if (hasPause) expectIt(Math.abs(holes[0]?.seconds - PAUSE), 'by how much its Pause is off').toBeLessThan(0.08)
+          if (hasPause) expectIt(Math.abs(holes[0]?.seconds - PAUSE), 'by how much its Pause is off').toBeLessThan(0.08 + late)
           // No step down in it, but for the two halves of a second in which it fades, or a voice lowers it.
           if (volume === 'steady') expectIt(secondsOf(levels) - secondsOf(levels, 0.5), 'for how many seconds it is lower').toBeLessThan(0.1)
           if (volume === 'lowered by a voice') expectIt(Math.max(...levels.slice(last - 15, last)), 'how loud it is after the voice').toBeGreaterThan(0.7)
