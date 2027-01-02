@@ -227,31 +227,34 @@ test('at ordinary cuts with a speed segment in the video, no muted part is heard
 /**
  * An overlay that an export has stopped while it waits for a clip goes on from
  * there, and without a seek: its picture stands for as long as one takes. In
- * Firefox, from the end of its sound on it was ahead by as long as it had
- * stood, whether the sound was over by then or ended later, and was sought back
- * (#1552). `sound-ends-first.webm` (`export-transitions.spec.ts` says how it
- * was made) has sound up to 1.01 s.
+ * Firefox one that had no sound left was ahead by as long as it had stood, and
+ * was sought back (#1552). `sound-ends-first.webm` (`export-transitions.spec.ts`
+ * says how it was made) has sound up to 1.01 s.
+ *
+ * One that has sound left loses none of it, however slow its own file is to
+ * seek. Stopped with a seek, it was behind after the wait and was sought again,
+ * and 3.2 s of 5.3 were lost. `joins-sound-ends-first.webm` is made in
+ * `export-every-join.spec.ts`, which has its tones. It is sought back once its
+ * sound has ended (#1674).
  */
-for (const [what, start] of [
-  ['whose sound goes on', 0],
-  ['without sound', 0],
-  ['whose sound is over', 0],
-  // It is stopped at 2.15 s of the sequence, with 0.35 s of its sound left.
-  ['whose sound is over soon after', 1.5],
-] as const) {
-  test(`an overlay ${what} goes on after the wait for a clip without a seek (#1552)`, async ({ page }) => {
+for (const { what, tones, file, lasts = 3.5, sound, slow = false } of [
+  { what: 'with sound to its end goes on after the wait for a clip without a seek', tones: [CLIPS] },
+  { what: 'without sound goes on after the wait for a clip without a seek', tones: [] },
+  { what: 'whose sound is over goes on after the wait for a clip without a seek', file: 'sound-ends-first.webm', sound: 1 },
+  { what: 'whose sound ends later, and which is slow to seek, keeps its sound in the wait for a clip', file: 'joins-sound-ends-first.webm', lasts: 9.7, sound: 5.3, slow: true },
+] as { what: string; tones?: number[]; file?: string; lasts?: number; sound?: number; slow?: boolean }[]) {
+  test(`an overlay ${what} (#1552)`, async ({ page }) => {
     test.setTimeout(120_000)
     await page.goto('./')
     await page.getByRole('heading', { name: 'Browser Video Editor' }).click()
-    const made = { 'whose sound goes on': [CLIPS], 'without sound': [] }[what as string]
     await page.getByTestId('clip-file-input').setInputFiles([
       { name: 'first.webm', mimeType: 'video/webm', buffer: await tonesWebm(page, [CLIPS], 0.1, 2200) },
-      { name: 'second.webm', mimeType: 'video/webm', buffer: await tonesWebm(page, [CLIPS], 0.1, 4500) },
+      { name: 'second.webm', mimeType: 'video/webm', buffer: await tonesWebm(page, [CLIPS], 0.1, 5000) },
       {
         name: 'over.webm', mimeType: 'video/webm',
-        buffer: made === undefined
-          ? await readFile(join('e2e', 'fixtures', 'sound-ends-first.webm'))
-          : await tonesWebm(page, made, 0.1, 3500),
+        buffer: file === undefined
+          ? await tonesWebm(page, tones!, 0.1, 3500)
+          : await readFile(join('e2e', 'fixtures', file)),
       },
     ])
     await add(page, 'first.webm')
@@ -259,42 +262,41 @@ for (const [what, start] of [
     await setField(page, 'Trim out point of first.webm at position 1 in seconds', '1.9')
     await setField(page, 'Trim in point of second.webm at position 2 in seconds', '1')
     await chooseClipAction(page, 'over.webm', 'Add as overlay')
-    if (start > 0) await setField(page, 'Start time of overlay over.webm at position 1 in seconds', String(start))
     const total = Number(await page.getByRole('slider', { name: 'Seek within sequence' }).getAttribute('max'))
-    // Only the clips are slow to seek. The overlay is the one of some 3.5 s.
     const seek = await page.evaluateHandle(() => Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime')!)
     await holdSeeks(page, 3000)
-    await seek.evaluate((seek) => {
+    // The clips are slow to seek, and the overlay only if it is to be.
+    await seek.evaluate((seek, { lasts, slow }) => {
       const overlay = { stops: [] as number[], seeks: [] as string[] }
       Object.assign(window, { overlay })
       const proto = HTMLMediaElement.prototype
       const held = Object.getOwnPropertyDescriptor(proto, 'currentTime')!
       const { pause } = proto
-      const isOverlay = (element: HTMLMediaElement) => !element.isConnected && Math.abs(element.duration - 3.5) < 0.4
+      const isOverlay = (element: HTMLMediaElement) => !element.isConnected && Math.abs(element.duration - lasts) < 0.4
       Object.defineProperty(proto, 'currentTime', { ...held,
         set(value: number) {
           if (!isOverlay(this)) return held.set!.call(this, value)
           if (!this.paused) overlay.seeks.push(`from ${this.currentTime} to ${value}`)
-          seek.set!.call(this, value)
+          ;(slow ? held : seek).set!.call(this, value)
         },
       })
       proto.pause = function () {
         if (isOverlay(this) && !this.paused) overlay.stops.push(this.currentTime)
         pause.call(this)
       }
-    })
-    const [tone] = await heardIn(page, await exportFile(page), [[440]])
+    }, { lasts, slow })
+    const [tone] = await heardIn(page, await exportFile(page), [[440, 500, 900, 1300, 2600]])
     expect((await recordedFor(page)) - total, 'seconds that the next clip was waited for').toBeGreaterThan(0.5)
     const { stops, seeks } = await page.evaluate(() => (window as unknown as { overlay: { stops: number[]; seeks: string[] } }).overlay)
     // It is as far ahead of the cut by then as it may be.
-    expect(stops[0] + start).toBeGreaterThan(2)
-    expect(stops[0] + start).toBeLessThan(2.3)
-    expect(seeks, 'seeks as it plays').toEqual([])
-    if (made !== undefined) return
+    expect(stops[0]).toBeGreaterThan(2)
+    expect(stops[0]).toBeLessThan(2.3)
+    if (!slow) expect(seeks, 'seeks as it plays').toEqual([])
+    if (sound === undefined) return
     // In one part or in two, each up to 0.04 s longer to a window.
-    const heard = tone.filter((at) => at === 0).length * 0.01
-    expect(heard, 'seconds of its sound').toBeGreaterThan(0.95)
-    expect(heard, 'seconds of its sound').toBeLessThan(1.12)
+    const heard = tone.filter((at) => at >= 0).length * 0.01
+    expect(heard, 'seconds of its sound').toBeGreaterThan(sound - 0.05)
+    expect(heard, 'seconds of its sound').toBeLessThan(sound + 0.12)
   })
 }
 
