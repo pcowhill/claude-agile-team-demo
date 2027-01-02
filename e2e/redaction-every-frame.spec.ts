@@ -215,9 +215,15 @@ async function coverTheGreen(page: Page, end = 4, name = NAME, start = 2) {
   }
 }
 
-/** `coverTheGreen`, with the clip twice, on a page kept busy from here on. */
+/**
+ * `coverTheGreen`, with the clip twice, on a page kept busy from here on. The
+ * overlay goes on to 5 s, so that it is blue for 1 s: such a page draws a frame
+ * each 0.1 to 0.2 s, and a region stays on for a few of them after its end, so
+ * of 0.3 s there could be one reading left (#1585).
+ */
 async function hideTheGreen(page: Page) {
   await coverTheGreen(page)
+  await setField(page, `Trim out point of overlay ${NAME} at position 1 in seconds`, 5)
   await chooseRowAction(page, `${NAME} at position 1`, 'Duplicate')
   await page.evaluate(() => {
     setInterval(() => {
