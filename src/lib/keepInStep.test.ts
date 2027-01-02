@@ -150,11 +150,11 @@ describe('waitsInStep (#1566)', () => {
       this.paused = false
     }
     /** A frame of the sequence, which is at `sourceTime` after it, and what the preview does on it. */
-    on(sourceTime: number, hasJumped = false): boolean {
-      this.frame(1 / 60, this.paused || this.ended)
+    on(sourceTime: number, hasJumped = false, seconds = 1 / 60): boolean {
+      this.frame(seconds, this.paused || this.ended)
       // As a browser does.
       if (this.ended) this.paused = true
-      const waits = waitsInStep(this, sourceTime, TOLERANCE, hasJumped)
+      const waits = waitsInStep(this, sourceTime, TOLERANCE, 1, hasJumped, this.now * 1000)
       if (!waits) {
         if (this.paused) {
           cueInStep(this, sourceTime, this.now * 1000)
@@ -215,8 +215,17 @@ describe('waitsInStep (#1566)', () => {
     expect(standing.seeks.map(({ to }) => to)).toEqual([1])
   })
 
-  it('has one sought that is somewhere else altogether, as after an edit, and one that is behind', () => {
-    for (const sourceTime of [0.3, 1.5]) {
+  it('has one stand however long the frame was in which it got ahead, but for one of minutes, as in a hidden tab', () => {
+    for (const [seconds, sought] of [[0.45, []], [60, [1]]] as const) {
+      const player = afterAWait(0.2)
+      player.on(1, false, seconds)
+      expect(player.paused).toBe(sought.length === 0)
+      expect(player.seeks.map(({ to }) => to)).toEqual(sought)
+    }
+  })
+
+  it('has one sought that is somewhere else, as after an edit, and one that is behind', () => {
+    for (const sourceTime of [0.6, 1.5]) {
       const player = new Stoppable(0)
       for (let frame = 1; frame <= 60; frame++) player.on(frame / 60)
       player.on(sourceTime)

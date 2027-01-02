@@ -2623,7 +2623,7 @@ export function PreviewPlayer({
         // twice as many seconds of source at 2×.
         const drift = AUDIO_DRIFT_EPSILON * rate
         if (shouldPlay && running) {
-          if (waitsInStep(element, sourceTime, drift, hasJumped)) continue
+          if (waitsInStep(element, sourceTime, drift, rate, hasJumped)) continue
           if (element.paused) {
             cueInStep(element, sourceTime)
             // play() rejects (AbortError) when interrupted by pause — an
@@ -2698,7 +2698,7 @@ export function PreviewPlayer({
         // follows the playhead by any step, as the clip under it does (#1491).
         const drift = playback.holding || !running ? HOLD_SEEK_EPSILON : AUDIO_DRIFT_EPSILON * rate
         if (shouldPlay && running) {
-          if (waitsInStep(element, sourceTime, drift, hasJumped)) {
+          if (waitsInStep(element, sourceTime, drift, rate, hasJumped)) {
             // It stands, or has just gone on.
           } else if (element.paused) {
             cueInStep(element, sourceTime)

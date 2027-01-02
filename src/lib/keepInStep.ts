@@ -91,10 +91,18 @@ export interface WaitTarget extends StepTarget {
 
 /** The elements that stand until the sequence has caught up with them. */
 const waiting = new WeakSet<StepTarget>()
+/** When `waitsInStep` was last asked about each element, in ms. */
+const lastAsked = new WeakMap<StepTarget, number>()
+
+/** The longest frame (seconds) that an element is taken to have got ahead in. In a hidden tab there are none for minutes. */
+const LONGEST_FRAME = 0.5
+/** What two readings of an element's clock can be off: Firefox moves it on by 0.04 s at a time. */
+const CLOCK_STEP = 0.05
 
 /**
- * Whether an element beside the clips, which is on at `sourceTime`, needs
- * nothing else on this frame, as the sequence has to catch up with it.
+ * Whether an element beside the clips, which is on at `sourceTime` and plays at
+ * `rate`, needs nothing else on this frame, as the sequence has to catch up
+ * with it. To be asked on every frame that the element is on in.
  *
  * The preview's sequence stands while the clip on it is being sought, and an
  * audio track or an overlay plays on. Sought back each time that it was
@@ -104,18 +112,29 @@ const waiting = new WeakSet<StepTarget>()
  * there. One that is at the end of its file by then only waits: played on, it
  * would begin again.
  *
- * In a wait it gets a frame's time past the tolerance. One that is further
- * ahead than twice that is somewhere else, as after an edit, and is sought. So
+ * In a wait it gets ahead by no more than the time since the last frame. One
+ * that is further ahead is somewhere else, as after an edit, and is sought. So
  * is each one where the sequence `hasJumped`: by a seek, Loop's wrap or Play.
  */
-export function waitsInStep(element: WaitTarget, sourceTime: number, tolerance: number, hasJumped: boolean): boolean {
+export function waitsInStep(
+  element: WaitTarget,
+  sourceTime: number,
+  tolerance: number,
+  rate: number,
+  hasJumped: boolean,
+  now = performance.now(),
+): boolean {
   const ahead = element.currentTime - sourceTime
-  if (hasJumped || element.seeking || ahead < -tolerance || ahead > 2 * tolerance) {
+  const frame = Math.min((now - (lastAsked.get(element) ?? now)) / 1000, LONGEST_FRAME)
+  lastAsked.set(element, now)
+  const stands = waiting.has(element)
+  const most = tolerance + ((stands ? LONGEST_FRAME : frame) + CLOCK_STEP) * rate
+  if (hasJumped || element.seeking || ahead < -tolerance || ahead > most) {
     waiting.delete(element)
     return false
   }
   if (element.ended && ahead >= 0) return true
-  if (waiting.has(element)) {
+  if (stands) {
     if (ahead > 0) return true
     waiting.delete(element)
     // play() rejects (AbortError) when interrupted by pause, as expected.

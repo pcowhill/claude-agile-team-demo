@@ -118,19 +118,22 @@ for (const { what, timeline, seek } of [
     // The overlay is put on its last picture as the play ends.
     const on = frames.filter(({ at }) => at < total - 0.1)
     const stood = on.at(-1)!.now - on[0].now - on.at(-1)!.at
+    // It gets a frame further ahead than it may, and CI's Firefox has frames of 0.2 s at its cuts.
+    const frame = Math.max(...on.slice(1).map(({ now }, index) => now - on[index].now))
     const ends = Object.fromEntries((['music', 'overlay'] as const).map((name) => [name, {
       back: Math.max(...on.slice(1).map((frame, index) => on[index][name] - frame[name])),
       ahead: Math.max(...on.map((frame) => frame[name] - frame.at)),
       end: on.at(-1)![name] - on.at(-1)!.at,
     }]))
-    console.log(`@@ ${what}: playhead stood ${stood.toFixed(2)}; ${JSON.stringify(ends)}; sought back ${back.length}`)
+    console.log(`${what}: the playhead stood for ${stood.toFixed(2)} s, longest frame ${frame.toFixed(2)} s; ${JSON.stringify(ends)}; sought back ${back.length} times`)
     if (seek > 0) expect((await waitsForSeeks(page)).filter((seconds) => seconds > 1), 'the clips that were waited for').toHaveLength(3)
     expect(stood, 'seconds that the playhead stood').toBeGreaterThan(seek > 0 ? 3 : 0.25)
     expect(back, 'what was sought back as it played').toEqual([])
     for (const [name, { back, ahead, end }] of Object.entries(ends)) {
       expect(back, `seconds of the ${name} that came twice`).toBeLessThan(0.05)
-      expect(ahead, `seconds that the ${name} was ahead`).toBeLessThan(0.4)
-      expect(Math.abs(end), `seconds between the ${name} and the playhead in the end`).toBeLessThan(0.3)
+      expect(ahead, `seconds that the ${name} was ahead`).toBeLessThan(0.25 + frame + 0.05)
+      // 0.8 s and more after the last wait. Among the quick cuts there is always one just before.
+      if (seek > 0) expect(Math.abs(end), `seconds between the ${name} and the playhead in the end`).toBeLessThan(0.15)
     }
   })
 }
@@ -146,7 +149,7 @@ test('the music plays on through a slate after a clip that had still to catch up
   await open(page, { entries: [clip(0, 1.8), clip(1, 1.01), slate], transitions: crossfades(1, 0.01) })
   const { frames } = await played(page, 1300)
   const inSlate = frames.filter(({ at }) => at > 2.2 && at < 4.5)
-  console.log(`@@ slate: ${inSlate.filter(({ plays }) => plays).length} of ${inSlate.length}`)
+  console.log(`slate, frames with music: ${inSlate.filter(({ plays }) => plays).length} of ${inSlate.length}`)
   expect((await waitsForSeeks(page)).filter((seconds) => seconds > 1), 'the clips that were waited for').toHaveLength(2)
   expect(inSlate.length).toBeGreaterThan(20)
   expect(inSlate.filter(({ plays }) => !plays), 'frames in the slate without music').toEqual([])
