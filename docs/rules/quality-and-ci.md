@@ -71,7 +71,8 @@ worse than no test, because it manufactures false confidence.
     attempt, including a Playwright test the summary reports `flaky`
     because a retry passed. Comment the run's link and the failure output;
     the count restarts from that run. A recurrence after the issue closed
-    by count does not restart it; it is measured (below).
+    by count, or a third sighting, does not restart it; it is measured
+    (below).
   - **How to read it:** `actions_list` with `list_workflow_runs` on
     `ci.yml` for the runs, `list_workflow_jobs` for each run's jobs, and
     the tail of `get_job_logs` for a Playwright job or any failed job,
@@ -143,6 +144,17 @@ worse than no test, because it manufactures false confidence.
     at 02:34 and counted out a second time at 04:41 on 2026-11-26. That
     made six sightings, and nobody measured the hypothesis #741's closing
     comment had named.
+  - **A watch that is seen a third time is measured too** (#1685), whether
+    or not it was closed in between. A sighting is a run in which the test
+    failed, the one that the issue was filed for included. Three of them are
+    no longer a failure seen once, and the count, which each one starts anew,
+    only puts the measurement off. The session that sees the third does what
+    the bullet above says: it comments the sighting, names the measurement,
+    takes `flake-watch` off and keeps `bug`, and the issue is not closed by
+    count. A second sighting still starts the count again. #1585 is the
+    worked example. Seen three times within 11 hours, it was counted to five
+    and closed on 2027-01-02 at 03:30, and failed again that morning. The
+    session that then measured it had the fix merged in 36 minutes (#1671).
 
   Five is the customer's number. A local sighting starts the count, but
   only CI runs advance it, because a local run leaves nothing a later
