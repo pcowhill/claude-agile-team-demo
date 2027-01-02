@@ -74,12 +74,16 @@ const SOUNDS: Sound[] = CARRIERS.flatMap((carrier) =>
   ),
 )
 
-/** Dealt out over `count` exports, so that each has some of every carrier. A voice lowers all that is there. */
+/**
+ * Dealt out over `count` exports, five or six to each. With twice as many, a
+ * frame took up to 0.06 s in Firefox in CI, and overlays were sought as they
+ * started (#1633). A voice lowers all that is there.
+ */
 const dealt = (sounds: Sound[], count: number) =>
   Array.from({ length: count }, (_, part) => sounds.filter((_, n) => n % count === part))
 const EXPORTS = [
-  ...dealt(SOUNDS.filter(({ volume }) => volume !== 'lowered by a voice'), 4),
-  ...dealt(SOUNDS.filter(({ volume }) => volume === 'lowered by a voice'), 2),
+  ...dealt(SOUNDS.filter(({ volume }) => volume !== 'lowered by a voice'), 8),
+  ...dealt(SOUNDS.filter(({ volume }) => volume === 'lowered by a voice'), 4),
 ]
 
 interface Piece {
@@ -235,10 +239,28 @@ async function exportSounds(page: Page, change: Change, slow: boolean, sounds: S
         return play.call(this)
       }
       const length = totalDuration(timeline)
+      let videoAt = 0
+      let gap = 0
+      let tickAt = performance.now()
+      const log: string[] = []
+      for (const name of ['pause', 'play'] as const) {
+        const was = HTMLMediaElement.prototype[name]
+        HTMLMediaElement.prototype[name] = function (this: HTMLMediaElement) {
+          const n = made.findIndex(([{ url }]) => url === this.src)
+          if (n >= 0 && this.paused === (name === 'play')) {
+            const outs = made[n].map((piece) => (this.currentTime - (piece as unknown as { outPoint: number }).outPoint).toFixed(3))
+            log.push(`${n} ${this instanceof HTMLVideoElement ? 'v' : 'a'} ${name} v${videoAt.toFixed(3)} gap ${gap.toFixed(3)} past ${outs.join('/')}`)
+          }
+          return was.call(this) as never
+        } as never
+      }
       const ahead = made.map((): { time: number; by: number }[] => [])
       const file = await exportTimeline(timeline, {
         onProgress: (fraction) => {
           const time = fraction * length
+          videoAt = time
+          gap = (performance.now() - tickAt) / 1000
+          tickAt = performance.now()
           for (const [n, pieces] of made.entries()) {
             wasSought[n] ||= [...elements[n], ...twins[n]].some((element) => element.seeking && !element.paused)
             for (const piece of pieces) {
@@ -272,7 +294,7 @@ async function exportSounds(page: Page, change: Change, slow: boolean, sounds: S
       }
       return {
         sounds: layers.map(({ hz, trimmedHz }, n) => ({ levels: levelsOf(hz), trimmed: levelsOf(trimmedHz), ahead: ahead[n], wasSought: wasSought[n] })),
-        voice: voice === null ? [] : levelsOf(voiceTone),
+        voice: voice === null ? [] : levelsOf(voiceTone), log,
       }
     },
     {
@@ -347,7 +369,8 @@ for (const change of Object.keys(CHANGES_OF_CLIP) as Change[]) {
           console.log(`once more, as not each sound was as it is to be: ${states()}`)
           read = await exportSounds(page, change, slow, sounds)
         }
-        expect(read.sounds.every(isAsked), `whether each sound was ${slow ? 'ahead, and ' : ''}not sought, in one of three exports: ${states()}`).toBe(true)
+        expect.soft(read.sounds.every(isAsked), `whether each sound was ${slow ? 'ahead, and ' : ''}not sought, in one of three exports: ${states()}`).toBe(true)
+        for (const [n, { carrier, end }] of sounds.entries()) if ((end === 'split and going on' && slow) || carrier.includes('Pause')) console.log(`LOG ${slow ? 'SLOW' : 'fast'} ${carrier}, ${end}: heard ${secondsOf(read.sounds[n].levels).toFixed(2)} first ${soundsAt(read.sounds[n].levels).indexOf(true)} last ${soundsAt(read.sounds[n].levels).lastIndexOf(true)} ${JSON.stringify(holesIn(read.sounds[n].levels))} ${(read as unknown as { log: string[] }).log.filter((l) => l.startsWith(`${n} `) && !l.includes('v0.000')).join(' ; ')}`)
         const voiceFrom = read.voice.findIndex((level) => level > 0.5)
         const voiceTo = read.voice.findLastIndex((level) => level > 0.5)
 
