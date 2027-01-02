@@ -157,11 +157,11 @@ describe('a recorder that writes more than it is asked for (#955, #1667)', () =>
   })
 
   it('is Chromium’s with VP8 alone, by the frames it records in a second and the cube root of their size', () => {
-    expect(CHROMIUM_VP8_OVERSHOOT.most).toBe(0.005)
-    expect(recorderOvershoot(hd, vp8, false).most).toBeCloseTo(138_240, 6)
-    expect(recorderOvershoot({ ...hd, frameRate: 60 }, vp8, false).most).toBeCloseTo(276_480, 6)
+    expect(CHROMIUM_VP8_OVERSHOOT.most).toBe(0.0055)
+    expect(recorderOvershoot(hd, vp8, false).most).toBeCloseTo(152_064, 6)
+    expect(recorderOvershoot({ ...hd, frameRate: 60 }, vp8, false).most).toBeCloseTo(304_128, 6)
     // An eighth of the pixels is asked for twice as much on each.
-    expect(recorderOvershoot({ width: 640, height: 180, frameRate: 30 }, vp8, false).most).toBeCloseTo(34_560, 6)
+    expect(recorderOvershoot({ width: 640, height: 180, frameRate: 30 }, vp8, false).most).toBeCloseTo(38_016, 6)
     for (const other of ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', null]) {
       expect(recorderOvershoot(hd, other, false).most, String(other)).toBe(0)
     }

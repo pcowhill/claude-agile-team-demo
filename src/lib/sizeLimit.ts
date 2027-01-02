@@ -78,7 +78,7 @@ export const FIREFOX_OVERSHOOT_BITS_PER_PIXEL = 0.01
  * limit is recorded with (#1667), at 1280×720. Measured in CI on scrolling
  * text with a sound that takes all of its rate, at 15, 30 and 60 frames a
  * second, asked for 0.005 to 0.06 bits per pixel. At 1280×720 it wrote over
- * by up to 0.0046, the file around it included, whatever it was asked for up
+ * by up to 0.005, the file around it included, whatever it was asked for up
  * to some 0.016. From there it falls, and is gone at 0.025.
  *
  * All three go by the size of the frame, as its cube root: 0.0068 and some
@@ -90,7 +90,7 @@ export const FIREFOX_OVERSHOOT_BITS_PER_PIXEL = 0.01
  * than it is asked for from 0.016 on, and below that its file gets no smaller
  * however little it is asked for.
  */
-export const CHROMIUM_VP8_OVERSHOOT = { most: 0.005, fullTo: 0.016, noneFrom: 0.022 }
+export const CHROMIUM_VP8_OVERSHOOT = { most: 0.0055, fullTo: 0.015, noneFrom: 0.022 }
 
 /**
  * The share of the limit that is left for the file around the picture and
