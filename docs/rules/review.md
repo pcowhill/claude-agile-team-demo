@@ -106,7 +106,7 @@ Evaluate against:
   (before the shards), `3 failed` is followed by three tests. Each test it
   names is recorded under the flake-watch rule in `quality-and-ci.md`:
   - an open watch on that test: comment the recurrence, which restarts the
-    count;
+    count, or, if it is the third sighting, has it measured (#1685);
   - a watch that closed by count: reopen it, to be measured (#968);
   - no watch: file one.
 
