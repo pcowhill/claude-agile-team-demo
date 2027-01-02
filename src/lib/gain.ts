@@ -278,15 +278,9 @@ export function mixFactors(timeline: TimelineState): MixFactors {
  * The whole-mix factor for every source but an audio track (#241, #1234):
  * the duck factor times the end fades' sound gain (`sequenceFadeGainAt`).
  * 1 in a project with neither, so its every gain is the one it was.
- *
- * `heardTime` is the moment of the sequence that the source's sound is from,
- * where the export has it ahead of the clock (#1546). A fade goes by that, as
- * it has to end with the sound. The ducking does not: it makes room for
- * another track, which can have started since and be in step. Music that was
- * ahead came back up while the voice was still on.
  */
-export function mixFactorAt(mix: MixFactors, sequenceTime: number, heardTime = sequenceTime): number {
-  return duckFactorAt(mix.ducking, sequenceTime) * sequenceFadeGainAt(mix.timeline, heardTime, mix.total)
+export function mixFactorAt(mix: MixFactors, sequenceTime: number): number {
+  return duckFactorAt(mix.ducking, sequenceTime) * sequenceFadeGainAt(mix.timeline, sequenceTime, mix.total)
 }
 
 /**
@@ -294,14 +288,9 @@ export function mixFactorAt(mix: MixFactors, sequenceTime: number, heardTime = s
  * exempt from the ducking (`trackDuckFactorAt`), but not from the end
  * fades' sound, which fades the whole mix, the ducking voice included.
  */
-export function trackMixFactorAt(
-  track: AudioTrack,
-  mix: MixFactors,
-  sequenceTime: number,
-  heardTime = sequenceTime,
-): number {
+export function trackMixFactorAt(track: AudioTrack, mix: MixFactors, sequenceTime: number): number {
   return (
     trackDuckFactorAt(track, mix.ducking, sequenceTime) *
-    sequenceFadeGainAt(mix.timeline, heardTime, mix.total)
+    sequenceFadeGainAt(mix.timeline, sequenceTime, mix.total)
   )
 }
