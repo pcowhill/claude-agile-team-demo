@@ -4491,11 +4491,12 @@ export async function exportTimeline(
    * Stops an element where it stands. In Firefox an overlay in the audio graph
    * that has no sound left needs a seek for that (see `holdAt`), be it that its
    * file has none or that it ends before the picture does (#1552). One that has
-   * must not be sought: it then lost its sound in 1 of 10 exports (#1543).
+   * must not be sought: it then lost its sound in 1 of 10 exports (#1543). Nor
+   * does one whose sound is over need it if it stops `forGood`.
    */
-  const stop = (element: HTMLMediaElement) => {
+  const stop = (element: HTMLMediaElement, forGood: boolean) => {
     leaveStep(element)
-    const hasSoundLeft = playsSound(element) && !isSoundOver(element.currentSrc, element.currentTime)
+    const hasSoundLeft = playsSound(element) && (forGood || !isSoundOver(element.currentSrc, element.currentTime))
     if (capturedRateHonoured || hasSoundLeft || !capturedOverlays.has(element)) element.pause()
     else holdAt(element, element.currentTime)
   }
@@ -4524,7 +4525,7 @@ export async function exportTimeline(
     if (playedOut.has(element)) return true
     if (!isAtEnd(element)) {
       if (element.paused || element.seeking || end >= element.duration || clock(element) < end) return false
-      stop(element)
+      stop(element, true)
     }
     playedOut.add(element)
     return true
@@ -4634,7 +4635,7 @@ export async function exportTimeline(
         const isDone = endsHere || isAtEnd(element)
         if (isDone) playedOut.add(element)
         else stoodBy.set(element, element.currentTime)
-        stop(element)
+        stop(element, isDone)
         if (twin !== null) syncAudioTwin(element, twin)
         // The one after it plays for what is left of the time, however little:
         // the wait may be over any moment, and the music then plays on.
