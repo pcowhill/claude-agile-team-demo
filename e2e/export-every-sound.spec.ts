@@ -382,8 +382,9 @@ for (const change of Object.keys(CHANGES_OF_CLIP) as Change[]) {
           // Exactly that. But where it stops, and where the next one starts, it is
           // at a frame of the video, as above, and a Pause is one more of each.
           // Firefox starts and stops a sound up to 0.06 s later than an element's
-          // clock says, which the export goes by: in 240 exports over a split the
-          // first one's clock was at most 0.013 s past its end as it was stopped.
+          // clock says, which the export goes by, and now and then 0.1 s. In 240
+          // exports over a split the first one's clock was at most 0.013 s past its
+          // end as it was stopped.
           // And its speed changes as the video gets there (#1635). One that is
           // ahead by then, or behind, lasts half as long more or less. They are
           // 0.12 s behind to 0.06 s ahead in Firefox where nothing is slow.
@@ -393,10 +394,12 @@ for (const change of Object.keys(CHANGES_OF_CLIP) as Change[]) {
           const shorter = (changesSpeed ? 0.2 : 0.1) + late
           expectIt(secondsOf(levels), `for how many seconds it is heard, and not ${lasts.toFixed(2)}`).toBeGreaterThan(lasts - shorter)
           expectIt(secondsOf(levels), `for how many seconds it is heard, and not ${lasts.toFixed(2)}`).toBeLessThan(lasts + longer)
-          // None, but for a Pause. The next of one that is repeated starts once the
-          // browser has said that the one before has ended.
+          // None, but for a Pause. At a split it is as late to start, in Firefox. The
+          // next of one that is repeated starts once the browser has said that the
+          // one before has ended.
+          const atSplit = waits ? (slow ? 0.3 : 0.15) : 0.05 + late
           const holes = holesIn(levels).filter(({ seconds, after }) =>
-            seconds > (waits && Math.abs(after - (CHANGES - STARTS)) < 0.08 + late ? (slow ? 0.3 : 0.15) : end === 'repeated' ? 0.15 : 0.05))
+            seconds > (end === 'repeated' ? 0.15 : end === 'split and going on' && Math.abs(after - (CHANGES - STARTS)) < 0.08 + late ? atSplit : 0.05))
           expectIt(holes.length, `its holes, ${JSON.stringify(holes)}`).toBe(hasPause ? 1 : 0)
           if (hasPause) expectIt(Math.abs(holes[0]?.seconds - PAUSE), 'by how much its Pause is off').toBeLessThan(0.08 + late)
           // No step down in it, but for the two halves of a second in which it fades, or a voice lowers it.
@@ -406,8 +409,9 @@ for (const change of Object.keys(CHANGES_OF_CLIP) as Change[]) {
             // Some 0.13, as it is read 0.02 to 0.04 s before it is heard for the
             // last time. Chromium leaves out the last 0.05 s of a file that it
             // plays at half the speed, whether it is ahead or not: 0.25 to 0.33.
+            // In Firefox in CI it was up to 0.27, the gain being set at a frame too.
             const isCut = carrier === 'an overlay that gets slower' && end !== 'trimmed'
-            expectIt(Math.max(...levels.slice(last - 4, last - 1)), 'how loud it is as its fade-out ends').toBeLessThan(isCut ? 0.45 : 0.3)
+            expectIt(Math.max(...levels.slice(last - 4, last - 1)), 'how loud it is as its fade-out ends').toBeLessThan((isCut ? 0.45 : 0.3) + late)
           }
         }
       })
