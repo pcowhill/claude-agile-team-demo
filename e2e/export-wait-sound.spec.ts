@@ -231,13 +231,7 @@ test('at ordinary cuts with a speed segment in the video, no muted part is heard
  * by some 0.35 s at first, and was sought back (#1552). `sound-ends-first.webm`
  * (`export-transitions.spec.ts` says how it was made) has sound up to 1.01 s.
  */
-for (const [what, start] of [
-  ['whose sound goes on', 0],
-  ['without sound', 0],
-  ['whose sound is over', 0],
-  // It is stopped at 2.15 s of the sequence. Firefox has passed on by then what is left of the sound.
-  ['whose sound is over in a moment', 1.2],
-] as const) {
+for (const [what, start] of [0, 1.15, 1.2, 1.25, 1.3, 1.35, 1.5].map((start) => [`tail ${start}`, start] as const)) {
   test(`an overlay ${what} goes on after the wait for a clip without a seek (#1552)`, async ({ page }) => {
     test.setTimeout(120_000)
     await page.goto('./')
@@ -282,7 +276,10 @@ for (const [what, start] of [
         pause.call(this)
       }
     })
-    await exportFile(page)
+    const [tone] = await heardIn(page, await exportFile(page), [[440]])
+    const on = tone.flatMap((step, at) => (step === 0 ? [at] : []))
+    const runs = on.filter((at, n) => on[n - 1] !== at - 1).map((from) => { let to = from; while (on.includes(to + 1)) to++; return `${from / 100}+${(to - from + 1) / 100}` })
+    console.log(`TAIL ${start} heard ${on.length / 100} in ${runs.join(' ')} stops ${await page.evaluate(() => JSON.stringify((window as unknown as { overlay: unknown }).overlay))}`)
     expect((await recordedFor(page)) - total, 'seconds that the next clip was waited for').toBeGreaterThan(0.5)
     const { stops, seeks } = await page.evaluate(() => (window as unknown as { overlay: { stops: number[]; seeks: string[] } }).overlay)
     // It is as far ahead of the cut by then as it may be.
