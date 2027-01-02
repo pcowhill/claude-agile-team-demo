@@ -13,6 +13,10 @@ import type { Page } from '@playwright/test'
  * the first one was. So a test that makes two opens the page anew for each
  * (#1652).
  *
+ * That a seek was held does not say that anything was late for it: it can be
+ * over before its clip is on, as the export cues the next clip ahead (#1575).
+ * So a test that needs that reads it from `waitsForSeeks` or `recordedFor` (#1654).
+ *
  * **Which real files take that long** (#1588). Seconds from setting
  * `currentTime` to `seeked`, to random places in VP8 files of 30 pictures a
  * second, on 4 of CI's machines in Chromium and 5 in Firefox, without a GPU.
@@ -42,17 +46,20 @@ export async function holdSeeks(page: Page, ms = 1300, from: 'now' | 'the record
     const property = (name: string) => Object.getOwnPropertyDescriptor(proto, name)!
     const [time, ready, seeking, paused] = ['currentTime', 'readyState', 'seeking', 'paused'].map(property)
     const { play, pause } = proto
-    const held = new WeakMap<HTMLMediaElement, { to: number; plays: boolean; timer: number }>()
-    const holding = { seeks: 0, over: from === 'the recording' }
+    // `due` is when it was first to play and could not.
+    const held = new WeakMap<HTMLMediaElement, { to: number; plays: boolean; due?: number; timer: number }>()
+    const holding = { seeks: 0, over: from === 'the recording', waits: [] as number[], started: 0, recorded: 0 }
     Object.assign(window, { holding })
     // Not the seeks that read the file back.
     const { start, stop } = MediaRecorder.prototype
     MediaRecorder.prototype.start = function (...slice) {
       holding.over = false
+      holding.started = performance.now()
       start.apply(this, slice)
     }
     MediaRecorder.prototype.stop = function () {
       holding.over = true
+      holding.recorded = (performance.now() - holding.started) / 1000
       stop.call(this)
     }
     Object.defineProperties(proto, {
@@ -61,12 +68,15 @@ export async function holdSeeks(page: Page, ms = 1300, from: 'now' | 'the record
         set(value: number) {
           if (holding.over || !(this instanceof HTMLVideoElement)) return time.set!.call(this, value)
           const plays = !this.paused
-          clearTimeout(held.get(this)?.timer)
+          const before = held.get(this)
+          const due = before?.due ?? (plays ? performance.now() : undefined)
+          clearTimeout(before?.timer)
           pause.call(this)
           holding.seeks++
-          held.set(this, { to: value, plays, timer: window.setTimeout(() => {
-            const { plays: goesOn } = held.get(this)!
+          held.set(this, { to: value, plays, due, timer: window.setTimeout(() => {
+            const { plays: goesOn, due } = held.get(this)!
             held.delete(this)
+            if (due !== undefined) holding.waits.push((performance.now() - due) / 1000)
             time.set!.call(this, value)
             if (goesOn) play.call(this).catch(() => {})
           }, ms) })
@@ -79,6 +89,7 @@ export async function holdSeeks(page: Page, ms = 1300, from: 'now' | 'the record
     proto.play = function (this: HTMLMediaElement) {
       const seek = held.get(this)
       if (seek === undefined) return play.call(this)
+      seek.due ??= performance.now()
       seek.plays = true
       return Promise.resolve()
     }
@@ -90,6 +101,19 @@ export async function holdSeeks(page: Page, ms = 1300, from: 'now' | 'the record
   }, { ms, from })
 }
 
+interface Holding {
+  seeks: number
+  waits: number[]
+  recorded: number
+}
+const read = <K extends keyof Holding>(page: Page, what: K) =>
+  page.evaluate((what) => (window as unknown as { holding: Holding }).holding[what], what)
+
 /** How many seeks `holdSeeks` has held back. */
-export const seeksHeld = (page: Page) =>
-  page.evaluate(() => (window as unknown as { holding: { seeks: number } }).holding.seeks)
+export const seeksHeld = (page: Page) => read(page, 'seeks')
+
+/** For how many seconds each video that was to play had still to seek, in the order in which they landed. */
+export const waitsForSeeks = (page: Page) => read(page, 'waits')
+
+/** For how many seconds the last export was recorded: as long as its video, and what that stood for. */
+export const recordedFor = (page: Page) => read(page, 'recorded')

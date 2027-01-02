@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { scanExportedFrames } from './decodedFrame'
-import { holdSeeks, seeksHeld } from './holdSeeks'
+import { holdSeeks, waitsForSeeks } from './holdSeeks'
 import { heardIn } from './previewSound'
 import { ADD_PROGRESS_BAR, chooseFromAddMenu } from './timelineMenu'
 import { chooseEffect } from './timelineRowMenu'
@@ -59,11 +59,11 @@ const TONES = [500, 900, 1300, 1700]
 const TRIMMED_TONE = 2600
 
 const SEEKS = [
-  { how: 'that seek at once', ms: 0 },
+  { how: 'that seek at once', ms: 0, late: 0 },
   // Its clip lands while the transition lasts, behind its place.
-  { how: 'that take 0.2 s to seek', ms: 200 },
+  { how: 'that take 0.2 s to seek', ms: 200, late: 0.1 },
   // Its clip lands after the transition's end.
-  { how: 'that take 1.2 s to seek', ms: 1200 },
+  { how: 'that take 1.2 s to seek', ms: 1200, late: Math.max(...TRANSITIONS) },
 ] as const
 
 const setField = async (page: Page, name: string, value: number) => {
@@ -166,7 +166,7 @@ const furthestBack = (values: number[]) => {
 
 for (const { kind, name, heard } of FILES) {
   for (const speed of [false, true]) {
-    for (const { how, ms } of SEEKS) {
+    for (const { how, ms, late } of SEEKS) {
       test(`clips ${kind} ${how} follow one another in an export${speed ? ', with a speed segment' : ''} (#1555)`, async ({ page }) => {
         test.setTimeout(90_000)
         const total = await build(page, name, speed)
@@ -178,7 +178,10 @@ for (const { kind, name, heard } of FILES) {
         const ended = await download
         expect(ended, 'the file of the export, which ends').not.toBeNull()
         const file = await readFile(await ended!.path())
-        if (ms > 0) expect(await seeksHeld(page)).toBeGreaterThan(2)
+        if (ms > 0) {
+          const waits = await waitsForSeeks(page)
+          expect(waits.filter((seconds) => seconds > late).length, `the clips of both transitions were late, of ${waits.join(', ')} s`).toBeGreaterThanOrEqual(2)
+        }
 
         const frames = await framesSeen()
         const { duration } = await scanExportedFrames(page, file, {}, Infinity)

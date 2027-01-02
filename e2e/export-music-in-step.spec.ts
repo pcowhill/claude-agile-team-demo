@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
-import { holdSeeks } from './holdSeeks'
+import { holdSeeks, seeksHeld } from './holdSeeks'
 import { tonesWav } from './previewSound'
 
 /**
@@ -102,6 +102,7 @@ for (const { kind, length, seek } of KINDS) {
       kind,
     })
     expect(total).toBeCloseTo(length, 5)
+    if (seek > 0) expect(await seeksHeld(page), 'the clips that were sought').toBeGreaterThanOrEqual(20)
     expect(sought, 'the times that the music was sought, and by how many seconds').toEqual([])
     // As far as the music is ahead at the end, and the time that the recorder
     // takes.

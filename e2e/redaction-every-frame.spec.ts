@@ -5,7 +5,7 @@ import { chooseClipAction } from './clipMenu'
 import { scanExportedFrames } from './decodedFrame'
 import type { BandAverage } from './decodedFrame'
 import { chooseFromFrameMenu } from './frameMenu'
-import { holdSeeks, seeksHeld } from './holdSeeks'
+import { holdSeeks, waitsForSeeks } from './holdSeeks'
 import { openPicture } from './pictureDisclosure'
 import { ADD_SLATE, chooseFromAddMenu } from './timelineMenu'
 import { chooseEffect, chooseRowAction } from './timelineRowMenu'
@@ -360,7 +360,8 @@ test('a clip that is not there when its transition ends never shows a redacted o
   }
   await holdSeeks(page)
   const { read, duration, frames } = await uncovered(page)
-  expect(await seeksHeld(page)).toBeGreaterThan(2)
+  const waits = await waitsForSeeks(page)
+  expect(waits.filter((seconds) => seconds > 1).length, `both clips took longer than their transition of 1 s, of ${waits.join(', ')} s`).toBeGreaterThanOrEqual(2)
   expect(read).toBeGreaterThan(60)
   // Green, and then the third clip's blue to the end. No frame has red.
   expect(frames.some(({ g }) => g > 200)).toBe(true)

@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { TimelineEntry, TimelineState, TimelineTransition } from '../src/lib/timeline'
 import type { VideoOverlay } from '../src/lib/videoOverlay'
-import { holdSeeks, seeksHeld } from './holdSeeks'
+import { holdSeeks, waitsForSeeks } from './holdSeeks'
 import { openPicture } from './pictureDisclosure'
 
 type Page = import('@playwright/test').Page
@@ -259,7 +259,8 @@ interface Seen {
 async function watch(page: Page) {
   await page.evaluate(() => {
     const seen: Seen[] = []
-    Object.assign(window, { seen })
+    const seeking = { looks: 0 }
+    Object.assign(window, { seen, seeking })
     const canvas = document.createElement('canvas')
     canvas.width = canvas.height = 1
     const context = canvas.getContext('2d', { willReadFrequently: true })!
@@ -271,6 +272,7 @@ async function watch(page: Page) {
       // An image that loads after this was not in this frame.
       const loaded = loadedImages()
       setTimeout(() => {
+        if ([...document.querySelectorAll<HTMLVideoElement>('.preview-frame video')].some((video) => video.seeking)) seeking.looks++
         for (const card of document.querySelectorAll<HTMLElement>(cards)) {
           const parts: Record<string, HTMLElement[]> = { backdrop: [], picture: [] }
           for (const drawn of card.querySelectorAll<HTMLElement>('img, video, canvas')) {
@@ -301,6 +303,15 @@ async function watch(page: Page) {
 /** What `watch` has read since the last time. */
 const seenSince = (page: Page) =>
   page.evaluate(() => (window as unknown as { seen: Seen[] }).seen.splice(0))
+
+/** In how many frames `watch` has looked while a clip was being sought, since the last time. `seenSince` has none of them where no layer was on. */
+const looksWhileSeeking = (page: Page) =>
+  page.evaluate(() => {
+    const { seeking } = window as unknown as { seeking: { looks: number } }
+    const { looks } = seeking
+    seeking.looks = 0
+    return looks
+  })
 
 /** Plays from the start to the end, and returns what `watch` read. */
 async function played(page: Page): Promise<Seen[]> {
@@ -486,7 +497,8 @@ for (const { what, look, source } of [
     await holdSeeks(page)
     await watch(page)
     const seen = await played(page)
-    expect(await seeksHeld(page)).toBeGreaterThan(1)
+    const waits = await waitsForSeeks(page)
+    expect(waits.filter((seconds) => seconds > 1).length, `as the play began, at the cut and after the still, of ${waits.join(', ')} s`).toBeGreaterThanOrEqual(3)
     expect(found(seen, isGreen)).toEqual({})
     expect(seen.filter((frame) => isBlue(frame) && frame.time > 1.3 && frame.time < 2).length).toBeGreaterThan(5)
     // Paused: to the next clip, over another on the way, and over a still.
@@ -495,12 +507,14 @@ for (const { what, look, source } of [
       await seek(page).fill('0.6')
       await page.waitForTimeout(1700)
       await seenSince(page)
+      await looksWhileSeeking(page)
       for (const to of jump) {
         await seek(page).fill(String(to))
         await page.waitForTimeout(200)
       }
       await page.waitForTimeout(1700)
       const paused = await seenSince(page)
+      expect(await looksWhileSeeking(page), `looks while it was sought, to ${jump.join(' and ')} s`).toBeGreaterThan(5)
       expect(found(paused, isGreen), `paused, to ${jump.join(' and ')} s`).toEqual({})
       expect(paused.slice(-5).filter(isBlue).length, `at ${jump.at(-1)} s`).toBeGreaterThan(0)
     }
@@ -525,7 +539,7 @@ test('a redaction that a clip is given while the playhead is on a still is on it
   await seek(page).fill('2')
   await page.waitForTimeout(2000)
   const seen = await seenSince(page)
-  expect(await seeksHeld(page)).toBeGreaterThan(0)
+  expect(await looksWhileSeeking(page), 'looks while it was sought').toBeGreaterThan(5)
   expect(found(seen, isGreen)).toEqual({})
   expect(seen.slice(-5).filter(isBlue).length).toBeGreaterThan(0)
 })
@@ -549,7 +563,8 @@ for (const { what, transition } of [
     await holdSeeks(page)
     await watch(page)
     const seen = await played(page)
-    expect(await seeksHeld(page)).toBeGreaterThan(2)
+    const waits = await waitsForSeeks(page)
+    expect(waits.filter((seconds) => seconds > 1).length, `as the play began, and both clips that come in, of ${waits.join(', ')} s`).toBeGreaterThanOrEqual(3)
     expect(found(seen, isRed)).toEqual({})
     // Each of the others was on, up to where the video ends.
     expect(seen.filter(isGreen).length).toBeGreaterThan(20)
@@ -562,9 +577,11 @@ for (const { what, transition } of [
     await expect.poll(async () => Number(await seek(page).inputValue()), { timeout: 15_000 }).toBeGreaterThan(1.55)
     await page.getByRole('button', { name: 'Pause preview' }).click()
     await seenSince(page)
+    await looksWhileSeeking(page)
     await seekTo(page, 1.9)
     const paused = await seenSince(page)
     expect(paused.length).toBeGreaterThan(20)
+    expect(await looksWhileSeeking(page), 'looks while it was sought').toBeGreaterThan(5)
     expect(found(paused, isRed), 'paused').toEqual({})
     expect(paused.slice(-10).some((frame) => frame.layer === 'preview-video-incoming-card' && isBlue(frame))).toBe(true)
   })
