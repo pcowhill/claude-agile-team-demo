@@ -66,7 +66,8 @@ export async function holdSeeks(page: Page, ms = 1300, from: 'now' | 'the record
       currentTime: { ...time,
         get() { return held.get(this)?.to ?? time.get!.call(this) },
         set(value: number) {
-          if (holding.over || !(this instanceof HTMLVideoElement)) return time.set!.call(this, value)
+          const own = (window as unknown as { ownHold?: (e: HTMLMediaElement) => number | null }).ownHold?.(this) ?? null
+          if (own === 0 || holding.over || !(this instanceof HTMLVideoElement)) return time.set!.call(this, value)
           const plays = !this.paused
           const before = held.get(this)
           const due = before?.due ?? (plays ? performance.now() : undefined)
@@ -79,7 +80,7 @@ export async function holdSeeks(page: Page, ms = 1300, from: 'now' | 'the record
             if (due !== undefined) holding.waits.push((performance.now() - due) / 1000)
             time.set!.call(this, value)
             if (goesOn) play.call(this).catch(() => {})
-          }, ms) })
+          }, own ?? ms) })
         },
       },
       readyState: { ...ready, get() { return held.has(this) ? Math.min(ready.get!.call(this), HTMLMediaElement.HAVE_METADATA) : ready.get!.call(this) } },
