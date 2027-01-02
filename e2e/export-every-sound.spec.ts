@@ -25,7 +25,7 @@ import { holdSeeks, seeksHeld } from './holdSeeks'
 
 /** The tones of the files, one for each overlay in an export. */
 const OVERLAY_TONES = Array.from({ length: 12 }, (_, n) => 600 + 300 * n)
-/** The track that is repeated has a file of that kind too, and the others a WAV. Chromium says late that one has ended (#1644). */
+/** The track that is repeated has a file of that kind too, as Chromium says late that one has ended (#1644), and the others a WAV. */
 const REPEATED_TONE = 4200
 const TRACK_TONES = [4500, 4800, 5100]
 const VOICE_TONE = 5500
@@ -325,10 +325,9 @@ const leadOf = (change: Change, { ahead }: Heard) => {
 }
 
 /** The open issue about a sound that is not right yet where it is ahead. */
-function stillWrong({ carrier, end }: Sound, browser: string): string | undefined {
+function stillWrong({ carrier, end }: Sound): string | undefined {
   if (end !== 'split and going on' && (carrier === 'an overlay that is fast at first' || carrier === 'an overlay that gets slower')) return '#1635'
   if (carrier === 'an overlay with a Pause') return '#1658'
-  if (end === 'repeated' && browser === 'chromium') return '#1644'
   return undefined
 }
 
@@ -342,7 +341,7 @@ for (const change of Object.keys(CHANGES_OF_CLIP) as Change[]) {
         // (#1652), and so can an element that is slow to start (#1633). So there
         // are up to three exports. One whose sound is sought each time fails.
         const isAsked = (sound: Heard, n: number) =>
-          (slow && stillWrong(sounds[n], browserName) !== undefined) ||
+          (slow && stillWrong(sounds[n]) !== undefined) ||
           (!sound.wasSought && (!slow || (leadOf(change, sound) ?? 0) > 0.05))
         let read = await exportSounds(page, change, slow, sounds)
         const states = () =>
@@ -372,7 +371,7 @@ for (const change of Object.keys(CHANGES_OF_CLIP) as Change[]) {
             // each end, as the two can be a frame or two apart in the file.
             expectIt(Math.max(...levels.slice(voiceFrom + 4, voiceTo - 3)), 'how loud it is under the voice').toBeLessThan(0.4)
           }
-          if (slow && stillWrong(sound, browserName) !== undefined) continue
+          if (slow && stillWrong(sound) !== undefined) continue
 
           const hasPause = carrier === 'an overlay with a Pause'
           // For the same reason as #1635, these start with the video where they go on from another.
@@ -394,12 +393,13 @@ for (const change of Object.keys(CHANGES_OF_CLIP) as Change[]) {
           const shorter = (changesSpeed ? 0.2 : 0.1) + late
           expectIt(secondsOf(levels), `for how many seconds it is heard, and not ${lasts.toFixed(2)}`).toBeGreaterThan(lasts - shorter)
           expectIt(secondsOf(levels), `for how many seconds it is heard, and not ${lasts.toFixed(2)}`).toBeLessThan(lasts + longer)
-          // None, but for a Pause. At a split it is as late to start, in Firefox. The
-          // next of one that is repeated starts once the browser has said that the
-          // one before has ended.
+          // None, but for a Pause. At a split it is as late to start, in Firefox.
+          // Where one that is repeated starts again, it was up to 0.13 s there, as
+          // Firefox says some 0.02 to 0.04 s late that the one before has ended.
           const atSplit = waits ? (slow ? 0.3 : 0.15) : 0.05 + late
+          const atRepeat = browserName === 'firefox' ? 0.15 : 0.05
           const holes = holesIn(levels).filter(({ seconds, after }) =>
-            seconds > (end === 'repeated' ? 0.15 : end === 'split and going on' && Math.abs(after - (CHANGES - STARTS)) < 0.08 + late ? atSplit : 0.05))
+            seconds > (end === 'repeated' ? atRepeat : end === 'split and going on' && Math.abs(after - (CHANGES - STARTS)) < 0.08 + late ? atSplit : 0.05))
           expectIt(holes.length, `its holes, ${JSON.stringify(holes)}`).toBe(hasPause ? 1 : 0)
           if (hasPause) expectIt(Math.abs(holes[0]?.seconds - PAUSE), 'by how much its Pause is off').toBeLessThan(0.08 + late)
           // No step down in it, but for the two halves of a second in which it fades, or a voice lowers it.
