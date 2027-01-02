@@ -4434,8 +4434,9 @@ export async function exportTimeline(
    * sound starts early: the picture comes on with the video, at its own start.
    * It is then as far ahead as its sound, as an overlay's is anyway, and so it
    * skips as much. So that is not for two of which one is not heard, and not
-   * for one that opens on a Pause, which is silent. Nor for one that is fast at
-   * first: as far ahead, it would be sought back where that ends (#1635).
+   * for one that opens on a Pause, which is silent. Nor for one that is slower
+   * later on than it starts: what it is ahead by in its file stays the same, and
+   * there it would be too much, so it would be sought back (#1635).
    */
   const goOnOverlay = (overlay: VideoOverlay, played: HTMLMediaElement, sequenceTime: number) => {
     const isHeard = ({ muted, volume }: VideoOverlay) => muted !== true && volume !== 0
@@ -4443,7 +4444,10 @@ export async function exportTimeline(
     const end = overlay.offset + overlayOutputDuration(overlay)
     const canLead = (other: VideoOverlay) => {
       const { holding, rate } = videoOverlayPlaybackAt(other, other.offset)
-      return !holding && (rate <= 1 || Math.abs(overlayOutputDuration(other) * rate - (other.outPoint - other.inPoint)) < 0.001)
+      const segments = (other.remaps ?? []).filter((remap) => remap.kind === 'speed')
+      // What no segment covers plays at 1x.
+      const rest = segments.reduce((left, { start, end }) => left - (end - start), other.outPoint - other.inPoint)
+      return !holding && rate <= Math.min(rest > 0.001 ? 1 : Infinity, ...segments.map(({ factor }) => factor))
     }
     const index = overlayReplays.findIndex(
       ({ overlay: other, element }) =>

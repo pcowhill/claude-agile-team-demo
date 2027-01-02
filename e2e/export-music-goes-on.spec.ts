@@ -26,8 +26,9 @@ interface Piece {
   to: number
   late?: number
   anotherFile?: true
-  /** The speed that all of it plays at, as an overlay. */
+  /** The speed that it plays at, as an overlay: all of it, or after its first `at1x` seconds. */
   factor?: number
+  at1x?: number
 }
 
 /** Exports the tone in `pieces`, as tracks or as overlays, and reads for how long it is heard, and its holes: how long each is, and after how much of the tone. */
@@ -48,7 +49,7 @@ async function exportPieces(page: Page, join_: Join, pieces: Piece[], as: 'track
       const [toneUrl, anotherUrl] = [urlOf(tone), urlOf(tone)]
       const clip = { clipId: 's', name: 's', url: urlOf(silent), kind: 'video', duration: 9.7 }
       // `tone-changes.webm` has one tone from 2 s to its end (`export-past-out.spec.ts`).
-      const layers = pieces.map(({ from, to, late = 0, anotherFile, factor }, n) => ({
+      const layers = pieces.map(({ from, to, late = 0, anotherFile, factor = 1, at1x = 0 }, n) => ({
         id: `t${n}`,
         clipId: 't',
         name: 't',
@@ -56,8 +57,8 @@ async function exportPieces(page: Page, join_: Join, pieces: Piece[], as: 'track
         duration: 5.008,
         offset: 0.1 + from + late,
         inPoint: 2.5 + from,
-        outPoint: 2.5 + from + (to - from) * (factor ?? 1),
-        ...(factor === undefined ? {} : { remaps: [{ id: 'r', kind: 'speed', start: 0, end: (to - from) * factor, factor }] }),
+        outPoint: 2.5 + from + at1x + (to - from - at1x) * factor,
+        ...(factor === 1 ? {} : { remaps: [{ id: 'r', kind: 'speed', start: at1x, end: at1x + (to - from - at1x) * factor, factor }] }),
       }))
       const timeline = {
         entries: [
@@ -157,6 +158,21 @@ for (const [name, second, exactly] of [
     expect(holes).toHaveLength(1)
     expect(holes[0].seconds, 'the hole').toBeGreaterThan(exactly - 0.1)
     expect(holes[0].seconds, 'the hole').toBeLessThan(exactly + 0.1)
+  })
+}
+
+// As far ahead as the one before it, it would be sought back where it slows
+// down, and be silent for as long as that takes, or for good (#1635).
+for (const join_ of ['crossfade', 'cut'] as const) {
+  test(`the sound of an overlay that is ahead after a ${join_} is followed by one that slows down later no sooner than the video is there (#1642)`, async ({ page }) => {
+    const slowsDown = { from: 1.1, to: MUSIC, factor: 0.3, at1x: 0.3 }
+    const { holes } = await exportPieces(page, join_, [{ from: 0, to: 1.1 }, slowsDown], 'overlays')
+    // From the split on (a long wait leaves one before it, see above), nothing
+    // but the hole there, for what the first one was ahead by.
+    const late = holes.filter(({ after }) => after > 1.05)
+    expect(late).toHaveLength(1)
+    expect(late[0].after - 1.1, 'how long after the split it is').toBeLessThan(0.045)
+    expect(late[0].seconds, 'the hole').toBeLessThan(0.3)
   })
 }
 
