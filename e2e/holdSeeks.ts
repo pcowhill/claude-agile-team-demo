@@ -7,6 +7,9 @@ import type { Page } from '@playwright/test'
  * element stands on the picture from before, and says that it is seeking.
  * Sound elements seek as they do.
  *
+ * It holds them for one export: nothing is held in a second one in the same
+ * page. So a test that makes two opens the page anew for each (#1652).
+ *
  * **Which real files take that long** (#1588). Seconds from setting
  * `currentTime` to `seeked`, to random places in VP8 files of 30 pictures a
  * second, on 4 of CI's machines in Chromium and 5 in Firefox, without a GPU.

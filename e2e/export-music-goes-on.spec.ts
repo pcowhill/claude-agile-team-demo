@@ -186,8 +186,7 @@ for (const join_ of ['crossfade', 'cut'] as const) {
 test('the picture of an overlay whose sound has gone on from the one before comes on at its start, with its redaction (#1642)', async ({
   page,
 }) => {
-  await page.goto('./')
-  await holdSeeks(page, JOINS.crossfade.seekMs)
+  test.setTimeout(60_000) // For up to six exports of 2.4 s.
   const fixture = async (name: string) => (await readFile(join('e2e', 'fixtures', name))).toString('base64')
   const read = async (covered: boolean) => page.evaluate(
     async ({ colours, silent, firstEnds, covered }) => {
@@ -221,6 +220,13 @@ test('the picture of an overlay whose sound has gone on from the one before come
       }
       const length = totalDuration(timeline)
       const seen: { time: number; r: number; g: number; b: number }[] = []
+      // Where the video is as the next overlay starts to play, from its In point.
+      let began = Infinity
+      const { play } = HTMLMediaElement.prototype
+      HTMLMediaElement.prototype.play = function () {
+        if (this.src === overlay.url && Math.abs(this.currentTime - 1.85) < 0.01) began = Math.min(began, seen.at(-1)?.time ?? 0)
+        return play.call(this)
+      }
       const file = await exportTimeline(timeline, {
         onProgress: (fraction) => {
           const [canvas] = captured
@@ -229,6 +235,7 @@ test('the picture of an overlay whose sound has gone on from the one before come
         },
       })
       HTMLCanvasElement.prototype.captureStream = captureStream
+      HTMLMediaElement.prototype.play = play
       const audio = new AudioContext({ sampleRate: 48000 })
       const samples = (await audio.decodeAudioData(await file.arrayBuffer())).getChannelData(0)
       await audio.close()
@@ -239,22 +246,34 @@ test('the picture of an overlay whose sound has gone on from the one before come
         silence = samples.subarray(at, at + 480).some((sample) => Math.abs(sample) > 0.03) ? 0 : silence + 0.01
         longest = Math.max(longest, silence)
       }
-      return { seen, longest }
+      return { seen, longest, began }
     },
     { colours: await fixture('trim-colours.webm'), silent: await fixture('joins-silent.webm'), firstEnds: JOINS.crossfade.firstEnds, covered },
   )
   for (const covered of [false, true]) {
-    const { seen, longest } = await read(covered)
-    // Its sound did start early.
-    expect(longest, 'the longest silence').toBeLessThan(0.08)
-    const before = seen.filter(({ time }) => time < 1.199)
-    const after = seen.filter(({ time }) => time > 1.201 && time < 2.1)
-    expect(before.length).toBeGreaterThan(10)
-    expect(after.length).toBeGreaterThan(10)
-    // The clips under it have no red, and green of 180 at most.
-    expect(before.filter(({ r }) => r > 60)).toEqual([])
-    const green = after.filter(({ g }) => g > 60)
-    if (covered) expect(green).toEqual([])
-    else expect(green.length, 'green without the region').toBeGreaterThan(10)
+    // A page that is held up for a moment can end the lead: the overlay is then
+    // sought back, or stands (1 of 180 exports in CI, #1652). So there are three
+    // tries, each in a page of its own, as `holdSeeks` holds them for one export.
+    // Not ahead, the next overlay starts at 1.2 s.
+    let isAhead = false
+    for (let tries = 0; tries < 3 && !isAhead; tries++) {
+      await page.goto('./')
+      await holdSeeks(page, JOINS.crossfade.seekMs)
+      const { seen, longest, began } = await read(covered)
+      console.log(`${covered ? 'covered' : 'open'}: began at ${began.toFixed(3)} s, longest silence ${longest.toFixed(2)} s`)
+      // It started early, and its sound went on.
+      isAhead = began < 1.15 && longest < 0.08
+      // What is seen has to be right in each of them.
+      const before = seen.filter(({ time }) => time < 1.199)
+      const after = seen.filter(({ time }) => time > 1.201 && time < 2.1)
+      expect(before.length).toBeGreaterThan(10)
+      expect(after.length).toBeGreaterThan(10)
+      // The clips under it have no red, and green of 180 at most.
+      expect(before.filter(({ r }) => r > 60)).toEqual([])
+      const green = after.filter(({ g }) => g > 60)
+      if (covered) expect(green).toEqual([])
+      else expect(green.length, 'green without the region').toBeGreaterThan(10)
+    }
+    expect(isAhead, 'whether the next overlay started early, in one of three exports').toBe(true)
   }
 })
