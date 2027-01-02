@@ -176,6 +176,16 @@ for (const join_ of ['crossfade', 'cut'] as const) {
   })
 }
 
+// A measurement for #1642's review, not to be merged: one overlay, not split, at 1x and then at 0.3x or 0.5x.
+for (const factor of [0.3, 0.5]) for (const join_ of ['crossfade', 'cut'] as const)
+  test(`dips ${join_} ${factor}`, async ({ page }) => {
+    await exportPieces(page, join_, [{ from: 0, to: MUSIC, factor, at1x: 1.4 }], 'overlays')
+  })
+for (const factor of [0.3, 0.5])
+  test(`dips later ${factor}`, async ({ page }) => {
+    await exportPieces(page, 'crossfade', [{ from: 0.7, to: MUSIC + 0.7, factor, at1x: 0.3 }], 'overlays')
+  })
+
 /**
  * Only the sound of the next overlay starts early (#1642). `trim-colours.webm`
  * is red up to 2 s and then green, which a region covers here in black. The
