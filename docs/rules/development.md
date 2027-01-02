@@ -307,6 +307,18 @@ does. Do not write ADRs for trivial or easily reversed choices.
   repeats passed, it failed in Firefox on two other PRs the same day, and
   a dispatched run then read 6 failures in 48 in Firefox and 0 in 36 in
   Chromium (#1385).
+- **A test of what happens in a certain state checks that it was in that
+  state** (#1654). That is a test that needs something to be ahead, late,
+  seeking, held up, covered or not loaded yet. It asserts that too, in each
+  page and for each case, from what the product did and not from what the test
+  asked for. For slow seeks, `waitsForSeeks` and `recordedFor` in
+  `e2e/holdSeeks.ts` say it. With the state taken away, the test is seen to
+  fail once. **If a test still passes with the code taken out that it is for,
+  it is first shown to reach the case**, and only then is the code called a
+  precaution, or taken out. #1652 is the worked example: nothing was ahead in
+  the half of a test that was to show that a redaction holds there. On
+  2027-01-02, 34 of the 41 tests that need a slow seek passed with none of
+  them slow, and three no longer came to their case at all since #1575.
 - Reported evidence describes the **pushed** branch, not the working tree.
   Once the branch is pushed and before writing the evidence section, confirm
   the two are the same tree — `git status` clean, and

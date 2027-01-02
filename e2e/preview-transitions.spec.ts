@@ -1,7 +1,7 @@
 import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
-import { holdSeeks } from './holdSeeks'
+import { holdSeeks, waitsForSeeks } from './holdSeeks'
 import { dragDivider, TIMELINE_DIVIDER } from './panelDividers'
 import { tonesWav } from './previewSound'
 import { ADD_SLATE, chooseFromAddMenu } from './timelineMenu'
@@ -754,6 +754,11 @@ for (const seek of [0, 1300]) {
     await expect.poll(async () => Number(await position.inputValue()), { timeout: 20_000 }).toBeGreaterThanOrEqual(2.9)
     const { times, sought, music } = await page.evaluate(
       () => (window as unknown as { seen: { times: number[]; sought: { at: number; what: string }[]; music: number[] } }).seen)
+    if (seek > 0) {
+      // As the play begins, and as the transition does, which lasts 1 s.
+      const waits = await waitsForSeeks(page)
+      expect(waits.filter((seconds) => seconds > 1).length, `the clip was not there as the transition ended, of ${waits.join(', ')} s`).toBeGreaterThanOrEqual(2)
+    }
     const back = Math.max(...times.map((at, index) => (index === 0 ? 0 : times[index - 1] - at)))
     expect(back, 'seconds that the playhead goes back').toBe(0)
     // Nor is the clip sought for it from the transition's end on, at 2 s. Nor

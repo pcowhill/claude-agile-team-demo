@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
-import { holdSeeks, seeksHeld } from './holdSeeks'
+import { holdSeeks } from './holdSeeks'
 
 /**
  * Music in an export that goes on from one track to the next, as after a split
@@ -36,11 +36,11 @@ async function exportPieces(page: Page, join_: Join, pieces: Piece[], as: 'track
   const { seekMs, firstEnds } = JOINS[join_]
   await holdSeeks(page, seekMs)
   const fixture = async (name: string) => (await readFile(join('e2e', 'fixtures', name))).toString('base64')
-  const levels = await page.evaluate(
+  const { levels, early } = await page.evaluate(
     async ({ tone, silent, crossfade, firstEnds, pieces, as }) => {
-      const { exportTimeline } = (await import(
-        /* @vite-ignore */ new URL('src/lib/exportVideo.ts', document.baseURI).href
-      )) as typeof import('../src/lib/exportVideo')
+      const load = async <T>(path: string) => (await import(/* @vite-ignore */ new URL(path, document.baseURI).href)) as T
+      const { exportTimeline } = await load<typeof import('../src/lib/exportVideo')>('src/lib/exportVideo.ts')
+      const { totalDuration } = await load<typeof import('../src/lib/timeline')>('src/lib/timeline.ts')
       const urlOf = (base64: string) =>
         URL.createObjectURL(
           new Blob([Uint8Array.from(atob(base64), (char) => char.charCodeAt(0))], { type: 'video/webm' }),
@@ -68,16 +68,27 @@ async function exportPieces(page: Page, join_: Join, pieces: Piece[], as: 'track
         ...(as === 'tracks'
           ? { audioTracks: layers }
           : { videoOverlays: layers.map((layer) => ({ ...layer, kind: 'video', x: 0.5, y: 0.5, width: 0.4, height: 0.4 })) }),
+      } as unknown as Parameters<typeof exportTimeline>[0]
+      // How long before its place in the video each piece starts.
+      const early: number[] = []
+      let now = 0
+      const { play } = HTMLMediaElement.prototype
+      HTMLMediaElement.prototype.play = function () {
+        const n = layers.findIndex(({ url, inPoint }) => url === this.src && Math.abs(inPoint - this.currentTime) < 0.01)
+        if (n >= 0) early[n] ??= layers[n].offset - now
+        return play.call(this)
       }
-      const file = await exportTimeline(timeline as unknown as Parameters<typeof exportTimeline>[0])
+      const length = totalDuration(timeline)
+      const file = await exportTimeline(timeline, { onProgress: (fraction) => (now = fraction * length) })
       const audio = new AudioContext({ sampleRate: 48000 })
       const samples = (await audio.decodeAudioData(await file.arrayBuffer())).getChannelData(0)
       await audio.close()
       // Every 10 ms, 1 being the file's.
-      return Array.from({ length: Math.floor(samples.length / 480) }, (_, index) => {
+      const levels = Array.from({ length: Math.floor(samples.length / 480) }, (_, index) => {
         const part = samples.subarray(index * 480, (index + 1) * 480)
         return Math.sqrt((2 * part.reduce((sum, sample) => sum + sample * sample, 0)) / part.length) / 0.3
       })
+      return { levels, early }
     },
     {
       tone: await fixture('tone-changes.webm'),
@@ -88,7 +99,6 @@ async function exportPieces(page: Page, join_: Join, pieces: Piece[], as: 'track
       as,
     },
   )
-  expect(await seeksHeld(page)).toBeGreaterThan(0)
   const loud = levels.map((level) => level > 0.3)
   const holes: { after: number; seconds: number }[] = []
   for (let n = loud.indexOf(true); n < loud.lastIndexOf(true); n++) {
@@ -99,8 +109,8 @@ async function exportPieces(page: Page, join_: Join, pieces: Piece[], as: 'track
     }
   }
   const heard = levels.filter((level) => level > 0.5).length / 100
-  console.log(`${test.info().title}: heard for ${heard.toFixed(2)} s, holes of ${holes.map(({ after, seconds }) => `${seconds} after ${after}`).join(', ') || 'none'}`)
-  return { heard, holes }
+  console.log(`${test.info().title}: heard for ${heard.toFixed(2)} s, holes of ${holes.map(({ after, seconds }) => `${seconds} after ${after}`).join(', ') || 'none'}, started early by ${early.map((seconds) => seconds.toFixed(2)).join(' ')}`)
+  return { heard, holes, early }
 }
 
 /** The tone cut into pieces at these moments. */
@@ -124,7 +134,13 @@ for (const [join_, name, pieces, as = 'tracks'] of [
 ] as const) {
   const what = as === 'tracks' ? 'music that is' : 'the sound of an overlay that is'
   test(`${what} ahead after a ${join_} goes on without a hole, ${name} (${as === 'tracks' ? '#1636' : '#1642'})`, async ({ page }) => {
-    const { heard, holes } = await exportPieces(page, join_, pieces, as)
+    // The last one starts early, by what the one before is ahead. A page that is
+    // held up for a moment can end the lead (#1652), so there are three tries.
+    let read = await exportPieces(page, join_, pieces, as)
+    const isAhead = () => read.early[pieces.length - 1] > 0.03
+    for (let tries = 1; tries < 3 && !isAhead(); tries++) read = await exportPieces(page, join_, pieces, as)
+    expect(isAhead(), `whether the last piece started early, in one of three exports: ${read.early.join(', ')}`).toBe(true)
+    const { heard, holes } = read
     // A wait of over 0.25 s has all sound stand for its rest, split or not
     // (#1594). The cut's is as long in 1 or 2 of 100 exports in Firefox, and the
     // sound then stands after 0.62 to 0.65 s of the tone. A hole at a split

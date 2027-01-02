@@ -2,7 +2,7 @@ import { readFile } from 'node:fs/promises'
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { chooseClipAction } from './clipMenu'
-import { holdSeeks, seeksHeld } from './holdSeeks'
+import { holdSeeks, recordedFor } from './holdSeeks'
 import { tonesWebm } from './previewSound'
 import { ADD_SLATE, chooseFromAddMenu } from './timelineMenu'
 import { chooseEffect } from './timelineRowMenu'
@@ -187,9 +187,12 @@ for (const [where, transition] of [['after a transition (#1539)', true], ['at a 
   // With a segment anywhere in the video, Firefox's sound comes through twins.
   await addSegment(page, 'silent.webm at position 2', 1, [1.5, 2, 2])
   if (transition) await page.getByRole('button', { name: 'Add transition between position 1 and 2' }).click()
-  await holdSeeks(page)
+  const total = Number(await page.getByRole('slider', { name: 'Seek within sequence' }).getAttribute('max'))
+  // The cut is at 1.9 s, and its clip is cued as the export begins (#1575).
+  await holdSeeks(page, transition ? 1300 : 3000)
   const { tones } = await heardIn(page, await exportFile(page))
-  expect(await seeksHeld(page)).toBeGreaterThan(0)
+  // Some 0.7 s after the transition, and 1.2 s at the cut.
+  expect((await recordedFor(page)) - total, 'seconds that the next clip was waited for').toBeGreaterThan(0.25)
   expect(tones[1].seconds, 'the second tone').toBeGreaterThan(0.3)
   for (const [index, { seconds }] of tones.entries()) {
     if (index > 3) expect(seconds, `${TONES[index]} Hz, from after the Out point`).toBeLessThan(0.1)

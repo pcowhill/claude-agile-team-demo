@@ -59,6 +59,8 @@ Evaluate against:
 - tests: do they exist, pass, and provide real evidence of correctness? For
   a flake fix with a tolerance, does the PR explain every measured reading
   that is not the exact value (`quality-and-ci.md`, #1365)?
+  Where a PR says that a test passes without some of its code, does the test
+  reach the case (`development.md`, "Pull Requests", #1654)?
 - **faults the PR names and leaves in place**: does each one link an issue,
   or give a measurement that shows it does no harm? Such a measurement is a
   claim to test, like any other. Does it try the harm itself, was it

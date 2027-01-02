@@ -3,7 +3,7 @@ import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import { firstFrame, frameAt, lastFrame, scanExportedFrames } from './decodedFrame'
 import type { ExportScan, SampleRect, ScannedFrame } from './decodedFrame'
-import { holdSeeks, seeksHeld } from './holdSeeks'
+import { holdSeeks, recordedFor } from './holdSeeks'
 import { tonesWebm } from './previewSound'
 import { ADD_PROGRESS_BAR, chooseFromAddMenu } from './timelineMenu'
 
@@ -747,7 +747,7 @@ for (const [what, soundEndsFirst] of [
   await page.getByRole('button', { name: 'Add transition between position 1 and 2' }).click()
   await holdSeeks(page)
   const exported = await exportOnce(page)
-  expect(await seeksHeld(page)).toBeGreaterThan(0)
+  expect((await recordedFor(page)) - 3.5, 'seconds that the clip was waited for').toBeGreaterThan(0.25)
   const { duration } = await scanExportedFrames(page, exported, {})
   // 3.5 s, and what the file stands still for: 0.3 s until the clip is there,
   // and up to 1 s in which it plays on. A clock that stopped would add 2 s.
