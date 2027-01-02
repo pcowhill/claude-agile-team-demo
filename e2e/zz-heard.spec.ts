@@ -33,21 +33,18 @@ const late = (of: number[], than: number[]) => {
   const offs = than.flatMap((t) => of.map((o) => o - t).filter((d) => Math.abs(d) < 0.25).slice(0, 1))
   return `${(1000 * median(offs)).toFixed(0)}(${offs.length})`
 }
-for (const [variant, probe] of [['main', {}], ['fix', { track: 0.05, overlay: 0.05 }]] as const)
-  test(`heard ${variant}`, async ({ page }) => {
+for (const CLIP of ['zz-silent.webm', 'zz-clip.webm'])
+for (const [variant, probe] of [['main', {}], ['noseek', { track: 0.05 }], ['wait', { track: 0.05, wait: true }], ['nudge', { nudge: 0.1 }], ['waitnudge', { track: 0.05, wait: true, nudge: 0.1 }]] as const)
+  test(`heard ${CLIP} ${variant}`, async ({ page }) => {
     test.setTimeout(120_000)
     await page.addInitScript((probe) => Object.assign(window, { probe }), probe)
     await page.goto('./')
     await page.getByTestId('clip-file-input').setInputFiles([
-      { name: 'zz-clip.webm', mimeType: 'video/webm', buffer: await readFile('e2e/fixtures/zz-clip.webm') },
-      { name: 'zz-over.webm', mimeType: 'video/webm', buffer: await readFile('e2e/fixtures/zz-over.webm') },
+      { name: CLIP, mimeType: 'video/webm', buffer: await readFile(`e2e/fixtures/${CLIP}`) },
       { name: 'tone.wav', mimeType: 'audio/wav', buffer: wav(6) },
     ])
-    await page.getByRole('button', { name: 'Add zz-clip.webm to timeline', exact: true }).click()
+    await page.getByRole('button', { name: `Add ${CLIP} to timeline`, exact: true }).click()
     await page.getByRole('button', { name: 'Add tone.wav to timeline', exact: true }).click()
-    await page.getByRole('button', { name: /zz-over.webm/ }).last().scrollIntoViewIfNeeded()
-    await page.getByRole('button', { name: /(Actions|More|Options).*zz-over\.webm/ }).click()
-    await page.getByRole('menuitem', { name: 'Add as overlay', exact: true }).click()
     const play = async (from: string) => {
       let parec: ReturnType<typeof spawn> | null = spawn('parec', ['-d', 'e2e_null.monitor', '--format=s16le', `--rate=${RATE}`, '--channels=1', '--latency-msec=20'])
       const parts: Buffer[] = []
@@ -58,22 +55,23 @@ for (const [variant, probe] of [['main', {}], ['fix', { track: 0.05, overlay: 0.
       const clocks = await page.evaluate(async () => {
         const clip = document.querySelector<HTMLMediaElement>('[data-testid="preview-video"]')!
         const track = document.querySelector<HTMLMediaElement>('[data-testid="preview-audio-0"]')!
-        const overlay = [...document.querySelectorAll('video')].find((v) => v !== clip && /overlay/.test(v.dataset.testid ?? ''))!
         const from = clip.currentTime
-        const offs: number[][] = [[], []]
-        for (let n = 0; n < 500 && clip.currentTime < from + 2.2; n++) {
-          if (clip.currentTime > from + 0.3) [track, overlay].forEach((element, i) => offs[i].push(element.currentTime - clip.currentTime))
+        const at = [0.3, 0.6, 1, 1.5, 2]
+        const offs: number[][] = at.map(() => [])
+        for (let n = 0; n < 500 && clip.currentTime < from + 2.3; n++) {
+          const i = at.findIndex((t) => Math.abs(clip.currentTime - from - t) < 0.12)
+          if (i >= 0) offs[i].push(track.currentTime - clip.currentTime)
           await new Promise(requestAnimationFrame)
         }
-        return offs.map((of) => (1000 * of.sort((a, b) => a - b)[Math.floor(of.length / 2)]).toFixed(0))
+        return offs.map((of) => (1000 * of.sort((a, b) => a - b)[Math.floor(of.length / 2)]).toFixed(0)).join(' ')
       })
       await page.getByRole('button', { name: 'Pause preview' }).click()
       await page.waitForTimeout(300)
       parec?.kill()
       const raw = Buffer.concat(parts)
       const samples = new Int16Array(raw.buffer.slice(raw.byteOffset, raw.byteOffset + 2 * Math.floor(raw.length / 2)))
-      const [clip, over, track] = [1000, 2500, 4000].map((hz) => onsets(samples, hz))
-      console.log(`PROBE ${test.info().project.name} ${variant} | ${from} | ms after the clip: track clock ${clocks[0]} heard ${late(track, clip)} | overlay clock ${clocks[1]} heard ${late(over, clip)}`)
+      const [clip, track] = [1000, 4000].map((hz) => onsets(samples, hz))
+      console.log(`PROBE ${test.info().project.name} ${CLIP} ${variant} | ${from} | ${clocks} | heard ${late(track, clip)}`)
     }
     for (const at of ['2.5', '1', '0']) {
       await page.getByRole('slider', { name: 'Seek within sequence' }).fill(at)

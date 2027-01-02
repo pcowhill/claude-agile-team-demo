@@ -2595,6 +2595,7 @@ export function PreviewPlayer({
    * single source for the track's lifetime (src set in the render), so
    * cueing is only ever a seek — never the video elements' src-switch dance.
    */
+  const waitFromRef = useRef<number | null>(null)
   const syncAudioTracks = useCallback(
     (sequenceTime: number, running: boolean) => {
       for (const track of audioTracks) {
@@ -2614,11 +2615,14 @@ export function PreviewPlayer({
         // rather than merely drifting. Set even while paused, so resuming
         // starts at the right speed.
         const rate = playedRate()
-        if (element.playbackRate !== rate) element.playbackRate = rate
+        if (element.playbackRate !== rate && (element as unknown as { nudging?: boolean }).nudging !== true) element.playbackRate = rate
         // The tolerance is a wall-clock one, so in source seconds it scales
         // with the rate: the same sampling jitter between two frames is
         // twice as many seconds of source at 2×.
         const drift = AUDIO_DRIFT_EPSILON * rate
+        const waits = (window as unknown as { probe?: { wait?: boolean } }).probe?.wait === true && element.paused && shouldPlay && running &&
+          Math.abs(element.currentTime - sourceTime) <= 0.05 && (primaryVideo()?.seeking === true || waitFromRef.current === sequenceTime)
+        if (waits) continue
         if (shouldPlay && running) {
           if (element.paused) {
             if (!(Math.abs(element.currentTime - sourceTime) <= ((window as unknown as { probe?: { track?: number; overlay?: number } }).probe?.track ?? -1))) cueInStep(element, sourceTime)
@@ -2626,9 +2630,23 @@ export function PreviewPlayer({
             // expected outcome, matching the video elements.
             element.play().catch(() => {})
           } else {
+            const probe = (window as unknown as { probe?: { nudge?: number } }).probe
+            if (probe?.nudge !== undefined) {
+              const store = element as unknown as { offs?: number[]; nudging?: boolean }
+              const offs = (store.offs ??= [])
+              offs.push((element.currentTime - sourceTime) / rate)
+              if (offs.length > 15) offs.shift()
+              if (offs.length === 15) {
+                const off = [...offs].sort((a, b) => a - b)[7]
+                store.nudging = Math.abs(off) > (store.nudging === true ? 0.015 : 0.04)
+                const to = store.nudging ? rate * (1 - Math.sign(off) * probe.nudge) : rate
+                if (element.playbackRate !== to) element.playbackRate = to
+              }
+            }
             keepInStep(element, sourceTime, drift, rate)
           }
         } else {
+          ;(element as unknown as { offs?: number[] }).offs = []
           leaveStep(element)
           if (!element.paused) element.pause()
           // Keep the paused element cued to the position (its in-point while
@@ -3547,6 +3565,7 @@ export function PreviewPlayer({
     if (!location) return
     setPlaying(true)
     setSequenceTime(from)
+    waitFromRef.current = from
     cuePrimary(location, from - entryStartTime(timeline, location.index), true)
     syncSecondary(location, true, from)
     syncAudioTracks(from, true)
