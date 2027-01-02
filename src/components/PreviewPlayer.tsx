@@ -2621,7 +2621,7 @@ export function PreviewPlayer({
         const drift = AUDIO_DRIFT_EPSILON * rate
         if (shouldPlay && running) {
           if (element.paused) {
-            cueInStep(element, sourceTime)
+            if (!(Math.abs(element.currentTime - sourceTime) <= ((window as unknown as { probe?: { track?: number; overlay?: number } }).probe?.track ?? -1))) cueInStep(element, sourceTime)
             // play() rejects (AbortError) when interrupted by pause — an
             // expected outcome, matching the video elements.
             element.play().catch(() => {})
@@ -2633,7 +2633,7 @@ export function PreviewPlayer({
           if (!element.paused) element.pause()
           // Keep the paused element cued to the position (its in-point while
           // the position is before the window) so resuming starts aligned.
-          if (Math.abs(element.currentTime - sourceTime) > drift) {
+          if (Math.abs(element.currentTime - sourceTime) > ((window as unknown as { probe?: { track?: number; overlay?: number } }).probe?.track ?? drift)) {
             element.currentTime = sourceTime
           }
         }
@@ -2695,7 +2695,7 @@ export function PreviewPlayer({
         const drift = playback.holding || !running ? HOLD_SEEK_EPSILON : AUDIO_DRIFT_EPSILON * rate
         if (shouldPlay && running) {
           if (element.paused) {
-            cueInStep(element, sourceTime)
+            if (!(Math.abs(element.currentTime - sourceTime) <= ((window as unknown as { probe?: { track?: number; overlay?: number } }).probe?.overlay ?? -1))) cueInStep(element, sourceTime)
             // play() rejects (AbortError) when interrupted by pause — an
             // expected outcome, matching the other media elements.
             element.play().catch(() => {})
@@ -3561,8 +3561,10 @@ export function PreviewPlayer({
     secondaryVideo()?.pause()
     pauseAudioTracks()
     pauseVideoOverlays()
+    if ((window as unknown as { probe?: { track?: number; overlay?: number } }).probe?.track !== undefined) syncAudioTracks(sequenceTimeRef.current, false)
+    if ((window as unknown as { probe?: { track?: number; overlay?: number } }).probe?.overlay !== undefined) syncVideoOverlays(sequenceTimeRef.current, false)
     setPlaying(false)
-  }, [stopLoop, pauseAudioTracks, pauseVideoOverlays])
+  }, [stopLoop, pauseAudioTracks, pauseVideoOverlays, syncAudioTracks, syncVideoOverlays])
 
   // Entering the source preview (#403) pauses the sequence and leaves it
   // there: the sequence's elements stay mounted but hidden, and nothing else
