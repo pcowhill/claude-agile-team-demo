@@ -1,4 +1,5 @@
 import { readFile } from 'node:fs/promises'
+import { join } from 'node:path'
 import { expect, test } from '@playwright/test'
 import type { Page } from '@playwright/test'
 import { chooseClipAction } from './clipMenu'
@@ -222,6 +223,74 @@ test('at ordinary cuts with a speed segment in the video, no muted part is heard
   const late = await page.evaluate(() => (window as unknown as { counts: { late: number } }).counts.late)
   expect(late).toBeLessThan(2)
 })
+
+/**
+ * An overlay that an export has stopped while it waits for a clip goes on from
+ * there, and without a seek: its picture stands for as long as one takes. In
+ * Firefox one that had no sound left was ahead by as long as it had stood, or
+ * by some 0.35 s at first, and was sought back (#1552). `sound-ends-first.webm`
+ * (`export-transitions.spec.ts` says how it was made) has sound up to 1.01 s.
+ */
+for (const [what, start] of [
+  ['whose sound goes on', 0],
+  ['without sound', 0],
+  ['whose sound is over', 0],
+  // It is stopped at 2.15 s of the sequence. Firefox has passed on by then what is left of the sound.
+  ['whose sound is over in a moment', 1.2],
+] as const) {
+  test(`an overlay ${what} goes on after the wait for a clip without a seek (#1552)`, async ({ page }) => {
+    test.setTimeout(120_000)
+    await page.goto('./')
+    await page.getByRole('heading', { name: 'Browser Video Editor' }).click()
+    const made = { 'whose sound goes on': [CLIPS], 'without sound': [] }[what as string]
+    await page.getByTestId('clip-file-input').setInputFiles([
+      { name: 'first.webm', mimeType: 'video/webm', buffer: await tonesWebm(page, [CLIPS], 0.1, 2200) },
+      { name: 'second.webm', mimeType: 'video/webm', buffer: await tonesWebm(page, [CLIPS], 0.1, 4500) },
+      {
+        name: 'over.webm', mimeType: 'video/webm',
+        buffer: made === undefined
+          ? await readFile(join('e2e', 'fixtures', 'sound-ends-first.webm'))
+          : await tonesWebm(page, made, 0.1, 3500),
+      },
+    ])
+    await add(page, 'first.webm')
+    await add(page, 'second.webm')
+    await setField(page, 'Trim out point of first.webm at position 1 in seconds', '1.9')
+    await setField(page, 'Trim in point of second.webm at position 2 in seconds', '1')
+    await chooseClipAction(page, 'over.webm', 'Add as overlay')
+    if (start > 0) await setField(page, 'Start time of overlay over.webm at position 1 in seconds', String(start))
+    const total = Number(await page.getByRole('slider', { name: 'Seek within sequence' }).getAttribute('max'))
+    // Only the clips are slow to seek. The overlay is the one of some 3.5 s.
+    const seek = await page.evaluateHandle(() => Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime')!)
+    await holdSeeks(page, 3000)
+    await seek.evaluate((seek) => {
+      const overlay = { stops: [] as number[], seeks: [] as string[] }
+      Object.assign(window, { overlay })
+      const proto = HTMLMediaElement.prototype
+      const held = Object.getOwnPropertyDescriptor(proto, 'currentTime')!
+      const { pause } = proto
+      const isOverlay = (element: HTMLMediaElement) => !element.isConnected && Math.abs(element.duration - 3.5) < 0.4
+      Object.defineProperty(proto, 'currentTime', { ...held,
+        set(value: number) {
+          if (!isOverlay(this)) return held.set!.call(this, value)
+          if (!this.paused) overlay.seeks.push(`from ${this.currentTime} to ${value}`)
+          seek.set!.call(this, value)
+        },
+      })
+      proto.pause = function () {
+        if (isOverlay(this) && !this.paused) overlay.stops.push(this.currentTime)
+        pause.call(this)
+      }
+    })
+    await exportFile(page)
+    expect((await recordedFor(page)) - total, 'seconds that the next clip was waited for').toBeGreaterThan(0.5)
+    const { stops, seeks } = await page.evaluate(() => (window as unknown as { overlay: { stops: number[]; seeks: string[] } }).overlay)
+    // It is as far ahead of the cut by then as it may be.
+    expect(stops[0] + start).toBeGreaterThan(2)
+    expect(stops[0] + start).toBeLessThan(2.3)
+    expect(seeks, 'seeks as it plays').toEqual([])
+  })
+}
 
 test('music plays on over cuts between clips that are quick to seek (#1543)', async ({ page }) => {
   test.setTimeout(120_000)
