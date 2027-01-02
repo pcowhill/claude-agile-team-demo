@@ -13,9 +13,9 @@ test('bare', async ({ page }) => {
   test.setTimeout(120_000)
   await page.goto('./')
   await page.getByRole('heading', { name: 'Browser Video Editor' }).click()
-  for (const name of FILES) {
+  for (const name of FILES.slice(0, 2)) {
     const base64 = (await readFile(join('e2e', 'fixtures', name))).toString('base64')
-    for (const routed of [true, false]) for (const from of name === 'sound-ends-first.webm' ? [0.3, 1.3] : [1, 5.6]) for (const seeks of ['no', 'at pause']) for (const pauses of [3, 12]) {
+    for (const routed of [true]) for (const from of name === 'sound-ends-first.webm' ? [0.5, 0.7, 0.8, 0.9, 0.95, 1, 1.05, 1.1] : [4.5, 4.8, 5, 5.1, 5.2, 5.25, 5.3, 5.35, 5.4]) for (const seeks of ['no']) for (const pauses of [12]) {
       const out = await page.evaluate(async ({ base64, routed, from, seeks, pauses }) => {
         const video = document.createElement('video')
         video.src = URL.createObjectURL(new Blob([Uint8Array.from(atob(base64), (c) => c.charCodeAt(0))], { type: 'video/webm' }))
@@ -25,7 +25,7 @@ test('bare', async ({ page }) => {
         const wait = (ms: number) => new Promise((done) => setTimeout(done, ms))
         const sought = () => new Promise<number>((done) => { const t = performance.now(); video.addEventListener('seeked', () => done(Math.round(performance.now() - t)), { once: true }) })
         while (video.readyState < 4) await wait(20)
-        const s0 = sought(); video.currentTime = from - 0.2; await s0
+        const s0 = sought(); video.currentTime = from - 0.4; await s0
         await video.play()
         while (video.currentTime < from) await wait(5)
         video.pause()
