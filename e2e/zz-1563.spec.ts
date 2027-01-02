@@ -8,7 +8,7 @@ import { tonesWav } from './previewSound'
 // A measurement for #1563, not to be merged: the clocks around each seek of the music.
 const FILES = [
   { name: 'hd-1s', size: '1920x1080', gop: 30, rate: '4M' },
-  { name: 'hd-8s', size: '1920x1080', gop: 250, rate: '4M' },
+  { name: 'uhd-1s', size: '3840x2160', gop: 30, rate: '12M' },
 ]
 for (const { name, size, gop, rate } of FILES) test(`clocks ${name}`, async ({ page, browserName }, info) => {
   test.setTimeout(700_000)
@@ -77,5 +77,6 @@ for (const { name, size, gop, rate } of FILES) test(`clocks ${name}`, async ({ p
     return rows
   }, { from: `http://localhost:${(server.address() as AddressInfo).port}/`, wav: tonesWav([440], 0.2, 70).toString('base64') })
   server.close()
+  rows.unshift(execSync('lscpu | grep "Model name"; uptime').toString().replace(/\s+/g, ' '))
   for (const row of rows) console.log(`@@ ${browserName} ${name}: ${row}`)
 })
