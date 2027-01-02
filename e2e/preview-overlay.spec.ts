@@ -101,6 +101,34 @@ test('an overlay renders at its rectangle within the frame, only during its wind
   await expect(card).toHaveCSS('pointer-events', 'none')
 })
 
+test('overlays that are not on change no pixel, many of them over one another (#1647)', async ({ page }) => {
+  await page.goto('./')
+  await chooseFromAddMenu(page, ADD_SLATE)
+  await page.getByTestId('clip-file-input').setInputFiles([
+    { name: 'cam.webm', mimeType: 'video/webm', buffer: await recordWebm(page) },
+  ])
+  for (let n = 0; n < 8; n++) await chooseClipAction(page, 'cam.webm', 'Add as overlay')
+  const cards = page.locator('.preview-overlay-video')
+  await expect(cards).toHaveCount(8)
+  await page.getByRole('slider', { name: 'Seek within sequence' }).fill('4')
+  await expect(page.locator('.preview-overlay-hidden')).toHaveCount(8)
+  await expect
+    .poll(() => cards.locator('video').evaluateAll((videos) =>
+      (videos as HTMLVideoElement[]).every((video) => !video.seeking && video.readyState >= 2)))
+    .toBe(true)
+
+  const shot = async (opacity: string) => {
+    await cards.evaluateAll((all, value) => {
+      for (const card of all as HTMLElement[]) card.style.opacity = value
+    }, opacity)
+    return await page.getByTestId('preview-frame').screenshot()
+  }
+  // The control: they do show where they are opaque.
+  expect((await shot('1')).equals(await shot('0')), 'whether the overlays cannot be seen at all').toBe(false)
+  // Retried, as Firefox can repaint a paused picture late (#642).
+  await expect.poll(async () => (await shot('')).equals(await shot('0')), { message: 'whether they change nothing' }).toBe(true)
+})
+
 test('a paused overlay follows every step of the playhead, as the clip under it does (#1491)', async ({ page }) => {
   await page.goto('./')
   const name = 'trim-colours.webm'
