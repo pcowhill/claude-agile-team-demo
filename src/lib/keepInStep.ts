@@ -96,8 +96,6 @@ const lastAsked = new WeakMap<StepTarget, number>()
 
 /** The longest frame (seconds) that an element is taken to have got ahead in. In a hidden tab there are none for minutes. */
 const LONGEST_FRAME = 0.5
-/** What two readings of an element's clock can be off: Firefox moves it on by 0.04 s at a time. */
-const CLOCK_STEP = 0.05
 
 /**
  * Whether an element beside the clips, which is on at `sourceTime` and plays at
@@ -112,9 +110,11 @@ const CLOCK_STEP = 0.05
  * there. One that is at the end of its file by then only waits: played on, it
  * would begin again.
  *
- * In a wait it gets ahead by no more than the time since the last frame. One
- * that is further ahead is somewhere else, as after an edit, and is sought. So
- * is each one where the sequence `hasJumped`: by a seek, Loop's wrap or Play.
+ * One that is ahead by more than a wait can have done is somewhere else, as
+ * after an edit, and is sought. That is the time since the last frame, and as
+ * much as the tolerance again, as Firefox moves an element's clock on in steps,
+ * by over 0.05 s more than the frame had taken (#1566). So is each one
+ * where the sequence `hasJumped`: by a seek, Loop's wrap or Play.
  */
 export function waitsInStep(
   element: WaitTarget,
@@ -128,7 +128,7 @@ export function waitsInStep(
   const frame = Math.min((now - (lastAsked.get(element) ?? now)) / 1000, LONGEST_FRAME)
   lastAsked.set(element, now)
   const stands = waiting.has(element)
-  const most = tolerance + ((stands ? LONGEST_FRAME : frame) + CLOCK_STEP) * rate
+  const most = 2 * tolerance + (stands ? LONGEST_FRAME : frame) * rate
   if (hasJumped || element.seeking || ahead < -tolerance || ahead > most) {
     waiting.delete(element)
     return false

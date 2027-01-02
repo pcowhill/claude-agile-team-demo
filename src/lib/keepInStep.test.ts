@@ -215,6 +215,15 @@ describe('waitsInStep (#1566)', () => {
     expect(standing.seeks.map(({ to }) => to)).toEqual([1])
   })
 
+  it('has one stand whose clock moves on by more than the frame took, as Firefox has it', () => {
+    const player = afterAWait(0.2)
+    player.currentTime += 0.15
+    player.seeks.length = 0
+    player.on(1)
+    expect(player.paused).toBe(true)
+    expect(player.seeks).toEqual([])
+  })
+
   it('has one stand however long the frame was in which it got ahead, but for one of minutes, as in a hidden tab', () => {
     for (const [seconds, sought] of [[0.45, []], [60, [1]]] as const) {
       const player = afterAWait(0.2)
@@ -225,7 +234,7 @@ describe('waitsInStep (#1566)', () => {
   })
 
   it('has one sought that is somewhere else, as after an edit, and one that is behind', () => {
-    for (const sourceTime of [0.6, 1.5]) {
+    for (const sourceTime of [0.4, 1.5]) {
       const player = new Stoppable(0)
       for (let frame = 1; frame <= 60; frame++) player.on(frame / 60)
       player.on(sourceTime)

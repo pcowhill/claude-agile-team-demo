@@ -729,7 +729,7 @@ for (const seek of [0, 1300]) {
     await page.evaluate(() => {
       const slider = document.querySelector<HTMLInputElement>('input[aria-label="Seek within sequence"]')!
       const music = document.querySelector('audio')!
-      const seen = { times: [] as number[], sought: [] as { at: number; what: string }[], music: [] as number[] }
+      const seen = { times: [] as number[], sought: [] as { at: number; what: string }[], music: [] as { off: number; plays: boolean }[] }
       Object.assign(window, { seen })
       // Each time that an element is sought while it plays, and where the playhead was.
       const time = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime')!
@@ -743,8 +743,8 @@ for (const seek of [0, 1300]) {
       const look = () => {
         const at = Number(slider.value)
         seen.times.push(at)
-        // Some way on, where the music is at the playhead again, and not near its end.
-        if (at > 2.2 && at < 2.6) seen.music.push(music.paused ? Infinity : Math.abs(music.currentTime - at))
+        // Some way on, and not near the music's end.
+        if (at > 2.2 && at < 2.7) seen.music.push({ off: Math.abs(music.currentTime - at), plays: !music.paused })
         if (at < 2.9) requestAnimationFrame(look)
       }
       look()
@@ -753,7 +753,7 @@ for (const seek of [0, 1300]) {
     const position = page.getByRole('slider', { name: 'Seek within sequence' })
     await expect.poll(async () => Number(await position.inputValue()), { timeout: 20_000 }).toBeGreaterThanOrEqual(2.9)
     const { times, sought, music } = await page.evaluate(
-      () => (window as unknown as { seen: { times: number[]; sought: { at: number; what: string }[]; music: number[] } }).seen)
+      () => (window as unknown as { seen: { times: number[]; sought: { at: number; what: string }[]; music: { off: number; plays: boolean }[] } }).seen)
     if (seek > 0) {
       // As the play begins, and as the transition does, which lasts 1 s.
       const waits = await waitsForSeeks(page)
@@ -762,13 +762,15 @@ for (const seek of [0, 1300]) {
     const back = Math.max(...times.map((at, index) => (index === 0 ? 0 : times[index - 1] - at)))
     expect(back, 'seconds that the playhead goes back').toBe(0)
     // Nor is the clip sought for it from the transition's end on, at 2 s. Nor
-    // is the music where the clip has far to catch up: it stands meanwhile.
+    // is the music where the clip has far to catch up: it stands meanwhile,
+    // up to half a second ahead on a slow page, and then plays on (#1566).
     // Elsewhere it may be: a page that is held up as the play begins can have
     // it 0.2 s ahead already, and 0.25 s is as far as it may stray.
     const since = sought.filter(({ at, what }) => at >= 2 && (seek > 0 || what.startsWith('<video>')))
     expect(since, 'what was sought while it played').toEqual([])
     expect(music.length).toBeGreaterThan(0)
-    expect(Math.max(...music), 'seconds between the music and the playhead').toBeLessThan(0.35)
+    expect(Math.max(...music.map(({ off }) => off)), 'seconds between the music and the playhead').toBeLessThan(0.35)
+    expect(music.at(-1)!.plays, 'the music plays again').toBe(true)
   })
 }
 

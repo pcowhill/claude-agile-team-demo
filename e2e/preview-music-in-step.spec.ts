@@ -118,7 +118,7 @@ for (const { what, timeline, seek } of [
     // The overlay is put on its last picture as the play ends.
     const on = frames.filter(({ at }) => at < total - 0.1)
     const stood = on.at(-1)!.now - on[0].now - on.at(-1)!.at
-    // It gets a frame further ahead than it may, and CI's Firefox has frames of 0.2 s at its cuts.
+    // It gets a frame further ahead than it may, and CI's Firefox has frames of 0.2 s at its cuts, and a clock that goes in steps.
     const frame = Math.max(...on.slice(1).map(({ now }, index) => now - on[index].now))
     const ends = Object.fromEntries((['music', 'overlay'] as const).map((name) => [name, {
       back: Math.max(...on.slice(1).map((frame, index) => on[index][name] - frame[name])),
@@ -131,7 +131,7 @@ for (const { what, timeline, seek } of [
     expect(back, 'what was sought back as it played').toEqual([])
     for (const [name, { back, ahead, end }] of Object.entries(ends)) {
       expect(back, `seconds of the ${name} that came twice`).toBeLessThan(0.05)
-      expect(ahead, `seconds that the ${name} was ahead`).toBeLessThan(0.25 + frame + 0.05)
+      expect(ahead, `seconds that the ${name} was ahead`).toBeLessThan(0.25 + frame + 0.1)
       // 0.8 s and more after the last wait. Among the quick cuts there is always one just before.
       if (seek > 0) expect(Math.abs(end), `seconds between the ${name} and the playhead in the end`).toBeLessThan(0.15)
     }
