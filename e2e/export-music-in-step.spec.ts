@@ -21,6 +21,9 @@ const KINDS = [
   { kind: '20 cuts', length: 14.7, seek: 200 },
   { kind: '20 Pauses', length: 10.4, seek: 0 },
   { kind: '10 transitions', length: 11.4, seek: 0 },
+  // The page stands for 0.4 s as it draws, three times, as it did every 5 s on
+  // one of CI's machines with a 1920×1080 file (#1563).
+  { kind: 'a clip that is slow to draw', length: 4.4, seek: 0 },
 ] as const
 
 for (const { kind, length, seek } of KINDS) {
@@ -28,7 +31,7 @@ for (const { kind, length, seek } of KINDS) {
     test.setTimeout(120_000)
     await page.goto('./')
     if (seek > 0) await holdSeeks(page, seek)
-    const { total, lasted, sought, quietest, median } = await page.evaluate(async ({ video, music, kind }) => {
+    const { total, lasted, sought, held, quietest, median } = await page.evaluate(async ({ video, music, kind }) => {
       const { exportTimeline } = (await import(
         /* @vite-ignore */ new URL('src/lib/exportVideo.ts', document.baseURI).href
       )) as typeof import('../src/lib/exportVideo')
@@ -50,6 +53,7 @@ for (const { kind, length, seek } of KINDS) {
           entries: [clip(0, 0.2, 4.4)],
           remaps: Array.from({ length: 20 }, (_, index) => ({ id: `p${index}`, entryId: '0', kind: 'pause', at: 0.2 * (index + 1), hold: 0.3 })),
         },
+        'a clip that is slow to draw': { entries: [clip(0, 0.2, 4.4)] },
         '10 transitions': {
           entries: clips(11, 1.4),
           transitions: Array.from({ length: 10 }, (_, index) => ({ id: `t${index}`, beforeId: `${index}`, afterId: `${index + 1}`, type: 'crossfade', duration: 0.4 })),
@@ -72,6 +76,18 @@ for (const { kind, length, seek } of KINDS) {
       })
       let started = 0
       let lasted = 0
+      const held: number[] = []
+      if (kind === 'a clip that is slow to draw') {
+        const { drawImage } = CanvasRenderingContext2D.prototype
+        CanvasRenderingContext2D.prototype.drawImage = function (this: CanvasRenderingContext2D, ...drawn: unknown[]) {
+          const from = performance.now()
+          if (drawn[0] instanceof HTMLVideoElement && started > 0 && held.length < 3 && from > Math.max(started, ...held) + 700) {
+            while (performance.now() < from + 400);
+            held.push(performance.now())
+          }
+          ;(drawImage as (...drawn: unknown[]) => void).apply(this, drawn)
+        } as typeof drawImage
+      }
       const { start, stop } = MediaRecorder.prototype
       MediaRecorder.prototype.start = function (...slice) {
         started = performance.now()
@@ -95,7 +111,7 @@ for (const { kind, length, seek } of KINDS) {
         loudness.push(Math.sqrt(samples.subarray(at, at + size).reduce((sum, sample) => sum + sample * sample, 0) / size))
       }
       loudness.sort((a, b) => a - b)
-      return { total: totalDuration(timeline), lasted, sought, quietest: loudness[0], median: loudness[loudness.length >> 1] }
+      return { total: totalDuration(timeline), lasted, sought, held: held.length, quietest: loudness[0], median: loudness[loudness.length >> 1] }
     }, {
       video: (await readFile(join('e2e', 'fixtures', 'trim-colours.webm'))).toString('base64'),
       music: tonesWav([440], 0.2, 20).toString('base64'),
@@ -103,6 +119,7 @@ for (const { kind, length, seek } of KINDS) {
     })
     expect(total).toBeCloseTo(length, 5)
     if (seek > 0) expect(await seeksHeld(page), 'the clips that were sought').toBeGreaterThanOrEqual(20)
+    if (kind === 'a clip that is slow to draw') expect(held, 'the times that the page stood').toBe(3)
     expect(sought, 'the times that the music was sought, and by how many seconds').toEqual([])
     // As far as the music is ahead at the end, and the time that the recorder
     // takes.

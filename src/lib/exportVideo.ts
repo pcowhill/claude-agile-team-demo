@@ -5138,19 +5138,6 @@ export async function exportTimeline(
             const heard = heardAt(twin ?? element, due, sequenceTime)
             syncOverlayReplay(overlay, element, sequenceTime, mixFactorAt(mixing, sequenceTime, heard), heard)
           })
-          // A still's layer time is its clock read above (inPoint + output
-          // elapsed — stills carry no remaps); a video draws its element.
-          // Neither is drawn from past the end (`lastInto`).
-          const drawnInto = Math.min(outputInto, lastInto)
-          drawFrame(
-            still ? stillFrame(entry, entry.inPoint + drawnInto) : heldVideoFrame(primary, end, redacted),
-            index,
-            startTime + drawnInto,
-            overlayFrame,
-          )
-          // A frame sink (#198) sees exactly what the recorder would have:
-          // the same canvas, right after the same composition.
-          sink?.frame(canvas, sequenceTime)
           // Every frame re-syncs the audio tracks against the export clock,
           // exactly as the preview's rAF loop does (#105): windows open and
           // close on time and fades record as continuous ramps — the clock
@@ -5198,6 +5185,24 @@ export async function exportTimeline(
             // It can be ahead of its replay, as that can be of the video.
             if (!hasPlayedOut(twin, overlay.outPoint, overlayDue(overlay, element, sequenceTime))) syncAudioTwin(element, twin)
           })
+          ahead = soundAhead(sequenceTime)
+          // Drawn only now: it can hold the page up, for 0.4 s and more on some
+          // machines. What plays beside the clips plays on meanwhile, and read
+          // after that it was ahead of a clip read before it by as much: the
+          // music was sought back, and forward again a tick later (#1563).
+          // A still's layer time is its clock read above (inPoint + output
+          // elapsed — stills carry no remaps); a video draws its element.
+          // Neither is drawn from past the end (`lastInto`).
+          const drawnInto = Math.min(outputInto, lastInto)
+          drawFrame(
+            still ? stillFrame(entry, entry.inPoint + drawnInto) : heldVideoFrame(primary, end, redacted),
+            index,
+            startTime + drawnInto,
+            overlayFrame,
+          )
+          // A frame sink (#198) sees exactly what the recorder would have:
+          // the same canvas, right after the same composition.
+          sink?.frame(canvas, sequenceTime)
           // What stands now and will play: a clip in a Pause, and the overlays
           // and the tracks. Each has a twin where that carries its sound.
           const { hold } = replayState
@@ -5216,7 +5221,6 @@ export async function exportTimeline(
           // Progress is measured against the exported window (#385) — for a
           // whole-sequence export that is [0, total], the old fraction.
           reportProgress(exportProgressFraction(sequenceTime, windowStart, windowEnd))
-          ahead = soundAhead(sequenceTime)
           if (sequenceTime >= windowEnd) {
             // The window ends here (#385): this frame — drawn and handed to
             // the sink above — is the last one. Checked before `finished` so
