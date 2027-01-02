@@ -224,6 +224,12 @@ test('the picture of an overlay whose sound has gone on from the one before come
       const { play, pause } = HTMLMediaElement.prototype
       const plays: string[] = []
       const gaps: [number, number][] = []
+      let busy: { at: number; ms: number } | null = { at: 0.5 + 0.7 * Math.random(), ms: 80 + 320 * Math.random() }
+      const at_ = Object.getOwnPropertyDescriptor(HTMLMediaElement.prototype, 'currentTime')!
+      Object.defineProperty(HTMLMediaElement.prototype, 'currentTime', { ...at_, set(value: number) {
+        if (this.src === overlay.url && seen.length > 1 && !this.paused) plays.push(`SEEK ${this.currentTime.toFixed(2)}>${value.toFixed(2)}@${(seen.at(-1)?.time ?? 0).toFixed(2)}`)
+        at_.set!.call(this, value)
+      } })
       let tick = performance.now()
       HTMLMediaElement.prototype.pause = function () {
         if (this.src === overlay.url && !this.paused) plays.push(`stop ${this.currentTime.toFixed(2)}@${(seen.at(-1)?.time ?? 0).toFixed(2)}`)
@@ -241,6 +247,11 @@ test('the picture of an overlay whose sound has gone on from the one before come
           seen.push({ time: fraction * length, r, g, b })
           const now = performance.now()
           gaps.push([fraction * length, now - tick])
+          if (busy !== null && fraction * length > busy.at) {
+            while (performance.now() - now < busy.ms) { /* held up */ }
+            plays.push(`BUSY ${busy.ms.toFixed(0)}@${busy.at.toFixed(2)}`)
+            busy = null
+          }
           tick = now
         },
       })
@@ -267,7 +278,7 @@ test('the picture of an overlay whose sound has gone on from the one before come
     // A page for each: `holdSeeks` holds them for one export, and the overlay is
     // not ahead without (#1652).
     await page.goto('./')
-    await holdSeeks(page, JOINS.crossfade.seekMs)
+    await holdSeeks(page, Number(process.env.HOLD ?? JOINS.crossfade.seekMs))
     const { seen, longest, began, log } = await read(covered)
     console.log(`${covered ? 'covered' : 'open'}: began at ${began.toFixed(3)} s, longest silence ${longest.toFixed(2)} s; ${log.join()}`)
     // It did start early, and its sound goes on. Not ahead, it starts at 1.2 s.
