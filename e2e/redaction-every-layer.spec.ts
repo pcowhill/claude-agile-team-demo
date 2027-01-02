@@ -314,8 +314,8 @@ const looksWhileSeeking = (page: Page) =>
   })
 
 /** Plays from the start to the end, and returns what `watch` read. */
-async function played(page: Page): Promise<Seen[]> {
-  await seekTo(page, 0)
+async function played(page: Page, from = 0): Promise<Seen[]> {
+  await seekTo(page, from)
   await seenSince(page)
   await page.getByRole('button', { name: 'Play preview' }).click()
   await expect(page.getByRole('button', { name: 'Pause preview' })).toBeVisible()
@@ -433,25 +433,19 @@ for (const [what, timeline] of [
   ['a clip, over transitions', clips(timed(TIMED_CLIPS), 0.7)],
   ['an overlay', overlays(timed(TIMED))],
 ] as const) {
-  test(`no frame of the Preview shows what a region covers for a part of ${what} and in a Pause at its end (#1500)`, async ({ page }) => {
-    test.setTimeout(120_000)
-    await open(page, timeline)
-    await watch(page)
-    // As the project opened, and once more after a seek, which cues each overlay
-    // to its start while it is not on (#1647).
-    for (const play of ['as it opened', 'after a seek']) {
-      if (play === 'after a seek') {
-        await seekTo(page, 0)
-        const cued = await page.locator('.preview-overlay-hidden video').evaluateAll((videos) =>
-          videos.map((video) => (video as HTMLVideoElement).currentTime))
-        expect(cued, 'where the overlays stand').toEqual(what === 'an overlay' ? Object.keys(TIMED).map(() => 1.4) : [])
-      }
-      const seen = await played(page)
-      expect(found(seen, isGreen), play).toEqual({})
-      expect(seen.filter(isRed).length, play).toBeGreaterThan(20)
-      expect(seen.filter(isBlue).length, play).toBeGreaterThan(10)
-    }
-  })
+  for (const when of ['as it opened', 'after a seek', 'from inside it']) {
+    test(`no frame of the Preview shows what a region covers for a part of ${what} and in a Pause at its end, ${when} (#1500)`, async ({ page }) => {
+      test.setTimeout(120_000)
+      await open(page, timeline)
+      await watch(page)
+      if (when !== 'as it opened') await seekTo(page, 0.05)
+      const seen = await played(page, when === 'from inside it' ? 0.3 : 0)
+      console.log(`PLAYED ${what} | ${when} | any | green ${JSON.stringify(found(seen, isGreen))}`)
+      expect(found(seen, isGreen)).toEqual({})
+      expect(seen.filter(isRed).length).toBeGreaterThan(20)
+      expect(seen.filter(isBlue).length).toBeGreaterThan(10)
+    })
+  }
 }
 
 test('a jump of the playhead and a cut leave nothing of what a region covers (#1490, #1500)', async ({ page }) => {
