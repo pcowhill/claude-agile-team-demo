@@ -171,7 +171,7 @@ interface Heard {
 
 /** Exports `sounds` over two clips, and reads each of them. */
 async function exportSounds(page: Page, join_: Join, slow: boolean, sounds: Sound[]) {
-  const { firstEnds } = JOINS[join_]
+  const { firstEnds, changedAt } = JOINS[join_]
   const fixture = async (...name: string[]) => (await readFile(join('e2e', 'fixtures', ...name))).toString('base64')
   const withVoice = sounds.some(({ volume }) => volume === 'lowered by a voice')
   let tracks = 0
@@ -190,7 +190,7 @@ async function exportSounds(page: Page, join_: Join, slow: boolean, sounds: Soun
   await page.goto('./')
   if (slow) await holdSeeks(page, JOINS[join_].slow, 'the recording')
   const read = await page.evaluate(
-    async ({ layers, duration, voice, voiceAt, silent, firstEnds, crossfade, voiceTone, loud }) => {
+    async ({ layers, duration, voice, voiceAt, silent, firstEnds, changedAt, ends, crossfade, voiceTone, loud }) => {
       const load = async <T>(path: string) => (await import(/* @vite-ignore */ new URL(path, document.baseURI).href)) as T
       const { exportTimeline } = await load<typeof import('../src/lib/exportVideo')>('src/lib/exportVideo.ts')
       const { totalDuration } = await load<typeof import('../src/lib/timeline')>('src/lib/timeline.ts')
@@ -232,9 +232,14 @@ async function exportSounds(page: Page, join_: Join, slow: boolean, sounds: Soun
       }
       const length = totalDuration(timeline)
       const ahead = made.map((): { time: number; by: number }[] => [])
+      // The longest time from one frame to the next, once the clips have changed.
+      let heldUp = 0
+      let frameAt = Infinity
       const file = await exportTimeline(timeline, {
         onProgress: (fraction) => {
           const time = fraction * length
+          if (time > changedAt + 0.04 && time < ends + 0.1) heldUp = Math.max(heldUp, (performance.now() - frameAt) / 1000)
+          frameAt = performance.now()
           for (const [n, pieces] of made.entries()) {
             for (const piece of pieces) {
               const due = videoOverlayPlaybackAt(piece as unknown as Parameters<typeof videoOverlayPlaybackAt>[0], time)
@@ -268,15 +273,16 @@ async function exportSounds(page: Page, join_: Join, slow: boolean, sounds: Soun
       return {
         sounds: layers.map(({ hz, trimmedHz }, n) => ({ levels: levelsOf(hz), trimmed: levelsOf(trimmedHz), ahead: ahead[n] })),
         voice: voice === null ? [] : levelsOf(voiceTone),
+        heldUp,
       }
     },
     {
-      layers, duration: FILE_ENDS, voice, voiceAt: VOICE, silent: await fixture('joins-silent.webm'), firstEnds,
+      layers, duration: FILE_ENDS, voice, voiceAt: VOICE, silent: await fixture('joins-silent.webm'), firstEnds, changedAt, ends: ENDS,
       crossfade: join_ === 'a crossfade', voiceTone: VOICE_TONE, loud: LOUD,
     },
   )
   if (slow) expect(await seeksHeld(page)).toBeGreaterThan(0)
-  return read as { sounds: Heard[]; voice: number[] }
+  return read as { sounds: Heard[]; voice: number[]; heldUp: number }
 }
 
 /** Over this it is heard, also under a voice, which leaves a quarter of it. */
@@ -348,7 +354,7 @@ for (const join_ of Object.keys(JOINS) as Join[]) {
           const { levels, trimmed } = read.sounds[n]
           const last = soundsAt(levels, 0.05).lastIndexOf(true)
           const hs = holesIn(levels)
-          console.log(`PROBE ${slow ? 'SLOW' : 'fast'} ${join_} | ${carrier}, ${end}, ${volume} | lead ${leadOf(join_, read.sounds[n])?.toFixed(2)} | heard ${secondsOf(levels).toFixed(2)} | hole ${Math.max(0, ...hs.map(({ seconds }) => seconds))} | nholes ${hs.filter(({ seconds }) => seconds > 0.05).length} | half ${(secondsOf(levels) - secondsOf(levels, 0.5)).toFixed(2)} | end ${Math.max(...levels.slice(last - 4, last - 1)).toFixed(2)} | under ${volume === 'lowered by a voice' ? Math.max(...levels.slice(voiceFrom + 4, voiceTo - 3)).toFixed(2) : 0} | up ${Math.max(...levels.slice(last - 15, last)).toFixed(2)} | trimmed ${trimmed.filter((level) => level > 0.5).length / 100}`)
+          console.log(`PROBE g${read.heldUp.toFixed(3)} ${slow ? 'SLOW' : 'fast'} ${join_} | ${carrier}, ${end}, ${volume} | lead ${leadOf(join_, read.sounds[n])?.toFixed(2)} | heard ${secondsOf(levels).toFixed(2)} | hole ${Math.max(0, ...hs.map(({ seconds }) => seconds))} | nholes ${hs.filter(({ seconds }) => seconds > 0.05).length} | half ${(secondsOf(levels) - secondsOf(levels, 0.5)).toFixed(2)} | end ${Math.max(...levels.slice(last - 4, last - 1)).toFixed(2)} | under ${volume === 'lowered by a voice' ? Math.max(...levels.slice(voiceFrom + 4, voiceTo - 3)).toFixed(2) : 0} | up ${Math.max(...levels.slice(last - 15, last)).toFixed(2)} | trimmed ${trimmed.filter((level) => level > 0.5).length / 100}`)
           const read_ = levels.map((level) => level.toFixed(1)).join(' ')
           const expectIt = (value: number, what: string) => expect.soft(value, `${carrier}, ${end}, ${volume}: ${what}\n${read_}`)
 
