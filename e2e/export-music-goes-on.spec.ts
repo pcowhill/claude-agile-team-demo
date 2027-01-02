@@ -183,7 +183,7 @@ for (const factor of [0.3, 0.5]) for (const join_ of ['crossfade', 'cut'] as con
   })
 for (const factor of [0.3, 0.5])
   test(`dips later ${factor}`, async ({ page }) => {
-    await exportPieces(page, 'crossfade', [{ from: 0.7, to: MUSIC + 0.7, factor, at1x: 0.3 }], 'overlays')
+    await exportPieces(page, 'crossfade', [{ from: 0.85, to: 2.35, factor, at1x: 0.3 }], 'overlays')
   })
 
 /**
