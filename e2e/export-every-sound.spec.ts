@@ -393,11 +393,13 @@ for (const change of Object.keys(CHANGES_OF_CLIP) as Change[]) {
           const shorter = (changesSpeed ? 0.2 : 0.1) + late
           expectIt(secondsOf(levels), `for how many seconds it is heard, and not ${lasts.toFixed(2)}`).toBeGreaterThan(lasts - shorter)
           expectIt(secondsOf(levels), `for how many seconds it is heard, and not ${lasts.toFixed(2)}`).toBeLessThan(lasts + longer)
-          // None, but for a Pause. At a split, and where one that is repeated starts
-          // again, it is as late to start, in Firefox.
+          // None, but for a Pause. At a split it is as late to start, in Firefox.
+          // Where one that is repeated starts again, it was up to 0.13 s there, as
+          // Firefox says some 0.02 to 0.04 s late that the one before has ended.
           const atSplit = waits ? (slow ? 0.3 : 0.15) : 0.05 + late
+          const atRepeat = browserName === 'firefox' ? 0.15 : 0.05
           const holes = holesIn(levels).filter(({ seconds, after }) =>
-            seconds > (end === 'repeated' ? 0.05 + late : end === 'split and going on' && Math.abs(after - (CHANGES - STARTS)) < 0.08 + late ? atSplit : 0.05))
+            seconds > (end === 'repeated' ? atRepeat : end === 'split and going on' && Math.abs(after - (CHANGES - STARTS)) < 0.08 + late ? atSplit : 0.05))
           expectIt(holes.length, `its holes, ${JSON.stringify(holes)}`).toBe(hasPause ? 1 : 0)
           if (hasPause) expectIt(Math.abs(holes[0]?.seconds - PAUSE), 'by how much its Pause is off').toBeLessThan(0.08 + late)
           // No step down in it, but for the two halves of a second in which it fades, or a voice lowers it.
