@@ -2616,7 +2616,7 @@ export function PreviewPlayer({
         // starts at the right speed.
         const rate = playedRate()
         // While it plays, a little off that where it has to get into step (#1645).
-        const eased = shouldPlay && running && !element.paused ? easedRate(element, sourceTime, rate) : rate
+        const eased = (window as unknown as { probe?: { off?: boolean } }).probe?.off !== true && shouldPlay && running && !element.paused ? easedRate(element, sourceTime, rate) : rate
         if (element.playbackRate !== eased) element.playbackRate = eased
         // The tolerance is a wall-clock one, so in source seconds it scales
         // with the rate: the same sampling jitter between two frames is
