@@ -13,6 +13,7 @@ let shownTime: (typeof import('./pictureTime'))['shownTime']
 let isPictureDue: (typeof import('./pictureTime'))['isPictureDue']
 let nextPictureAfter: (typeof import('./pictureTime'))['nextPictureAfter']
 let isSoundOver: (typeof import('./pictureTime'))['isSoundOver']
+let hasNoSound: (typeof import('./pictureTime'))['hasNoSound']
 
 /** A <video>'s clock as these read it, set by hand, and the wall clock. */
 let now = 0
@@ -38,7 +39,7 @@ beforeEach(async () => {
   readTimes.mockReset().mockResolvedValue(shown(Array.from({ length: 1000 }, (_, index) => index / 100)))
   // A module of its own for each test: it keeps what it learns of the browser and of files.
   vi.resetModules()
-  ;({ createPictureClock, createPictureSpans, isPictureDue, isSoundOver, loadPictureTimes, nextPictureAfter, shownTime } = await import('./pictureTime'))
+  ;({ createPictureClock, createPictureSpans, hasNoSound, isPictureDue, isSoundOver, loadPictureTimes, nextPictureAfter, shownTime } = await import('./pictureTime'))
 })
 
 afterEach(() => {
@@ -219,6 +220,16 @@ describe('isSoundOver (#1552)', () => {
     readTimes.mockResolvedValue(null)
     await loadPictureTimes(['blob:a'])
     expect(isSoundOver('blob:a', 2)).toBe(false)
+  })
+})
+
+describe('hasNoSound (#1672)', () => {
+  it('says it only of a file that is read and has none', async () => {
+    const times = { shown: [0, 1, 2], hidden: [] }
+    readTimes.mockResolvedValueOnce([times]).mockResolvedValueOnce([{ ...times, lastSound: 0 }]).mockResolvedValueOnce(null)
+    expect(hasNoSound('blob:silent')).toBe(false)
+    await loadPictureTimes(['blob:silent', 'blob:sound', 'blob:unknown'])
+    expect(['blob:silent', 'blob:sound', 'blob:unknown'].map((src) => hasNoSound(src))).toEqual([true, false, false])
   })
 })
 
