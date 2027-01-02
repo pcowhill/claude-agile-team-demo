@@ -214,8 +214,49 @@ for (const kind of ['a still', 'a video'] as const) {
       const next = () => requestAnimationFrame(() => { setTimeout(look); next() })
       next()
     }, off)
+    // Measurement for #1524, not to be merged.
+    await page.evaluate(() => {
+      const log: { at: number; time: number; clocks: string; blurMs: number }[] = []
+      Object.assign(window, { log })
+      const slider = document.querySelector<HTMLInputElement>('input[aria-label="Seek within sequence"]')!
+      const next = () => requestAnimationFrame((at) => {
+        const clocks = [...document.querySelectorAll<HTMLVideoElement>('.preview-frame video')]
+          .map((v) => `${v.currentTime.toFixed(2)}${v.paused ? 'p' : ''}${v.seeking ? 's' : ''}r${v.readyState}`).join(' ')
+        log.push({ at, time: Number(slider.value), clocks, blurMs: 0 })
+        next()
+      })
+      next()
+    })
+    const pressed = await page.evaluate(() => performance.now())
+    const logged = async (how: string) => {
+      const log = await page.evaluate(() => (window as unknown as { log: { at: number; time: number; clocks: string }[] }).log)
+      const from = log.findIndex(({ at }) => at >= pressed)
+      const frames = log.slice(from)
+      const end = frames.findIndex(({ time }) => time > total / 2 + 0.8)
+      const used = end < 0 ? frames : frames.slice(0, end + 1)
+      const first = used.find(({ time }) => time > used[0].time)
+      const gaps = used.slice(1).map((f, n) => ({ ms: Math.round(f.at - used[n].at), to: f.time, moved: +(f.time - used[n].time).toFixed(3), clocks: f.clocks }))
+      const every: string[] = []
+      for (const f of used) if (every.length * 250 <= f.at - pressed) every.push(`${f.time.toFixed(2)}[${f.clocks}]`)
+      // For how long the playhead stood, wherever it did for 0.15 s and more.
+      const stands: string[] = []
+      for (let n = 0; n < used.length; ) {
+        let m = n
+        while (m + 1 < used.length && used[m + 1].time === used[n].time) m++
+        const until = used[Math.min(m + 1, used.length - 1)].at
+        if (until - used[n].at >= 150) stands.push(`${used[n].time.toFixed(2)} for ${Math.round(until - used[n].at)} ms [${used[m].clocks}]`)
+        n = m + 1
+      }
+      console.log(`MEASURE ${kind} ${how}: passed the mark after ${end < 0 ? 'never' : Math.round(used[end].at - pressed)} ms, first moved after ${first ? Math.round(first.at - pressed) : 'never'} ms, ${used.length} frames, longest gaps ${JSON.stringify(gaps.sort((a, b) => b.ms - a.ms).slice(0, 4))}, stands ${JSON.stringify(stands)}, each 250 ms ${every.join(' ')}`)
+    }
     await page.getByRole('button', { name: 'Play preview' }).click()
-    await expect.poll(async () => Number(await slider.inputValue())).toBeGreaterThan(total / 2 + 0.8)
+    try {
+      await expect.poll(async () => Number(await slider.inputValue())).toBeGreaterThan(total / 2 + 0.8)
+    } catch (error) {
+      await logged('FAILED')
+      throw error
+    }
+    await logged('ok')
     const read = await page.evaluate(() => (window as unknown as { read: { frames: number; bare: number } }).read)
     expect(read.frames).toBeGreaterThan(20)
     expect(read.bare).toBe(0)
