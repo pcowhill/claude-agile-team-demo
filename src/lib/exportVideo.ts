@@ -4527,7 +4527,7 @@ export async function exportTimeline(
    * is behind goes by the video, which ends it.
    */
   const heardAt = (element: HTMLMediaElement, due: Parameters<typeof aheadBy>[1], sequenceTime: number) =>
-    sequenceTime + Math.max(aheadBy(element, due) ?? 0, 0)
+    sequenceTime + 0 * (aheadBy(element, due) ?? 0)
 
   /** Sets a track's gain where no `syncTrackReplay` does: in a wait, and as it goes on after one. */
   const setTrackGain = (track: AudioTrack, element: HTMLMediaElement, sequenceTime: number) => {
