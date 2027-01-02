@@ -186,8 +186,6 @@ for (const join_ of ['crossfade', 'cut'] as const) {
 test('the picture of an overlay whose sound has gone on from the one before comes on at its start, with its redaction (#1642)', async ({
   page,
 }) => {
-  await page.goto('./')
-  await holdSeeks(page, JOINS.crossfade.seekMs)
   const fixture = async (name: string) => (await readFile(join('e2e', 'fixtures', name))).toString('base64')
   const read = async (covered: boolean) => page.evaluate(
     async ({ colours, silent, firstEnds, covered }) => {
@@ -221,6 +219,13 @@ test('the picture of an overlay whose sound has gone on from the one before come
       }
       const length = totalDuration(timeline)
       const seen: { time: number; r: number; g: number; b: number }[] = []
+      // Where the video is as the next overlay starts to play, from its In point.
+      let began = Infinity
+      const { play } = HTMLMediaElement.prototype
+      HTMLMediaElement.prototype.play = function () {
+        if (this.src === overlay.url && Math.abs(this.currentTime - 1.85) < 0.01) began = Math.min(began, seen.at(-1)?.time ?? 0)
+        return play.call(this)
+      }
       const file = await exportTimeline(timeline, {
         onProgress: (fraction) => {
           const [canvas] = captured
@@ -229,6 +234,7 @@ test('the picture of an overlay whose sound has gone on from the one before come
         },
       })
       HTMLCanvasElement.prototype.captureStream = captureStream
+      HTMLMediaElement.prototype.play = play
       const audio = new AudioContext({ sampleRate: 48000 })
       const samples = (await audio.decodeAudioData(await file.arrayBuffer())).getChannelData(0)
       await audio.close()
@@ -239,13 +245,19 @@ test('the picture of an overlay whose sound has gone on from the one before come
         silence = samples.subarray(at, at + 480).some((sample) => Math.abs(sample) > 0.03) ? 0 : silence + 0.01
         longest = Math.max(longest, silence)
       }
-      return { seen, longest }
+      return { seen, longest, began }
     },
     { colours: await fixture('trim-colours.webm'), silent: await fixture('joins-silent.webm'), firstEnds: JOINS.crossfade.firstEnds, covered },
   )
   for (const covered of [false, true]) {
-    const { seen, longest } = await read(covered)
-    // Its sound did start early.
+    // A page for each: `holdSeeks` holds them for one export, and the overlay is
+    // not ahead without (#1652).
+    await page.goto('./')
+    await holdSeeks(page, JOINS.crossfade.seekMs)
+    const { seen, longest, began } = await read(covered)
+    console.log(`${covered ? 'covered' : 'open'}: began at ${began.toFixed(3)} s, longest silence ${longest.toFixed(2)} s`)
+    // It did start early, and its sound goes on. Not ahead, it starts at 1.2 s.
+    expect(began, 'where the video is as it starts').toBeLessThan(1.15)
     expect(longest, 'the longest silence').toBeLessThan(0.08)
     const before = seen.filter(({ time }) => time < 1.199)
     const after = seen.filter(({ time }) => time > 1.201 && time < 2.1)
