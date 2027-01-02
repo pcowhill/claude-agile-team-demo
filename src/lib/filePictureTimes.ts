@@ -49,6 +49,8 @@ export interface PictureTimes {
    * show the picture after it already, before its own (#1509).
    */
   hidden: number[]
+  /** When its last piece of sound begins, some 0.02 s before the sound ends; left out without any. */
+  lastSound?: number
 }
 
 /**
@@ -65,10 +67,14 @@ export async function readPictureTimes(source: ByteSource): Promise<PictureTimes
   if (head.length < 8) return null
   const readings = u32(head, 0) === EBML.Header ? await matroskaTimes(source) : await mp4Times(source)
   if (readings === null || readings.some(({ pictures }) => pictures.length === 0)) return null
-  const answers = readings.map(({ pictures, hidden = [], sound }) => {
+  const answers = readings.map(({ pictures, hidden = [], sound, lastSound }) => {
     const [shown, unseen] = [pictures, hidden].map((times) => [...times].sort((a, b) => a - b))
     const start = Math.min(shown[0], sound ?? Infinity)
-    return { shown: shown.map((time) => time - start), hidden: unseen.map((time) => time - start) }
+    return {
+      shown: shown.map((time) => time - start),
+      hidden: unseen.map((time) => time - start),
+      ...(lastSound === null ? {} : { lastSound: lastSound - start }),
+    }
   })
   const [first, ...others] = answers
   const same = ({ shown }: PictureTimes) =>
@@ -83,6 +89,8 @@ interface TrackTimes {
   hidden?: number[]
   /** When the sound begins, or null without any. */
   sound: number | null
+  /** When its last piece does. */
+  lastSound: number | null
 }
 
 const EBML = {
@@ -115,6 +123,7 @@ async function matroskaTimes(source: ByteSource): Promise<TrackTimes[] | null> {
   const pictures: number[] = []
   const hidden: number[] = []
   let sound: number | null = null
+  let lastSound: number | null = null
   let scale = 1_000_000
   let cluster = 0
   /** The first track of each type: 1 is video, 2 is audio. */
@@ -152,11 +161,14 @@ async function matroskaTimes(source: ByteSource): Promise<TrackTimes[] | null> {
       // bit of a VP8 one says whether it is shown (RFC 6386, 9.1).
       const isHidden = video?.isVp8 === true && size > wide + 3 && (bytes[at + 3] & 0x10) === 0
       if (track === video?.number) (isHidden ? hidden : pictures).push(time)
-      else if (track === tracks.get(2)?.number) sound = Math.min(sound ?? Infinity, time)
+      else if (track === tracks.get(2)?.number) {
+        sound = Math.min(sound ?? Infinity, time)
+        lastSound = Math.max(lastSound ?? -Infinity, time)
+      }
     }
     pos += header.data + size
   }
-  return [{ pictures, hidden, sound }]
+  return [{ pictures, hidden, sound, lastSound }]
 }
 
 /** One track of an MP4, as its samples are timed. */
@@ -217,16 +229,22 @@ async function mp4Times(source: ByteSource): Promise<TrackTimes[] | null> {
     return times.map((time) => time + shift)
   }
   const first = (times: readonly number[]) => times.reduce((least, time) => Math.min(least, time), Infinity)
+  const last = (times: readonly number[]) => times.reduce((most, time) => Math.max(most, time), -Infinity)
   const all = shifted(video, scale)
   // The picture on show at zero is the last one from before it.
   const pictures = all.filter((time) => time > 0)
   if (pictures.length < all.length) pictures.push(0)
   return [
-    { pictures, sound: sound === undefined ? null : Math.max(0, first(shifted(sound, scale))) },
+    {
+      pictures,
+      sound: sound === undefined ? null : Math.max(0, first(shifted(sound, scale))),
+      lastSound: sound === undefined ? null : last(shifted(sound, scale)),
+    },
     {
       pictures: shifted(video, video.timescale),
       sound: sound === undefined ? null
         : first(shifted(sound, sound.timescale)) + Math.min(AAC_FRAME, sound.begin) / sound.timescale,
+      lastSound: sound === undefined ? null : last(shifted(sound, sound.timescale)),
     },
   ]
 }
