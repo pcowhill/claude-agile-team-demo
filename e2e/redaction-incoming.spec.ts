@@ -251,7 +251,17 @@ for (const kind of ['a still', 'a video'] as const) {
     }
     await page.getByRole('button', { name: 'Play preview' }).click()
     try {
-      await expect.poll(async () => Number(await slider.inputValue())).toBeGreaterThan(total / 2 + 0.8)
+      const began = Date.now()
+      const looks: string[] = []
+      try {
+        await expect.poll(async () => {
+          const value = Number(await slider.inputValue())
+          looks.push(`${value.toFixed(2)} at ${Date.now() - began}`)
+          return value
+        }).toBeGreaterThan(total / 2 + 0.8)
+      } finally {
+        console.log(`MEASURE ${kind} looks: ${looks.join(', ')}; over at ${Date.now() - began}`)
+      }
     } catch (error) {
       await logged('FAILED')
       throw error
