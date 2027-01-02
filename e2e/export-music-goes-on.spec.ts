@@ -25,6 +25,8 @@ interface Piece {
   from: number
   to: number
   late?: number
+  /** Where in the file it is, in seconds. The pieces follow one another in it otherwise. */
+  at?: number
   anotherFile?: true
   /** The speed that it plays at, as an overlay. */
   factor?: number
@@ -48,15 +50,15 @@ async function exportPieces(page: Page, join_: Join, pieces: Piece[], as: 'track
       const [toneUrl, anotherUrl] = [urlOf(tone), urlOf(tone)]
       const clip = { clipId: 's', name: 's', url: urlOf(silent), kind: 'video', duration: 9.7 }
       // `tone-changes.webm` has one tone from 2 s to its end (`export-past-out.spec.ts`).
-      const layers = pieces.map(({ from, to, late = 0, anotherFile, factor = 1 }, n) => ({
+      const layers = pieces.map(({ from, to, late = 0, at = 2.5 + from, anotherFile, factor = 1 }, n) => ({
         id: `t${n}`,
         clipId: 't',
         name: 't',
         url: anotherFile ? anotherUrl : toneUrl,
         duration: 5.008,
         offset: 0.1 + from + late,
-        inPoint: 2.5 + from,
-        outPoint: 2.5 + from + (to - from) * factor,
+        inPoint: at,
+        outPoint: at + (to - from) * factor,
         ...(factor === 1 ? {} : { remaps: [{ id: 'r', kind: 'speed', start: 0, end: (to - from) * factor, factor }] }),
       }))
       const timeline = {
@@ -120,6 +122,10 @@ const cutAt = (...at: number[]): Piece[] =>
 /** The tone split at 1.1 s, and played at `factor` from there on, for as long as without. */
 const thenAt = (factor: number): Piece[] => [{ from: 0, to: 1.1 }, { from: 1.1, to: MUSIC, factor }]
 
+/** From there to the end of its file, and then from 2.5 s of it on, as with Repeat to end of video. */
+const ITS_LENGTH = 5.008
+const again = (at: number): Piece[] => [{ from: 0, to: ITS_LENGTH - at, at }, { from: ITS_LENGTH - at, to: MUSIC, at: 2.5 }]
+
 for (const [join_, name, pieces, as = 'tracks'] of [
   // One that is split after it is in `export-every-sound.spec.ts`, of every kind.
   // The export waits for the second clip from 0.4 to 0.55 s into the tone.
@@ -128,6 +134,10 @@ for (const [join_, name, pieces, as = 'tracks'] of [
   ['cut', 'split as the wait for it is over', cutAt(0.57)],
   // Each is over before the video is at its start.
   ['crossfade', 'in pieces of 0.19 s', cutAt(...Array.from({ length: 9 }, (_, n) => 0.19 * (n + 1)))],
+  // The file has a picture, and Chromium says up to 0.25 s late that one has ended (#1644).
+  ['crossfade', 'repeated from the end of its file', again(3.9)],
+  ['cut', 'repeated from the end of its file', again(3.9)],
+  ['cut', 'repeated from the end of its file within the wait for it', again(4.558)],
   ['cut', 'split within the wait for it', cutAt(0.45), 'overlays'],
   // The sound of one with a speed segment comes from a twin in Firefox.
   ['cut', 'split after it and fast from there on', thenAt(1.5), 'overlays'],
