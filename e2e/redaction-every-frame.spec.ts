@@ -300,17 +300,29 @@ async function seenInPreview(page: Page): Promise<Record<'clip' | 'overlay', Ban
   return await page.evaluate(() => (window as unknown as { seen: Record<'clip' | 'overlay', BandAverage[]> }).seen)
 }
 
-test('the Preview covers it too, while it plays (#1460)', async ({ page }) => {
-  await hideTheGreen(page)
-  const seen = await seenInPreview(page)
-  const log = await page.evaluate(() => (window as unknown as { log: string[] }).log)
-  for (const layer of ['c', 'o']) {
-    const own = log.filter((line) => line.startsWith(layer))
-    console.log(`MEASURE ${layer}: ${own.filter((line) => line.endsWith('blue')).length} blue, ${own.length} in all: ${own.slice(-12).map((line) => line.slice(2)).join(' | ')}`)
+for (const [what, busy] of [['kept busy', true], ['left alone', false]] as const) {
+  for (const out of [4.3, 5]) {
+    test(`the Preview covers it too, while it plays (#1460), ${what}, Out at ${out}`, async ({ page }) => {
+      if (busy) await hideTheGreen(page)
+      else {
+        await coverTheGreen(page)
+        await chooseRowAction(page, `${NAME} at position 1`, 'Duplicate')
+      }
+      await setField(page, `Trim out point of overlay ${NAME} at position 1 in seconds`, out)
+      const seen = await seenInPreview(page)
+      const log = (await page.evaluate(() => (window as unknown as { log: string[] }).log)).filter((line) => line.startsWith('o'))
+      const clockOf = (line: string) => parseFloat(line.split('clock ')[1])
+      const after = log.slice(log.findIndex((line) => clockOf(line) >= 3.5))
+      const first = after.find((line) => line.endsWith('blue'))
+      const at = (line: string) => Number(line.split(' ')[1])
+      const tail = after.filter((line) => clockOf(line) > 3.9)
+      const gap = Math.max(...tail.slice(1).map((line, n) => at(line) - at(tail[n])))
+      console.log(`MEASURE ${what} ${out}: blue ${log.filter((line) => line.endsWith('blue')).length}, first at ${first === undefined ? 'never' : clockOf(first)}, longest gap ${gap} ms`)
+      expectNoGreen(seen.clip, 'the clip')
+      expectNoGreen(seen.overlay, 'the overlay')
+    })
   }
-  expectNoGreen(seen.clip, 'the clip')
-  expectNoGreen(seen.overlay, 'the overlay')
-})
+}
 
 test('a transition into a later clip of the same file never shows a redacted one before it (#1535)', async ({ page }) => {
   test.setTimeout(90_000)
