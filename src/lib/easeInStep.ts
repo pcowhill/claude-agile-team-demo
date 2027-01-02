@@ -1,10 +1,11 @@
 /**
  * Easing an audio track of the Preview into step with the picture (#1645).
  *
- * A browser takes a while to start a sound: in Firefox a track was heard up to
- * 0.17 s after a clip without sound, which starts at once, and in Chromium up
- * to 0.11 s. Under a clip with sound, which has to wait for the same, it was
- * up to 0.1 s early or late in Firefox (CI runs 53221622539 and 53223068285).
+ * A browser takes a while to start a sound: in Firefox a track came up to
+ * 0.2 s after a clip without sound, which starts at once, and in Chromium up
+ * to 0.13 s. Under a clip with sound, which has to wait for the same, it was
+ * up to 0.09 s early or late in Firefox, and most often within 0.05 s (CI runs
+ * 53221622539, 53226232958 and 53226390903).
  * It stayed that far off until the next pause, since `keepInStep` seeks only
  * what is further off. Starting a track without the seek that it gets as it
  * plays changed nothing of that, and a seek to correct it would be a gap.
