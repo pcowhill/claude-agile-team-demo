@@ -257,9 +257,11 @@ test('an export covers what appears and goes in the middle of a clip and of an o
     overlay: { x: 0.6, y: 0.45, width: 0.3, height: 0.1 },
   }, 1 / 60)
   expect(scan.duration).toBeGreaterThan(5.8)
-  for (const part of ['clip', 'overlay'] as const) {
-    expectNoGreen(scan.frames.map(({ time, bands }) => ({ time, ...bands[part] })), `the ${part}`)
-  }
+  expectNoGreen(scan.frames.map(({ time, bands }) => ({ time, ...bands.clip })), 'the clip')
+  const overlay = scan.frames.map(({ time, bands }) => ({ time, ...bands.overlay }))
+  expectNoGreen(overlay, 'the overlay')
+  // It is over at 4.1 s, and the clip under it, which shows there from then on, is blue at 5.9 s.
+  expectNoGreen(overlay.filter(({ time }) => time < 5), 'the overlay, while it is on')
 })
 
 /**
