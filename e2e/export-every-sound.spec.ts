@@ -16,10 +16,10 @@ import { holdSeeks, seeksHeld } from './holdSeeks'
  * each of them at 1.3 s, when it is ahead.
  *
  * The overlays are `fixtures/every-sound/<hz>.webm`, which have that tone from
- * 0.4 to 4.2 s and from 4.7 s to their end, and one of 6000 Hz elsewhere:
+ * 0.4 to 4.2 s and from 4.7 s to their end, and a higher one elsewhere:
  *
  *   ffmpeg -f lavfi -i "color=c=gray:size=64x36:rate=30:duration=8.5" \
- *     -f lavfi -i "aevalsrc='0.06*sin(2*PI*t*if(between(t,0.4,4.2)+gt(t,4.7),$hz,6000))':s=48000:d=8.5" \
+ *     -f lavfi -i "aevalsrc='0.06*sin(2*PI*t*if(between(t,0.4,4.2)+gt(t,4.7),$hz,5800+2*$hz/3))':s=48000:d=8.5" \
  *     -c:v libvpx -crf 60 -b:v 2k -g 30 -auto-alt-ref 0 -c:a libopus -vbr off -b:a 24k $hz.webm
  */
 
@@ -29,8 +29,8 @@ const OVERLAY_TONES = Array.from({ length: 12 }, (_, n) => 600 + 300 * n)
 const REPEATED_TONE = 4200
 const TRACK_TONES = [4500, 4800, 5100]
 const VOICE_TONE = 5500
-/** What every file has where it is trimmed. */
-const TRIMMED_TONE = 6000
+/** What the file of a tone has where it is trimmed: a tone of its own too. */
+const trimmedOf = (hz: number) => 5800 + (2 * hz) / 3
 /** How loud each tone is in its file. */
 const LOUD = 0.06
 /** Where the tone that is trimmed at its end stops in a file, and the length of the file as a browser reads it. */
@@ -147,7 +147,7 @@ function wavOf(hz: number, seconds: number, whole = false): Buffer {
   for (let n = 0; n < count; n++) {
     const at = n / 48000
     const isKept = whole || (at >= 0.4 && at <= TONE_ENDS) || at > TONE_ENDS + 0.5
-    wav.writeInt16LE(Math.round(LOUD * 0x7fff * Math.sin(2 * Math.PI * at * (isKept ? hz : TRIMMED_TONE))), 44 + n * 2)
+    wav.writeInt16LE(Math.round(LOUD * 0x7fff * Math.sin(2 * Math.PI * at * (isKept ? hz : trimmedOf(hz)))), 44 + n * 2)
   }
   return wav
 }
@@ -163,6 +163,8 @@ type Join = keyof typeof JOINS
 interface Heard {
   /** How loud it is every 10 ms of the file, 1 being as in its own. */
   levels: number[]
+  /** The same of what its file has where it is trimmed. */
+  trimmed: number[]
   /** By how many seconds it is ahead of the video, as the video is at `time`. Not while it stands. */
   ahead: { time: number; by: number }[]
 }
@@ -181,14 +183,14 @@ async function exportSounds(page: Page, join_: Join, slow: boolean, sounds: Soun
       const hz = isRepeated ? REPEATED_TONE : isTrack ? TRACK_TONES[tracks++] : OVERLAY_TONES[overlays++]
       const isWav = isTrack && !isRepeated
       const file = isWav ? wavOf(hz, FILE_ENDS).toString('base64') : await fixture('every-sound', `${hz}.webm`)
-      return { hz, isTrack, isWav, file, pieces: piecesOf(sound) }
+      return { hz, trimmedHz: trimmedOf(hz), isTrack, isWav, file, pieces: piecesOf(sound) }
     }),
   )
   const voice = withVoice ? wavOf(VOICE_TONE, 1, true).toString('base64') : null
   await page.goto('./')
-  if (slow) await holdSeeks(page, JOINS[join_].slow)
+  if (slow) await holdSeeks(page, JOINS[join_].slow, 'the recording')
   const read = await page.evaluate(
-    async ({ layers, duration, voice, voiceAt, silent, firstEnds, crossfade, voiceTone, trimmedTone, loud }) => {
+    async ({ layers, duration, voice, voiceAt, silent, firstEnds, crossfade, voiceTone, loud }) => {
       const load = async <T>(path: string) => (await import(/* @vite-ignore */ new URL(path, document.baseURI).href)) as T
       const { exportTimeline } = await load<typeof import('../src/lib/exportVideo')>('src/lib/exportVideo.ts')
       const { totalDuration } = await load<typeof import('../src/lib/timeline')>('src/lib/timeline.ts')
@@ -268,19 +270,17 @@ async function exportSounds(page: Page, join_: Join, slow: boolean, sounds: Soun
         return levels
       }
       return {
-        sounds: layers.map(({ hz }, n) => ({ levels: levelsOf(hz), ahead: ahead[n], trace: trace[n] })),
+        sounds: layers.map(({ hz, trimmedHz }, n) => ({ levels: levelsOf(hz), trimmed: levelsOf(trimmedHz), ahead: ahead[n] })),
         voice: voice === null ? [] : levelsOf(voiceTone),
-        trimmed: levelsOf(trimmedTone),
-        frames,
       }
     },
     {
       layers, duration: FILE_ENDS, voice, voiceAt: VOICE, silent: await fixture('joins-silent.webm'), firstEnds,
-      crossfade: join_ === 'a crossfade', voiceTone: VOICE_TONE, trimmedTone: TRIMMED_TONE, loud: LOUD,
+      crossfade: join_ === 'a crossfade', voiceTone: VOICE_TONE, loud: LOUD,
     },
   )
   if (slow) expect(await seeksHeld(page)).toBeGreaterThan(0)
-  return read as { sounds: Heard[]; voice: number[]; trimmed: number[]; frames: { time: number; at: number }[] }
+  return read as { sounds: Heard[]; voice: number[] }
 }
 
 /** Over this it is heard, also under a voice, which leaves a quarter of it. */
@@ -345,25 +345,18 @@ for (const join_ of Object.keys(JOINS) as Join[]) {
           }
           expect(areAhead(), `whether each was ahead, in one of three exports: ${read.sounds.map((sound) => leadOf(join_, sound)?.toFixed(2)).join(' ')}`).toBe(true)
         }
-        {
-          const on = read.trimmed.flatMap((level, n) => (level > 0.5 ? [n] : []))
-          const loudEnd = Math.max(...read.sounds.map(({ levels }) => levels.findLastIndex((level) => level > 0.5)))
-          const gaps = read.frames.slice(1).map(({ time, at }, n) => ({ time, gap: at - read.frames[n].at }))
-          const near = gaps.filter(({ time }) => Math.abs(time - ENDS) < 0.15)
-          console.log(`TRIM ${browserName} ${slow} ${join_} part ${part}: ${on.join(',')} of ${read.trimmed.length}, loud to ${loudEnd}; frames ${near.map(({ time, gap }) => `${time.toFixed(3)}+${(gap * 1000).toFixed(0)}`).join(' ')}; mean ${(gaps.reduce((sum, { gap }) => sum + gap, 0) / gaps.length * 1000).toFixed(0)} max ${Math.max(...gaps.map(({ gap }) => gap * 1000)).toFixed(0)}`)
-        }
-        // Exactly 0. A sound is stopped at a frame of the video.
-        expect.soft(read.trimmed.filter((level) => level > 0.5).length / 100, 'seconds of what is trimmed away').toBeLessThan(0.05)
         const voiceFrom = read.voice.findIndex((level) => level > 0.5)
         const voiceTo = read.voice.findLastIndex((level) => level > 0.5)
 
         for (const [n, sound] of sounds.entries()) {
           const { carrier, end, volume } = sound
-          const { levels } = read.sounds[n]
+          const { levels, trimmed } = read.sounds[n]
           const last = soundsAt(levels, 0.05).lastIndexOf(true)
           const read_ = levels.map((level) => level.toFixed(1)).join(' ')
           const expectIt = (value: number, what: string) => expect.soft(value, `${carrier}, ${end}, ${volume}: ${what}\n${read_}`)
 
+          // Exactly 0. It is stopped at a frame of the video, each of 0.017 s.
+          expectIt(trimmed.filter((level) => level > 0.5).length / 100, 'seconds of what is trimmed away').toBeLessThan(0.05)
           if (volume === 'lowered by a voice') {
             // Exactly 0.25 all through the voice. It is read from 0.04 s within
             // each end, as the two can be a frame or two apart in the file.
