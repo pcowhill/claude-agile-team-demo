@@ -221,9 +221,17 @@ test('the picture of an overlay whose sound has gone on from the one before come
       const seen: { time: number; r: number; g: number; b: number }[] = []
       // Where the video is as the next overlay starts to play, from its In point.
       let began = Infinity
-      const { play } = HTMLMediaElement.prototype
+      const { play, pause } = HTMLMediaElement.prototype
+      const plays: string[] = []
+      const gaps: [number, number][] = []
+      let tick = performance.now()
+      HTMLMediaElement.prototype.pause = function () {
+        if (this.src === overlay.url && !this.paused) plays.push(`stop ${this.currentTime.toFixed(2)}@${(seen.at(-1)?.time ?? 0).toFixed(2)}`)
+        pause.call(this)
+      }
       HTMLMediaElement.prototype.play = function () {
         if (this.src === overlay.url && Math.abs(this.currentTime - 1.85) < 0.01) began = Math.min(began, seen.at(-1)?.time ?? 0)
+        if (this.src === overlay.url && this.paused) plays.push(`play ${this.currentTime.toFixed(2)}@${(seen.at(-1)?.time ?? 0).toFixed(2)}`)
         return play.call(this)
       }
       const file = await exportTimeline(timeline, {
@@ -231,6 +239,9 @@ test('the picture of an overlay whose sound has gone on from the one before come
           const [canvas] = captured
           const [r, g, b] = canvas.getContext('2d')!.getImageData(canvas.width * 0.7, canvas.height * 0.5, 1, 1).data
           seen.push({ time: fraction * length, r, g, b })
+          const now = performance.now()
+          gaps.push([fraction * length, now - tick])
+          tick = now
         },
       })
       HTMLCanvasElement.prototype.captureStream = captureStream
@@ -241,11 +252,14 @@ test('the picture of an overlay whose sound has gone on from the one before come
       // The longest silence in the overlays' sound, in steps of 10 ms.
       let silence = 0
       let longest = 0
+      let ends = 0
+      const log: string[] = []
       for (let at = 0.3 * 48000; at < 1.8 * 48000; at += 480) {
         silence = samples.subarray(at, at + 480).some((sample) => Math.abs(sample) > 0.03) ? 0 : silence + 0.01
-        longest = Math.max(longest, silence)
+        if (silence > longest) [longest, ends] = [silence, at / 48000]
       }
-      return { seen, longest, began }
+      log.push(`silence ends at ${ends.toFixed(2)}; plays ${plays.join(' ')}; longest tick ${Math.max(...gaps.map(([, g]) => g)).toFixed(0)} ms at ${gaps.sort((a, b) => b[1] - a[1])[0][0].toFixed(2)}`)
+      return { seen, longest, began, log }
     },
     { colours: await fixture('trim-colours.webm'), silent: await fixture('joins-silent.webm'), firstEnds: JOINS.crossfade.firstEnds, covered },
   )
@@ -254,8 +268,8 @@ test('the picture of an overlay whose sound has gone on from the one before come
     // not ahead without (#1652).
     await page.goto('./')
     await holdSeeks(page, JOINS.crossfade.seekMs)
-    const { seen, longest, began } = await read(covered)
-    console.log(`${covered ? 'covered' : 'open'}: began at ${began.toFixed(3)} s, longest silence ${longest.toFixed(2)} s`)
+    const { seen, longest, began, log } = await read(covered)
+    console.log(`${covered ? 'covered' : 'open'}: began at ${began.toFixed(3)} s, longest silence ${longest.toFixed(2)} s; ${log.join()}`)
     // It did start early, and its sound goes on. Not ahead, it starts at 1.2 s.
     expect(began, 'where the video is as it starts').toBeLessThan(1.15)
     expect(longest, 'the longest silence').toBeLessThan(0.08)
